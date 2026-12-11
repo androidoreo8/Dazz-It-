@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
+import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.Build
 import uniffi.dazzit_core.UsbSyncType
@@ -34,13 +35,14 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
     private val usb = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
     private val action = "app.dazzit.player.USB_PERMISSION"
     private var registered = false
+    private var takeover = false
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             if (i.action != action) return
             val dev = deviceFrom(i)
             val granted = i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-            if (dev != null && granted) onReport(dump(dev)) else onReport("USB permission was denied.")
+            if (dev != null && granted) onReport(dump(dev, takeover)) else onReport("USB permission was denied.")
         }
     }
 
@@ -52,7 +54,9 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
     private fun isAudio(d: UsbDevice): Boolean =
         (0 until d.interfaceCount).any { d.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_AUDIO }
 
-    fun start() {
+    /** takeover = false: look only. takeover = true: also detach Android's audio driver and ask the clock. */
+    fun start(takeover: Boolean = false) {
+        this.takeover = takeover
         if (!registered) {
             val filter = IntentFilter(action)
             if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -65,7 +69,7 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
             return
         }
         if (usb.hasPermission(dev)) {
-            onReport(dump(dev))
+            onReport(dump(dev, takeover))
         } else {
             val pi = PendingIntent.getBroadcast(
                 ctx, 0, Intent(action).setPackage(ctx.packageName), PendingIntent.FLAG_MUTABLE,
@@ -82,7 +86,7 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
         }
     }
 
-    private fun dump(d: UsbDevice): String {
+    private fun dump(d: UsbDevice, takeover: Boolean): String {
         val sb = StringBuilder()
         sb.appendLine("USB device: ${d.productName ?: "?"} by ${d.manufacturerName ?: "?"}")
         sb.appendLine("  vendor 0x%04x product 0x%04x, class %d, ${d.interfaceCount} interfaces"
@@ -126,7 +130,7 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
                 sb.appendLine(row.joinToString("") { "%02x".format(it) })
             }
             try {
-                sb.append(summary(raw, conn))
+                sb.append(summary(raw, conn, d, takeover))
             } finally {
                 conn.close()
             }
@@ -135,7 +139,7 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
     }
 
     /** Dazzit's own (Rust) reading of the descriptors. */
-    private fun summary(raw: ByteArray, conn: UsbDeviceConnection): String {
+    private fun summary(raw: ByteArray, conn: UsbDeviceConnection, d: UsbDevice, takeover: Boolean): String {
         val sb = StringBuilder("\nDazzit's reading of this DAC:\n")
         try {
             val info = parseUsbDescriptors(raw)
@@ -154,47 +158,81 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
                 sb.appendLine("  alt ${a.altSetting}: $kind ${a.bitResolution}-bit in ${a.subslotBytes}-byte slots, " +
                     "${a.channels} ch, $sync, max packet ${a.maxPacketSize}, feedback endpoint $fb")
             }
-            sb.append(askRates(conn, info))
+            sb.append(askRates(conn, info, d, takeover))
         } catch (e: Exception) {
             sb.appendLine("  could not parse: ${e.message}")
         }
         return sb.toString()
     }
 
-    /** Run one control request; returns the bytes read, or null on failure. */
-    private fun transfer(conn: UsbDeviceConnection, r: UsbControlRequest): ByteArray? {
+    private class Reply(val code: Int, val data: ByteArray)
+
+    /** Run one control request. `code` is what Android returned (negative = failed). */
+    private fun transfer(conn: UsbDeviceConnection, r: UsbControlRequest): Reply {
         val buf = ByteArray(r.length.toInt())
         val n = conn.controlTransfer(
             r.requestType.toInt(), r.request.toInt(), r.value.toInt(), r.index.toInt(),
             buf, buf.size, 1000,
         )
-        return if (n < 0) null else buf.copyOf(n)
+        return Reply(n, buf.copyOf(maxOf(n, 0)))
     }
 
-    /** READ-ONLY questions to the DAC's clock: which rates, and which one now. */
-    private fun askRates(conn: UsbDeviceConnection, info: UsbDacInfo): String {
-        val sb = StringBuilder("\nSample rates (asked the DAC's clock, read-only):\n")
-        try {
-            val cur = transfer(conn, uac2GetCurrentRateRequest(info))
-            if (cur == null) sb.appendLine("  current rate: request failed")
-            else sb.appendLine("  current rate: ${uac2ParseCurrentRate(cur)} Hz")
+    private fun show(r: UsbControlRequest): String =
+        "type 0x%02x req 0x%02x value 0x%04x index 0x%04x len %d".format(
+            r.requestType.toInt(), r.request.toInt(), r.value.toInt(), r.index.toInt(), r.length.toInt(),
+        )
 
-            val head = transfer(conn, uac2GetRateRangeRequest(info, 2u))
-            if (head == null) {
-                sb.appendLine("  supported rates: request failed")
-            } else {
-                val total = uac2RangeResponseLength(head)
-                val full = transfer(conn, uac2GetRateRangeRequest(info, total))
-                if (full == null) {
-                    sb.appendLine("  supported rates: full request failed")
+    /**
+     * Ask the DAC's clock which rates it supports and which it uses now.
+     * Linux only allows these requests on an interface we have claimed, and
+     * Android's own audio driver normally holds it. With takeover = true we
+     * detach that driver (Android audio to the DAC stops) and give it back after.
+     */
+    private fun askRates(conn: UsbDeviceConnection, info: UsbDacInfo, d: UsbDevice, takeover: Boolean): String {
+        val sb = StringBuilder("\nSample rates (questions to the DAC's clock, read-only):\n")
+        var claimed: UsbInterface? = null
+        try {
+            if (takeover) {
+                val iface = (0 until d.interfaceCount).map { d.getInterface(it) }
+                    .firstOrNull { it.id == info.audioControlInterface.toInt() }
+                if (iface == null) {
+                    sb.appendLine("  could not find the audio control interface")
                 } else {
-                    val ranges = uac2ParseRateRanges(full)
+                    val ok = conn.claimInterface(iface, true)
+                    sb.appendLine("  took over interface ${iface.id} (Android audio driver detached): $ok")
+                    if (ok) claimed = iface
+                }
+            } else {
+                sb.appendLine("  (no takeover: Android's audio driver still owns the DAC)")
+            }
+
+            val curReq = uac2GetCurrentRateRequest(info)
+            val cur = transfer(conn, curReq)
+            sb.appendLine("  asked current rate [${show(curReq)}] -> code ${cur.code}")
+            if (cur.code >= 4) sb.appendLine("  current rate: ${uac2ParseCurrentRate(cur.data)} Hz")
+
+            val headReq = uac2GetRateRangeRequest(info, 2u)
+            val head = transfer(conn, headReq)
+            sb.appendLine("  asked how many ranges [${show(headReq)}] -> code ${head.code}")
+            if (head.code >= 2) {
+                val total = uac2RangeResponseLength(head.data)
+                val fullReq = uac2GetRateRangeRequest(info, total)
+                val full = transfer(conn, fullReq)
+                sb.appendLine("  asked all ranges [${show(fullReq)}] -> code ${full.code}")
+                if (full.code >= total.toInt()) {
+                    val ranges = uac2ParseRateRanges(full.data)
                     for (r in ranges) sb.appendLine("  range: ${r.minHz} to ${r.maxHz} Hz, step ${r.stepHz}")
                     sb.appendLine("  common rates allowed: ${standardRatesIn(ranges).joinToString()}")
+                    sb.appendLine("  raw range answer: ${full.data.joinToString("") { "%02x".format(it) }}")
                 }
             }
         } catch (e: Exception) {
             sb.appendLine("  could not read rates: ${e.message}")
+        } finally {
+            claimed?.let {
+                sb.appendLine("  gave the interface back: ${conn.releaseInterface(it)}")
+                sb.appendLine("  If sound to the DAC does not return, unplug and replug it.")
+            }
         }
         return sb.toString()
     }

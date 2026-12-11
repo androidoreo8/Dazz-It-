@@ -79,7 +79,8 @@ class MainActivity : Activity() {
             addView(button("Bit-perfect: highest rate") { tryBp(null) })
             addView(button("Bit-perfect: 44.1 kHz") { tryBp(44100) })
             addView(button("Bit-perfect: 96 kHz") { tryBp(96000) })
-            addView(button("USB: read DAC descriptors") { usbProbe.start() })
+            addView(button("USB: read DAC descriptors (safe)") { usbProbe.start(false) })
+            addView(button("USB: take over DAC, read rates (pauses its audio)") { usbProbe.start(true) })
             addView(button("Clear bit-perfect request") { append(probe.clear()) })
             addView(button("Copy report") { copyReport() })
         }
