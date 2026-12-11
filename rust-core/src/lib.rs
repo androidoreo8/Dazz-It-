@@ -1,0 +1,10 @@
+//! Dazzit core. Start reading at `api.rs`: it is the only door between
+//! Rust and Kotlin. Everything else is internal.
+
+pub mod api;
+pub mod dsp;
+pub mod engine;
+pub mod fidelity;
+
+// Generates the glue code UniFFI needs. Must be in the crate root.
+uniffi::setup_scaffolding!();

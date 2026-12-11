@@ -1,0 +1,16 @@
+[package]
+name = "dazzit-core"
+description = "Dazzit audio engine: decode, output, fidelity truth model, streaming."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "dazzit_core"
+# cdylib  = the .so file Android loads
+# lib     = lets `cargo test` run on your computer
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+uniffi = "0.28"
+thiserror = "1"

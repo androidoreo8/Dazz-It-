@@ -1,0 +1,9 @@
+[package]
+name = "uniffi-bindgen"
+description = "Tiny helper that turns api.rs into Kotlin code."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+uniffi = { version = "0.28", features = ["cli"] }

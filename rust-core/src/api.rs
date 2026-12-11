@@ -1,0 +1,463 @@
+//! THE BOUNDARY between Rust and Kotlin.
+//!
+//! Rule: change this file first, then regenerate the Kotlin bindings
+//! (`scripts/gen-bindings.sh`). Never hand-write JNI.
+//!
+//! Rule: Kotlin can *report facts* (`report_output_facts`) but can never
+//! *set* the fidelity label. Only `fidelity.rs` produces `OutputStatus`.
+
+use std::sync::Mutex;
+
+use crate::fidelity;
+
+// ---------------------------------------------------------------------
+// Basic types
+// ---------------------------------------------------------------------
+
+/// A PCM audio format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct AudioFormat {
+    pub sample_rate: u32,
+    pub bit_depth: u16,
+    pub channels: u8,
+}
+
+/// Which codec a local file uses. Only `Flac`, `Wav` and `Alac` are lossless.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LocalCodec {
+    Flac,
+    Wav,
+    Alac,
+    Mp3,
+    Aac,
+    Ogg,
+    Opus,
+}
+
+impl LocalCodec {
+    pub fn is_lossless(self) -> bool {
+        matches!(self, LocalCodec::Flac | LocalCodec::Wav | LocalCodec::Alac)
+    }
+}
+
+/// Where the audio comes from.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum TrackSource {
+    LocalFile { path: String, codec: LocalCodec },
+    PeerStream { peer_id: String },
+    YouTubeMusic { video_id: String },
+}
+
+// ---------------------------------------------------------------------
+// Facts that Kotlin observes about the Android output path
+// ---------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum OutputDeviceType {
+    UsbDac,
+    Bluetooth,
+    Speaker,
+    Headset,
+    Other,
+}
+
+/// What the platform actually granted us (not what we asked for).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MixerBehavior {
+    /// Android 14+ system bit-perfect mixer behavior (Tier A).
+    BitPerfect,
+    /// We talk to the USB device directly, no Android mixer (Tier B).
+    ExclusiveDirect,
+    /// Normal Android mixer (Tier C).
+    Default,
+    Unspecified,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum VolumeMode {
+    Hardware,
+    Software,
+    Unknown,
+}
+
+/// `Verified` = Kotlin read it back from the platform.
+/// `Assumed`  = Kotlin is guessing. Assumed facts can never yield BitPerfect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Verification {
+    Verified,
+    Assumed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OutputFacts {
+    /// AudioDeviceInfo id, or -1 if unknown.
+    pub device_id: i32,
+    pub device_type: OutputDeviceType,
+    pub mixer_behavior_granted: MixerBehavior,
+    /// None if the platform did not report a format.
+    pub actual_format: Option<AudioFormat>,
+    /// Any AudioEffect active (EQ, bass boost, virtualizer, ...).
+    pub effects_active: bool,
+    pub volume_mode: VolumeMode,
+    pub verification: Verification,
+}
+
+// ---------------------------------------------------------------------
+// Status and state (Rust -> Kotlin)
+// ---------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum OutputMode {
+    BitPerfectExclusive,
+    ManagedMixer,
+}
+
+/// The fidelity label shown in the UI. Computed ONLY in `fidelity.rs`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum OutputStatus {
+    BitPerfect,
+    Processing,
+    Lossy,
+    Idle,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum PlaybackState {
+    Stopped,
+    Buffering,
+    RenegotiatingHardware { target_format: AudioFormat },
+    Playing { position_ms: u64, duration_ms: u64 },
+    Paused { position_ms: u64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum PeerInfo {
+    UsbAoa,
+    Network { addr: String },
+    WifiDirect,
+}
+
+// ---------------------------------------------------------------------
+// Parametric EQ (software DSP: while active, status is never BitPerfect)
+// ---------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FilterKind {
+    Peaking,
+    LowShelf,
+    HighShelf,
+    LowPass,
+    HighPass,
+    Notch,
+    BandPass,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct PeqBand {
+    pub enabled: bool,
+    pub kind: FilterKind,
+    pub freq_hz: f32,
+    pub gain_db: f32,
+    pub q: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PeqPreset {
+    pub name: String,
+    pub preamp_db: f32,
+    pub bands: Vec<PeqBand>,
+}
+
+// ---------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum PlayerError {
+    #[error("decode error: {msg}")]
+    Decode { msg: String },
+    #[error("output error: {msg}")]
+    Output { msg: String },
+    #[error("usb hardware error: {msg}")]
+    UsbHardware { msg: String },
+    #[error("network error: {msg}")]
+    Network { msg: String },
+    #[error("auth error: {msg}")]
+    Auth { msg: String },
+    #[error("extractor error: {msg}")]
+    Extractor { msg: String },
+    #[error("io error: {msg}")]
+    Io { msg: String },
+    #[error("invalid preset: {msg}")]
+    InvalidPreset { msg: String },
+}
+
+// ---------------------------------------------------------------------
+// Callback: the ONE channel from Rust to Kotlin. No polling.
+// ---------------------------------------------------------------------
+
+#[uniffi::export(callback_interface)]
+pub trait PlaybackObserver: Send + Sync {
+    fn on_state_changed(&self, state: PlaybackState);
+    fn on_track_ended(&self);
+    fn on_output_status_changed(&self, status: OutputStatus);
+    fn on_stream_stats(&self, buffer_ms: u32, underruns: u32);
+    fn on_error(&self, message: String);
+}
+
+// ---------------------------------------------------------------------
+// Free functions
+// ---------------------------------------------------------------------
+
+/// P0 smoke test: proves Kotlin can call into Rust.
+#[uniffi::export]
+pub fn hello_from_rust() -> String {
+    format!(
+        "Hello from Rust! dazzit-core v{}",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
+/// Parse AutoEq / Equalizer APO style text into a preset.
+#[uniffi::export]
+pub fn parse_peq_text(name: String, text: String) -> Result<PeqPreset, PlayerError> {
+    crate::dsp::peq::parse_text(&name, &text)
+}
+
+/// Write a preset as AutoEq / Equalizer APO style text.
+#[uniffi::export]
+pub fn export_peq_text(preset: PeqPreset) -> String {
+    crate::dsp::peq::to_text(&preset)
+}
+
+/// Total EQ response (dB) at one frequency, for drawing the curve.
+#[uniffi::export]
+pub fn peq_response_db(preset: PeqPreset, sample_rate: u32, freq_hz: f32) -> f32 {
+    crate::dsp::peq::response_db(&preset, sample_rate, freq_hz)
+}
+
+/// Preamp (dB, zero or negative) that keeps the band boosts from clipping.
+#[uniffi::export]
+pub fn peq_recommended_preamp_db(preset: PeqPreset, sample_rate: u32) -> f32 {
+    crate::dsp::peq::recommended_preamp_db(&preset, sample_rate)
+}
+
+// ---------------------------------------------------------------------
+// Player handle (P0: only the fidelity plumbing is real)
+// ---------------------------------------------------------------------
+
+#[derive(Default)]
+struct Inner {
+    observer: Option<Box<dyn PlaybackObserver>>,
+    source: Option<TrackSource>,
+    source_format: Option<AudioFormat>,
+    facts: Option<OutputFacts>,
+    last_status: Option<OutputStatus>,
+    eq: Option<PeqPreset>,
+}
+
+#[derive(uniffi::Object)]
+pub struct Player {
+    inner: Mutex<Inner>,
+}
+
+#[uniffi::export]
+impl Player {
+    #[uniffi::constructor]
+    pub fn new() -> Self {
+        Player {
+            inner: Mutex::new(Inner::default()),
+        }
+    }
+
+    /// Kotlin registers exactly one observer.
+    pub fn set_observer(&self, observer: Box<dyn PlaybackObserver>) {
+        self.inner.lock().unwrap().observer = Some(observer);
+    }
+
+    /// Kotlin reports what Android actually did. Rust recomputes the label.
+    pub fn report_output_facts(&self, facts: OutputFacts) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.facts = Some(facts);
+        Self::recompute(&mut inner);
+    }
+
+    /// Tell the engine what is about to play (P0: no audio yet).
+    pub fn load_source(&self, source: TrackSource, format: AudioFormat) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.source = Some(source);
+        inner.source_format = Some(format);
+        Self::recompute(&mut inner);
+    }
+
+    /// Turn the parametric EQ on (Some) or off (None). While it changes the
+    /// audio, the label can never be BitPerfect.
+    pub fn set_eq(&self, preset: Option<PeqPreset>) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.eq = preset;
+        Self::recompute(&mut inner);
+    }
+
+    pub fn clear_source(&self) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.source = None;
+        inner.source_format = None;
+        Self::recompute(&mut inner);
+    }
+
+    /// The current label (also pushed through the observer on change).
+    pub fn current_status(&self) -> OutputStatus {
+        let inner = self.inner.lock().unwrap();
+        fidelity::compute(
+            inner.source.as_ref(),
+            inner.source_format.as_ref(),
+            inner.facts.as_ref(),
+            Self::dsp_active(&inner),
+        )
+    }
+
+    /// P0 smoke test: makes Rust call back into Kotlin.
+    pub fn emit_test_events(&self) {
+        let inner = self.inner.lock().unwrap();
+        if let Some(obs) = inner.observer.as_ref() {
+            obs.on_state_changed(PlaybackState::Stopped);
+            obs.on_output_status_changed(OutputStatus::Idle);
+        }
+    }
+}
+
+impl Player {
+    /// True if any of OUR software is altering the samples.
+    fn dsp_active(inner: &Inner) -> bool {
+        inner
+            .eq
+            .as_ref()
+            .is_some_and(crate::dsp::peq::changes_audio)
+    }
+
+    fn recompute(inner: &mut Inner) {
+        let status = fidelity::compute(
+            inner.source.as_ref(),
+            inner.source_format.as_ref(),
+            inner.facts.as_ref(),
+            Self::dsp_active(inner),
+        );
+        if inner.last_status != Some(status) {
+            inner.last_status = Some(status);
+            if let Some(obs) = inner.observer.as_ref() {
+                obs.on_output_status_changed(status);
+            }
+        }
+    }
+}
+
+impl Default for Player {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex as StdMutex};
+
+    struct Recorder(Arc<StdMutex<Vec<OutputStatus>>>);
+    impl PlaybackObserver for Recorder {
+        fn on_state_changed(&self, _: PlaybackState) {}
+        fn on_track_ended(&self) {}
+        fn on_output_status_changed(&self, s: OutputStatus) {
+            self.0.lock().unwrap().push(s);
+        }
+        fn on_stream_stats(&self, _: u32, _: u32) {}
+        fn on_error(&self, _: String) {}
+    }
+
+    fn fmt() -> AudioFormat {
+        AudioFormat {
+            sample_rate: 96_000,
+            bit_depth: 24,
+            channels: 2,
+        }
+    }
+
+    fn good_facts() -> OutputFacts {
+        OutputFacts {
+            device_id: 1,
+            device_type: OutputDeviceType::UsbDac,
+            mixer_behavior_granted: MixerBehavior::BitPerfect,
+            actual_format: Some(fmt()),
+            effects_active: false,
+            volume_mode: VolumeMode::Hardware,
+            verification: Verification::Verified,
+        }
+    }
+
+    fn preset() -> PeqPreset {
+        crate::dsp::peq::parse_text("t", "Filter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\n").unwrap()
+    }
+
+    #[test]
+    fn enabling_eq_demotes_bit_perfect_and_disabling_restores_it() {
+        let log = Arc::new(StdMutex::new(Vec::new()));
+        let p = Player::new();
+        p.set_observer(Box::new(Recorder(log.clone())));
+        p.load_source(
+            TrackSource::LocalFile {
+                path: "a.flac".into(),
+                codec: LocalCodec::Flac,
+            },
+            fmt(),
+        );
+        p.report_output_facts(good_facts());
+        assert_eq!(p.current_status(), OutputStatus::BitPerfect);
+
+        p.set_eq(Some(preset()));
+        assert_eq!(p.current_status(), OutputStatus::Processing);
+
+        p.set_eq(None);
+        assert_eq!(p.current_status(), OutputStatus::BitPerfect);
+
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![
+                OutputStatus::Processing, // source loaded, no facts yet
+                OutputStatus::BitPerfect, // verified facts arrive
+                OutputStatus::Processing, // EQ switched on
+                OutputStatus::BitPerfect, // EQ switched off
+            ]
+        );
+    }
+
+    #[test]
+    fn a_flat_eq_does_not_demote() {
+        let p = Player::new();
+        p.load_source(
+            TrackSource::LocalFile {
+                path: "a.flac".into(),
+                codec: LocalCodec::Flac,
+            },
+            fmt(),
+        );
+        p.report_output_facts(good_facts());
+        let flat =
+            crate::dsp::peq::parse_text("t", "Filter 1: ON PK Fc 1000 Hz Gain 0 dB Q 1\n").unwrap();
+        p.set_eq(Some(flat));
+        assert_eq!(p.current_status(), OutputStatus::BitPerfect);
+    }
+
+    #[test]
+    fn parse_export_round_trip_through_api() {
+        let preset = parse_peq_text(
+            "n".into(),
+            "Preamp: -3 dB\nFilter 1: ON PK Fc 500 Hz Gain 2 dB Q 1\n".into(),
+        )
+        .unwrap();
+        let text = export_peq_text(preset.clone());
+        assert_eq!(parse_peq_text("n".into(), text).unwrap(), preset);
+        assert!(matches!(
+            parse_peq_text("n".into(), "garbage".into()),
+            Err(PlayerError::InvalidPreset { .. })
+        ));
+    }
+}
