@@ -67,10 +67,15 @@ class AudioProbe(private val am: AudioManager) {
         if (!bitPerfectSupported) return Result("Needs Android 14 or newer.", null)
         val dev = usbDevice() ?: return Result("No USB audio output detected.", null)
 
-        val supported = am.getSupportedMixerAttributes(dev)
-            .filter { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
+        val all = am.getSupportedMixerAttributes(dev)
+        val supported = all.filter { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
         if (supported.isEmpty()) {
-            return Result("Android reports NO bit-perfect formats for ${dev.productName}.", null)
+            return Result(
+                "Android lists ${all.size} formats for ${dev.productName}, but none with " +
+                    "bit-perfect behavior. This firmware does not offer system bit-perfect mode " +
+                    "for this DAC. Dazzit needs its own USB path (Tier B) here.",
+                null,
+            )
         }
         val candidates = supported
             .filter { wantRate == null || it.format.sampleRate == wantRate }

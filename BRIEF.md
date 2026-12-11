@@ -23,7 +23,7 @@ The audio engine, streaming protocol, library scanner and YouTube client are wri
 
 ## 3. Output strategy: three tiers
 
-- **Tier A, Android system bit-perfect (P1 default).** On Android 14 (API 34)+, request bit-perfect mixer behavior for supported USB audio devices through `AudioManager.setPreferredMixerAttributes` with `AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT`, used with AAudio (Oboe on the Rust side). Enabled at runtime only when `Build.VERSION.SDK_INT >= 34`. Some OEM builds may not honor it or may omit high sample rates, so Tier A must fail gracefully to Tier C. Verify the exact API surface against current Android docs and on real hardware before building on it.
+- **Tier A, Android system bit-perfect (optional, device-dependent).** *Probe result: not offered on the owner's Lenovo TB321FU with the EPZ TP65, so it is not the default.* On Android 14 (API 34)+, request bit-perfect mixer behavior for supported USB audio devices through `AudioManager.setPreferredMixerAttributes` with `AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT`, used with AAudio (Oboe on the Rust side). Enabled at runtime only when `Build.VERSION.SDK_INT >= 34`. Some OEM builds may not honor it or may omit high sample rates, so Tier A must fail gracefully to Tier C. Verify the exact API surface against current Android docs and on real hardware before building on it.
 - **Tier B, direct USB exclusive (P3).** Kotlin opens the device and claims the UAC2 interface, then passes the raw `fileDescriptor` to Rust (`usb_dac.rs`) for USBDEVFS isochronous transfers. SELinux blocks Rust from opening `/dev/bus/usb` itself. Covers API 26 to 33 and devices where Tier A is unavailable. This is a large project of its own (descriptor parsing, clock sources, feedback endpoints, isochronous scheduling, hardware volume).
 - **Tier C, managed fallback.** Oboe/AAudio through the normal Android mixer. Always `Processing` (or `Lossy` for lossy sources). Used for speakers, Bluetooth and any device where A and B are unavailable.
 
@@ -147,10 +147,13 @@ Payload is interleaved PCM at the track's native rate and depth. Payload length 
 Each phase produces something runnable. Fidelity is proven before UI work.
 
 - **P0, boundary and toolchain spike.** `api.rs`, UniFFI hello-world, CI scripts. **Exit:** CI builds Rust for arm64-v8a, generates bindings, assembles an APK that calls Rust and receives a callback. *Rust side is done and tested; the Android build still needs a first run (see `STATUS.md`).*
-- **P1, bit-perfect local playback.** Symphonia FLAC/WAV/ALAC decode into a lock-free ring buffer; Oboe output; Kotlin requests Tier A and reports facts; gapless within identical formats; debug screen only. **Exit:** plays a local FLAC to the owner's USB DAC; `BitPerfect` only when verified (section 10).
+- **P1a, hardware probe (done).** Result on the owner's tablet (Lenovo TB321FU, Android 15, EPZ TP65 DAC): Android lists the DAC's formats (48 kHz to 384 kHz, 16/24/32 bit) but offers **no** system bit-perfect mixer behavior. Tier A is therefore unavailable on this hardware, and **Tier B is the primary route to bit-perfect here.**
+- **P1b, engine on Tier C.** Symphonia FLAC/WAV/ALAC decode, lock-free ring buffer, Oboe output through the Android mixer. Audio plays, label correctly reads `Processing`.
+- **P1c, Tier B spike (promoted from P3).** Read the DAC's USB descriptors, parse them in Rust against real TP65 data, claim the audio streaming interface via the Kotlin-provided file descriptor, play a test tone over isochronous transfers. **Exit:** a verified bit-exact stream to the TP65.
+- **P1, bit-perfect local playback (summary of P1a to P1c).** Symphonia FLAC/WAV/ALAC decode into a lock-free ring buffer; Oboe output; Kotlin requests Tier A and reports facts; gapless within identical formats; debug screen only. **Exit:** plays a local FLAC to the owner's USB DAC; `BitPerfect` only when verified (section 10).
 - **P1.5, DSP chain.** Wire `PeqProcessor` into the output path, float-to-integer conversion with dither, headroom guard, EQ UI (curve, bands, import). **Exit:** EQ audibly works on a phone; label drops to `Processing` when active and returns to `BitPerfect` when off.
 - **P2, library and Flick UI.** Scanner (lofty), queue, ViewModels, Flick shell, `PlaybackService`, `MediaSession`, notification. **Exit:** a usable daily-driver local player.
-- **P3, direct USB exclusive (Tier B).** **Exit:** bit-perfect where Tier A fails, or an explicit decision in `STATUS.md` to drop Tier B.
+- **P3, Tier B production hardening:** clock and feedback endpoint handling, hardware volume, hot-plug, gapless across rate changes. **Exit:** bit-perfect where Tier A fails, or an explicit decision in `STATUS.md` to drop Tier B.
 - **P3.5, DSD.** DoP playback, then optional PCM-to-DSD.
 - **P4, YouTube Music** (after the Opus gate).
 - **P5, streaming receiver.** **Exit:** a peer streams native-rate PCM and this device plays it bit-perfect.
@@ -175,7 +178,7 @@ No "Bit-Perfect" claim ships without evidence.
 | Risk | Phase | Mitigation |
 |---|---|---|
 | Userspace UAC2 driver is months of work | P3 | Tier A first; Tier B isolated with own exit criteria |
-| OEM builds disable or limit Android's USB bit-perfect path | P1, P3 | Safe fallback to Tier C; Tier B bypasses it |
+| OEM builds disable or limit Android's USB bit-perfect path | P1 | **Confirmed on the owner's TB321FU (P1a).** Tier B promoted to P1c; Tier C is the fallback |
 | Vendor audio stacks alter output regardless of API | P1 | Facts-based status that degrades to `Processing` |
 | YouTube extractor breakage and ToS exposure | P4 | `StreamResolver` isolation, optional module |
 | Opus decoding missing from Symphonia | P4 | Mandatory spike before P4 |

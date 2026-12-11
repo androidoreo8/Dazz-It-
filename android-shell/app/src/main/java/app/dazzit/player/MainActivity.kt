@@ -26,6 +26,7 @@ import uniffi.dazzit_core.helloFromRust
  *  - "Scan outputs": lists audio outputs and what the system offers.
  *  - "Bit-perfect ...": asks Android for bit-perfect mode on the USB DAC,
  *    then reports the facts to Rust, which decides the label.
+ *  - "USB: read DAC descriptors": looks at the DAC's USB audio descriptors (read-only).
  *  - "Copy report": copies everything on screen so you can paste it to your assistant.
  */
 class MainActivity : Activity() {
@@ -33,6 +34,7 @@ class MainActivity : Activity() {
     private lateinit var log: TextView
     private val player = Player()
     private lateinit var probe: AudioProbe
+    private lateinit var usbProbe: UsbProbe
 
     private val observer = object : PlaybackObserver {
         // Rust calls these from its own thread, so hop to the UI thread.
@@ -56,6 +58,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         probe = AudioProbe(getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+        usbProbe = UsbProbe(this) { append(it) }
 
         log = TextView(this).apply {
             textSize = 13f
@@ -76,6 +79,7 @@ class MainActivity : Activity() {
             addView(button("Bit-perfect: highest rate") { tryBp(null) })
             addView(button("Bit-perfect: 44.1 kHz") { tryBp(44100) })
             addView(button("Bit-perfect: 96 kHz") { tryBp(96000) })
+            addView(button("USB: read DAC descriptors") { usbProbe.start() })
             addView(button("Clear bit-perfect request") { append(probe.clear()) })
             addView(button("Copy report") { copyReport() })
         }
@@ -89,6 +93,11 @@ class MainActivity : Activity() {
 
         player.setObserver(observer)
         append(helloFromRust())
+    }
+
+    override fun onDestroy() {
+        usbProbe.stop()
+        super.onDestroy()
     }
 
     private fun tryBp(rate: Int?) {
