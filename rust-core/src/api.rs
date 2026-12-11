@@ -220,6 +220,24 @@ pub struct UsbDacInfo {
     pub alt_settings: Vec<UsbAudioAltSetting>,
 }
 
+/// A USB control transfer for Kotlin to perform on the open connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct UsbControlRequest {
+    pub request_type: u8,
+    pub request: u8,
+    pub value: u16,
+    pub index: u16,
+    pub length: u16,
+}
+
+/// One sample-rate range reported by the DAC (min == max means one fixed rate).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct RateRange {
+    pub min_hz: u32,
+    pub max_hz: u32,
+    pub step_hz: u32,
+}
+
 // ---------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------
@@ -298,6 +316,42 @@ pub fn peq_recommended_preamp_db(preset: PeqPreset, sample_rate: u32) -> f32 {
 #[uniffi::export]
 pub fn parse_usb_descriptors(raw: Vec<u8>) -> Result<UsbDacInfo, PlayerError> {
     crate::usb::descriptors::parse(&raw)
+}
+
+/// Control request asking the DAC which sample rates it supports.
+/// Use `length = 2` first, then `uac2_range_response_length` for the full read.
+#[uniffi::export]
+pub fn uac2_get_rate_range_request(
+    info: UsbDacInfo,
+    length: u16,
+) -> Result<UsbControlRequest, PlayerError> {
+    crate::usb::control::get_rate_range_request(&info, length)
+}
+
+#[uniffi::export]
+pub fn uac2_get_current_rate_request(info: UsbDacInfo) -> Result<UsbControlRequest, PlayerError> {
+    crate::usb::control::get_current_rate_request(&info)
+}
+
+#[uniffi::export]
+pub fn uac2_range_response_length(first_bytes: Vec<u8>) -> Result<u16, PlayerError> {
+    crate::usb::control::range_response_length(&first_bytes)
+}
+
+#[uniffi::export]
+pub fn uac2_parse_rate_ranges(bytes: Vec<u8>) -> Result<Vec<RateRange>, PlayerError> {
+    crate::usb::control::parse_rate_ranges(&bytes)
+}
+
+#[uniffi::export]
+pub fn uac2_parse_current_rate(bytes: Vec<u8>) -> Result<u32, PlayerError> {
+    crate::usb::control::parse_current_rate(&bytes)
+}
+
+/// The common rates (44.1 .. 768 kHz) that these ranges allow.
+#[uniffi::export]
+pub fn standard_rates_in(ranges: Vec<RateRange>) -> Vec<u32> {
+    crate::usb::control::standard_rates_in(&ranges)
 }
 
 // ---------------------------------------------------------------------

@@ -1,0 +1,220 @@
+//! UAC2 clock-source control requests (public USB Audio Class 2.0 spec).
+//!
+//! Rust decides WHAT to ask and how to read the answer; Kotlin performs the
+//! actual USB control transfer for now (it owns the open connection).
+//! Only READ requests live here so far; nothing changes the DAC's state.
+
+use crate::api::{PlayerError, RateRange, UsbControlRequest, UsbDacInfo};
+
+const REQ_TYPE_GET_CLASS_INTERFACE: u8 = 0xA1; // device-to-host, class, interface
+const REQ_CUR: u8 = 0x01;
+const REQ_RANGE: u8 = 0x02;
+const CS_SAM_FREQ_CONTROL: u16 = 0x01;
+const MAX_SUBRANGES: usize = 128;
+
+/// Rates worth reporting when a DAC advertises a continuous range.
+pub const STANDARD_RATES: [u32; 10] = [
+    44_100, 48_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000, 705_600, 768_000,
+];
+
+fn err(msg: impl Into<String>) -> PlayerError {
+    PlayerError::UsbHardware { msg: msg.into() }
+}
+
+fn request(info: &UsbDacInfo, request: u8, length: u16) -> Result<UsbControlRequest, PlayerError> {
+    let clock = info
+        .clock_source_id
+        .ok_or_else(|| err("this DAC has no clock source descriptor"))?;
+    Ok(UsbControlRequest {
+        request_type: REQ_TYPE_GET_CLASS_INTERFACE,
+        request,
+        value: CS_SAM_FREQ_CONTROL << 8,
+        index: ((clock as u16) << 8) | info.audio_control_interface as u16,
+        length,
+    })
+}
+
+/// GET_RANGE for the sample-rate control. `length` is 2 for the first
+/// (count only) read, then `range_response_length(..)` for the full read.
+pub fn get_rate_range_request(
+    info: &UsbDacInfo,
+    length: u16,
+) -> Result<UsbControlRequest, PlayerError> {
+    request(info, REQ_RANGE, length)
+}
+
+pub fn get_current_rate_request(info: &UsbDacInfo) -> Result<UsbControlRequest, PlayerError> {
+    request(info, REQ_CUR, 4)
+}
+
+/// From the first 2 bytes of a GET_RANGE answer: how many bytes the full answer has.
+pub fn range_response_length(first_bytes: &[u8]) -> Result<u16, PlayerError> {
+    if first_bytes.len() < 2 {
+        return Err(err("range answer too short to read the count"));
+    }
+    let count = u16::from_le_bytes([first_bytes[0], first_bytes[1]]) as usize;
+    if count == 0 {
+        return Err(err("DAC reported zero sample-rate ranges"));
+    }
+    if count > MAX_SUBRANGES {
+        return Err(err(format!("implausible number of rate ranges: {count}")));
+    }
+    Ok((2 + count * 12) as u16)
+}
+
+pub fn parse_rate_ranges(bytes: &[u8]) -> Result<Vec<RateRange>, PlayerError> {
+    let total = range_response_length(bytes)? as usize;
+    if bytes.len() < total {
+        return Err(err(format!(
+            "range answer truncated: have {} bytes, need {total}",
+            bytes.len()
+        )));
+    }
+    let word =
+        |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    let count = (total - 2) / 12;
+    let mut out = Vec::with_capacity(count);
+    for n in 0..count {
+        let at = 2 + n * 12;
+        let (min, max, res) = (word(at), word(at + 4), word(at + 8));
+        if min > max {
+            return Err(err("rate range has min above max"));
+        }
+        out.push(RateRange {
+            min_hz: min,
+            max_hz: max,
+            step_hz: res,
+        });
+    }
+    Ok(out)
+}
+
+pub fn parse_current_rate(bytes: &[u8]) -> Result<u32, PlayerError> {
+    if bytes.len() < 4 {
+        return Err(err("current-rate answer too short"));
+    }
+    Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+}
+
+/// The common rates that the DAC's ranges actually allow, ascending.
+pub fn standard_rates_in(ranges: &[RateRange]) -> Vec<u32> {
+    let mut out: Vec<u32> = STANDARD_RATES
+        .iter()
+        .copied()
+        .filter(|&rate| ranges.iter().any(|r| allows(r, rate)))
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+fn allows(r: &RateRange, rate: u32) -> bool {
+    if rate < r.min_hz || rate > r.max_hz {
+        return false;
+    }
+    r.step_hz == 0 || (rate - r.min_hz).is_multiple_of(r.step_hz)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::usb::descriptors::parse_hex;
+
+    fn tp65() -> UsbDacInfo {
+        parse_hex(include_str!("fixtures/tp65.hex")).unwrap()
+    }
+
+    /// Build a GET_RANGE answer the way the spec lays it out.
+    fn answer(ranges: &[(u32, u32, u32)]) -> Vec<u8> {
+        let mut b = (ranges.len() as u16).to_le_bytes().to_vec();
+        for (min, max, res) in ranges {
+            b.extend(min.to_le_bytes());
+            b.extend(max.to_le_bytes());
+            b.extend(res.to_le_bytes());
+        }
+        b
+    }
+
+    #[test]
+    fn requests_are_addressed_to_the_tp65_clock() {
+        let info = tp65(); // clock source 1, audio control interface 1
+        let r = get_rate_range_request(&info, 2).unwrap();
+        assert_eq!(
+            (r.request_type, r.request, r.value, r.index, r.length),
+            (0xA1, 0x02, 0x0100, 0x0101, 2)
+        );
+        let c = get_current_rate_request(&info).unwrap();
+        assert_eq!((c.request, c.length), (0x01, 4));
+    }
+
+    #[test]
+    fn dac_without_clock_source_is_an_error() {
+        let mut info = tp65();
+        info.clock_source_id = None;
+        assert!(get_rate_range_request(&info, 2).is_err());
+    }
+
+    #[test]
+    fn answer_length_comes_from_the_count() {
+        assert_eq!(range_response_length(&[3, 0]).unwrap(), 38);
+        assert!(range_response_length(&[0, 0]).is_err());
+        assert!(range_response_length(&[1]).is_err());
+        assert!(range_response_length(&[0xFF, 0xFF]).is_err());
+    }
+
+    #[test]
+    fn parses_discrete_rates() {
+        let b = answer(&[
+            (44_100, 44_100, 0),
+            (48_000, 48_000, 0),
+            (96_000, 96_000, 0),
+        ]);
+        let ranges = parse_rate_ranges(&b).unwrap();
+        assert_eq!(ranges.len(), 3);
+        assert_eq!(ranges[2].min_hz, 96_000);
+        assert_eq!(standard_rates_in(&ranges), vec![44_100, 48_000, 96_000]);
+    }
+
+    #[test]
+    fn continuous_ranges_use_the_step() {
+        // 44100 and its multiples only
+        let ranges = parse_rate_ranges(&answer(&[(44_100, 352_800, 44_100)])).unwrap();
+        assert_eq!(
+            standard_rates_in(&ranges),
+            vec![44_100, 88_200, 176_400, 352_800]
+        );
+        // a fine-grained range allows every standard rate inside it
+        let wide = parse_rate_ranges(&answer(&[(8_000, 384_000, 1)])).unwrap();
+        assert_eq!(
+            standard_rates_in(&wide),
+            vec![44_100, 48_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000]
+        );
+    }
+
+    #[test]
+    fn rejects_bad_answers() {
+        assert!(parse_rate_ranges(&[]).is_err());
+        let mut b = answer(&[(44_100, 44_100, 0), (48_000, 48_000, 0)]);
+        b.truncate(b.len() - 1);
+        assert!(parse_rate_ranges(&b).is_err());
+        assert!(parse_rate_ranges(&answer(&[(96_000, 48_000, 0)])).is_err());
+    }
+
+    #[test]
+    fn garbage_never_panics() {
+        for n in 0..60u8 {
+            let junk: Vec<u8> = (0..n).map(|i| i.wrapping_mul(37).wrapping_add(n)).collect();
+            let _ = parse_rate_ranges(&junk);
+            let _ = parse_current_rate(&junk);
+            let _ = range_response_length(&junk);
+        }
+    }
+
+    #[test]
+    fn current_rate_is_little_endian_u32() {
+        assert_eq!(
+            parse_current_rate(&96_000u32.to_le_bytes()).unwrap(),
+            96_000
+        );
+        assert!(parse_current_rate(&[1, 2, 3]).is_err());
+    }
+}

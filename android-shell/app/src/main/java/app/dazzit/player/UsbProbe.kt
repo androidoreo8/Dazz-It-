@@ -7,10 +7,19 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
 import android.os.Build
 import uniffi.dazzit_core.UsbSyncType
+import uniffi.dazzit_core.UsbControlRequest
+import uniffi.dazzit_core.UsbDacInfo
 import uniffi.dazzit_core.parseUsbDescriptors
+import uniffi.dazzit_core.standardRatesIn
+import uniffi.dazzit_core.uac2GetCurrentRateRequest
+import uniffi.dazzit_core.uac2GetRateRangeRequest
+import uniffi.dazzit_core.uac2ParseCurrentRate
+import uniffi.dazzit_core.uac2ParseRateRanges
+import uniffi.dazzit_core.uac2RangeResponseLength
 
 /**
  * P1c-a: reads the USB audio device's descriptors. It only LOOKS at the
@@ -112,18 +121,21 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
             sb.appendLine("\nCould not open the device to read raw descriptors.")
         } else {
             val raw = conn.rawDescriptors
-            conn.close()
             sb.appendLine("\nRaw descriptors (${raw.size} bytes):")
             raw.toList().chunked(32).forEach { row ->
                 sb.appendLine(row.joinToString("") { "%02x".format(it) })
             }
-            sb.append(summary(raw))
+            try {
+                sb.append(summary(raw, conn))
+            } finally {
+                conn.close()
+            }
         }
         return sb.toString()
     }
 
     /** Dazzit's own (Rust) reading of the descriptors. */
-    private fun summary(raw: ByteArray): String {
+    private fun summary(raw: ByteArray, conn: UsbDeviceConnection): String {
         val sb = StringBuilder("\nDazzit's reading of this DAC:\n")
         try {
             val info = parseUsbDescriptors(raw)
@@ -142,8 +154,47 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
                 sb.appendLine("  alt ${a.altSetting}: $kind ${a.bitResolution}-bit in ${a.subslotBytes}-byte slots, " +
                     "${a.channels} ch, $sync, max packet ${a.maxPacketSize}, feedback endpoint $fb")
             }
+            sb.append(askRates(conn, info))
         } catch (e: Exception) {
             sb.appendLine("  could not parse: ${e.message}")
+        }
+        return sb.toString()
+    }
+
+    /** Run one control request; returns the bytes read, or null on failure. */
+    private fun transfer(conn: UsbDeviceConnection, r: UsbControlRequest): ByteArray? {
+        val buf = ByteArray(r.length.toInt())
+        val n = conn.controlTransfer(
+            r.requestType.toInt(), r.request.toInt(), r.value.toInt(), r.index.toInt(),
+            buf, buf.size, 1000,
+        )
+        return if (n < 0) null else buf.copyOf(n)
+    }
+
+    /** READ-ONLY questions to the DAC's clock: which rates, and which one now. */
+    private fun askRates(conn: UsbDeviceConnection, info: UsbDacInfo): String {
+        val sb = StringBuilder("\nSample rates (asked the DAC's clock, read-only):\n")
+        try {
+            val cur = transfer(conn, uac2GetCurrentRateRequest(info))
+            if (cur == null) sb.appendLine("  current rate: request failed")
+            else sb.appendLine("  current rate: ${uac2ParseCurrentRate(cur)} Hz")
+
+            val head = transfer(conn, uac2GetRateRangeRequest(info, 2u))
+            if (head == null) {
+                sb.appendLine("  supported rates: request failed")
+            } else {
+                val total = uac2RangeResponseLength(head)
+                val full = transfer(conn, uac2GetRateRangeRequest(info, total))
+                if (full == null) {
+                    sb.appendLine("  supported rates: full request failed")
+                } else {
+                    val ranges = uac2ParseRateRanges(full)
+                    for (r in ranges) sb.appendLine("  range: ${r.minHz} to ${r.maxHz} Hz, step ${r.stepHz}")
+                    sb.appendLine("  common rates allowed: ${standardRatesIn(ranges).joinToString()}")
+                }
+            }
+        } catch (e: Exception) {
+            sb.appendLine("  could not read rates: ${e.message}")
         }
         return sb.toString()
     }
