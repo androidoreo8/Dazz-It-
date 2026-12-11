@@ -47,6 +47,8 @@ Planned on the same engine: graphic EQ (fixed-frequency bands), bass/treble tone
 - PCM-to-DSD conversion with a sigma-delta modulator is an optional, off-by-default feature. It changes the audio, so the label is `Processing`.
 - Playing a DSD file untouched can be `BitPerfect` only once `LocalCodec` gains DSD variants and `fidelity.rs` is updated with tests.
 
+**TP65 facts from real descriptors (2026-12).** Interface 2 has four playback alternate settings: 16-bit (2-byte slots), 24-bit (3-byte), 32-bit (4-byte) PCM, and a fourth **raw-data (native DSD) format** in 4-byte slots. Data endpoint 0x07, asynchronous, max packet 776 bytes per microframe; explicit **feedback endpoint** 0x83 (4 bytes). The clock source (ID 1) is host-programmable. **Hardware volume exists on channels 1 and 2** (left, right), not on the master. Sample rates are not in the descriptors; they come from a clock-source control request (next step). The captured bytes live in `rust-core/src/usb/fixtures/tp65.hex` and are used by the parser's tests.
+
 **Tier B design notes (original).** Two candidate routes, to be compared in a spike: (a) libusb through Rust bindings, wrapping the file descriptor Kotlin obtained from `UsbManager`; (b) direct USBDEVFS ioctls. Either way: parse UAC1/UAC2 descriptors, pick the matching alternate setting per format, handle the clock and feedback endpoint, schedule isochronous transfers from the ring buffer, and expose hardware volume through the feature unit when present. Neither route is verified yet.
 
 ## 4. Scope decisions (locked)

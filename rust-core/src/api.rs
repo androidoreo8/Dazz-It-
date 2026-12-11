@@ -169,6 +169,58 @@ pub struct PeqPreset {
 }
 
 // ---------------------------------------------------------------------
+// USB audio (Tier B): what a DAC says about itself
+// ---------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum UsbSyncType {
+    Async,
+    Adaptive,
+    Synchronous,
+    None,
+}
+
+/// One playback "alternate setting" of the DAC: a bit depth / format choice.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct UsbAudioAltSetting {
+    pub interface_number: u8,
+    pub alt_setting: u8,
+    pub channels: u8,
+    /// Bytes per sample slot on the wire (2, 3 or 4).
+    pub subslot_bytes: u8,
+    /// Significant bits (16, 24, 32).
+    pub bit_resolution: u8,
+    pub is_pcm: bool,
+    /// Native DSD ("raw data") format.
+    pub is_raw_dsd: bool,
+    pub endpoint_address: u8,
+    pub max_packet_size: u16,
+    pub interval: u8,
+    pub sync: UsbSyncType,
+    pub feedback_endpoint: Option<u8>,
+    pub feedback_max_packet: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct UsbDacInfo {
+    pub vendor_id: u16,
+    pub product_id: u16,
+    /// 2 for USB Audio Class 2.0 (the only version supported so far).
+    pub uac_version: u8,
+    pub audio_control_interface: u8,
+    pub clock_source_id: Option<u8>,
+    /// The host may set the sample rate on the clock source.
+    pub clock_rate_writable: bool,
+    pub feature_unit_id: Option<u8>,
+    /// The DAC has its own hardware volume control on at least one channel.
+    pub has_hardware_volume: bool,
+    /// Channel numbers that have volume control (0 = master, 1 = left, 2 = right, ...).
+    pub volume_channels: Vec<u8>,
+    pub has_hardware_mute: bool,
+    pub alt_settings: Vec<UsbAudioAltSetting>,
+}
+
+// ---------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------
 
@@ -240,6 +292,12 @@ pub fn peq_response_db(preset: PeqPreset, sample_rate: u32, freq_hz: f32) -> f32
 #[uniffi::export]
 pub fn peq_recommended_preamp_db(preset: PeqPreset, sample_rate: u32) -> f32 {
     crate::dsp::peq::recommended_preamp_db(&preset, sample_rate)
+}
+
+/// Understand a DAC from the raw USB descriptors Android hands to Kotlin.
+#[uniffi::export]
+pub fn parse_usb_descriptors(raw: Vec<u8>) -> Result<UsbDacInfo, PlayerError> {
+    crate::usb::descriptors::parse(&raw)
 }
 
 // ---------------------------------------------------------------------

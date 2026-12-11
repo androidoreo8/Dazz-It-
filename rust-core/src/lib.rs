@@ -5,6 +5,7 @@ pub mod api;
 pub mod dsp;
 pub mod engine;
 pub mod fidelity;
+pub mod usb;
 
 // Generates the glue code UniFFI needs. Must be in the crate root.
 uniffi::setup_scaffolding!();

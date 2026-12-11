@@ -9,6 +9,8 @@ import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
+import uniffi.dazzit_core.UsbSyncType
+import uniffi.dazzit_core.parseUsbDescriptors
 
 /**
  * P1c-a: reads the USB audio device's descriptors. It only LOOKS at the
@@ -115,6 +117,33 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
             raw.toList().chunked(32).forEach { row ->
                 sb.appendLine(row.joinToString("") { "%02x".format(it) })
             }
+            sb.append(summary(raw))
+        }
+        return sb.toString()
+    }
+
+    /** Dazzit's own (Rust) reading of the descriptors. */
+    private fun summary(raw: ByteArray): String {
+        val sb = StringBuilder("\nDazzit's reading of this DAC:\n")
+        try {
+            val info = parseUsbDescriptors(raw)
+            sb.appendLine("  USB Audio Class ${info.uacVersion}.0")
+            sb.appendLine("  clock rate writable by the host: ${info.clockRateWritable}")
+            sb.appendLine("  hardware volume: ${info.hasHardwareVolume} (channels ${info.volumeChannels.joinToString()}), hardware mute: ${info.hasHardwareMute}")
+            for (a in info.altSettings) {
+                val kind = if (a.isRawDsd) "native DSD" else if (a.isPcm) "PCM" else "other"
+                val sync = when (a.sync) {
+                    UsbSyncType.ASYNC -> "async"
+                    UsbSyncType.ADAPTIVE -> "adaptive"
+                    UsbSyncType.SYNCHRONOUS -> "sync"
+                    UsbSyncType.NONE -> "none"
+                }
+                val fb = a.feedbackEndpoint?.let { "0x%02x".format(it.toInt()) } ?: "none"
+                sb.appendLine("  alt ${a.altSetting}: $kind ${a.bitResolution}-bit in ${a.subslotBytes}-byte slots, " +
+                    "${a.channels} ch, $sync, max packet ${a.maxPacketSize}, feedback endpoint $fb")
+            }
+        } catch (e: Exception) {
+            sb.appendLine("  could not parse: ${e.message}")
         }
         return sb.toString()
     }
