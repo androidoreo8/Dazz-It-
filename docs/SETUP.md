@@ -16,7 +16,7 @@ cd dazzit
 
 ## Step 2: check the Rust part works
 ```
-scripts/check.sh
+bash scripts/check.sh
 ```
 You should see `All checks passed.` This needs no phone and no Android tools.
 
@@ -35,8 +35,8 @@ export ANDROID_NDK_HOME="$HOME/Android/Sdk/ndk/<version-number>"
 
 ## Step 4: build the engine and generate the Kotlin glue
 ```
-scripts/build-rust.sh debug
-scripts/gen-bindings.sh
+bash scripts/build-rust.sh debug
+bash scripts/gen-bindings.sh
 ```
 
 ## Step 5: run the app

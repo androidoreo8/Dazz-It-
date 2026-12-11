@@ -1,27 +1,29 @@
 # Status
 
-**Current phase:** P0 (boundary and toolchain spike)
+**Current phase:** P1a (hardware probe), then P1b (decode and play)
+
+## Test hardware
+- Tablet: Lenovo Legion Y700 Gen 3, Android 14 (API 34, so the system bit-perfect API is available)
+- USB DAC: EPZ TP65 (dual CS43198), UAC 1.0 and 2.0
+- Bluetooth/speaker: not a target for bit-perfect
 
 ## Done and verified
-- `rust-core`: `api.rs` boundary, `fidelity.rs`, `engine/state.rs`.
-- 42 unit tests pass (`cargo test`); `cargo fmt` and `cargo clippy -D warnings` are clean.
-- DSP engine (`rust-core/src/dsp`): biquad filters, parametric EQ, AutoEq/Equalizer APO import and export, response curve, auto-preamp, and fidelity integration (EQ on = `Processing`). Pure Rust, not yet connected to real audio output (needs P1).
-- Kotlin bindings generate from `api.rs` with `scripts/gen-bindings.sh` (checked: generated names match `MainActivity.kt`).
+- **P0 complete on a real device.** CI builds the APK, it installs, and "Ping Rust" shows the hello line, `Stopped` and `Idle`. Kotlin to Rust and Rust to Kotlin both work.
+- `rust-core`: `api.rs` boundary, `fidelity.rs`, `engine/state.rs`, `dsp/` parametric EQ with AutoEq/APO import.
+- 42 Rust unit tests pass; `cargo fmt` and `cargo clippy -D warnings` clean.
 
 ## Written but NOT yet verified
-- The Android build (`android-shell`, `build-rust.sh`, GitHub Actions workflow) was written without an Android SDK or NDK available. The first CI run or the first Android Studio build may need small fixes (versions, paths).
-- `MainActivity` has never run on a device.
+- **P1a probe screen** (`AudioProbe.kt`, `MainActivity.kt`): lists audio outputs, asks Android 14 for system bit-perfect mode on the USB DAC, reports the facts to Rust. Never compiled or run. CI may need a fix.
+- The EQ engine is not connected to real audio yet (needs P1b).
 
 ## Next steps
-1. Push to GitHub and read the first CI result. Fix whatever breaks.
-2. Install the APK; tap "Ping Rust". Expected: a hello line, then `state -> Stopped` and `status -> Idle`.
-3. Tick off the P0 exit criterion here, then begin P1.
+1. Push these files, watch CI, fix any compile error.
+2. Install, plug in the EPZ TP65, tap "Scan outputs", then each "Bit-perfect" button, then "Copy report" and paste the report into the assistant.
+3. Based on the report, build P1b: Symphonia FLAC decode, ring buffer, Oboe output, volume handling. Only then can the label ever read Bit-Perfect.
 
-## Test hardware (fill in)
-- Phone(s):
-- DAP(s):
-- USB DAC(s):
+## Expected for now
+Even if Android accepts bit-perfect mode, Rust will show **Processing**, on purpose: volume handling is not verified yet (`volume_mode = Unknown`). That is the safety rule working, not a bug.
 
 ## Decisions log
-- 2026-12: V3.4. Added DSP chain (P1.5) and DSD (P3.5) to the roadmap. Clean-room policy: no decompiled or proprietary code. Poweramp preset compatibility still to be tested with real files.
-- 2026-12: V3.3 adopted. Lossless set (FLAC, WAV, ALAC) qualifies for bit-perfect. `MixerBehavior::ExclusiveDirect` added for Tier B. Single Gradle module until P2.
+- 2026-12: V3.4. DSP chain (P1.5) and DSD (P3.5) added. Clean-room policy: no decompiled or proprietary code.
+- 2026-12: P1 split into P1a (probe real hardware first) and P1b (engine), so the riskiest assumption is tested before the engine is built.

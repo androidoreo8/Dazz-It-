@@ -22,7 +22,7 @@ Audio engine in **Rust**, Android shell in **Kotlin**, joined by **UniFFI**.
 
 ## Quick check (no phone needed)
 ```
-scripts/check.sh
+bash scripts/check.sh
 ```
 
 ## License
