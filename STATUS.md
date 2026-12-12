@@ -2,9 +2,13 @@
 
 **Current phase:** P1, direct local playback on the TP65. Tier C manual stop passed listening test on 5b1090b.
 
-## Direct local file candidate
+## Direct local playback on 66398ac — TB321FU, Android 15, EPZ TP65
+- Owner confirmed clean sound. The four 12-second runs below all completed with zero reported USB packet errors and zero underrun frames. Both channels returned to their original hardware gain and the previous DAC clock was verified after each run.
+- At 44.1 kHz, FLAC and WAV used 16-bit slots and ALAC used 32-bit slots. Each delivered 529,200 stereo source frames. Slot width alone does not establish source precision.
+- At 96 kHz, 24-bit FLAC delivered 1,152,000 stereo source frames with 12,200 accepted feedback readings, none rejected or missing, and a maximum completion gap of 3.8 ms.
+- Listening and transfer results do not establish digital bit accuracy. Keep Processing pending BRIEF section 10.
 - Reuse the P1b decoder and P1c feedback queue. Android claims the TP65 and Rust feeds integer stereo frames at source rate. No mixer fallback on failure. Hardware gain capped at −36 dB with readback. Processing until BRIEF section 10 is satisfied.
-- Verify 44.1/16 and 96/24 file playback, Stop, handover and diagnostics before moving on. See docs/LOCAL.md. Direct file playback is hardware unverified. Gapless transitions and device matrix remain open.
+- Direct music Stop, gapless transitions and the broader device and format matrix remain open. See docs/LOCAL.md.
 
 ## P1b hardware results on 9f4c7ed
 Owner confirmed stereo imaging and complete playback of FLAC, WAV and ALAC on the TB321FU. Each 44.1 kHz sample delivered 529200 frames with zero reported ring underruns. Manual Stop caused a tick. Follow-up adds an output callback fade on cancellation only. Listening verification pending.
