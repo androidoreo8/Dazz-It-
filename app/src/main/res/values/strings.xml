@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dazzit</string>
+    <string name="nav_player">Player</string>
+    <string name="nav_eq">Parametric EQ</string>
+    <string name="nav_probe">DAC Probe</string>
+    <string name="status_bit_perfect">Bit-Perfect</string>
+    <string name="status_processing">Processing</string>
+    <string name="status_lossy">Lossy</string>
+    <string name="status_idle">Idle</string>
+    <string name="action_pick_audio">Open Audio File</string>
+    <string name="action_copy_report">Copy Report</string>
+    <string name="action_import_eq">Import AutoEq</string>
+    <string name="action_export_eq">Export APO</string>
+</resources>
