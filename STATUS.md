@@ -10,7 +10,7 @@
 ## Done and verified
 - **P0 complete on a real device.** CI builds the APK, it installs, and "Ping Rust" shows the hello line, `Stopped` and `Idle`. Kotlin to Rust and Rust to Kotlin both work.
 - `rust-core`: `api.rs` boundary, `fidelity.rs`, `engine/state.rs`, `dsp/` parametric EQ with AutoEq/APO import.
-- 72 Rust unit tests pass; `cargo fmt` and `cargo clippy -D warnings` clean.
+- 87 Rust unit tests pass; `cargo fmt` and `cargo clippy -D warnings` clean.
 
 ## Rate query result (verified on the device)
 - Confirmed: control requests fail until the app claims the interface; with the "take over" button they work.
@@ -28,6 +28,8 @@
 - Getting a bit-perfect label will therefore require P1c.
 
 ## Written and tested in Rust only (not yet run on the device)
+- **First direct-USB test tone.** `usb/usbfs.rs` (Linux usbfs ioctls, URB structures whose sizes, offsets and ioctl numbers are checked against known kernel values), `usb/stream.rs` (keeps 16 transfers in flight; tested against a simulated DAC: every frame sent once, no oversize packets, errors counted, failures stop cleanly), `usb/tone.rs` (1 kHz at -30 dBFS with fades). New Kotlin buttons "USB test tone" claim the DAC, call Rust, and give the DAC back. **The real USB I/O has never run; this is its first test.**
+- Not implemented yet in the tone: the DAC's feedback endpoint (the tone is paced at the exact nominal rate, fine for 3 seconds, not for long playback), and hardware volume.
 - `usb/format.rs` (alt-setting choice), `usb/pcm.rs` (bit-exact sample packing), `usb/pacing.rs` (exact microframe pacing, feedback handling). Tested with the real TP65 descriptors and rates.
 
 ## Written but NOT yet verified
@@ -35,9 +37,9 @@
 - The EQ engine is not connected to real audio yet (needs P1b).
 
 ## Next steps
-1. Push the update files; CI should stay green (no Kotlin changes this round).
-2. Assistant: Rust `usbdevfs` layer (URB structs with layout tests), then the first test tone to the TP65 (will silence Android audio to the DAC while it runs).
-3. Then P1b (engine on Tier C: FLAC decode and playback through Android's normal output).
+1. Push the update files; watch CI (Kotlin and Rust both changed).
+2. **Test tone:** turn the DAC volume DOWN (or take the headphones off), plug in the TP65, tap "USB test tone: 96 kHz / 24-bit", allow USB, and listen for 3 seconds of a quiet 1 kHz tone. Then "Copy report" and paste it. Try 44.1 kHz / 16-bit next.
+3. Assistant: add the feedback endpoint, hardware volume, then P1b (engine on Tier C: FLAC decode and playback through Android's normal output).
 
 ## Expected for now
 Rust shows **Processing** or **Idle**. That is correct until Tier B exists.

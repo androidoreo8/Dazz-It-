@@ -5,3 +5,7 @@ pub mod descriptors;
 pub mod format;
 pub mod pacing;
 pub mod pcm;
+pub mod stream;
+pub mod tone;
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub mod usbfs;

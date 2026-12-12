@@ -354,6 +354,31 @@ pub fn standard_rates_in(ranges: Vec<RateRange>) -> Vec<u32> {
     crate::usb::control::standard_rates_in(&ranges)
 }
 
+/// Play a short, quiet test tone (1 kHz, -30 dBFS) straight to a USB DAC.
+/// Kotlin must already have claimed the DAC's audio interfaces (forcing Android's
+/// audio driver off) and passes the connection's file descriptor. Blocking: call
+/// it from a background thread. Returns a report.
+#[uniffi::export]
+pub fn usb_play_test_tone(
+    fd: i32,
+    raw_descriptors: Vec<u8>,
+    sample_rate: u32,
+    bit_depth: u8,
+    seconds: u8,
+) -> Result<String, PlayerError> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        crate::usb::usbfs::play_test_tone(fd, &raw_descriptors, sample_rate, bit_depth, seconds)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        let _ = (fd, raw_descriptors, sample_rate, bit_depth, seconds);
+        Err(PlayerError::UsbHardware {
+            msg: "direct USB audio needs Linux or Android".into(),
+        })
+    }
+}
+
 // ---------------------------------------------------------------------
 // Player handle (P0: only the fidelity plumbing is real)
 // ---------------------------------------------------------------------

@@ -14,3 +14,4 @@ crate-type = ["cdylib", "lib"]
 [dependencies]
 uniffi = "0.28"
 thiserror = "1"
+libc = "0.2"

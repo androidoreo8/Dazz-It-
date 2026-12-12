@@ -7,6 +7,7 @@
 use crate::api::{PlayerError, RateRange, UsbControlRequest, UsbDacInfo};
 
 const REQ_TYPE_GET_CLASS_INTERFACE: u8 = 0xA1; // device-to-host, class, interface
+const REQ_TYPE_SET_CLASS_INTERFACE: u8 = 0x21; // host-to-device, class, interface
 const REQ_CUR: u8 = 0x01;
 const REQ_RANGE: u8 = 0x02;
 const CS_SAM_FREQ_CONTROL: u16 = 0x01;
@@ -41,6 +42,17 @@ pub fn get_rate_range_request(
     length: u16,
 ) -> Result<UsbControlRequest, PlayerError> {
     request(info, REQ_RANGE, length)
+}
+
+/// SET_CUR for the sample rate: the request plus its 4-byte payload.
+/// This CHANGES the DAC's clock, so only call it for a rate the DAC listed.
+pub fn set_rate_request(
+    info: &UsbDacInfo,
+    rate: u32,
+) -> Result<(UsbControlRequest, [u8; 4]), PlayerError> {
+    let mut r = request(info, REQ_CUR, 4)?;
+    r.request_type = REQ_TYPE_SET_CLASS_INTERFACE;
+    Ok((r, rate.to_le_bytes()))
 }
 
 pub fn get_current_rate_request(info: &UsbDacInfo) -> Result<UsbControlRequest, PlayerError> {
@@ -144,6 +156,16 @@ mod tests {
         );
         let c = get_current_rate_request(&info).unwrap();
         assert_eq!((c.request, c.length), (0x01, 4));
+    }
+
+    #[test]
+    fn set_rate_request_is_host_to_device_with_a_le_payload() {
+        let (r, payload) = set_rate_request(&tp65(), 44_100).unwrap();
+        assert_eq!(
+            (r.request_type, r.request, r.value, r.index, r.length),
+            (0x21, 0x01, 0x0100, 0x0101, 4)
+        );
+        assert_eq!(payload, 44_100u32.to_le_bytes());
     }
 
     #[test]
