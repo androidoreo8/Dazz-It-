@@ -1,6 +1,6 @@
 # Status
 
-**Current phase:** P1c (Tier B spike). TP65 playback clean in short listening tests, shutdown retest pending. P1b waits for hardware evidence.
+**Current phase:** P1c (Tier B spike). TP65 end click under investigation, Android handback passed. P1b waits for hardware evidence.
 
 ## Test hardware
 - Tablet: Lenovo TB321FU (Legion Y700 line), **Android 15 (API 35)** as reported by the probe
@@ -31,6 +31,11 @@
 - Verified: the clock accepted 44.1 kHz and 96 kHz, Dazzit took over the DAC, 3,200 transfers each were accepted with **zero packet errors**, and the DAC handed back to Android cleanly. **Native 44.1 kHz works.**
 - Defect reported by the owner: a clean tone for the first 0.5 to 1 s, then static, in both formats (volume was safe). The tone generator is unit-tested (frequency, level, fades), so the cause is most likely on the streaming side: either no feedback from the DAC (it was paced at the exact nominal rate) or scheduling hiccups (Android thread not woken in time; this would not show as packet errors). The Rust library was also a slow debug build.
 - This build: follows the DAC's **feedback endpoint**, 48 ms of queue instead of 16 ms, audio thread priority, an optimized release build, and new diagnostics in the report (build type, feedback values and the rate they imply, longest wait between completions, late completions). A diagnostic button turns feedback OFF to compare.
+
+## TP65 results on 7ab1af9
+Owner heard a faint end crackle on A/C and both extended formats. One first-second crackle on the first long 96/24 run. Normal Android playback resumed. The new shutdown ordering did not eliminate the end noise. No telemetry supplied for this run. The noise may be subtle during ordinary listening, but remains reproducible in these tests.
+
+Next: paired 96/24 tones on one continuous stream to separate fade-out from teardown. Compare 32 ms long 96/24 for the isolated early crackle. Diagnostic builds are not proof of bit accuracy.
 
 ## TP65 results on b007906
 Owner rated A–D green. Sustained static did not recur. Possible final crackle on A and C (96 kHz, 12 ms, feedback on and off). No final crackle reported for B or D. Listening report only. Bit accuracy and Android handback remain unverified. Do not attribute the improvement to one scheduling change.

@@ -429,7 +429,9 @@ pub fn play_test_tone(
             msg: format!("no {bits}-bit stereo PCM format on this DAC"),
         })?
         .clone();
-    let hardware = matches!(mode, ToneMode::Hardware | ToneMode::DeepQueue);
+    let paired = mode == ToneMode::Paired;
+    let hardware = paired || matches!(mode, ToneMode::Hardware | ToneMode::DeepQueue);
+    let started = std::time::Instant::now();
     let seconds = seconds.clamp(1, 10);
     let mut report = String::new();
     report.push_str(&format!(
@@ -503,14 +505,22 @@ pub fn play_test_tone(
             fb,
         );
         let tone = ToneGen::new(rate, bits, seconds as u32);
-        let mut gen = if hardware { tone } else { tone.quieter() };
+        let mut gen = if paired {
+            tone.paired()
+        } else if hardware {
+            tone
+        } else {
+            tone.quieter()
+        };
         // Prime immediately. The generator already starts with 100 ms of zeros.
         set_interface(fd, alt.interface_number, alt.alt_setting)?;
+        let stream_start = started.elapsed().as_millis();
         let result = transport
             .start_feedback()
             .and_then(|_| run_stream(&mut transport, &params, &mut gen));
         // OUT is fully reaped on success. Stop streaming immediately, before
         // spending time cancelling feedback. Keep all URB storage alive.
+        let stream_end = started.elapsed().as_millis();
         let (stats, stop_us) = finish_stream(
             result,
             || set_interface(fd, alt.interface_number, 0),
@@ -547,6 +557,9 @@ pub fn play_test_tone(
             stats.rejected, stats.scaled, params.slots
         ));
         report.push_str(&format!("Raw Q16 min/max {:?}/{:?}, missing {}, accepted beyond 1% {}, gaps >= queue duration {}\n",stats.raw_min,stats.raw_max,stats.missing,stats.outside_one_percent,stats.queue_gaps));
+        if paired {
+            report.push_str(&format!("Pair: two {seconds}s tones, 2s silence after each. Stream start +{stream_start} ms, last OUT +{stream_end} ms\n"));
+        }
         Ok(report)
     };
     // Keep the test attenuation active across the clock switch and settling time.
@@ -555,7 +568,17 @@ pub fn play_test_tone(
         mode,
         |r, b| control_transfer(fd, r, b),
         || {
-            let result = play();
+            let mut result = play();
+            if paired {
+                if let Ok(s) = &mut result {
+                    sleep(Duration::from_secs(2));
+                    s.push_str(&format!(
+                        "Clock check +{} ms, change required: {}\n",
+                        started.elapsed().as_millis(),
+                        original != rate
+                    ));
+                }
+            }
             if original != rate {
                 let restore = || -> Result<(), PlayerError> {
                     let (req, mut payload) = control::set_rate_request(&info, original)?;
@@ -572,6 +595,15 @@ pub fn play_test_tone(
                     return Err(PlayerError::UsbHardware {
                         msg: format!("Clock restore failed: {e}; tone result: {result:?}"),
                     });
+                }
+            }
+            if paired {
+                if let Ok(s) = &mut result {
+                    sleep(Duration::from_secs(2));
+                    s.push_str(&format!(
+                        "Gain handback +{} ms\n",
+                        started.elapsed().as_millis()
+                    ));
                 }
             }
             result.map(|s| {

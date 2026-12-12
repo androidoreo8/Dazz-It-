@@ -135,7 +135,9 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
             }
             runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
             onReport("USB tone: $rate Hz, $bits-bit, mode: $mode")
+            if (mode == ToneMode.PAIRED) onReport("Two tones. After tone 2, listen for a click at 0, 2, 4, 6 or 8 seconds.")
             onReport(usbPlayTestTone(conn.fileDescriptor, raw, rate.toUInt(), bits.toUByte(), seconds.toUByte(), feedback, mode))
+            if (mode == ToneMode.PAIRED) android.os.SystemClock.sleep(2000L)
         } finally {
             for (iface in claimed.asReversed()) {
                 if (!runCatching { conn.releaseInterface(iface) }.getOrDefault(false)) {
