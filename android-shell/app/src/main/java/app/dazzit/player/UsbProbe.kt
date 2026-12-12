@@ -35,7 +35,7 @@ import uniffi.dazzit_core.usbPlayTestTone
 class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit) {
 
     companion object {
-        private val busy = java.util.concurrent.atomic.AtomicBoolean()
+        internal val busy = java.util.concurrent.atomic.AtomicBoolean()
     }
     private var pending: String? = null
     private var toneMode = ToneMode.HARDWARE

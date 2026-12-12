@@ -6,7 +6,10 @@
 //! Rule: Kotlin can *report facts* (`report_output_facts`) but can never
 //! *set* the fidelity label. Only `fidelity.rs` produces `OutputStatus`.
 
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 
 use crate::fidelity;
 
@@ -410,9 +413,25 @@ pub fn usb_play_test_tone(
 // Player handle (P0: only the fidelity plumbing is real)
 // ---------------------------------------------------------------------
 
+/// One cancellation token per file. A stop during document opening is retained.
+#[derive(uniffi::Object, Default)]
+pub struct LocalSession {
+    pub(crate) cancelled: AtomicBool,
+}
+#[uniffi::export]
+impl LocalSession {
+    #[uniffi::constructor]
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn stop(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+}
+
 #[derive(Default)]
 struct Inner {
-    observer: Option<Box<dyn PlaybackObserver>>,
+    observer: Option<Arc<dyn PlaybackObserver>>,
     source: Option<TrackSource>,
     source_format: Option<AudioFormat>,
     facts: Option<OutputFacts>,
@@ -436,7 +455,7 @@ impl Player {
 
     /// Kotlin registers exactly one observer.
     pub fn set_observer(&self, observer: Box<dyn PlaybackObserver>) {
-        self.inner.lock().unwrap().observer = Some(observer);
+        self.inner.lock().unwrap().observer = Some(observer.into());
     }
 
     /// Kotlin reports what Android actually did. Rust recomputes the label.
@@ -444,6 +463,44 @@ impl Player {
         let mut inner = self.inner.lock().unwrap();
         inner.facts = Some(facts);
         Self::recompute(&mut inner);
+    }
+
+    /// Blocking on the caller's worker thread. Kotlin keeps the document open.
+    pub fn play_local(&self, fd: i32, session: Arc<LocalSession>) -> Result<String, PlayerError> {
+        #[cfg(target_os = "android")]
+        {
+            let (observer, eq) = {
+                let inner = self.inner.lock().unwrap();
+                (inner.observer.clone(), inner.eq.clone())
+            };
+            let obs = observer.as_deref().ok_or_else(|| PlayerError::Output {
+                msg: "Missing observer".into(),
+            })?;
+            obs.on_state_changed(PlaybackState::Buffering);
+            let result = crate::output::play(fd, &session, obs, eq.as_ref(), |codec, format| {
+                let mut inner = self.inner.lock().unwrap();
+                inner.facts = None;
+                inner.source = Some(TrackSource::LocalFile {
+                    path: "Android document".into(),
+                    codec,
+                });
+                inner.source_format = Some(format);
+                Self::recompute(&mut inner);
+            });
+            self.clear_source();
+            obs.on_state_changed(PlaybackState::Stopped);
+            if result.is_ok() && !session.cancelled.load(Ordering::Acquire) {
+                obs.on_track_ended();
+            }
+            result
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (fd, session);
+            Err(PlayerError::Output {
+                msg: "Tier C needs Android".into(),
+            })
+        }
     }
 
     /// Tell the engine what is about to play (P0: no audio yet).

@@ -2,6 +2,10 @@ package app.dazzit.player
 
 import uniffi.dazzit_core.ToneMode
 import android.app.Activity
+import android.content.Intent
+import android.media.AudioFocusRequest
+import android.media.AudioAttributes
+import uniffi.dazzit_core.LocalSession
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -34,6 +38,7 @@ class MainActivity : Activity() {
 
     private lateinit var log: TextView
     private val player = Player()
+    private var active: LocalSession? = null
     private lateinit var probe: AudioProbe
     private lateinit var usbProbe: UsbProbe
 
@@ -75,7 +80,15 @@ class MainActivity : Activity() {
 
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(button("Ping Rust") { player.emitTestEvents() })
+            addView(button("Play local file · FLAC / WAV / ALAC") {
+                if (UsbProbe.busy.get()) append("Stop playback or wait for USB release.")
+                else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "audio/*"
+                }, 71)
+            })
+            addView(button("Stop music") { active?.stop() })
+            addView(button("Ping Rust") { if (active == null) player.emitTestEvents() })
             addView(button("Scan outputs") { append(probe.scan()) })
             addView(button("Bit-perfect: highest rate") { tryBp(null) })
             addView(button("Bit-perfect: 44.1 kHz") { tryBp(44100) })
@@ -109,12 +122,57 @@ class MainActivity : Activity() {
         append(helloFromRust())
     }
 
+    @Deprecated("Framework document picker result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 71 || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        if (!UsbProbe.busy.compareAndSet(false, true)) return append("Audio busy.")
+        val session = LocalSession()
+        val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setWillPauseWhenDucked(true)
+            .setOnAudioFocusChangeListener { if (it < 0 && active === session) session.stop() }
+            .build()
+        active = session
+        if (manager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            active = null
+            UsbProbe.busy.set(false)
+            session.close()
+            return append("Audio focus unavailable.")
+        }
+        append("Opening local audio through Android…")
+        Thread {
+            try {
+                val doc = contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open document")
+                doc.use { append(player.playLocal(it.fd, session)) }
+            } catch (e: Exception) {
+                append("Playback failed: ${e.message}")
+            } finally {
+                runOnUiThread {
+                    active = null
+                    UsbProbe.busy.set(false)
+                    manager.abandonAudioFocusRequest(focus)
+                    session.close()
+                }
+            }
+        }.start()
+    }
+
+    override fun onStop() {
+        active?.stop()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         usbProbe.stop()
         super.onDestroy()
     }
 
     private fun tryBp(rate: Int?) {
+        if (active != null) return append("Stop local playback first.")
         val result = probe.tryBitPerfect(rate)
         append(result.report)
         val facts = result.facts ?: return

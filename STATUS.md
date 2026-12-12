@@ -1,6 +1,10 @@
 # Status
 
-**Current phase:** P1c (Tier B spike). TP65 end click under investigation, Android handback passed. P1b waits for hardware evidence.
+**Current phase:** P1b, local lossless playback via Android Tier C. Owner requested moving past the USB spike.
+
+## P1b candidate
+- Symphonia → optional existing PEQ → bounded stereo float ring → Oboe shared output. Android picker, focus and Stop. Foreground, single document only. See docs/LOCAL.md. Hardware verification pending. The label must be Processing.
+- 551ef82 results: paired 96 kHz clean twice, one early crackle on the second run. Long 32 ms queue clean. Four runs with zero packet errors and verified clock and gain restoration. Occasional noise remains unresolved. No claim of bit accuracy. USB timing unchanged in P1b.
 
 ## Test hardware
 - Tablet: Lenovo TB321FU (Legion Y700 line), **Android 15 (API 35)** as reported by the probe
