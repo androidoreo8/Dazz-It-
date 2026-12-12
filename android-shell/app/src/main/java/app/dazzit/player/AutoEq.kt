@@ -44,10 +44,10 @@ internal class AutoEq(private val host: Activity) {
                 text=name; isAllCaps=false
                 setOnClickListener {
                     when(i) {
-                        0->left=source
-                        1->right=source
+                        0->AutoEq.left=source
+                        1->AutoEq.right=source
                         2->target=source
-                        else->{left=null; right=null; target=null}
+                        else->{AutoEq.left=null; AutoEq.right=null; target=null}
                     }
                     refresh()
                 }
@@ -75,7 +75,7 @@ internal class AutoEq(private val host: Activity) {
         fit.setOnClickListener {
             val l=left?:source
             val r=if(split.isChecked) right else null
-            if(split.isChecked && (left==null || r==null || l==r)) {
+            if(split.isChecked && (AutoEq.left==null || r==null || l==r)) {
                 status.text="Pin two distinct L and R measurements first"
                 return@setOnClickListener
             }
