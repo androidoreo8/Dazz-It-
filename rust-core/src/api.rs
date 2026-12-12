@@ -459,6 +459,9 @@ impl LocalSession {
             ..Self::default()
         }
     }
+    pub fn is_tuned(&self) -> bool {
+        self.tuned
+    }
     pub fn set_paused(&self, paused: bool) {
         self.paused.store(paused, Ordering::Release);
     }

@@ -179,6 +179,7 @@ class PlaybackService : Service() {
         try {
             for (uri in tracks) docs.add(contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open document"))
             val files = docs.map { it.fd }
+            if (token.isTuned()) Playback.append("A=432 Hz · speed 54/55 · Processing")
             Playback.append("Queue · ${files.size} tracks · ${route()}")
             if (direct) UsbProbe(this, Playback::append).directFile { usbFd, raw ->
                 Playback.append(Playback.player.playDirect(files, usbFd, raw, token))
