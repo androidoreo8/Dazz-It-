@@ -130,7 +130,7 @@ pub fn play(
         if let Some(eq) = &mut dsp {
             eq.process_interleaved(&mut samples);
         }
-        for pair in samples.chunks_exact(2) {
+        for pair in samples.as_chunks::<2>().0 {
             let clean = |v: f32| if v.is_finite() { v.clamp(-1., 1.) } else { 0. };
             let frame = (clean(pair[0]), clean(pair[1]));
             while tx.push(frame).is_err() {
