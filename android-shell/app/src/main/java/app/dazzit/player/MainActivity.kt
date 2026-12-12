@@ -36,6 +36,7 @@ import uniffi.dazzit_core.helloFromRust
  */
 class MainActivity : Activity() {
 
+    private lateinit var statusLine: TextView
     private lateinit var log: TextView
     private val player = Player()
     private var active: LocalSession? = null
@@ -46,7 +47,10 @@ class MainActivity : Activity() {
         // Rust calls these from its own thread, so hop to the UI thread.
         override fun onStateChanged(state: PlaybackState) = append("Rust says state: ${describe(state)}")
         override fun onTrackEnded() = append("Rust says: track ended")
-        override fun onOutputStatusChanged(status: OutputStatus) = append("Rust says label: $status")
+        override fun onOutputStatusChanged(status: OutputStatus) = runOnUiThread {
+            statusLine.text = if (active != null) "Android mixer · $status" else "Output · $status"
+            append("Rust says label: $status")
+        }
         override fun onStreamStats(bufferMs: UInt, underruns: UInt) =
             append("Rust says stats: buffer=${bufferMs}ms underruns=$underruns")
         override fun onError(message: String) = append("Rust ERROR: $message")
@@ -78,6 +82,7 @@ class MainActivity : Activity() {
             setOnClickListener { action() }
         }
 
+        statusLine = TextView(this).apply { textSize = 17f; text = "Dazz-It · Local playback" }
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(button("Play local file · FLAC / WAV / ALAC") {
@@ -88,6 +93,7 @@ class MainActivity : Activity() {
                 }, 71)
             })
             addView(button("Stop music") { active?.stop() })
+            addView(button("Copy report") { copyReport() })
             addView(button("Ping Rust") { if (active == null) player.emitTestEvents() })
             addView(button("Scan outputs") { append(probe.scan()) })
             addView(button("Bit-perfect: highest rate") { tryBp(null) })
@@ -108,12 +114,12 @@ class MainActivity : Activity() {
             addView(button("Gain control · quieter source") { usbProbe.start(false, 96000, 24, mode = ToneMode.QUIET_SOURCE) })
             addView(button("Gain control · rewrite current") { usbProbe.start(false, 96000, 24, mode = ToneMode.REWRITE_CURRENT) })
             addView(button("Clear bit-perfect request") { append(probe.clear()) })
-            addView(button("Copy report") { copyReport() })
         }
 
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 64, 32, 32)
+            addView(statusLine)
             addView(ScrollView(this@MainActivity).apply { addView(buttons) }, LinearLayout.LayoutParams(-1, 0, 2f))
             addView(ScrollView(this@MainActivity).apply { addView(log) }, LinearLayout.LayoutParams(-1, 0, 1f))
         })
@@ -143,6 +149,7 @@ class MainActivity : Activity() {
             session.close()
             return append("Audio focus unavailable.")
         }
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         append("Opening local audio through Android…")
         Thread {
             try {
@@ -152,6 +159,7 @@ class MainActivity : Activity() {
                 append("Playback failed: ${e.message}")
             } finally {
                 runOnUiThread {
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     active = null
                     UsbProbe.busy.set(false)
                     manager.abandonAudioFocusRequest(focus)

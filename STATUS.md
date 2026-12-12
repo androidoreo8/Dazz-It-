@@ -3,6 +3,7 @@
 **Current phase:** P1b, local lossless playback via Android Tier C. Owner requested moving past the USB spike.
 
 ## P1b candidate
+- 104 Rust tests passed including FLAC/ALAC sample comparison, mono WAV, invalid input and ring recovery. Build script requires resolved native symbols for the Android library. Audio notices are bundled in assets/audio-notices.txt.
 - Symphonia → optional existing PEQ → bounded stereo float ring → Oboe shared output. Android picker, focus and Stop. Foreground, single document only. See docs/LOCAL.md. Hardware verification pending. The label must be Processing.
 - 551ef82 results: paired 96 kHz clean twice, one early crackle on the second run. Long 32 ms queue clean. Four runs with zero packet errors and verified clock and gain restoration. Occasional noise remains unresolved. No claim of bit accuracy. USB timing unchanged in P1b.
 
