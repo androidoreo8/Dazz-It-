@@ -217,4 +217,28 @@ mod tests {
         );
         assert!(parse_current_rate(&[1, 2, 3]).is_err());
     }
+
+    /// Real answer from an EPZ TP65 (captured 2026-12): ten fixed rates.
+    #[test]
+    fn parses_the_real_tp65_rate_answer() {
+        let hex: String = include_str!("fixtures/tp65_rates.hex")
+            .chars()
+            .filter(|c| c.is_ascii_hexdigit())
+            .collect();
+        let bytes: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        assert_eq!(bytes.len(), 122);
+        assert_eq!(range_response_length(&bytes[..2]).unwrap(), 122);
+        let ranges = parse_rate_ranges(&bytes).unwrap();
+        assert_eq!(ranges.len(), 10);
+        assert!(ranges
+            .iter()
+            .all(|r| r.min_hz == r.max_hz && r.step_hz == 0));
+        assert_eq!(standard_rates_in(&ranges), STANDARD_RATES.to_vec());
+        // Android hid 44.1 kHz and anything above 384 kHz; the DAC has them.
+        assert!(ranges.iter().any(|r| r.min_hz == 44_100));
+        assert!(ranges.iter().any(|r| r.min_hz == 768_000));
+    }
 }
