@@ -388,6 +388,26 @@ impl Drop for UsbFsTransport {
     }
 }
 
+fn finish_stream(
+    result: Result<StreamStats, PlayerError>,
+    stop: impl FnOnce() -> Result<(), PlayerError>,
+    collect: impl FnOnce(),
+) -> Result<(StreamStats, u128), PlayerError> {
+    let start = std::time::Instant::now();
+    // On error OUT transfers may still be active. Cancel before changing alt.
+    let (back, elapsed) = if result.is_ok() {
+        let back = stop();
+        let elapsed = start.elapsed().as_micros();
+        collect();
+        (back, elapsed)
+    } else {
+        collect();
+        (stop(), start.elapsed().as_micros())
+    };
+    back?;
+    Ok((result?, elapsed))
+}
+
 // ---- the test tone ----
 
 /// Play a short, quiet test tone on the claimed DAC. Blocking: run on a background thread.
@@ -489,13 +509,17 @@ pub fn play_test_tone(
         let result = transport
             .start_feedback()
             .and_then(|_| run_stream(&mut transport, &params, &mut gen));
-        drop(transport); // collects any outstanding transfers
+        // OUT is fully reaped on success. Stop streaming immediately, before
+        // spending time cancelling feedback. Keep all URB storage alive.
+        let (stats, stop_us) = finish_stream(
+            result,
+            || set_interface(fd, alt.interface_number, 0),
+            || drop(transport),
+        )?;
+        report.push_str(&format!(
+            "Stream stop: {stop_us} us to alt zero, then USB cleanup\n"
+        ));
 
-        // 4. back to the silent (zero-bandwidth) setting, whatever happened
-        let back = set_interface(fd, alt.interface_number, 0);
-
-        let stats: StreamStats = result?;
-        back?;
         report.push_str(&format!(
             "sent {} frames in {} transfers ({} bytes), packet errors: {}\n",
             stats.frames_sent, stats.urbs_completed, stats.bytes_sent, stats.packet_errors
@@ -525,31 +549,78 @@ pub fn play_test_tone(
         report.push_str(&format!("Raw Q16 min/max {:?}/{:?}, missing {}, accepted beyond 1% {}, gaps >= queue duration {}\n",stats.raw_min,stats.raw_max,stats.missing,stats.outside_one_percent,stats.queue_gaps));
         Ok(report)
     };
-    let result = super::volume::with_volume(&info, mode, |r, b| control_transfer(fd, r, b), play);
-    if original != rate {
-        let restore = || -> Result<(), PlayerError> {
-            let (req, mut payload) = control::set_rate_request(&info, original)?;
-            control_transfer(fd, &req, &mut payload)?;
-            sleep(Duration::from_millis(100));
-            if read_clock()? != original {
-                return Err(PlayerError::UsbHardware {
-                    msg: "Clock restoration mismatch".into(),
-                });
+    // Keep the test attenuation active across the clock switch and settling time.
+    super::volume::with_volume(
+        &info,
+        mode,
+        |r, b| control_transfer(fd, r, b),
+        || {
+            let result = play();
+            if original != rate {
+                let restore = || -> Result<(), PlayerError> {
+                    let (req, mut payload) = control::set_rate_request(&info, original)?;
+                    control_transfer(fd, &req, &mut payload)?;
+                    sleep(Duration::from_millis(100));
+                    if read_clock()? != original {
+                        return Err(PlayerError::UsbHardware {
+                            msg: "Clock restoration mismatch".into(),
+                        });
+                    }
+                    Ok(())
+                };
+                if let Err(e) = restore() {
+                    return Err(PlayerError::UsbHardware {
+                        msg: format!("Clock restore failed: {e}; tone result: {result:?}"),
+                    });
+                }
             }
-            Ok(())
-        };
-        if let Err(e) = restore() {
-            return Err(PlayerError::UsbHardware {
-                msg: format!("Clock restore failed: {e}; tone result: {result:?}"),
-            });
-        }
-    }
-    result.map(|s| format!("{s}Previous clock: {original} Hz, restored\n"))
+            result.map(|s| {
+                format!("{s}Previous clock: {original} Hz, verified before gain handback\n")
+            })
+        },
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shutdown_orders_cleanup_and_always_attempts_both_steps() {
+        for stream_ok in [true, false] {
+            for stop_ok in [true, false] {
+                let order = std::cell::RefCell::new(Vec::new());
+                let failed = || PlayerError::UsbHardware {
+                    msg: "fixture".into(),
+                };
+                let result = finish_stream(
+                    if stream_ok {
+                        Ok(StreamStats::default())
+                    } else {
+                        Err(failed())
+                    },
+                    || {
+                        order.borrow_mut().push("stop");
+                        if stop_ok {
+                            Ok(())
+                        } else {
+                            Err(failed())
+                        }
+                    },
+                    || order.borrow_mut().push("collect"),
+                );
+                assert_eq!(result.is_ok(), stream_ok && stop_ok);
+                assert_eq!(
+                    order.into_inner(),
+                    if stream_ok {
+                        ["stop", "collect"]
+                    } else {
+                        ["collect", "stop"]
+                    }
+                );
+            }
+        }
+    }
 
     // Known-good values from the Linux kernel / libusb for 64-bit systems.
     #[cfg(target_pointer_width = "64")]

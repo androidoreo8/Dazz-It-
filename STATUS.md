@@ -1,6 +1,6 @@
 # Status
 
-**Current phase:** P1c (Tier B spike). TP65 queue comparison pending. P1b waits for hardware evidence.
+**Current phase:** P1c (Tier B spike). TP65 playback clean in short listening tests, shutdown retest pending. P1b waits for hardware evidence.
 
 ## Test hardware
 - Tablet: Lenovo TB321FU (Legion Y700 line), **Android 15 (API 35)** as reported by the probe
@@ -32,10 +32,15 @@
 - Defect reported by the owner: a clean tone for the first 0.5 to 1 s, then static, in both formats (volume was safe). The tone generator is unit-tested (frequency, level, fades), so the cause is most likely on the streaming side: either no feedback from the DAC (it was paced at the exact nominal rate) or scheduling hiccups (Android thread not woken in time; this would not show as packet errors). The Rust library was also a slow debug build.
 - This build: follows the DAC's **feedback endpoint**, 48 ms of queue instead of 16 ms, audio thread priority, an optimized release build, and new diagnostics in the report (build type, feedback values and the rate they imply, longest wait between completions, late completions). A diagnostic button turns feedback OFF to compare.
 
+## TP65 results on b007906
+Owner rated A–D green. Sustained static did not recur. Possible final crackle on A and C (96 kHz, 12 ms, feedback on and off). No final crackle reported for B or D. Listening report only. Bit accuracy and Android handback remain unverified. Do not attribute the improvement to one scheduling change.
+
+Follow-up keeps pacing unchanged, switches to alt zero after the last OUT completion before feedback cleanup on success, and restores the clock while attenuation is still active. Test end transitions, 10 s stability and Android handback. See docs/TP65.md.
+
 ## TP65 results on f521db6
 All four gain modes distorted, now intermittently. The owner estimated a 50% improvement. Hardware attenuation alone did not reproduce the clean result. All four had zero packet errors, clock restoration and 55–152 rejected feedback values. The 44.1 kHz run rejected 152 of 398 sampled values. No rejected magnitudes were recorded, so their cause is unknown.
 
-Next test uses one feedback sample per completion, 1 ms OUT transfers, immediate priming and two queue depths. Compare A–D in docs/TP65.md. Hardware confirmation pending.
+Next test uses one feedback sample per completion, 1 ms OUT transfers, immediate priming and two queue depths. Compare A–D in docs/TP65.md. See b007906 listening results above.
 
 ## TP65 follow-up on b8c9e25
 Owner heard distortion at 96/24 with feedback on and off and reported distortion at 44.1/16 (no log for that rate). The 96/24 hardware test was clean. Both controls went from 0 to −1536 in 1/256 dB units and back. All three logged runs completed 307200 frames with zero packet errors and restored 768 kHz. This is one positive run, not proof of clipping or a timing fix.
@@ -46,7 +51,7 @@ The f521db6 build defaulted both rates to temporary hardware attenuation. Compar
 - See docs/TP65.md for upstream comparison and test matrix. PR #1 runs scripts/check.sh and Android assembly. The first revision passed 93 Rust tests. The follow-up also checks every PCM byte through 3.2 s of queued transfers and protects manual volume reductions. See CI for the current result. Earlier device observations above apply to older builds only.
 - Bounded and smoothed feedback, reusable packet storage, 12 × 4 ms OUT transfers, bounded completion waits and clock restoration. The static cause remains unknown.
 - Optional stereo hardware attenuation test with readback and rollback. No software gain. No claim of bit-perfect output. EQ remains disconnected.
-- Next gate is a full three-second clean tone at both rates, feedback and timing reports, volume restoration, unplug and Android handover checks. A clean tone alone cannot establish bit accuracy.
+- Next gate is extended playback, clean shutdown, feedback and timing reports, volume restoration, unplug and Android handover checks. A clean tone alone cannot establish bit accuracy.
 
 ## Expected for now
 Rust shows **Processing** or **Idle**. That is correct until Tier B exists.

@@ -82,6 +82,8 @@ class MainActivity : Activity() {
             addView(button("Bit-perfect: 96 kHz") { tryBp(96000) })
             addView(button("USB: read DAC descriptors (safe)") { usbProbe.start(false) })
             addView(button("USB: take over DAC, read rates (pauses its audio)") { usbProbe.start(true) })
+            addView(button("Long · 96/24 · 12 ms · 10 s") { usbProbe.start(false, 96000, 24, seconds = 10) })
+            addView(button("Long · 44.1/16 · 12 ms · 10 s") { usbProbe.start(false, 44100, 16, seconds = 10) })
             addView(button("A · 96/24 · 12 ms") { usbProbe.start(false, 96000, 24) })
             addView(button("B · 96/24 · 32 ms") { usbProbe.start(false, 96000, 24, mode = ToneMode.DEEP_QUEUE) })
             addView(button("C · 96/24 · 12 ms · feedback OFF") { usbProbe.start(false, 96000, 24, false) })

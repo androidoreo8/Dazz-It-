@@ -437,6 +437,22 @@ mod tests {
     }
 
     #[test]
+    fn extended_tones_drain_with_a_full_silent_tail() {
+        for (rate, width, slots) in [(96000, 3, 12), (96000, 3, 32), (44100, 2, 12)] {
+            let p = params(rate, width, slots);
+            let mut m = Mock::new(slots);
+            m.captured = Some(Vec::new());
+            let mut gen = ToneGen::new(rate, width * 8, 10);
+            let stats = run_stream(&mut m, &p, &mut gen).unwrap();
+            assert_eq!(stats.frames_sent, u64::from(rate) * 102 / 10);
+            assert_eq!(stats.urbs_completed, stats.urbs_submitted);
+            assert!(m.queue.is_empty() && !m.busy.iter().any(|&b| b));
+            let bytes = m.captured.unwrap();
+            let tail = rate as usize / 10 * 2 * width as usize;
+            assert!(bytes[bytes.len() - tail..].iter().all(|&b| b == 0));
+        }
+    }
+    #[test]
     fn tp65_feedback_units_outliers_and_smoothing() {
         let mut f = Filter::default();
         let mut stats = StreamStats::default();
