@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,12 +62,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -81,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import app.dazzit.player.R
 import app.dazzit.player.core.OutputFacts
 import app.dazzit.player.core.OutputStatus
+import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.PlaybackMode
 import app.dazzit.player.ui.components.FidelityStatusPill
@@ -442,6 +449,8 @@ fun XmbNowPlayingScreen(
                     positionMs = uiState.positionMs,
                     durationMs = uiState.durationMs,
                     volume = uiState.volume,
+                    seekbarStyle = uiState.settings.seekbarStyle,
+                    trackSeed = activeTrack?.id?.hashCode() ?: 0,
                     showVolumeHud = showVolumeHud,
                     onSeekTo = onSeekTo,
                     onVolumeChange = onVolumeChange,
@@ -672,6 +681,8 @@ private fun SeekbarWithVolumeHud(
     positionMs: Long,
     durationMs: Long,
     volume: Float,
+    seekbarStyle: SeekbarStyle,
+    trackSeed: Int,
     showVolumeHud: Boolean,
     onSeekTo: (Long) -> Unit,
     onVolumeChange: (Float) -> Unit,
@@ -732,65 +743,24 @@ private fun SeekbarWithVolumeHud(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(32.dp)
-                    .pointerInput(durationMs) {
-                        detectTapGestures { offset ->
-                            if (size.width > 0 && durationMs > 0L) {
-                                val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                onSeekTo((ratio * durationMs).toLong())
-                            }
-                        }
-                    }
-                    .pointerInput(durationMs, volume) {
-                        var currentVol = volume
-                        detectDragGestures(
-                            onDragStart = { currentVol = volume },
-                            onDragEnd = { onVolumeHudVisibility(false) },
-                            onDragCancel = { onVolumeHudVisibility(false) },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                if (abs(dragAmount.y) > abs(dragAmount.x) * 1.15f) {
-                                    onVolumeHudVisibility(true)
-                                    currentVol = (currentVol - dragAmount.y / 260f).coerceIn(0f, 1f)
-                                    onVolumeChange(currentVol)
-                                } else if (size.width > 0 && durationMs > 0L) {
-                                    val ratio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                    onSeekTo((ratio * durationMs).toLong())
-                                }
-                            },
-                        )
-                    }
-                    .testTag("seekbar_zone"),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                val trackWidthPx = constraints.maxWidth.toFloat()
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress)
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .offset {
-                            val x = (trackWidthPx * progress).roundToInt() - 7.dp.roundToPx()
-                            IntOffset(x.coerceAtLeast(0), 0)
-                        }
-                        .size(14.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
+            if (seekbarStyle == SeekbarStyle.CENTERED_WAVE) {
+                CenteredPlayheadSeekbar(
+                    progress = progress,
+                    durationMs = durationMs,
+                    volume = volume,
+                    trackSeed = trackSeed,
+                    onSeekTo = onSeekTo,
+                    onVolumeChange = onVolumeChange,
+                    onVolumeHudVisibility = onVolumeHudVisibility,
+                )
+            } else {
+                ClassicLinearSeekbar(
+                    progress = progress,
+                    durationMs = durationMs,
+                    volume = volume,
+                    onSeekTo = onSeekTo,
+                    onVolumeChange = onVolumeChange,
+                    onVolumeHudVisibility = onVolumeHudVisibility,
                 )
             }
 
@@ -810,6 +780,218 @@ private fun SeekbarWithVolumeHud(
                 )
             }
         }
+    }
+}
+
+/**
+ * Poweramp-style centered-playhead seekbar:
+ * the playhead needle stays fixed at horizontal center, and the waveform seekbar scrolls beneath it.
+ */
+@Composable
+private fun CenteredPlayheadSeekbar(
+    progress: Float,
+    durationMs: Long,
+    volume: Float,
+    trackSeed: Int,
+    onSeekTo: (Long) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onVolumeHudVisibility: (Boolean) -> Unit,
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val unplayedColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val trackBaseColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    val surfaceColor = MaterialTheme.colorScheme.surface
+
+    val barCount = 72
+    val waveHeights = remember(trackSeed) {
+        FloatArray(barCount) { i ->
+            val a = kotlin.math.sin((i + 1) * 0.42 + (trackSeed % 17) * 0.3)
+            val b = kotlin.math.cos((i + 3) * 0.87)
+            (0.28f + 0.68f * kotlin.math.abs((a * 0.65 + b * 0.35).toFloat())).coerceIn(0.22f, 1.0f)
+        }
+    }
+
+    val latestProgress by rememberUpdatedState(progress)
+    val latestVolume by rememberUpdatedState(volume)
+    val latestDurationMs by rememberUpdatedState(durationMs)
+    val latestOnSeekTo by rememberUpdatedState(onSeekTo)
+    val latestOnVolumeChange by rememberUpdatedState(onVolumeChange)
+    val latestOnVolumeHudVisibility by rememberUpdatedState(onVolumeHudVisibility)
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clipToBounds()
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val dur = latestDurationMs
+                    if (size.width > 0 && dur > 0L) {
+                        val centerX = size.width * 0.5f
+                        val trackSpan = size.width * 1.1f
+                        val startX = centerX - latestProgress * trackSpan
+                        val tappedRatio = ((offset.x - startX) / trackSpan).coerceIn(0f, 1f)
+                        latestOnSeekTo((tappedRatio * dur).toLong())
+                    }
+                }
+            }
+            .pointerInput(Unit) {
+                var currentVol = latestVolume
+                var dragProgress = latestProgress
+                detectDragGestures(
+                    onDragStart = {
+                        currentVol = latestVolume
+                        dragProgress = latestProgress
+                    },
+                    onDragEnd = { latestOnVolumeHudVisibility(false) },
+                    onDragCancel = { latestOnVolumeHudVisibility(false) },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        val dur = latestDurationMs
+                        if (abs(dragAmount.y) > abs(dragAmount.x) * 1.15f) {
+                            latestOnVolumeHudVisibility(true)
+                            currentVol = (currentVol - dragAmount.y / 260f).coerceIn(0f, 1f)
+                            latestOnVolumeChange(currentVol)
+                        } else if (size.width > 0 && dur > 0L) {
+                            val trackSpan = size.width * 1.1f
+                            // Dragging left pulls the waveform past the center needle (advancing forward)
+                            dragProgress = (dragProgress - dragAmount.x / trackSpan).coerceIn(0f, 1f)
+                            latestOnSeekTo((dragProgress * dur).toLong())
+                        }
+                    },
+                )
+            }
+            .testTag("seekbar_zone_centered"),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val centerX = w * 0.5f
+            val centerY = h * 0.5f
+            val trackSpan = w * 1.1f
+            val startX = centerX - progress * trackSpan
+            val barSlot = trackSpan / barCount.toFloat()
+            val barWidth = (barSlot * 0.54f).coerceAtLeast(2.5f)
+            val maxBarHeight = h * 0.72f
+
+            // Subtle baseline across the moving span
+            drawLine(
+                color = trackBaseColor,
+                start = Offset(startX, centerY),
+                end = Offset(startX + trackSpan, centerY),
+                strokeWidth = 2f,
+            )
+
+            // Waveform bars scrolling underneath the fixed center playhead
+            for (i in 0 until barCount) {
+                val barCenterX = startX + (i + 0.5f) * barSlot
+                if (barCenterX < -barWidth || barCenterX > w + barWidth) continue
+                val barH = maxBarHeight * waveHeights[i]
+                val edgeDist = kotlin.math.abs(barCenterX - centerX) / (w * 0.5f)
+                val edgeFade = (1f - (edgeDist - 0.72f).coerceAtLeast(0f) / 0.28f).coerceIn(0.18f, 1f)
+                val isPlayed = barCenterX <= centerX
+                drawRoundRect(
+                    color = (if (isPlayed) primaryColor else unplayedColor).copy(alpha = edgeFade),
+                    topLeft = Offset(barCenterX - barWidth * 0.5f, centerY - barH * 0.5f),
+                    size = Size(barWidth, barH),
+                    cornerRadius = CornerRadius(barWidth * 0.5f, barWidth * 0.5f),
+                )
+            }
+
+            // Fixed center playhead needle
+            drawLine(
+                color = surfaceColor.copy(alpha = 0.75f),
+                start = Offset(centerX, 2f),
+                end = Offset(centerX, h - 2f),
+                strokeWidth = 7f,
+            )
+            drawRoundRect(
+                color = primaryColor,
+                topLeft = Offset(centerX - 1.5.dp.toPx(), 1.dp.toPx()),
+                size = Size(3.dp.toPx(), h - 2.dp.toPx()),
+                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ClassicLinearSeekbar(
+    progress: Float,
+    durationMs: Long,
+    volume: Float,
+    onSeekTo: (Long) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onVolumeHudVisibility: (Boolean) -> Unit,
+) {
+    val latestVolume by rememberUpdatedState(volume)
+    val latestDurationMs by rememberUpdatedState(durationMs)
+    val latestOnSeekTo by rememberUpdatedState(onSeekTo)
+    val latestOnVolumeChange by rememberUpdatedState(onVolumeChange)
+    val latestOnVolumeHudVisibility by rememberUpdatedState(onVolumeHudVisibility)
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val dur = latestDurationMs
+                    if (size.width > 0 && dur > 0L) {
+                        val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        latestOnSeekTo((ratio * dur).toLong())
+                    }
+                }
+            }
+            .pointerInput(Unit) {
+                var currentVol = latestVolume
+                detectDragGestures(
+                    onDragStart = { currentVol = latestVolume },
+                    onDragEnd = { latestOnVolumeHudVisibility(false) },
+                    onDragCancel = { latestOnVolumeHudVisibility(false) },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        val dur = latestDurationMs
+                        if (abs(dragAmount.y) > abs(dragAmount.x) * 1.15f) {
+                            latestOnVolumeHudVisibility(true)
+                            currentVol = (currentVol - dragAmount.y / 260f).coerceIn(0f, 1f)
+                            latestOnVolumeChange(currentVol)
+                        } else if (size.width > 0 && dur > 0L) {
+                            val ratio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            latestOnSeekTo((ratio * dur).toLong())
+                        }
+                    },
+                )
+            }
+            .testTag("seekbar_zone_linear"),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val trackWidthPx = constraints.maxWidth.toFloat()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(progress)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .offset {
+                    val x = (trackWidthPx * progress).roundToInt() - 7.dp.roundToPx()
+                    IntOffset(x.coerceAtLeast(0), 0)
+                }
+                .size(14.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary)
+        )
     }
 }
 

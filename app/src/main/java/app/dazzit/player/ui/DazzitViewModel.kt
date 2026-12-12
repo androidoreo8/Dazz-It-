@@ -19,6 +19,7 @@ import app.dazzit.player.core.PlaybackState
 import app.dazzit.player.core.TrackSource
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.data.LibraryTheme
+import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.data.SettingsRepository
 import app.dazzit.player.data.UserSettings
 import app.dazzit.player.hardware.AudioProbe
@@ -469,6 +470,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     fun setLibraryTheme(theme: LibraryTheme) {
         viewModelScope.launch {
             settingsRepo.setLibraryTheme(theme)
+        }
+    }
+
+    fun setSeekbarStyle(style: SeekbarStyle) {
+        viewModelScope.launch {
+            settingsRepo.setSeekbarStyle(style)
         }
     }
 

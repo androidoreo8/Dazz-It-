@@ -20,6 +20,8 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.LinearScale
 import androidx.compose.material.icons.outlined.TableRows
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Usb
@@ -41,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.LibraryTheme
+import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -51,6 +54,7 @@ fun SettingsScreen(
     uiState: DazzitUiState,
     onBack: () -> Unit,
     onSelectLibraryTheme: (LibraryTheme) -> Unit,
+    onSelectSeekbarStyle: (SeekbarStyle) -> Unit,
     onToggleDarkTheme: (Boolean) -> Unit,
     onOpenEq: () -> Unit,
     onOpenProbe: () -> Unit,
@@ -170,6 +174,89 @@ fun SettingsScreen(
                                 RadioButton(
                                     selected = selected,
                                     onClick = { onSelectLibraryTheme(theme) },
+                                    colors = RadioButtonDefaults.colors(
+                                        selectedColor = MaterialTheme.colorScheme.primary,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    SectionHeader("PLAYER UI · SEEKBAR")
+                    Text(
+                        text = "Choose how the Now Playing seekbar behaves during playback and scrubbing.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SeekbarStyle.entries.forEach { style ->
+                            val selected = uiState.settings.seekbarStyle == style
+                            val icon = when (style) {
+                                SeekbarStyle.CENTERED_WAVE -> Icons.Outlined.GraphicEq
+                                SeekbarStyle.CLASSIC_LINEAR -> Icons.Outlined.LinearScale
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.surfaceContainerHighest
+                                        else MaterialTheme.colorScheme.surfaceContainerLow
+                                    )
+                                    .border(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                        shape = RoundedCornerShape(16.dp),
+                                    )
+                                    .clickable { onSelectSeekbarStyle(style) }
+                                    .padding(16.dp)
+                                    .testTag("settings_seekbar_style_${style.name.lowercase()}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = style.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = style.badge.uppercase(),
+                                            style = MonoSmStyle,
+                                            color = if (style == SeekbarStyle.CENTERED_WAVE) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.secondary
+                                            },
+                                        )
+                                    }
+                                    Text(
+                                        text = style.subtitle,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                RadioButton(
+                                    selected = selected,
+                                    onClick = { onSelectSeekbarStyle(style) },
                                     colors = RadioButtonDefaults.colors(
                                         selectedColor = MaterialTheme.colorScheme.primary,
                                     ),

@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
                             uiState = uiState,
                             onBack = { navController.popBackStack() },
                             onSelectLibraryTheme = vm::setLibraryTheme,
+                            onSelectSeekbarStyle = vm::setSeekbarStyle,
                             onToggleDarkTheme = vm::setDarkTheme,
                             onOpenEq = { navController.navigate(EqRoute) },
                             onOpenProbe = { navController.navigate(ProbeRoute) },
