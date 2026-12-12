@@ -1,12 +1,19 @@
 # Status
 
-**Current phase:** P1.5, parametric EQ and headroom. P1 queue build 0a12eda passed 115 Rust tests and Android CI. Hardware format matrix and physical bit accuracy remain outstanding. Do not promote the fidelity label.
+**Current phase:** P1.5, parametric EQ and headroom. P1 queue build 0a12eda passed 115 Rust tests and Android CI. TP65 format matrix passed. Physical bit accuracy remains outstanding. Do not promote the fidelity label.
 
-## P1.5 candidate
+## Hardware run 0d0e27f · TB321FU Android 15 / EPZ TP65
+- Lab installed alongside the original player. 119 Rust tests, formatting, Clippy, scripts/check.sh and Android CI passed.
+- Direct queue: 14 FLAC files, 13 USB streams. All combinations of 44.1, 48, 88.2, 96, 176.4 and 192 kHz with 16/24 bits completed with the expected frame counts, zero packet errors and zero underruns. All 13 clock and volume restorations verified.
+- Two 44.1 kHz / 16-bit halves of a continuous tone shared a stream with 176400 total source frames. WAV + FLAC shared one mixer stream with 1058400 frames and zero underruns.
+- Imported an APO preset, edited a 440 Hz peaking filter and bypassed during direct playback. All 529200 source frames delivered. Manual direct Stop also completed with clock and gain restored. EQ left bypassed.
+- Telemetry confirms playback continuity at the host. No loopback or subjective verification of the join, EQ change or direct Stop. Keep Processing. A second phone and DAC are still outstanding per BRIEF §10.
+
+## P1.5 implementation
 EQ settings apply to decoder workers. The managed and direct routes share a guarded preset, 10 ms transitions and a bypass. Integer output gets TPDF only on processed 16/24-bit samples. No output verification is inferred from disabling EQ. See docs/LOCAL.md.
 
 ## P1 queue candidate
-Pick 1–32 files. Pre-open decoders, retain the first PCM blocks and group adjacent matching known formats in picker order. One ring and one output per group. Reopen on rate, precision, channel or floating-point changes. Unknown precision remains separate. Lab APK installs alongside the confirmed build. Hardware matrix pending. Processing remains required.
+Pick 1–32 files. Pre-open decoders, retain the first PCM blocks and group adjacent matching known formats in picker order. One ring and one output per group. Reopen on rate, precision, channel or floating-point changes. Unknown precision remains separate. Lab APK installs alongside the confirmed build. See hardware results above. Processing remains required.
 
 ## Direct local playback on 66398ac — TB321FU, Android 15, EPZ TP65
 - Owner confirmed clean sound. The four 12-second runs below all completed with zero reported USB packet errors and zero underrun frames. Both channels returned to their original hardware gain and the previous DAC clock was verified after each run.
@@ -14,7 +21,7 @@ Pick 1–32 files. Pre-open decoders, retain the first PCM blocks and group adja
 - At 96 kHz, 24-bit FLAC delivered 1,152,000 stereo source frames with 12,200 accepted feedback readings, none rejected or missing, and a maximum completion gap of 3.8 ms.
 - Listening and transfer results do not establish digital bit accuracy. Keep Processing pending BRIEF section 10.
 - Reuse the P1b decoder and P1c feedback queue. Android claims the TP65 and Rust feeds integer stereo frames at source rate. No mixer fallback on failure. Hardware gain capped at −36 dB with readback. Processing until BRIEF section 10 is satisfied.
-- Direct music Stop, gapless transitions and the broader device and format matrix remain open. See docs/LOCAL.md.
+- Original build predates the queue tests above. See docs/LOCAL.md.
 
 ## P1b hardware results on 9f4c7ed
 Owner confirmed stereo imaging and complete playback of FLAC, WAV and ALAC on the TB321FU. Each 44.1 kHz sample delivered 529200 frames with zero reported ring underruns. Manual Stop caused a tick. Follow-up adds an output callback fade on cancellation only. Listening verification pending.
