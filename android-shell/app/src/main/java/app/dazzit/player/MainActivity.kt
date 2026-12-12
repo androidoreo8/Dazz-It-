@@ -1,36 +1,25 @@
 package app.dazzit.player
 
 import uniffi.dazzit_core.ToneMode
-import android.app.Activity
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableStateOf
 import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.media.AudioManager
 import android.os.Bundle
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import uniffi.dazzit_core.AudioFormat
 import uniffi.dazzit_core.LocalCodec
 import uniffi.dazzit_core.TrackSource
 import uniffi.dazzit_core.helloFromRust
 
-/**
- * Debug screen (P1a: hardware probe).
- *  - "Ping Rust": proves Kotlin <-> Rust still works.
- *  - "Scan outputs": lists audio outputs and what the system offers.
- *  - "Bit-perfect ...": asks Android for bit-perfect mode on the USB DAC,
- *    then reports the facts to Rust, which decides the label.
- *  - "USB: read DAC descriptors": looks at the DAC's USB audio descriptors (read-only).
- *  - "Copy report": copies everything on screen so you can paste it to your assistant.
- */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
 
-    private lateinit var statusLine: TextView
-    private lateinit var log: TextView
+    private val statusLine = mutableStateOf("")
+    private val log = mutableStateOf("")
     private val player = Playback.player
     private val equalizer by lazy { Equalizer(this, player) { append(it) } }
     private val active get() = Playback.active
@@ -38,8 +27,8 @@ class MainActivity : Activity() {
     private lateinit var usbProbe: UsbProbe
 
     private val renderPlayback: () -> Unit = {
-        statusLine.text = Playback.status()
-        log.text = Playback.history.toString()
+        statusLine.value = Playback.status()
+        log.value = Playback.history.toString()
     }
 
     private val library by lazy { MusicLibrary(this, saved, ::append, ::route) }
@@ -56,48 +45,35 @@ class MainActivity : Activity() {
         probe = AudioProbe(getSystemService(Context.AUDIO_SERVICE) as AudioManager)
         usbProbe = UsbProbe(this) { append(it) }
 
-        log = TextView(this).apply {
-            textSize = 13f
-            setTextIsSelectable(true)
-            typeface = android.graphics.Typeface.MONOSPACE
-        }
-
-        fun button(label: String, action: () -> Unit) = Button(this).apply {
-            text = label
-            isAllCaps = false
-            setOnClickListener { action() }
-        }
-
-        statusLine = TextView(this).apply { textSize = 17f; text = "Dazz-It · Local playback" }
-        val buttons = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(button("Music library · search and play") { library.show() })
-            addView(button("Index music files") {
+        val actions=linkedMapOf<String,()->Unit>()
+        fun button(label:String, action:()->Unit) { actions[label]=action }
+        button("Music library · search and play") { library.show() }
+            button("Index music files") {
                 if (UsbProbe.busy.get()) append("Stop playback before indexing music.")
                 else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "audio/*"
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                 }, 75)
-            })
-            addView(button("Saved queue · edit or play") { saved.show(::route) })
-            addView(button("Add music to queue") {
+            }
+            button("Saved queue · edit or play") { saved.show(::route) }
+            button("Add music to queue") {
                 if (UsbProbe.busy.get()) append("Stop playback before adding music.")
                 else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "audio/*"
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                 }, 74)
-            })
-            addView(button("Android mixer · choose tracks") {
+            }
+            button("Android mixer · choose tracks") {
                 if (UsbProbe.busy.get()) append("Stop playback or wait for USB release.")
                 else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "audio/*"
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                 }, 71)
-            })
-            addView(button("Direct TP65 · choose tracks · −36 dB ceiling") {
+            }
+            button("Direct TP65 · choose tracks · −36 dB ceiling") {
                 usbProbe.start(direct = {
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
@@ -105,72 +81,56 @@ class MainActivity : Activity() {
                         putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                     }, 72)
                 })
-            })
-            addView(button("Pause / resume") { Playback.pause(!Playback.paused) })
-            addView(button("Stop music") { active?.stop() })
-            addView(button("Parametric EQ") { equalizer.show() })
-            addView(android.widget.CheckBox(this@MainActivity).apply {
-                text = "A=432 Hz · slow A440 by 1.82% · Processing"
-                isChecked = Playback.tuning
-                setOnClickListener {
-                    if (active != null) {
-                        isChecked = Playback.tuning
-                        append("Stop before changing tuning.")
-                    } else {
-                        Playback.tuning = isChecked
-                        renderPlayback()
-                    }
-                }
-            })
-            addView(button("Import EQ · APO / Poweramp-style PEQ .txt") {
+            }
+            button("Pause / resume") { Playback.pause(!Playback.paused) }
+            button("Stop music") { active?.stop() }
+            button("Parametric EQ") { equalizer.show() }
+            button("Import EQ · APO / Poweramp-style PEQ .txt") {
                 if (active != null) append("Stop playback before opening a preset.")
                 else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "text/*"
                 }, 73)
-            })
-            addView(button("Import measurement · REW text / CSV") {
+            }
+            button("Import measurement · REW text / CSV") {
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
                 }, 76)
-            })
-            addView(button("Credits & licenses") {
+            }
+            button("Credits & licenses") {
                 val notices = assets.open("audio-notices.txt").bufferedReader().use { it.readText() }
                 android.app.AlertDialog.Builder(this@MainActivity).setTitle("Credits & licenses")
                     .setMessage("Measurement directory · Squiglink (squig.link)\nMeasurements credited to the selected reviewer on the graph.\n\n"+notices)
                     .setPositiveButton("Close",null).show()
-            })
-            addView(button("Copy report") { copyReport() })
-            addView(button("Ping Rust") { if (active == null) player.emitTestEvents() })
-            addView(button("Scan outputs") { append(probe.scan()) })
-            addView(button("Bit-perfect: highest rate") { tryBp(null) })
-            addView(button("Bit-perfect: 44.1 kHz") { tryBp(44100) })
-            addView(button("Bit-perfect: 96 kHz") { tryBp(96000) })
-            addView(button("USB: read DAC descriptors (safe)") { usbProbe.start(false) })
-            addView(button("USB: take over DAC, read rates (pauses its audio)") { usbProbe.start(true) })
-            addView(button("Pair · 96/24 · locate end click") { usbProbe.start(false, 96000, 24, mode = ToneMode.PAIRED) })
-            addView(button("Pair · 44.1/16 · locate end click") { usbProbe.start(false, 44100, 16, mode = ToneMode.PAIRED) })
-            addView(button("Long · 96/24 · 32 ms · 10 s") { usbProbe.start(false, 96000, 24, mode = ToneMode.DEEP_QUEUE, seconds = 10) })
-            addView(button("Long · 96/24 · 12 ms · 10 s") { usbProbe.start(false, 96000, 24, seconds = 10) })
-            addView(button("Long · 44.1/16 · 12 ms · 10 s") { usbProbe.start(false, 44100, 16, seconds = 10) })
-            addView(button("A · 96/24 · 12 ms") { usbProbe.start(false, 96000, 24) })
-            addView(button("B · 96/24 · 32 ms") { usbProbe.start(false, 96000, 24, mode = ToneMode.DEEP_QUEUE) })
-            addView(button("C · 96/24 · 12 ms · feedback OFF") { usbProbe.start(false, 96000, 24, false) })
-            addView(button("D · 44.1/16 · 12 ms") { usbProbe.start(false, 44100, 16) })
-            addView(button("44.1/16 · 32 ms") { usbProbe.start(false, 44100, 16, mode = ToneMode.DEEP_QUEUE) })
-            addView(button("Gain control · quieter source") { usbProbe.start(false, 96000, 24, mode = ToneMode.QUIET_SOURCE) })
-            addView(button("Gain control · rewrite current") { usbProbe.start(false, 96000, 24, mode = ToneMode.REWRITE_CURRENT) })
-            addView(button("Clear bit-perfect request") { append(probe.clear()) })
+            }
+            button("Copy report") { copyReport() }
+            button("Ping Rust") { if (active == null) player.emitTestEvents() }
+            button("Scan outputs") { append(probe.scan()) }
+            button("Bit-perfect: highest rate") { tryBp(null) }
+            button("Bit-perfect: 44.1 kHz") { tryBp(44100) }
+            button("Bit-perfect: 96 kHz") { tryBp(96000) }
+            button("USB: read DAC descriptors (safe)") { usbProbe.start(false) }
+            button("USB: take over DAC, read rates (pauses its audio)") { usbProbe.start(true) }
+            button("Pair · 96/24 · locate end click") { usbProbe.start(false, 96000, 24, mode = ToneMode.PAIRED) }
+            button("Pair · 44.1/16 · locate end click") { usbProbe.start(false, 44100, 16, mode = ToneMode.PAIRED) }
+            button("Long · 96/24 · 32 ms · 10 s") { usbProbe.start(false, 96000, 24, mode = ToneMode.DEEP_QUEUE, seconds = 10) }
+            button("Long · 96/24 · 12 ms · 10 s") { usbProbe.start(false, 96000, 24, seconds = 10) }
+            button("Long · 44.1/16 · 12 ms · 10 s") { usbProbe.start(false, 44100, 16, seconds = 10) }
+            button("A · 96/24 · 12 ms") { usbProbe.start(false, 96000, 24) }
+            button("B · 96/24 · 32 ms") { usbProbe.start(false, 96000, 24, mode = ToneMode.DEEP_QUEUE) }
+            button("C · 96/24 · 12 ms · feedback OFF") { usbProbe.start(false, 96000, 24, false) }
+            button("D · 44.1/16 · 12 ms") { usbProbe.start(false, 44100, 16) }
+            button("44.1/16 · 32 ms") { usbProbe.start(false, 44100, 16, mode = ToneMode.DEEP_QUEUE) }
+            button("Gain control · quieter source") { usbProbe.start(false, 96000, 24, mode = ToneMode.QUIET_SOURCE) }
+            button("Gain control · rewrite current") { usbProbe.start(false, 96000, 24, mode = ToneMode.REWRITE_CURRENT) }
+            button("Clear bit-perfect request") { append(probe.clear()) }
+        setContent {
+            StitchShell(statusLine.value,log.value,actions,Playback.tuning) {
+                if(active!=null) append("Stop before changing tuning.")
+                else { Playback.tuning=!Playback.tuning; renderPlayback() }
+            }
         }
-
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(32, 64, 32, 32)
-            addView(statusLine)
-            addView(ScrollView(this@MainActivity).apply { addView(buttons) }, LinearLayout.LayoutParams(-1, 0, 2f))
-            addView(ScrollView(this@MainActivity).apply { addView(log) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        })
 
         Playback.listener = renderPlayback
         renderPlayback()
@@ -244,7 +204,7 @@ class MainActivity : Activity() {
 
     private fun copyReport() {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("Dazzit report", log.text))
+        cm.setPrimaryClip(ClipData.newPlainText("Dazzit report", log.value))
         Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
     }
 
