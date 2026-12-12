@@ -14,7 +14,9 @@ use std::thread::sleep;
 use std::time::Duration;
 
 use crate::api::{PlayerError, UsbControlRequest, UsbDacInfo};
-use crate::usb::stream::{run_stream, Completion, IsoTransport, StreamParams, StreamStats};
+use crate::usb::stream::{
+    run_stream, Completion, IsoTransport, StreamParams, StreamStats, LATE_COMPLETION_US,
+};
 use crate::usb::tone::ToneGen;
 use crate::usb::{control, descriptors, format};
 
@@ -129,6 +131,10 @@ pub fn set_interface(fd: i32, interface: u8, alt: u8) -> Result<(), PlayerError>
 
 // ---- the transport ----
 
+/// How the DAC's feedback endpoint is polled: a few transfers of several 4-byte packets.
+const FB_URBS: usize = 4;
+const FB_PACKETS: usize = 8;
+
 struct Slot {
     /// URB header followed by iso descriptors, as u64 words for alignment.
     urb_mem: Vec<u64>,
@@ -136,36 +142,60 @@ struct Slot {
     in_flight: bool,
 }
 
+struct Feedback {
+    endpoint: u8,
+    max_packet: u32,
+}
+
 pub struct UsbFsTransport {
     fd: i32,
     endpoint: u8,
+    out_slots: usize,
     packets_per_urb: usize,
     slots: Vec<Slot>,
+    feedback: Option<Feedback>,
 }
 
 impl UsbFsTransport {
+    /// `feedback` = (endpoint address, max packet size) of the DAC's feedback endpoint, if used.
     pub fn new(
         fd: i32,
         endpoint: u8,
-        slots: usize,
+        out_slots: usize,
         packets_per_urb: usize,
         max_packet: u32,
+        feedback: Option<(u8, u32)>,
     ) -> Self {
+        let max_packets = packets_per_urb.max(FB_PACKETS);
         let words = (std::mem::size_of::<Urb>()
-            + packets_per_urb * std::mem::size_of::<IsoPacketDesc>())
+            + max_packets * std::mem::size_of::<IsoPacketDesc>())
         .div_ceil(8);
-        let slots = (0..slots)
+        let mut slots: Vec<Slot> = (0..out_slots)
             .map(|_| Slot {
                 urb_mem: vec![0u64; words],
                 data: vec![0u8; packets_per_urb * max_packet as usize],
                 in_flight: false,
             })
             .collect();
+        if let Some((_, fb_max)) = feedback {
+            for _ in 0..FB_URBS {
+                slots.push(Slot {
+                    urb_mem: vec![0u64; words],
+                    data: vec![0u8; FB_PACKETS * fb_max as usize],
+                    in_flight: false,
+                });
+            }
+        }
         UsbFsTransport {
             fd,
             endpoint,
+            out_slots,
             packets_per_urb,
             slots,
+            feedback: feedback.map(|(endpoint, max_packet)| Feedback {
+                endpoint,
+                max_packet,
+            }),
         }
     }
 
@@ -177,36 +207,31 @@ impl UsbFsTransport {
         // SAFETY: the descriptors start right after the fixed header inside the same allocation.
         unsafe { (urb as *mut u8).add(std::mem::size_of::<Urb>()) as *mut IsoPacketDesc }
     }
-}
 
-impl IsoTransport for UsbFsTransport {
-    fn submit(&mut self, slot: usize, lengths: &[u32], data: &[u8]) -> Result<(), PlayerError> {
-        if lengths.is_empty() || lengths.len() > self.packets_per_urb {
-            return Err(PlayerError::Output {
-                msg: "bad packet count".into(),
-            });
-        }
+    /// Fill in the URB for `slot` and hand it to the kernel.
+    fn arm(&mut self, slot: usize, endpoint: u8, lengths: &[u32]) -> Result<(), PlayerError> {
         let s = self
             .slots
             .get_mut(slot)
             .ok_or_else(|| PlayerError::Output {
                 msg: "bad slot".into(),
             })?;
-        if s.in_flight || data.len() > s.data.len() {
+        let total: u32 = lengths.iter().sum();
+        if s.in_flight || total as usize > s.data.len() {
             return Err(PlayerError::Output {
                 msg: "slot busy or buffer too small".into(),
             });
         }
-        s.data[..data.len()].copy_from_slice(data);
         let urb = Self::urb_ptr(s);
-        // SAFETY: `urb` points into `s.urb_mem`, which is large enough and 8-byte aligned.
+        // SAFETY: `urb` points into `s.urb_mem`, which is large enough and 8-byte aligned;
+        // `s.data` outlives the transfer because the transport reaps before it is dropped.
         unsafe {
             std::ptr::write_bytes(urb as *mut u8, 0, std::mem::size_of::<Urb>());
             (*urb).kind = URB_TYPE_ISO;
-            (*urb).endpoint = self.endpoint;
+            (*urb).endpoint = endpoint;
             (*urb).flags = URB_ISO_ASAP;
             (*urb).buffer = s.data.as_mut_ptr() as *mut c_void;
-            (*urb).buffer_length = data.len() as i32;
+            (*urb).buffer_length = total as i32;
             (*urb).number_of_packets = lengths.len() as i32;
             (*urb).usercontext = slot as *mut c_void;
             let d = Self::descs(urb);
@@ -221,6 +246,62 @@ impl IsoTransport for UsbFsTransport {
         ioctl(self.fd, USBDEVFS_SUBMITURB, urb).map_err(|e| io_err("submit transfer", e))?;
         s.in_flight = true;
         Ok(())
+    }
+
+    /// Start listening on the feedback endpoint (does nothing if there is none).
+    pub fn start_feedback(&mut self) -> Result<(), PlayerError> {
+        if let Some(fb) = self.feedback.as_ref().map(|f| (f.endpoint, f.max_packet)) {
+            for i in 0..FB_URBS {
+                self.arm(self.out_slots + i, fb.0, &[fb.1; FB_PACKETS])?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Read the feedback values out of a finished feedback transfer: the last non-zero one.
+    fn read_feedback(&mut self, slot: usize) -> Option<u32> {
+        let max_packet = self.feedback.as_ref()?.max_packet as usize;
+        let s = &mut self.slots[slot];
+        let urb = Self::urb_ptr(s);
+        let d = Self::descs(urb);
+        let mut last = None;
+        for i in 0..FB_PACKETS {
+            // SAFETY: the kernel filled the first FB_PACKETS descriptors of this URB.
+            let desc = unsafe { *d.add(i) };
+            let at = i * max_packet;
+            if desc.actual_length >= 4 && at + 4 <= s.data.len() {
+                let v = u32::from_le_bytes([
+                    s.data[at],
+                    s.data[at + 1],
+                    s.data[at + 2],
+                    s.data[at + 3],
+                ]);
+                if v != 0 {
+                    last = Some(v);
+                }
+            }
+        }
+        last
+    }
+}
+
+impl IsoTransport for UsbFsTransport {
+    fn submit(&mut self, slot: usize, lengths: &[u32], data: &[u8]) -> Result<(), PlayerError> {
+        if slot >= self.out_slots || lengths.is_empty() || lengths.len() > self.packets_per_urb {
+            return Err(PlayerError::Output {
+                msg: "bad slot or packet count".into(),
+            });
+        }
+        {
+            let s = &mut self.slots[slot];
+            if s.in_flight || data.len() > s.data.len() {
+                return Err(PlayerError::Output {
+                    msg: "slot busy or buffer too small".into(),
+                });
+            }
+            s.data[..data.len()].copy_from_slice(data);
+        }
+        self.arm(slot, self.endpoint, lengths)
     }
 
     fn reap(&mut self) -> Result<Completion, PlayerError> {
@@ -240,19 +321,31 @@ impl IsoTransport for UsbFsTransport {
                 (*done).status,
             )
         };
-        let s = self
-            .slots
-            .get_mut(slot)
-            .ok_or_else(|| PlayerError::Output {
+        if slot >= self.slots.len() {
+            return Err(PlayerError::Output {
                 msg: "kernel returned an unknown transfer".into(),
-            })?;
-        s.in_flight = false;
+            });
+        }
+        self.slots[slot].in_flight = false;
+
+        if slot >= self.out_slots {
+            // a feedback transfer: read it, then listen again
+            let q16 = if status == 0 {
+                self.read_feedback(slot)
+            } else {
+                None
+            };
+            if let Some(fb) = self.feedback.as_ref().map(|f| (f.endpoint, f.max_packet)) {
+                self.arm(slot, fb.0, &[fb.1; FB_PACKETS])?;
+            }
+            return Ok(Completion::Feedback { q16 });
+        }
         if status != 0 {
             return Err(PlayerError::UsbHardware {
                 msg: format!("transfer failed with status {status}"),
             });
         }
-        Ok(Completion {
+        Ok(Completion::Data {
             slot,
             packet_errors: errors,
         })
@@ -294,6 +387,8 @@ impl Drop for UsbFsTransport {
 // ---- the test tone ----
 
 /// Play a short, quiet test tone on the claimed DAC. Blocking: run on a background thread.
+/// `use_feedback` = follow the DAC's own timing feedback (recommended); false sends at the
+/// exact nominal rate and is only for diagnosing problems.
 /// Returns a human-readable report.
 pub fn play_test_tone(
     fd: i32,
@@ -301,6 +396,7 @@ pub fn play_test_tone(
     rate: u32,
     bits: u8,
     seconds: u8,
+    use_feedback: bool,
 ) -> Result<String, PlayerError> {
     let info: UsbDacInfo = descriptors::parse(raw_descriptors)?;
     let alt = format::select_pcm_alt(&info, bits, 2)
@@ -311,8 +407,13 @@ pub fn play_test_tone(
     let seconds = seconds.clamp(1, 10);
     let mut report = String::new();
     report.push_str(&format!(
-        "format: {} Hz, {}-bit samples in {}-byte slots (alt {}), tone {} s at -30 dBFS\n",
-        rate, bits, alt.subslot_bytes, alt.alt_setting, seconds
+        "build: {}\nformat: {} Hz, {}-bit samples in {}-byte slots (alt {}), tone {} s at -30 dBFS\n",
+        if cfg!(debug_assertions) { "debug (slow)" } else { "release" },
+        rate,
+        bits,
+        alt.subslot_bytes,
+        alt.alt_setting,
+        seconds
     ));
 
     // 1. ask the clock for this rate, then read it back
@@ -334,24 +435,41 @@ pub fn play_test_tone(
     set_interface(fd, alt.interface_number, alt.alt_setting)?;
     sleep(Duration::from_millis(50));
 
-    // 3. stream
+    // 3. stream (48 transfers of 1 ms = 48 ms of cushion against scheduling hiccups)
     let params = StreamParams {
         rate,
         channels: 2,
         slot_bytes: alt.subslot_bytes,
-        slots: 16,
+        slots: 48,
         packets_per_urb: 8,
         max_packet: alt.max_packet_size as u32,
     };
+    let fb = if use_feedback {
+        alt.feedback_endpoint
+            .map(|ep| (ep, alt.feedback_max_packet as u32))
+    } else {
+        None
+    };
+    report.push_str(&format!(
+        "pacing: {}\n",
+        match fb {
+            Some((ep, _)) => format!("following the DAC's feedback endpoint 0x{ep:02x}"),
+            None if use_feedback => "feedback requested but this DAC format has none".to_string(),
+            None => "exact nominal rate, feedback OFF (diagnostic)".to_string(),
+        }
+    ));
     let mut transport = UsbFsTransport::new(
         fd,
         alt.endpoint_address,
         params.slots,
         params.packets_per_urb,
         params.max_packet,
+        fb,
     );
     let mut gen = ToneGen::new(rate, bits, seconds as u32);
-    let result = run_stream(&mut transport, &params, &mut gen);
+    let result = transport
+        .start_feedback()
+        .and_then(|_| run_stream(&mut transport, &params, &mut gen));
     drop(transport); // collects any outstanding transfers
 
     // 4. back to the silent (zero-bandwidth) setting, whatever happened
@@ -363,6 +481,24 @@ pub fn play_test_tone(
         "sent {} frames in {} transfers ({} bytes), packet errors: {}\n",
         stats.frames_sent, stats.urbs_completed, stats.bytes_sent, stats.packet_errors
     ));
+    report.push_str(&format!(
+        "timing: longest wait between completions {:.1} ms, completions later than {} ms: {}\n",
+        stats.max_gap_us as f64 / 1000.0,
+        LATE_COMPLETION_US / 1000,
+        stats.late_completions
+    ));
+    let implied = |q: u32| q as f64 / 65536.0 * 8000.0;
+    match (stats.feedback_min, stats.feedback_max, stats.feedback_last) {
+        (Some(lo), Some(hi), Some(last)) => report.push_str(&format!(
+            "feedback: {} values, implied rate {:.1} to {:.1} Hz (last {:.1} Hz; wanted {} Hz)\n",
+            stats.feedback_count,
+            implied(lo),
+            implied(hi),
+            implied(last),
+            rate
+        )),
+        _ => report.push_str("feedback: no values received\n"),
+    }
     Ok(report)
 }
 
@@ -412,7 +548,7 @@ mod tests {
         };
         assert!(control_transfer(-1, &r, &mut buf).is_err());
         assert!(set_interface(-1, 2, 1).is_err());
-        let mut t = UsbFsTransport::new(-1, 7, 2, 8, 776);
+        let mut t = UsbFsTransport::new(-1, 7, 2, 8, 776, Some((0x83, 4)));
         assert!(t.submit(0, &[96], &[0u8; 96]).is_err());
         assert!(t.reap().is_err());
     }

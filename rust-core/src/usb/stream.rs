@@ -10,10 +10,11 @@ use crate::usb::pacing::PacketSizer;
 use crate::usb::pcm;
 use crate::usb::tone::ToneGen;
 
-pub struct Completion {
-    pub slot: usize,
-    /// Number of isochronous packets that reported an error.
-    pub packet_errors: u32,
+pub enum Completion {
+    /// A data transfer finished. `packet_errors` = packets that reported an error.
+    Data { slot: usize, packet_errors: u32 },
+    /// The DAC's feedback endpoint delivered a value (Q16.16 frames per microframe).
+    Feedback { q16: Option<u32> },
 }
 
 pub trait IsoTransport {
@@ -40,6 +41,10 @@ pub struct StreamParams {
     pub max_packet: u32,
 }
 
+/// A gap this long between two transfer completions means we were not
+/// scheduled in time (each transfer is 1 ms of audio).
+pub const LATE_COMPLETION_US: u64 = 4000;
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct StreamStats {
     pub urbs_submitted: u64,
@@ -47,6 +52,23 @@ pub struct StreamStats {
     pub frames_sent: u64,
     pub bytes_sent: u64,
     pub packet_errors: u64,
+    pub feedback_count: u64,
+    pub feedback_min: Option<u32>,
+    pub feedback_max: Option<u32>,
+    pub feedback_last: Option<u32>,
+    /// Longest wait between two data completions, in microseconds.
+    pub max_gap_us: u64,
+    /// Completions that arrived more than LATE_COMPLETION_US after the previous one.
+    pub late_completions: u64,
+}
+
+impl StreamStats {
+    fn note_feedback(&mut self, v: u32) {
+        self.feedback_count += 1;
+        self.feedback_min = Some(self.feedback_min.map_or(v, |m| m.min(v)));
+        self.feedback_max = Some(self.feedback_max.map_or(v, |m| m.max(v)));
+        self.feedback_last = Some(v);
+    }
 }
 
 fn err(msg: impl Into<String>) -> PlayerError {
@@ -68,7 +90,10 @@ fn build_urb(
         if gen.remaining() == 0 {
             break;
         }
-        let frames = (sizer.next_frames() as u64).min(gen.remaining());
+        let max_frames = (p.max_packet / (p.channels as u32 * p.slot_bytes as u32)) as u64;
+        let frames = (sizer.next_frames() as u64)
+            .min(gen.remaining())
+            .min(max_frames);
         samples.clear();
         for _ in 0..frames {
             let s = gen.next_frame()?;
@@ -118,16 +143,37 @@ pub fn run_stream<T: IsoTransport>(
         }
     }
 
+    let mut last_data = std::time::Instant::now();
     while inflight > 0 {
-        let done = t.reap()?;
-        inflight -= 1;
-        stats.urbs_completed += 1;
-        stats.packet_errors += done.packet_errors as u64;
-        if let Some((lengths, data)) = build_urb(&mut sizer, gen, p, &mut stats.frames_sent) {
-            stats.bytes_sent += data.len() as u64;
-            t.submit(done.slot, &lengths, &data)?;
-            stats.urbs_submitted += 1;
-            inflight += 1;
+        match t.reap()? {
+            Completion::Feedback { q16 } => {
+                if let Some(v) = q16 {
+                    sizer.set_feedback_q16(v);
+                    stats.note_feedback(v);
+                }
+            }
+            Completion::Data {
+                slot,
+                packet_errors,
+            } => {
+                let now = std::time::Instant::now();
+                let gap = now.duration_since(last_data).as_micros() as u64;
+                last_data = now;
+                stats.max_gap_us = stats.max_gap_us.max(gap);
+                if gap > LATE_COMPLETION_US {
+                    stats.late_completions += 1;
+                }
+                inflight -= 1;
+                stats.urbs_completed += 1;
+                stats.packet_errors += packet_errors as u64;
+                if let Some((lengths, data)) = build_urb(&mut sizer, gen, p, &mut stats.frames_sent)
+                {
+                    stats.bytes_sent += data.len() as u64;
+                    t.submit(slot, &lengths, &data)?;
+                    stats.urbs_submitted += 1;
+                    inflight += 1;
+                }
+            }
         }
     }
     Ok(stats)
@@ -149,6 +195,8 @@ mod tests {
         submits: usize,
         fail_submit_at: Option<usize>,
         busy: Vec<bool>,
+        feedback_every: Option<(usize, u32)>,
+        reaps: usize,
     }
 
     impl Mock {
@@ -163,6 +211,8 @@ mod tests {
                 submits: 0,
                 fail_submit_at: None,
                 busy: vec![false; slots],
+                feedback_every: None,
+                reaps: 0,
             }
         }
     }
@@ -188,12 +238,18 @@ mod tests {
             Ok(())
         }
         fn reap(&mut self) -> Result<Completion, PlayerError> {
+            self.reaps += 1;
+            if let Some((every, q16)) = self.feedback_every {
+                if self.reaps.is_multiple_of(every + 1) {
+                    return Ok(Completion::Feedback { q16: Some(q16) });
+                }
+            }
             let (slot, packet_errors) = self
                 .queue
                 .pop_front()
                 .ok_or_else(|| err("nothing in flight"))?;
             self.busy[slot] = false;
-            Ok(Completion {
+            Ok(Completion::Data {
                 slot,
                 packet_errors,
             })
@@ -249,6 +305,45 @@ mod tests {
         let stats = run_stream(&mut m, &params(48_000, 3, 4), &mut gen).unwrap();
         assert!(stats.packet_errors > 0);
         assert_eq!(stats.packet_errors as usize, m.submits / 10);
+    }
+
+    #[test]
+    fn feedback_changes_packet_sizes_but_not_the_total() {
+        // the "DAC" keeps asking for 7 frames per microframe (a 56 kHz-ish pace) at 48 kHz
+        let mut gen = ToneGen::new(48_000, 24, 1);
+        let total = gen.total_frames();
+        let mut m = Mock::new(4);
+        m.feedback_every = Some((5, 7 << 16));
+        let stats = run_stream(&mut m, &params(48_000, 3, 4), &mut gen).unwrap();
+        assert_eq!(stats.frames_sent, total);
+        assert!(stats.feedback_count > 10);
+        assert_eq!(stats.feedback_last, Some(7 << 16));
+        assert_eq!(
+            (stats.feedback_min, stats.feedback_max),
+            (Some(7 << 16), Some(7 << 16))
+        );
+        // later packets carry 7 frames (42 bytes), earlier ones about 6 (36 bytes)
+        assert!(m.packet_lengths.contains(&42));
+        assert!(m.packet_lengths.iter().take(8).all(|&l| l <= 36));
+    }
+
+    #[test]
+    fn feedback_cannot_push_a_packet_past_the_endpoint_limit() {
+        let mut gen = ToneGen::new(768_000, 32, 1);
+        let mut m = Mock::new(4);
+        m.feedback_every = Some((3, 150 << 16)); // absurd request: 150 frames per microframe
+        run_stream(&mut m, &params(768_000, 4, 4), &mut gen).unwrap();
+        assert!(m.packet_lengths.iter().all(|&l| l <= 776));
+    }
+
+    #[test]
+    fn timing_statistics_are_recorded() {
+        let mut gen = ToneGen::new(48_000, 24, 1);
+        let mut m = Mock::new(4);
+        let stats = run_stream(&mut m, &params(48_000, 3, 4), &mut gen).unwrap();
+        // a simulated DAC answers instantly, so nothing can be "late"
+        assert_eq!(stats.late_completions, 0);
+        assert!(stats.max_gap_us < LATE_COMPLETION_US);
     }
 
     #[test]

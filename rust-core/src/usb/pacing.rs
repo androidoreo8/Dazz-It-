@@ -26,13 +26,21 @@ impl PacketSizer {
         }
     }
 
-    /// Feed the 4-byte feedback value (UAC2 high speed: Q16.16 frames/microframe).
-    /// Zero or absurd values are ignored.
+    /// Feed the DAC's feedback value (UAC2 high speed: Q16.16 frames per microframe).
+    /// Zero or absurd values are ignored. Updating repeatedly keeps the fractional
+    /// phase, so a steady value never loses accuracy.
     pub fn set_feedback_q16(&mut self, q16: u32) {
-        if q16 != 0 && q16 < (200 << 16) {
-            self.mode = Mode::Feedback { q16 };
-            self.acc = 0;
+        if q16 == 0 || q16 >= (200 << 16) {
+            return;
         }
+        match self.mode {
+            Mode::Nominal { .. } => {
+                // convert the pending fraction (units of 1/8000 frame) to Q16
+                self.acc = (self.acc << 16) / MICROFRAMES_PER_SECOND;
+            }
+            Mode::Feedback { .. } => {}
+        }
+        self.mode = Mode::Feedback { q16 };
     }
 
     /// Frames to put in the next microframe's packet.
@@ -105,6 +113,21 @@ mod tests {
         let mut p = PacketSizer::new(48_000);
         p.set_feedback_q16(q16);
         let total: u64 = (0..8000).map(|_| p.next_frames() as u64).sum();
+        assert!((total as i64 - 44_100).abs() <= 1, "{total}");
+    }
+
+    #[test]
+    fn repeated_feedback_updates_do_not_lose_accuracy() {
+        // a real DAC repeats its feedback every millisecond (8 microframes)
+        let q16 = (5.5125f64 * 65536.0).round() as u32;
+        let mut p = PacketSizer::new(44_100);
+        let mut total = 0u64;
+        for n in 0..8000 {
+            if n % 8 == 0 {
+                p.set_feedback_q16(q16);
+            }
+            total += p.next_frames() as u64;
+        }
         assert!((total as i64 - 44_100).abs() <= 1, "{total}");
     }
 

@@ -39,6 +39,7 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
     private var takeover = false
     private var toneRate: Int? = null
     private var toneBits = 24
+    private var toneFeedback = true
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -58,10 +59,11 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
         (0 until d.interfaceCount).any { d.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_AUDIO }
 
     /** takeover = false: look only. takeover = true: also detach Android's audio driver and ask the clock. */
-    fun start(takeover: Boolean = false, toneRate: Int? = null, toneBits: Int = 24) {
+    fun start(takeover: Boolean = false, toneRate: Int? = null, toneBits: Int = 24, useFeedback: Boolean = true) {
         this.takeover = takeover
         this.toneRate = toneRate
         this.toneBits = toneBits
+        this.toneFeedback = useFeedback
         if (!registered) {
             val filter = IntentFilter(action)
             if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -86,7 +88,7 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
 
     private fun act(dev: UsbDevice) {
         val rate = toneRate
-        if (rate != null) runTone(dev, rate, toneBits) else onReport(dump(dev, takeover))
+        if (rate != null) runTone(dev, rate, toneBits, toneFeedback) else onReport(dump(dev, takeover))
     }
 
     /**
@@ -94,7 +96,7 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
      * Kotlin claims the interfaces (this silences Android's audio to the DAC);
      * Rust then drives the DAC through the file descriptor.
      */
-    private fun runTone(d: UsbDevice, rate: Int, bits: Int) {
+    private fun runTone(d: UsbDevice, rate: Int, bits: Int, useFeedback: Boolean) {
         val conn = usb.openDevice(d)
         if (conn == null) {
             onReport("Could not open the DAC.")
@@ -117,8 +119,10 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
         }
         onReport("Playing a quiet 1 kHz tone: ${rate} Hz, ${bits}-bit, 3 seconds. Android audio to the DAC is paused.")
         Thread {
+            // Ask Android to schedule this thread like an audio thread.
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
             val msg = try {
-                usbPlayTestTone(conn.fileDescriptor, raw, rate.toUInt(), bits.toUByte(), 3u)
+                usbPlayTestTone(conn.fileDescriptor, raw, rate.toUInt(), bits.toUByte(), 3u, useFeedback)
             } catch (e: Exception) {
                 "Test tone failed: ${e.message}"
             }

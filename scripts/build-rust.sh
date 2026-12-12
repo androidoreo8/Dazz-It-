@@ -6,8 +6,10 @@ cd "$(dirname "$0")/.."
 
 : "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME (see docs/SETUP.md)}"
 
+# Release (optimized) by default: audio code must not run in slow debug mode.
+# For a debug build run:  DAZZIT_DEBUG=1 bash scripts/build-rust.sh
 PROFILE_FLAG="--release"
-[ "${1:-}" = "debug" ] && PROFILE_FLAG=""
+[ "${DAZZIT_DEBUG:-}" = "1" ] && PROFILE_FLAG=""
 
 cargo ndk -t arm64-v8a \
   -o android-shell/app/src/main/jniLibs \

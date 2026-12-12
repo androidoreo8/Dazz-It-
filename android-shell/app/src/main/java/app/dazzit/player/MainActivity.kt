@@ -83,6 +83,7 @@ class MainActivity : Activity() {
             addView(button("USB: take over DAC, read rates (pauses its audio)") { usbProbe.start(true) })
             addView(button("USB test tone: 44.1 kHz / 16-bit (quiet, lower volume first)") { usbProbe.start(false, 44100, 16) })
             addView(button("USB test tone: 96 kHz / 24-bit (quiet, lower volume first)") { usbProbe.start(false, 96000, 24) })
+            addView(button("USB test tone: 96 kHz / 24-bit, feedback OFF (diagnostic)") { usbProbe.start(false, 96000, 24, false) })
             addView(button("Clear bit-perfect request") { append(probe.clear()) })
             addView(button("Copy report") { copyReport() })
         }

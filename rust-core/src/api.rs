@@ -365,14 +365,29 @@ pub fn usb_play_test_tone(
     sample_rate: u32,
     bit_depth: u8,
     seconds: u8,
+    use_feedback: bool,
 ) -> Result<String, PlayerError> {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
-        crate::usb::usbfs::play_test_tone(fd, &raw_descriptors, sample_rate, bit_depth, seconds)
+        crate::usb::usbfs::play_test_tone(
+            fd,
+            &raw_descriptors,
+            sample_rate,
+            bit_depth,
+            seconds,
+            use_feedback,
+        )
     }
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
-        let _ = (fd, raw_descriptors, sample_rate, bit_depth, seconds);
+        let _ = (
+            fd,
+            raw_descriptors,
+            sample_rate,
+            bit_depth,
+            seconds,
+            use_feedback,
+        );
         Err(PlayerError::UsbHardware {
             msg: "direct USB audio needs Linux or Android".into(),
         })
