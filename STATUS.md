@@ -1,8 +1,17 @@
 # Status
 
+[Full roadmap and exit criteria](BRIEF.md) · [P2 review](https://github.com/androidoreo8/Dazz-It-/pull/6) · [Library CI](https://github.com/androidoreo8/Dazz-It-/actions/runs/48993885773)
+
+- Working on the Y700: local lossless playback, direct TP65 up to 192 kHz, live EQ controls, saved queue and searchable file index.
+- Next in P2: background playback and system controls, then the player UI and library workflow. Playback currently stops when the activity leaves the foreground.
+- Still open: independent digital verification, second device matrix, higher direct rates and DoP.
+
 **Current phase:** P2, library and player. Owner reports the P1.5 playback sounded fine overall. Individual EQ, join and stop effects were not separately rated.
 
 First slice: explicitly add documents to an ordered queue, move/remove tracks and replay via mixer or TP65 after relaunch. Only user-selected documents get persistent read grants. Test variant Dazz-It Queue installs separately. Still foreground-only. Module split, ViewModels, Flick shell and service/session controls remain ahead. P1 queue build 0a12eda passed 115 Rust tests and Android CI. TP65 format matrix passed. Physical bit accuracy remains outstanding. Do not promote the fidelity label.
+
+## Library build 543402d · TB321FU / TP65
+121 Rust tests, formatting, Clippy, scripts/check.sh and Android CI passed. Installed alongside Queue. Indexed 14 matrix FLACs. Searching 192000 returned exactly the 16 and 24-bit entries. Added the 24-bit entry to the queue, removed it from the index, force-stopped and reopened. Direct queue playback completed all 192000 frames with zero underruns and verified clock and gain restoration. Re-indexing all 14 yielded 14 entries. No listening or loopback claim.
 
 ## Library slice
 Index selected audio documents via Android SAF. Rust uses Lofty 0.26 without cover art. Kotlin caches title, artist, album, sample rate, depth and duration for search. Re-index to refresh. Files with unreadable tags fall back to filenames. A listed file is not a playback compatibility claim. Library and queue share grants. Test variant Dazz-It Library uses a separate sandbox, so reselect test files. No folder watching, background service or DoP yet.
