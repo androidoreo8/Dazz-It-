@@ -3,11 +3,17 @@ use super::peq::{changes_audio, recommended_preamp_db, PeqProcessor};
 use crate::api::PeqPreset;
 use std::sync::{Arc, Mutex};
 
+type Pair = (PeqPreset, PeqPreset);
 #[derive(Clone, Default)]
-pub struct Controls(Arc<Mutex<(u64, Option<PeqPreset>)>>);
+pub struct Controls(Arc<Mutex<(u64, Option<Pair>)>>);
 impl Controls {
     pub fn set(&self, preset: Option<PeqPreset>) {
-        let preset = preset.filter(changes_audio);
+        self.replace(preset.filter(changes_audio).map(|p| (p.clone(), p)));
+    }
+    pub fn stereo(&self, left: PeqPreset, right: PeqPreset) {
+        self.replace((changes_audio(&left) || changes_audio(&right)).then_some((left, right)));
+    }
+    fn replace(&self, preset: Option<Pair>) {
         let mut state = self.0.lock().unwrap();
         if state.1 != preset {
             state.0 = state.0.wrapping_add(1);
@@ -59,9 +65,15 @@ impl Chain {
         let preset = state.1.clone();
         drop(state);
         self.previous = self.current.take();
-        self.current = preset.map(|mut p| {
-            p.preamp_db = p.preamp_db.min(recommended_preamp_db(&p, self.rate));
-            PeqProcessor::new(&p, self.rate, 2)
+        self.current = preset.map(|(mut l, mut r)| {
+            let guard = l
+                .preamp_db
+                .min(r.preamp_db)
+                .min(recommended_preamp_db(&l, self.rate))
+                .min(recommended_preamp_db(&r, self.rate));
+            l.preamp_db = guard;
+            r.preamp_db = guard;
+            PeqProcessor::stereo(&l, &r, self.rate)
         });
         self.remaining = self.ramp;
     }

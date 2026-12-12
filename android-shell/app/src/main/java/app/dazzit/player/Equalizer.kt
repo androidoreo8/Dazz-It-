@@ -70,6 +70,7 @@ private class Response(activity: Activity) : View(activity) {
         }
         val reference=Measurements.current
         if(reference!=null) trace(reference.db,gray,1.5f)
+        if(reference!=null) AutoEq.target?.let { trace(it.db,0xffce91ff.toInt(),1.5f) }
         trace(band,gold,1.4f)
         trace(if(reference==null) points else points.mapIndexed { i,v -> v+reference.db[i] },green,2.1f)
         pen.style=Paint.Style.FILL
@@ -121,12 +122,15 @@ class Equalizer(private val ctx: Activity, private val player: Player, private v
         })
         private var preset = flat()
         private var enabled = false
+        private var savedRight: PeqPreset? = null
     }
     fun imported(text: String) {
         val parsed = parsePeqText("Imported", text)
-        show(parsed)
+        show(parsed,null)
     }
-    fun show(initial: PeqPreset = preset) {
+    fun show(initial: PeqPreset = preset, other: PeqPreset? = savedRight) {
+        var alternate = other
+        var editingRight = false
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             val p = (16*resources.displayMetrics.density).roundToInt()
@@ -182,9 +186,9 @@ class Equalizer(private val ctx: Activity, private val player: Player, private v
         val freqText = label()
         val freq = slider(1000) { update(edit.bands[selected].copy(freqHz = 20f*1000f.pow(it/1000f))) }
         val gainText = label()
-        val gain = slider(240) { update(edit.bands[selected].copy(gainDb = (it-120)/10f)) }
+        val gain = slider(800) { update(edit.bands[selected].copy(gainDb = (it-400)/10f)) }
         val qText = label()
-        val q = slider(198) { update(edit.bands[selected].copy(q = (it+2)/10f)) }
+        val q = slider(2000) { update(edit.bands[selected].copy(q = (0.05f*2000f.pow(it/2000f)).coerceIn(0.05f,100f))) }
         val preText = label()
         val pre = slider(240) { edit = edit.copy(preampDb = (it-240)/10f); draw() }
         draw = {
@@ -210,8 +214,8 @@ class Equalizer(private val ctx: Activity, private val player: Player, private v
             type.setSelection(kinds.indexOf(b.kind))
             on.isChecked = b.enabled
             freq.progress = (1000*ln(b.freqHz/20f)/ln(1000f)).roundToInt()
-            gain.progress = (120+10*b.gainDb).roundToInt()
-            q.progress = (10*b.q-2).roundToInt()
+            gain.progress = (400+10*b.gainDb).roundToInt()
+            q.progress = (2000*ln(b.q/0.05f)/ln(2000f)).roundToInt()
             pre.progress = (240+10*edit.preampDb).roundToInt()
             loading = false
             draw()
@@ -247,7 +251,7 @@ class Equalizer(private val ctx: Activity, private val player: Player, private v
             val b = edit.bands[selected]
             update(b.copy(freqHz=hz,gainDb=db))
             freq.progress=(1000*ln(hz/20f)/ln(1000f)).roundToInt()
-            gain.progress=(120+10*db).roundToInt()
+            gain.progress=(400+10*db).roundToInt()
         }
         band.onItemSelectedListener = listener { if (it in edit.bands.indices) select(it) }
         type.onItemSelectedListener = listener { update(edit.bands[selected].copy(kind = kinds[it])) }
@@ -260,15 +264,45 @@ class Equalizer(private val ctx: Activity, private val player: Player, private v
                 select(selected)
             }
         })
-        AlertDialog.Builder(ctx).setTitle(if (enabled) "Equalizer · active" else "Equalizer · bypass")
+        lateinit var dialog: AlertDialog
+        val channel=Button(ctx)
+        fun channelText() {
+            channel.text=if(alternate==null) "Linked · split channels" else if(editingRight) "Editing R · switch to L" else "Editing L · switch to R"
+        }
+        channelText()
+        channel.setOnClickListener {
+            val next=alternate ?: edit
+            alternate=edit
+            editingRight=!editingRight
+            edit=next
+            Measurements.current=(if(editingRight) AutoEq.right else AutoEq.left) ?: Measurements.current
+            resize(edit.bands.size)
+            channelText()
+        }
+        channel.setOnLongClickListener { alternate=null;editingRight=false;channelText();true }
+        box.addView(channel,box.indexOfChild(count))
+        box.addView(Button(ctx).apply {
+            text="AutoEQ · fit to target"
+            setOnClickListener {
+                AutoEq(ctx).show { l,r,source ->
+                    Measurements.current=source
+                    dialog.dismiss()
+                    this@Equalizer.show(l,r)
+                }
+            }
+        },box.indexOfChild(channel))
+        dialog=AlertDialog.Builder(ctx).setTitle(if (enabled) "Equalizer · active" else "Equalizer · bypass")
             .setView(panel)
             .setPositiveButton("Apply") { _, _ ->
-                preset = edit
-                player.setEq(edit)
+                preset = if(editingRight) alternate ?: edit else edit
+                savedRight = if(editingRight) edit else alternate
+                val right=savedRight
+                if(right==null) player.setEq(preset) else player.setStereoEq(preset,right)
                 enabled = true
                 report("EQ applied · ${edit.name} · ${edit.bands.size} bands")
             }.setNegativeButton("Cancel", null)
             .setNeutralButton("Bypass") { _, _ -> player.setEq(null); enabled = false; report("EQ bypassed") }
-            .show().window?.setLayout(-1,(ctx.resources.displayMetrics.heightPixels*0.9).toInt())
+            .show()
+        dialog.window?.setLayout(-1,(ctx.resources.displayMetrics.heightPixels*0.9).toInt())
     }
 }

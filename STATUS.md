@@ -10,6 +10,11 @@
 
 First slice: explicitly add documents to an ordered queue, move/remove tracks and replay via mixer or TP65 after relaunch. Only user-selected documents get persistent read grants. Test variant Dazz-It Queue installs separately. Previously foreground-only. Module split, ViewModels, and Flick shell remain ahead. P1 queue build 0a12eda passed 115 Rust tests and Android CI. TP65 format matrix passed. Physical bit accuracy remains outstanding. Do not promote the fidelity label.
 
+## AutoEQ (P2)
+Dazz-It Fit. Select a measurement and fit to flat or pin a target via Target. Pin L and R separately for independent filters. Linked mode uses the current or pinned left measurement. Advanced optionally fits shelves and repeats coordinate fitting. Reported RMS is on measured 48 kHz design grid points before common headroom attenuation. Limits apply per filter. Long-press channel switch to link to the displayed channel. Session memory only.
+
+Main 8b81f2e has a separate app/ Kotlin engine and Compose UI. Keep the Rust player in android-shell/ and do not overwrite the parallel implementation. Integration still needs review.
+
 ## Studio 51ccdb2 · Y700 / TP65
 [CI](https://github.com/androidoreo8/Dazz-It-/actions/runs/48996510112) passed with 127 Rust tests. Tablet loaded 135 directory entries and Super* Review IEMs. Selected Moondrop Chu 2 L. Confirmed lower-right reviewer credit, measured and predicted curves and band drag. The next UI revision increases contrast below the plot.
 

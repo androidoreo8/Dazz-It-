@@ -325,6 +325,36 @@ pub fn measurement_curve(text: String) -> Result<Vec<f32>, PlayerError> {
     crate::dsp::measurement::curve(&text)
 }
 
+#[derive(Clone, uniffi::Record)]
+pub struct FitOptions {
+    pub advanced: bool,
+    pub shelves: bool,
+    pub bands: u32,
+    pub low_hz: f32,
+    pub high_hz: f32,
+    pub min_q: f32,
+    pub max_q: f32,
+    pub cut_db: f32,
+    pub boost_db: f32,
+    pub strength: f32,
+}
+
+#[derive(uniffi::Record)]
+pub struct FitResult {
+    pub preset: PeqPreset,
+    pub before_db: f32,
+    pub after_db: f32,
+}
+
+#[uniffi::export]
+pub fn fit_equalizer(
+    measured: Vec<f32>,
+    target: Vec<f32>,
+    options: FitOptions,
+) -> Result<FitResult, PlayerError> {
+    crate::dsp::autoeq::fit(&measured, &target, &options)
+}
+
 /// Batch preview for the Android editor. First value is guarded preamp,
 /// followed by 121 evenly log-spaced response samples from 20 Hz to 20 kHz.
 #[uniffi::export]
@@ -628,6 +658,11 @@ impl Player {
 
     /// Turn the parametric EQ on (Some) or off (None). While it changes the
     /// audio, the label can never be BitPerfect.
+    pub fn set_stereo_eq(&self, left: PeqPreset, right: PeqPreset) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.eq.stereo(left, right);
+        Self::recompute(&mut inner);
+    }
     pub fn set_eq(&self, preset: Option<PeqPreset>) {
         let mut inner = self.inner.lock().unwrap();
         inner.eq.set(preset);

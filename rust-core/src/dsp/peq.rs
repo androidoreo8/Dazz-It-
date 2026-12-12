@@ -217,12 +217,23 @@ pub fn recommended_preamp_db(preset: &PeqPreset, sample_rate: u32) -> f32 {
         let sum: f64 = filters.iter().map(|b| b.response_db(fs, f)).sum();
         peak = peak.max(sum);
     }
+    for b in preset
+        .bands
+        .iter()
+        .filter(|b| b.enabled && (b.freq_hz as f64) < fs / 2.)
+    {
+        let sum: f64 = filters
+            .iter()
+            .map(|f| f.response_db(fs, b.freq_hz as f64))
+            .sum();
+        peak = peak.max(sum);
+    }
     (-peak) as f32
 }
 
 /// Real-time processor. Build one per (preset, sample rate, channel count).
 pub struct PeqProcessor {
-    filters: Vec<Biquad>,
+    filters: Vec<Vec<Biquad>>,
     // state[channel][filter]
     state: Vec<Vec<BiquadState>>,
     preamp: f32,
@@ -235,11 +246,18 @@ impl PeqProcessor {
         let channels = channels.max(1) as usize;
         let state = vec![vec![BiquadState::default(); filters.len()]; channels];
         PeqProcessor {
-            filters,
+            filters: vec![filters; channels],
             state,
             preamp: 10f32.powf(preset.preamp_db / 20.0),
             channels,
         }
+    }
+
+    pub fn stereo(left: &PeqPreset, right: &PeqPreset, rate: u32) -> Self {
+        let mut p = Self::new(left, rate, 2);
+        p.filters[1] = designed(right, rate as f64);
+        p.state[1] = vec![BiquadState::default(); p.filters[1].len()];
+        p
     }
 
     /// Process interleaved f32 samples in place.
@@ -247,7 +265,7 @@ impl PeqProcessor {
         for frame in samples.chunks_exact_mut(self.channels) {
             for (ch, s) in frame.iter_mut().enumerate() {
                 let mut x = *s * self.preamp;
-                for (f, st) in self.filters.iter().zip(self.state[ch].iter_mut()) {
+                for (f, st) in self.filters[ch].iter().zip(self.state[ch].iter_mut()) {
                     x = st.process(f, x);
                 }
                 *s = x;
@@ -260,6 +278,20 @@ impl PeqProcessor {
 mod tests {
     use super::*;
 
+    #[test]
+    fn asymmetric_eq_preserves_other_channel() {
+        let left = parse_text("L", "Filter 1: ON PK Fc 1000 Hz Gain -10 dB Q 2").unwrap();
+        let right = PeqPreset {
+            name: "R".into(),
+            bands: vec![],
+            preamp_db: 0.,
+        };
+        let mut proc = PeqProcessor::stereo(&left, &right, 48000);
+        let mut buf = vec![0.25; 512];
+        proc.process_interleaved(&mut buf);
+        assert!(buf.chunks_exact(2).all(|p| p[1] == 0.25));
+        assert!(buf.chunks_exact(2).any(|p| p[0] != 0.25));
+    }
     const AUTOEQ: &str = "\
 Preamp: -6.2 dB
 Filter 1: ON LSC Fc 105 Hz Gain 5.0 dB Q 0.70
