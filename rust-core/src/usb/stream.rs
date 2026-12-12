@@ -115,6 +115,15 @@ impl Filter {
     }
 }
 
+pub trait StereoSource {
+    fn next_stereo(&mut self) -> Option<[i32; 2]>;
+}
+impl StereoSource for ToneGen {
+    fn next_stereo(&mut self) -> Option<[i32; 2]> {
+        self.next_frame().map(|s| [s, s])
+    }
+}
+
 struct Scratch {
     lengths: Vec<u32>,
     data: Vec<u8>,
@@ -125,7 +134,7 @@ struct Scratch {
 fn build_urb<'a>(
     buf: &'a mut Scratch,
     sizer: &mut PacketSizer,
-    gen: &mut ToneGen,
+    gen: &mut dyn StereoSource,
     p: &StreamParams,
     frames_sent: &mut u64,
 ) -> Option<(&'a [u32], &'a [u8])> {
@@ -138,19 +147,18 @@ fn build_urb<'a>(
     lengths.clear();
     data.clear();
     for _ in 0..p.packets_per_urb {
-        if gen.remaining() == 0 {
-            break;
-        }
-        let max_frames = (p.max_packet / (p.channels as u32 * p.slot_bytes as u32)) as u64;
-        let frames = (sizer.next_frames() as u64)
-            .min(gen.remaining())
-            .min(max_frames);
+        let max_frames = p.max_packet / frame_bytes;
+        let requested = sizer.next_frames().min(max_frames);
         samples.clear();
-        for _ in 0..frames {
-            let s = gen.next_frame()?;
-            for _ in 0..p.channels {
-                samples.push(s);
-            }
+        for _ in 0..requested {
+            let Some([left, right]) = gen.next_stereo() else {
+                break;
+            };
+            samples.extend_from_slice(&[left, right]);
+        }
+        let frames = (samples.len() / 2) as u64;
+        if frames == 0 {
+            break;
         }
         pcm::pack(samples, p.slot_bytes, data);
         lengths.push(frames as u32 * frame_bytes);
@@ -166,12 +174,11 @@ fn build_urb<'a>(
 pub fn run_stream<T: IsoTransport>(
     t: &mut T,
     p: &StreamParams,
-    gen: &mut ToneGen,
+    gen: &mut dyn StereoSource,
 ) -> Result<StreamStats, PlayerError> {
-    let frame_bytes = p.channels as u32 * p.slot_bytes as u32;
     // Largest possible packet: nominal frames + 1 of headroom.
     let worst = crate::usb::pacing::max_packet_bytes(p.rate, p.channels, p.slot_bytes);
-    if worst > p.max_packet || frame_bytes == 0 {
+    if worst > p.max_packet || p.channels != 2 || !(2..=4).contains(&p.slot_bytes) {
         return Err(err(format!(
             "format needs up to {worst} bytes per packet but the endpoint allows {}",
             p.max_packet
@@ -507,6 +514,25 @@ mod tests {
         assert_eq!(m.submits, 0);
     }
 
+    #[test]
+    fn stereo_tail_survives_partial_microframe() {
+        struct Source(u8);
+        impl StereoSource for Source {
+            fn next_stereo(&mut self) -> Option<[i32; 2]> {
+                self.0 = self.0.checked_sub(1)?;
+                Some([0x12345600, -256])
+            }
+        }
+        let mut m = Mock::new(12);
+        m.captured = Some(vec![]);
+        let stats = run_stream(&mut m, &params(96000, 3, 12), &mut Source(13)).unwrap();
+        assert_eq!(stats.frames_sent, 13);
+        assert_eq!(m.packet_lengths, [72, 6]);
+        assert_eq!(
+            m.captured.unwrap(),
+            [0x56, 0x34, 0x12, 255, 255, 255].repeat(13)
+        );
+    }
     #[test]
     fn tiny_streams_with_fewer_urbs_than_slots_still_finish() {
         let mut gen = ToneGen::new(48_000, 16, 0); // just the 2 x 100 ms silence

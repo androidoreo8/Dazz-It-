@@ -13,16 +13,17 @@ use symphonia::core::{
 fn error(e: impl ToString) -> PlayerError {
     PlayerError::Decode { msg: e.to_string() }
 }
-pub struct Track {
+pub struct Track<S = f32> {
     reader: Box<dyn FormatReader>,
     decoder: Box<dyn Decoder>,
     id: u32,
     pub codec: LocalCodec,
+    pub floating: bool,
     pub format: AudioFormat,
     pub duration_ms: u64,
-    first: Option<Vec<f32>>,
+    first: Option<Vec<S>>,
 }
-impl Track {
+impl<S: symphonia::core::sample::Sample + symphonia::core::conv::ConvertibleSample> Track<S> {
     pub fn open(source: Box<dyn MediaSource>) -> Result<Self, PlayerError> {
         let stream = MediaSourceStream::new(source, Default::default());
         let reader = symphonia::default::get_probe()
@@ -62,12 +63,14 @@ impl Track {
             channels: 0,
             bit_depth: p.bits_per_sample.unwrap_or(0) as u16,
         };
+        let floating = matches!(p.codec, CODEC_TYPE_PCM_F32LE | CODEC_TYPE_PCM_F64LE);
         let duration_ms = p.n_frames.unwrap_or(0).saturating_mul(1000) / u64::from(sample_rate);
         let decoder = symphonia::default::get_codecs()
             .make(p, &Default::default())
             .map_err(error)?;
         let mut track = Self {
             first: None,
+            floating,
             reader,
             decoder,
             id,
@@ -80,7 +83,7 @@ impl Track {
         track.first = Some(first);
         Ok(track)
     }
-    pub fn next(&mut self) -> Result<Option<Vec<f32>>, PlayerError> {
+    pub fn next(&mut self) -> Result<Option<Vec<S>>, PlayerError> {
         if self.first.is_some() {
             return Ok(self.first.take());
         }
@@ -107,7 +110,7 @@ impl Track {
             {
                 return Err(error("Midstream format change"));
             }
-            let mut buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+            let mut buf = SampleBuffer::<S>::new(decoded.capacity() as u64, spec);
             buf.copy_interleaved_ref(decoded);
             let samples = buf.samples();
             if samples.is_empty() {
@@ -231,12 +234,24 @@ mod tests {
             .collect()
     }
     #[test]
+    fn lossless_integer_path_retains_channel_order_and_low_bits() {
+        for hex in [include_str!("flac.hex"), include_str!("m4a.hex")] {
+            let mut t = Track::<i32>::open(Box::new(Cursor::new(fixture(hex)))).unwrap();
+            let mut samples = Vec::new();
+            while let Some(block) = t.next().unwrap() {
+                samples.extend(block);
+            }
+            assert_eq!(samples, [4096i32 << 16, -8192i32 << 16].repeat(1024));
+        }
+    }
+    #[test]
     fn decodes_flac_and_alac_stereo() {
         for (codec, hex) in [
             (LocalCodec::Flac, include_str!("flac.hex")),
             (LocalCodec::Alac, include_str!("m4a.hex")),
         ] {
-            let mut t = Track::open(Box::new(Cursor::new(fixture(hex)))).unwrap();
+            let mut t = Track::<f32>::open(Box::new(Cursor::new(fixture(hex)))).unwrap();
+            assert!(!t.floating);
             assert_eq!(t.codec, codec);
             assert_eq!(t.duration_ms, 23);
             let mut all = vec![];
@@ -249,10 +264,10 @@ mod tests {
     #[test]
     fn mono_wav_duplicates_and_corruption_is_rejected() {
         let mut wav=b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x44\xac\0\0\x88\x58\x01\0\x02\0\x10\0data\x04\0\0\0\0\x40\0\xc0".to_vec();
-        let mut t = Track::open(Box::new(Cursor::new(wav.clone()))).unwrap();
+        let mut t = Track::<f32>::open(Box::new(Cursor::new(wav.clone()))).unwrap();
         assert_eq!(t.next().unwrap().unwrap(), [0.5, 0.5, -0.5, -0.5]);
         wav.truncate(7);
-        assert!(Track::open(Box::new(Cursor::new(wav))).is_err());
+        assert!(Track::<f32>::open(Box::new(Cursor::new(wav))).is_err());
     }
     #[test]
     fn callback_zero_fills_underflow_and_recovers() {

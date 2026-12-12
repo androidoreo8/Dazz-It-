@@ -57,7 +57,7 @@ impl Volume<'_> {
         }
     }
 
-    fn plan(&mut self, ch: u8) -> Result<(i16, i16), PlayerError> {
+    fn plan(&mut self, ch: u8, music: bool) -> Result<(i16, i16), PlayerError> {
         let mut b = [0; 8];
         self.request(ch, false, true, &mut b)?;
         let word = |i: usize| i16::from_le_bytes([b[i], b[i + 1]]) as i32;
@@ -72,7 +72,13 @@ impl Volume<'_> {
         {
             return Err(error("Unsupported volume range or current level"));
         }
-        let target = old - ((6 * 256 + step - 1) / step) * step;
+        // Never raise either channel. Music can peak 30 dB above the probe tone.
+        let drop = if music {
+            (old + 36 * 256).max(0)
+        } else {
+            6 * 256
+        };
+        let target = old - ((drop + step - 1) / step) * step;
         if target < min || target <= i16::MIN as i32 {
             return Err(error("Insufficient volume range for attenuation"));
         }
@@ -80,9 +86,28 @@ impl Volume<'_> {
     }
 }
 
+pub(super) fn verify_music(
+    info: &UsbDacInfo,
+    mut transfer: impl FnMut(&UsbControlRequest, &mut [u8]) -> Result<usize, PlayerError>,
+) -> Result<(), PlayerError> {
+    let unit = info
+        .feature_unit_id
+        .ok_or_else(|| error("Missing feature unit"))?;
+    let mut v = Volume {
+        index: u16::from_be_bytes([unit, info.audio_control_interface]),
+        transfer: &mut transfer,
+    };
+    for ch in [1, 2] {
+        if v.read(ch)? > -36 * 256 {
+            return Err(error("Music gain exceeded ceiling after format change"));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn with_volume(
     info: &UsbDacInfo,
-    mode: ToneMode,
+    mode: Option<ToneMode>,
     mut transfer: impl FnMut(&UsbControlRequest, &mut [u8]) -> Result<usize, PlayerError>,
     play: impl FnOnce() -> Result<String, PlayerError>,
 ) -> Result<String, PlayerError> {
@@ -96,8 +121,8 @@ pub(super) fn with_volume(
         index: u16::from_be_bytes([unit, info.audio_control_interface]),
         transfer: &mut transfer,
     };
-    let (mut l, mut r) = (v.plan(1)?, v.plan(2)?);
-    if mode == ToneMode::QuietSource {
+    let (mut l, mut r) = (v.plan(1, mode.is_none())?, v.plan(2, mode.is_none())?);
+    if mode == Some(ToneMode::QuietSource) {
         let report = play()?;
         let after = (v.read(1)?, v.read(2)?);
         return Ok(format!(
@@ -105,7 +130,7 @@ pub(super) fn with_volume(
             (l.0, r.0)
         ));
     }
-    if mode == ToneMode::RewriteCurrent {
+    if mode == Some(ToneMode::RewriteCurrent) {
         l.1 = l.0;
         r.1 = r.0;
     }
@@ -134,6 +159,35 @@ pub(super) fn with_volume(
 mod tests {
     use super::*;
     #[test]
+    fn refuses_clock_change_that_reset_gain() {
+        let info = crate::usb::descriptors::parse_hex(include_str!("fixtures/tp65.hex")).unwrap();
+        for level in [-9216i16, 0] {
+            let check = verify_music(&info, |r, b| {
+                let db = if r.value == 0x201 { -9216 } else { level };
+                b.copy_from_slice(&db.to_le_bytes());
+                Ok(2)
+            });
+            assert_eq!(check.is_ok(), level <= -9216);
+        }
+    }
+    #[test]
+    fn music_caps_full_scale_without_raising_quieter_channels() {
+        for (old, expected) in [(0i16, -9216), (-256, -9216), (-12032, -12032)] {
+            let mut v = Volume {
+                index: 0xa01,
+                transfer: &mut |req, b| {
+                    if req.request == 2 {
+                        b.copy_from_slice(&[1, 0, 0, 0xc0, 0, 0, 0, 1]);
+                    } else {
+                        b.copy_from_slice(&old.to_le_bytes());
+                    }
+                    Ok(b.len())
+                },
+            };
+            assert_eq!(v.plan(1, true).unwrap(), (old, expected));
+        }
+    }
+    #[test]
     fn restoration_respects_a_manual_volume_reduction() {
         let mut v = Volume {
             index: 0xa01,
@@ -148,7 +202,7 @@ mod tests {
     #[test]
     fn source_controls_preserve_asymmetric_levels_and_only_rewrite_on_request() {
         let info = crate::usb::descriptors::parse_hex(include_str!("fixtures/tp65.hex")).unwrap();
-        for mode in [ToneMode::QuietSource, ToneMode::RewriteCurrent] {
+        for mode in [Some(ToneMode::QuietSource), Some(ToneMode::RewriteCurrent)] {
             let mut writes = vec![];
             with_volume(
                 &info,
@@ -169,7 +223,7 @@ mod tests {
                 || Ok(String::new()),
             )
             .unwrap();
-            if mode == ToneMode::QuietSource {
+            if mode == Some(ToneMode::QuietSource) {
                 assert!(writes.is_empty());
             } else {
                 assert_eq!(writes, [0x201, 0x202]);
@@ -185,7 +239,7 @@ mod tests {
             let mut played = false;
             let result = with_volume(
                 &info,
-                ToneMode::Hardware,
+                Some(ToneMode::Hardware),
                 |req, b| {
                     assert_eq!(req.index, 0xa01);
                     assert!([0x201, 0x202].contains(&req.value));

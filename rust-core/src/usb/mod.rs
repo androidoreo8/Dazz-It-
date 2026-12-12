@@ -12,3 +12,6 @@ pub mod usbfs;
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod volume;
+
+#[cfg(any(target_os = "android", all(test, target_os = "linux")))]
+pub(crate) mod music;

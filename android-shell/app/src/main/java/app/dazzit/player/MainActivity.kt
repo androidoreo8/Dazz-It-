@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var statusLine: TextView
     private lateinit var log: TextView
     private val player = Player()
+    private var directOutput = false
     private var active: LocalSession? = null
     private lateinit var probe: AudioProbe
     private lateinit var usbProbe: UsbProbe
@@ -48,7 +49,7 @@ class MainActivity : Activity() {
         override fun onStateChanged(state: PlaybackState) = append("Rust says state: ${describe(state)}")
         override fun onTrackEnded() = append("Rust says: track ended")
         override fun onOutputStatusChanged(status: OutputStatus) = runOnUiThread {
-            statusLine.text = if (active != null) "Android mixer · $status" else "Output · $status"
+            statusLine.text = if (active != null && directOutput) "Direct TP65 · $status" else if (active != null) "Android mixer · $status" else "Output · $status"
             append("Rust says label: $status")
         }
         override fun onStreamStats(bufferMs: UInt, underruns: UInt) =
@@ -92,6 +93,14 @@ class MainActivity : Activity() {
                     type = "audio/*"
                 }, 71)
             })
+            addView(button("Direct TP65 · play stereo file · −36 dB ceiling") {
+                usbProbe.start(direct = {
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "audio/*"
+                    }, 72)
+                })
+            })
             addView(button("Stop music") { active?.stop() })
             addView(button("Copy report") { copyReport() })
             addView(button("Ping Rust") { if (active == null) player.emitTestEvents() })
@@ -131,9 +140,11 @@ class MainActivity : Activity() {
     @Deprecated("Framework document picker result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 71 || resultCode != RESULT_OK) return
+        if (requestCode !in 71..72 || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         if (!UsbProbe.busy.compareAndSet(false, true)) return append("Audio busy.")
+        val direct = requestCode == 72
+        directOutput = direct
         val session = LocalSession()
         val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -150,11 +161,15 @@ class MainActivity : Activity() {
             return append("Audio focus unavailable.")
         }
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        append("Opening local audio through Android…")
+        append(if (direct) "Opening TP65 directly · no mixer fallback" else "Opening local audio through Android…")
         Thread {
             try {
                 val doc = contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open document")
-                doc.use { append(player.playLocal(it.fd, session)) }
+                doc.use { file ->
+                    if (direct) usbProbe.directFile { usbFd, raw ->
+                        append(player.playDirect(file.fd, usbFd, raw, session))
+                    } else append(player.playLocal(file.fd, session))
+                }
             } catch (e: Exception) {
                 append("Playback failed: ${e.message}")
             } finally {

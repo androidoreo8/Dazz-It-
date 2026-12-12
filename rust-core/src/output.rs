@@ -77,7 +77,7 @@ pub fn play(
         });
     }
     let file = unsafe { File::from_raw_fd(copy) };
-    let mut t = Track::open(Box::new(file))?;
+    let mut t = Track::<f32>::open(Box::new(file))?;
     let rate = t.format.sample_rate;
     let mut dsp = eq.map(|preset| crate::dsp::peq::PeqProcessor::new(preset, rate, 2));
     let (mut tx, rx) = rtrb::RingBuffer::new(rate as usize / 2);

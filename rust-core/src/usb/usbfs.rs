@@ -423,7 +423,36 @@ pub fn play_test_tone(
     use_feedback: bool,
     mode: ToneMode,
 ) -> Result<String, PlayerError> {
+    let seconds = seconds.clamp(1, 10);
+    let tone = ToneGen::new(rate, bits, seconds as u32);
+    let mut gen = match mode {
+        ToneMode::Paired => tone.paired(),
+        ToneMode::Hardware | ToneMode::DeepQueue => tone,
+        _ => tone.quieter(),
+    };
+    play_source(
+        fd,
+        raw_descriptors,
+        rate,
+        bits,
+        use_feedback,
+        Some((mode, seconds)),
+        &mut gen,
+    )
+}
+
+/// None selects the stricter hardware volume policy for full-scale music.
+pub(super) fn play_source(
+    fd: i32,
+    raw_descriptors: &[u8],
+    rate: u32,
+    bits: u8,
+    use_feedback: bool,
+    test: Option<(ToneMode, u8)>,
+    source: &mut dyn crate::usb::stream::StereoSource,
+) -> Result<String, PlayerError> {
     let info: UsbDacInfo = descriptors::parse(raw_descriptors)?;
+    let (mode, seconds) = test.unwrap_or((ToneMode::DeepQueue, 0));
     let alt = format::select_pcm_alt(&info, bits, 2)
         .ok_or_else(|| PlayerError::Output {
             msg: format!("no {bits}-bit stereo PCM format on this DAC"),
@@ -432,9 +461,10 @@ pub fn play_test_tone(
     let paired = mode == ToneMode::Paired;
     let hardware = paired || matches!(mode, ToneMode::Hardware | ToneMode::DeepQueue);
     let started = std::time::Instant::now();
-    let seconds = seconds.clamp(1, 10);
+
     let mut report = String::new();
-    report.push_str(&format!(
+    if test.is_some() {
+        report.push_str(&format!(
         "build: {}\nformat: {} Hz, {}-bit samples in {}-byte slots (alt {}), tone {} s at {} dBFS, mode {mode:?}\n",
         if cfg!(debug_assertions) { "debug (slow)" } else { "release" },
         rate,
@@ -443,13 +473,30 @@ pub fn play_test_tone(
         alt.alt_setting,
         seconds, if hardware {-30}else{-36}
     ));
-
+    } else {
+        if raw_descriptors.get(8..12) != Some(&[0x02, 0x33, 0x25, 0x43][..])
+            || alt.interval != 1
+            || alt.feedback_endpoint != Some(0x83)
+            || alt.feedback_max_packet != 4
+            || alt.endpoint_address != 7
+            || alt.subslot_bytes != bits / 8
+            || alt.bit_resolution != bits
+        {
+            return Err(PlayerError::UsbHardware {
+                msg: "Direct music requires the tested TP65 PCM endpoints".into(),
+            });
+        }
+        report.push_str(&format!(
+            "Direct TP65 · {rate} Hz · {bits}-bit stereo · alt {} · hardware ceiling −36 dB\n",
+            alt.alt_setting
+        ));
+    }
     if !matches!(bits, 16 | 24 | 32)
         || !control::STANDARD_RATES.contains(&rate)
         || !(2..=4).contains(&alt.subslot_bytes)
     {
         return Err(PlayerError::Output {
-            msg: "Invalid tone format".into(),
+            msg: "Invalid USB format".into(),
         });
     }
     let read_clock = || {
@@ -458,7 +505,7 @@ pub fn play_test_tone(
         control::parse_current_rate(&b[..n])
     };
     let original = read_clock()?;
-    let play = || {
+    let mut play = || {
         // 1. ask the clock for this rate, then read it back
         let (req, payload) = control::set_rate_request(&info, rate)?;
         let mut buf = payload;
@@ -504,20 +551,17 @@ pub fn play_test_tone(
             params.max_packet,
             fb,
         );
-        let tone = ToneGen::new(rate, bits, seconds as u32);
-        let mut gen = if paired {
-            tone.paired()
-        } else if hardware {
-            tone
-        } else {
-            tone.quieter()
-        };
         // Prime immediately. The generator already starts with 100 ms of zeros.
         set_interface(fd, alt.interface_number, alt.alt_setting)?;
         let stream_start = started.elapsed().as_millis();
-        let result = transport
-            .start_feedback()
-            .and_then(|_| run_stream(&mut transport, &params, &mut gen));
+        let gain = if test.is_none() {
+            super::volume::verify_music(&info, |req, b| control_transfer(fd, req, b))
+        } else {
+            Ok(())
+        };
+        let result = gain
+            .and_then(|_| transport.start_feedback())
+            .and_then(|_| run_stream(&mut transport, &params, source));
         // OUT is fully reaped on success. Stop streaming immediately, before
         // spending time cancelling feedback. Keep all URB storage alive.
         let stream_end = started.elapsed().as_millis();
@@ -565,7 +609,7 @@ pub fn play_test_tone(
     // Keep the test attenuation active across the clock switch and settling time.
     super::volume::with_volume(
         &info,
-        mode,
+        test.map(|(mode, _)| mode),
         |r, b| control_transfer(fd, r, b),
         || {
             let mut result = play();
@@ -593,7 +637,7 @@ pub fn play_test_tone(
                 };
                 if let Err(e) = restore() {
                     return Err(PlayerError::UsbHardware {
-                        msg: format!("Clock restore failed: {e}; tone result: {result:?}"),
+                        msg: format!("Clock restore failed: {e}; stream result: {result:?}"),
                     });
                 }
             }

@@ -1,6 +1,10 @@
 # Status
 
-**Current phase:** P1b, local lossless playback via Android Tier C. Owner requested moving past the USB spike.
+**Current phase:** P1, direct local playback on the TP65. Tier C manual stop passed listening test on 5b1090b.
+
+## Direct local file candidate
+- Reuse the P1b decoder and P1c feedback queue. Android claims the TP65 and Rust feeds integer stereo frames at source rate. No mixer fallback on failure. Hardware gain capped at −36 dB with readback. Processing until BRIEF section 10 is satisfied.
+- Verify 44.1/16 and 96/24 file playback, Stop, handover and diagnostics before moving on. See docs/LOCAL.md. Direct file playback is hardware unverified. Gapless transitions and device matrix remain open.
 
 ## P1b hardware results on 9f4c7ed
 Owner confirmed stereo imaging and complete playback of FLAC, WAV and ALAC on the TB321FU. Each 44.1 kHz sample delivered 529200 frames with zero reported ring underruns. Manual Stop caused a tick. Follow-up adds an output callback fade on cancellation only. Listening verification pending.

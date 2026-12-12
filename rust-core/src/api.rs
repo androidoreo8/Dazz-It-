@@ -465,6 +465,66 @@ impl Player {
         Self::recompute(&mut inner);
     }
 
+    /// Both descriptors are borrowed until this blocking call returns.
+    pub fn play_direct(
+        &self,
+        fd: i32,
+        usb_fd: i32,
+        descriptors: Vec<u8>,
+        session: Arc<LocalSession>,
+    ) -> Result<String, PlayerError> {
+        #[cfg(target_os = "android")]
+        {
+            let obs = {
+                let inner = self.inner.lock().unwrap();
+                if Self::dsp_active(&inner) {
+                    return Err(PlayerError::Output {
+                        msg: "Disable EQ for direct USB".into(),
+                    });
+                }
+                inner.observer.clone().ok_or_else(|| PlayerError::Output {
+                    msg: "Missing observer".into(),
+                })?
+            };
+            obs.on_state_changed(PlaybackState::Buffering);
+            let result = crate::usb::music::play(
+                fd,
+                usb_fd,
+                &descriptors,
+                &session,
+                |codec, format, duration_ms| {
+                    {
+                        let mut inner = self.inner.lock().unwrap();
+                        inner.facts = None;
+                        inner.source = Some(TrackSource::LocalFile {
+                            path: "USB document".into(),
+                            codec,
+                        });
+                        inner.source_format = Some(format);
+                        Self::recompute(&mut inner);
+                    }
+                    obs.on_state_changed(PlaybackState::Playing {
+                        position_ms: 0,
+                        duration_ms,
+                    });
+                },
+            );
+            self.clear_source();
+            obs.on_state_changed(PlaybackState::Stopped);
+            if result.is_ok() && !session.cancelled.load(Ordering::Acquire) {
+                obs.on_track_ended();
+            }
+            result
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (fd, usb_fd, descriptors, session);
+            Err(PlayerError::Output {
+                msg: "USB files require Android".into(),
+            })
+        }
+    }
+
     /// Blocking on the caller's worker thread. Kotlin keeps the document open.
     pub fn play_local(&self, fd: i32, session: Arc<LocalSession>) -> Result<String, PlayerError> {
         #[cfg(target_os = "android")]
