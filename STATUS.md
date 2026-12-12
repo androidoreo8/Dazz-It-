@@ -4,6 +4,11 @@
 
 First slice: explicitly add documents to an ordered queue, move/remove tracks and replay via mixer or TP65 after relaunch. Only user-selected documents get persistent read grants. Test variant Dazz-It Queue installs separately. Still foreground-only. Scanner, module split, ViewModels, Flick shell and service/session controls remain ahead. P1 queue build 0a12eda passed 115 Rust tests and Android CI. TP65 format matrix passed. Physical bit accuracy remains outstanding. Do not promote the fidelity label.
 
+## Queue build ef5ab74 · TB321FU / TP65
+Rust checks and Android CI passed. Installed separately. Added 11-192000-16.flac and 12-192000-24.flac, exercised Move down, force-stopped and reopened the app. Both entries persisted. The initial order was not recorded, so repeat with a known starting order to verify the move. Saved queue direct playback completed 192000 source frames per file with zero packet errors and underruns. Clock and stereo gain restored twice. Host telemetry only. Current direct music limit is 192 kHz. No DoP tested.
+
+Regression: add the two files separately in order, add the first again and expect two entries. Move the first down. Wait for the updated list, restart and expect 24-bit first. Play via TP65 and check both reports. Remove one, wait for the remaining row and restart. Removal persisted in this test after refresh. Force-stop immediately on tap can interrupt the edit before refresh. Duplicate filtering still needs a device check.
+
 ## Hardware run 0d0e27f · TB321FU Android 15 / EPZ TP65
 - Lab installed alongside the original player. 119 Rust tests, formatting, Clippy, scripts/check.sh and Android CI passed.
 - Direct queue: 14 FLAC files, 13 USB streams. All combinations of 44.1, 48, 88.2, 96, 176.4 and 192 kHz with 16/24 bits completed with the expected frame counts, zero packet errors and zero underruns. All 13 clock and volume restorations verified.
