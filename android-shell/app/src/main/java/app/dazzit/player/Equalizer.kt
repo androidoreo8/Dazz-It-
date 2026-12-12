@@ -117,10 +117,10 @@ private class Response(activity: Activity) : View(activity) {
 class Equalizer(private val ctx: Activity, private val player: Player, private val report: (String) -> Unit) {
     private companion object {
         fun flat() = PeqPreset("Custom", 0f, listOf(80, 250, 1000, 4000, 12000).map {
-        PeqBand(true, FilterKind.PEAKING, it.toFloat(), 0f, 1f)
-    })
-    private var preset = flat()
-    private var enabled = false
+            PeqBand(true, FilterKind.PEAKING, it.toFloat(), 0f, 1f)
+        })
+        private var preset = flat()
+        private var enabled = false
     }
     fun imported(text: String) {
         val parsed = parsePeqText("Imported", text)
@@ -141,13 +141,19 @@ class Equalizer(private val ctx: Activity, private val player: Player, private v
             addView(chart, -1, (237*resources.displayMetrics.density).roundToInt().coerceAtMost(resources.displayMetrics.heightPixels*2/5))
             addView(ScrollView(ctx).apply { addView(box) }, LinearLayout.LayoutParams(-1,0,1f))
         }
-        fun label() = TextView(ctx).also { box.addView(it) }
+        fun label() = TextView(ctx).also {
+            it.setTextColor(0xffd7e8f5.toInt())
+            it.setBackgroundColor(0xff101b26.toInt())
+            it.textSize = 15f
+            it.setPadding(14, 8, 14, 8)
+            box.addView(it)
+        }
         val preview = label()
         val reference = label()
         val measures = Measurements(ctx)
         box.addView(Button(ctx).apply {
             text = "Reviewer & model · Squiglink"
-            setOnClickListener { measures.browse { chart.invalidate(); reference.text = Measurements.current?.model ?: "EQ only" } }
+            setOnClickListener { measures.browse { chart.invalidate(); reference.text = Measurements.current?.let { "${it.model} · measured relative to 1 kHz" } ?: "EQ only" } }
         })
         fun menu(items: List<String>) = Spinner(ctx).also {
             it.adapter = ArrayAdapter(ctx, android.R.layout.simple_spinner_dropdown_item, items)

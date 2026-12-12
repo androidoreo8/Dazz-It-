@@ -122,7 +122,7 @@ class MainActivity : Activity() {
                     }
                 }
             })
-            addView(button("Import EQ · Poweramp / APO parametric .txt") {
+            addView(button("Import EQ · APO / Poweramp-style PEQ .txt") {
                 if (active != null) append("Stop playback before opening a preset.")
                 else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)

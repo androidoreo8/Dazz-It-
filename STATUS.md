@@ -1,6 +1,6 @@
 # Status
 
-[Full roadmap and exit criteria](BRIEF.md) · [P2 review](https://github.com/androidoreo8/Dazz-It-/pull/6) · [Library CI](https://github.com/androidoreo8/Dazz-It-/actions/runs/48993885773)
+[Full roadmap and exit criteria](BRIEF.md) · [Library](https://github.com/androidoreo8/Dazz-It-/pull/6) · [Media](https://github.com/androidoreo8/Dazz-It-/pull/7) · [Studio](https://github.com/androidoreo8/Dazz-It-/pull/8)
 
 - Working on the Y700: local lossless playback, direct TP65 up to 192 kHz, live EQ controls, saved queue and searchable file index.
 - P2 in progress: foreground playback service and media controls. Next: player UI and library workflow.
@@ -8,7 +8,12 @@
 
 **Current phase:** P2, library and player. Owner reports the P1.5 playback sounded fine overall. Individual EQ, join and stop effects were not separately rated.
 
-First slice: explicitly add documents to an ordered queue, move/remove tracks and replay via mixer or TP65 after relaunch. Only user-selected documents get persistent read grants. Test variant Dazz-It Queue installs separately. Previously foreground-only. Module split, ViewModels, Flick shell and service/session controls remain ahead. P1 queue build 0a12eda passed 115 Rust tests and Android CI. TP65 format matrix passed. Physical bit accuracy remains outstanding. Do not promote the fidelity label.
+First slice: explicitly add documents to an ordered queue, move/remove tracks and replay via mixer or TP65 after relaunch. Only user-selected documents get persistent read grants. Test variant Dazz-It Queue installs separately. Previously foreground-only. Module split, ViewModels, and Flick shell remain ahead. P1 queue build 0a12eda passed 115 Rust tests and Android CI. TP65 format matrix passed. Physical bit accuracy remains outstanding. Do not promote the fidelity label.
+
+## Studio 51ccdb2 · Y700 / TP65
+[CI](https://github.com/androidoreo8/Dazz-It-/actions/runs/48996510112) passed with 127 Rust tests. Tablet loaded 135 directory entries and Super* Review IEMs. Selected Moondrop Chu 2 L. Confirmed lower-right reviewer credit, measured and predicted curves and band drag. The next UI revision increases contrast below the plot.
+
+Imported 64 non-flat APO peaking filters. Enabled A432 and played the 192 kHz 24-bit one-second FLAC via TP65. Expected and reported 195556 resampled frames, 0 packet errors, 0 underruns, verified 768 kHz clock and gain restoration. Returned EQ to bypass and tuning to off. Short stress check only. No battery, sustained throughput or digital loopback claim. Dazz-It does not bundle reviewer data. Search spans the catalogs loaded by the listener. External domains, arbitrary file conventions and unavailable channels may require local import.
 
 ## DSP follow-up within P2
 Studio variant: adjustable 1–64 band editor, draggable graph, optional 54/55 varispeed at session start (A440 to A432), parametric APO-style .txt import and on-demand Squiglink reviewer directory. Only requested catalogs are loaded in memory. Model search spans loaded databases. Graph credit identifies the selected reviewer and measured channel. Local REW import supports ascending frequency and dB columns spanning 1 kHz. Predicted response is a calculation, not an actual listening measurement. Native Poweramp exports still need a real fixture. Lightweight UI mode deferred to P8. DSD playback now P2.5.
