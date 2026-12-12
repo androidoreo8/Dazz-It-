@@ -505,7 +505,7 @@ pub(super) fn play_source(
         control::parse_current_rate(&b[..n])
     };
     let original = read_clock()?;
-    let mut play = || {
+    let play = || {
         // 1. ask the clock for this rate, then read it back
         let (req, payload) = control::set_rate_request(&info, rate)?;
         let mut buf = payload;
