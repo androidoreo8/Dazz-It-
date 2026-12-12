@@ -4,7 +4,7 @@ use crate::api::{
 };
 use crate::local::{render, Frame, Track};
 use oboe::{
-    AudioOutputCallback, AudioOutputStream, AudioOutputStreamSafe, AudioStream, AudioStreamBuilder,
+    AudioOutputCallback, AudioOutputStreamSafe, AudioStream, AudioStreamBuilder,
     DataCallbackResult, SampleRateConversionQuality, SharingMode, Stereo,
 };
 use std::{
@@ -33,7 +33,7 @@ impl AudioOutputCallback for Sink {
     type FrameType = (f32, Stereo);
     fn on_audio_ready(
         &mut self,
-        _: &mut dyn AudioOutputStream,
+        _: &mut dyn AudioOutputStreamSafe,
         frames: &mut [Frame],
     ) -> DataCallbackResult {
         let n = render(&mut self.rx, frames);
