@@ -67,6 +67,13 @@ class MainActivity : Activity() {
         is PlaybackState.Paused -> "Paused at ${s.positionMs} ms"
     }
 
+    private val library by lazy { MusicLibrary(this, saved, ::append, ::route) }
+
+    private fun route(tracks: List<android.net.Uri>, direct: Boolean) {
+        if (direct) usbProbe.start(direct = { play(tracks, true) })
+        else play(tracks, false)
+    }
+
     private val saved by lazy { SavedQueue(this, ::append) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,12 +96,16 @@ class MainActivity : Activity() {
         statusLine = TextView(this).apply { textSize = 17f; text = "Dazz-It · Local playback" }
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(button("Saved queue · edit or play") {
-                saved.show { tracks, direct ->
-                    if (direct) usbProbe.start(direct = { play(tracks, true) })
-                    else play(tracks, false)
-                }
+            addView(button("Music library · search and play") { library.show() })
+            addView(button("Index music files") {
+                if (UsbProbe.busy.get()) append("Stop playback before indexing music.")
+                else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "audio/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }, 75)
             })
+            addView(button("Saved queue · edit or play") { saved.show(::route) })
             addView(button("Add music to queue") {
                 if (UsbProbe.busy.get()) append("Stop playback before adding music.")
                 else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -190,10 +201,11 @@ class MainActivity : Activity() {
             }.start()
             return
         }
-        if ((requestCode !in 71..72 && requestCode != 74) || resultCode != RESULT_OK) return
+        if ((requestCode !in 71..72 && requestCode !in 74..75) || resultCode != RESULT_OK) return
         val clip = data?.clipData
         val uris = if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
                    else listOfNotNull(data?.data)
+        if (requestCode == 75) return library.index(uris)
         if (requestCode == 74) saved.add(uris) else play(uris, requestCode == 72)
     }
 

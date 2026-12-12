@@ -11,7 +11,7 @@ import java.util.concurrent.Executors
 
 /** The document provider owns the files. Only queue membership and display names live here. */
 internal class SavedQueue(private val host: Activity, private val report: (String) -> Unit) {
-    private companion object {
+    companion object {
         val io = Executors.newSingleThreadExecutor()
         const val READ = Intent.FLAG_GRANT_READ_URI_PERMISSION
     }
@@ -19,6 +19,8 @@ internal class SavedQueue(private val host: Activity, private val report: (Strin
     private val prefs = host.getSharedPreferences("queue", Activity.MODE_PRIVATE)
     private val resolver = host.contentResolver
     private data class Entry(val uri: Uri, val name: String)
+
+    fun contains(uri: Uri) = read().any { it.uri == uri }
 
     private fun read(): MutableList<Entry> {
         val json = JSONArray(prefs.getString("tracks", "[]") ?: "[]")
@@ -28,10 +30,10 @@ internal class SavedQueue(private val host: Activity, private val report: (Strin
         }
     }
 
-    private fun save(rows: List<Entry>) {
+    private fun save(rows: List<Entry>): Boolean {
         val json = JSONArray()
         rows.forEach { json.put(JSONObject().put("uri", it.uri.toString()).put("name", it.name)) }
-        prefs.edit().putString("tracks", json.toString()).apply()
+        return prefs.edit().putString("tracks", json.toString()).commit()
     }
 
     private fun ui(action: () -> Unit) = host.runOnUiThread {
@@ -56,7 +58,7 @@ internal class SavedQueue(private val host: Activity, private val report: (Strin
                 }.getOrNull() ?: uri.lastPathSegment ?: "Audio"
                 rows.add(Entry(uri, name))
             }
-            save(rows)
+            if (!save(rows)) return@execute ui { report("Queue save failed.") }
             ui { report("Added ${rows.size-before} of ${uris.size} · ${rows.size}/32 saved. Duplicates, overflow and temporary access skipped.") }
         }
     }
@@ -98,8 +100,8 @@ internal class SavedQueue(private val host: Activity, private val report: (Strin
                             "Move up" -> rows.add(index - 1, entry)
                             "Move down" -> rows.add(index + 1, entry)
                         }
-                        save(rows)
-                        if (entry !in rows) runCatching {
+                        if (!save(rows)) return@execute ui { report("Queue save failed.") }
+                        if (entry !in rows && !MusicLibrary.contains(host, entry.uri)) runCatching {
                             resolver.releasePersistableUriPermission(entry.uri, READ)
                         }
                     }

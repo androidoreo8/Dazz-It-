@@ -1,0 +1,142 @@
+package app.dazzit.player
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.text.Editable
+import android.text.TextWatcher
+import android.widget.*
+import org.json.JSONObject
+import uniffi.dazzit_core.inspectMusic
+
+internal class MusicLibrary(
+    private val host: Activity,
+    private val queue: SavedQueue,
+    private val report: (String) -> Unit,
+    private val play: (List<Uri>, Boolean) -> Unit
+) {
+    companion object {
+        fun contains(host: Activity, uri: Uri) =
+            host.getSharedPreferences("library", Activity.MODE_PRIVATE).contains(uri.toString())
+    }
+
+    private val prefs = host.getSharedPreferences("library", Activity.MODE_PRIVATE)
+    private val resolver = host.contentResolver
+    private data class Song(val uri: Uri, val title: String, val detail: String, val file: String) {
+        override fun toString() = if (detail.isBlank()) title else "$title\n$detail"
+    }
+
+    private fun ui(block: () -> Unit) = host.runOnUiThread {
+        if (!host.isFinishing && !host.isDestroyed) block()
+    }
+
+    // Serialized with queue edits so removing either reference preserves the other's grant.
+    fun index(input: List<Uri>) {
+        report("Reading metadata for ${input.size} files…")
+        SavedQueue.io.execute {
+            var count = 0
+            val edit = prefs.edit()
+            for (uri in input.distinct()) {
+                try {
+                    resolver.takePersistableUriPermission(uri, SavedQueue.READ)
+                } catch (_: SecurityException) {
+                    continue
+                }
+                val file = runCatching {
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                }.getOrNull() ?: uri.lastPathSegment ?: "Audio"
+                val tags = runCatching {
+                    resolver.openFileDescriptor(uri, "r")?.use { inspectMusic(it.fd) }
+                }.getOrNull()
+                val details = if (tags == null) "Metadata unavailable" else buildList {
+                    if (tags.artist.isNotBlank()) add(tags.artist)
+                    if (tags.album.isNotBlank()) add(tags.album)
+                    if (tags.sampleRate > 0u) add("${tags.sampleRate} Hz")
+                    if (tags.bits.toInt() > 0) add("${tags.bits} bit")
+                    val s = tags.seconds.toLong()
+                    if (s > 0) add("%d:%02d".format(s / 60, s % 60))
+                }.joinToString(" · ")
+                val title = tags?.title?.takeIf { it.isNotBlank() } ?: file
+                edit.putString(uri.toString(), JSONObject().put("title", title)
+                    .put("detail", details).put("file", file).toString())
+                count++
+            }
+            val ok = edit.commit()
+            ui {
+                if (ok) report("Indexed $count of ${input.size} · ${prefs.all.size} in library")
+                else report("Library save failed.")
+            }
+        }
+    }
+
+    fun show(query: String = "") {
+        SavedQueue.io.execute {
+            val songs = prefs.all.mapNotNull { (key, value) ->
+                runCatching {
+                    val row = JSONObject(value as String)
+                    Song(Uri.parse(key), row.getString("title"), row.getString("detail"), row.getString("file"))
+                }.getOrNull()
+            }.sortedBy { it.title.lowercase() }
+            ui {
+                if (songs.isEmpty()) report("Use Index music files to start your library.")
+                else browse(songs, query)
+            }
+        }
+    }
+
+    private fun browse(songs: List<Song>, query: String) {
+        val search = EditText(host).apply {
+            hint = "Title, artist, album or filename"
+            setSingleLine()
+            setText(query)
+        }
+        val rows = ArrayAdapter<Song>(host, android.R.layout.simple_list_item_1, mutableListOf<Song>())
+        val list = ListView(host).apply { adapter = rows }
+        val panel = LinearLayout(host).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(search)
+            addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        val dialog = AlertDialog.Builder(host).setTitle("Music library").setView(panel)
+            .setNegativeButton("Close", null).create()
+        fun refresh() {
+            val key = search.text.toString().trim()
+            rows.clear()
+            rows.addAll(songs.filter { it.toString().contains(key, true) || it.file.contains(key, true) })
+            dialog.setTitle("Music library · ${rows.count} tracks")
+        }
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) = refresh()
+        })
+        list.setOnItemClickListener { _, _, i, _ ->
+            val song = rows.getItem(i) ?: return@setOnItemClickListener
+            dialog.dismiss()
+            actions(song, search.text.toString())
+        }
+        refresh()
+        dialog.show()
+        dialog.window?.setLayout(-1, (host.resources.displayMetrics.heightPixels * 0.8).toInt())
+    }
+
+    private fun actions(song: Song, query: String) {
+        AlertDialog.Builder(host).setTitle(song.file)
+            .setItems(arrayOf("Play · Android", "Play · TP65 −36 dB", "Add to saved queue", "Remove from library")) { _, i ->
+                when (i) {
+                    0, 1 -> play(listOf(song.uri), i == 1)
+                    2 -> queue.add(listOf(song.uri))
+                    3 -> SavedQueue.io.execute {
+                        if (prefs.edit().remove(song.uri.toString()).commit()) {
+                            if (!queue.contains(song.uri)) runCatching {
+                                resolver.releasePersistableUriPermission(song.uri, SavedQueue.READ)
+                            }
+                            show(query)
+                        } else ui { report("Library update failed.") }
+                    }
+                }
+            }.setNegativeButton("Back") { _, _ -> show(query) }.show()
+    }
+}

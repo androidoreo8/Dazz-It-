@@ -766,3 +766,34 @@ mod tests {
         ));
     }
 }
+
+#[derive(uniffi::Record)]
+pub struct TrackTags {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub seconds: u64,
+    pub sample_rate: u32,
+    pub bits: u8,
+}
+
+/// Caller keeps the freshly opened document descriptor alive until return.
+#[uniffi::export]
+pub fn inspect_music(fd: i32) -> Option<TrackTags> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::FromRawFd;
+        let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) };
+        if copy < 0 {
+            return None;
+        }
+        // SAFETY: fcntl returned a new owned descriptor.
+        let file = unsafe { std::fs::File::from_raw_fd(copy) };
+        crate::library::read(file)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = fd;
+        None
+    }
+}

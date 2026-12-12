@@ -14,3 +14,6 @@ uniffi::setup_scaffolding!();
 mod local;
 #[cfg(target_os = "android")]
 mod output;
+
+#[cfg(any(unix, test))]
+mod library;

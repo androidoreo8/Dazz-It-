@@ -2,7 +2,10 @@
 
 **Current phase:** P2, library and player. Owner reports the P1.5 playback sounded fine overall. Individual EQ, join and stop effects were not separately rated.
 
-First slice: explicitly add documents to an ordered queue, move/remove tracks and replay via mixer or TP65 after relaunch. Only user-selected documents get persistent read grants. Test variant Dazz-It Queue installs separately. Still foreground-only. Scanner, module split, ViewModels, Flick shell and service/session controls remain ahead. P1 queue build 0a12eda passed 115 Rust tests and Android CI. TP65 format matrix passed. Physical bit accuracy remains outstanding. Do not promote the fidelity label.
+First slice: explicitly add documents to an ordered queue, move/remove tracks and replay via mixer or TP65 after relaunch. Only user-selected documents get persistent read grants. Test variant Dazz-It Queue installs separately. Still foreground-only. Module split, ViewModels, Flick shell and service/session controls remain ahead. P1 queue build 0a12eda passed 115 Rust tests and Android CI. TP65 format matrix passed. Physical bit accuracy remains outstanding. Do not promote the fidelity label.
+
+## Library slice
+Index selected audio documents via Android SAF. Rust uses Lofty 0.26 without cover art. Kotlin caches title, artist, album, sample rate, depth and duration for search. Re-index to refresh. Files with unreadable tags fall back to filenames. A listed file is not a playback compatibility claim. Library and queue share grants. Test variant Dazz-It Library uses a separate sandbox, so reselect test files. No folder watching, background service or DoP yet.
 
 ## Queue build ef5ab74 · TB321FU / TP65
 Rust checks and Android CI passed. Installed separately. Added 11-192000-16.flac and 12-192000-24.flac, exercised Move down, force-stopped and reopened the app. Both entries persisted. The initial order was not recorded, so repeat with a known starting order to verify the move. Saved queue direct playback completed 192000 source frames per file with zero packet errors and underruns. Clock and stereo gain restored twice. Host telemetry only. Current direct music limit is 192 kHz. No DoP tested.
