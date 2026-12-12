@@ -1,13 +1,15 @@
 # Status
 
-**Current phase:** P1.5, parametric EQ and headroom. P1 queue build 0a12eda passed 115 Rust tests and Android CI. TP65 format matrix passed. Physical bit accuracy remains outstanding. Do not promote the fidelity label.
+**Current phase:** P2, library and player. Owner reports the P1.5 playback sounded fine overall. Individual EQ, join and stop effects were not separately rated.
+
+First slice: explicitly add documents to an ordered queue, move/remove tracks and replay via mixer or TP65 after relaunch. Only user-selected documents get persistent read grants. Test variant Dazz-It Queue installs separately. Still foreground-only. Scanner, module split, ViewModels, Flick shell and service/session controls remain ahead. P1 queue build 0a12eda passed 115 Rust tests and Android CI. TP65 format matrix passed. Physical bit accuracy remains outstanding. Do not promote the fidelity label.
 
 ## Hardware run 0d0e27f · TB321FU Android 15 / EPZ TP65
 - Lab installed alongside the original player. 119 Rust tests, formatting, Clippy, scripts/check.sh and Android CI passed.
 - Direct queue: 14 FLAC files, 13 USB streams. All combinations of 44.1, 48, 88.2, 96, 176.4 and 192 kHz with 16/24 bits completed with the expected frame counts, zero packet errors and zero underruns. All 13 clock and volume restorations verified.
 - Two 44.1 kHz / 16-bit halves of a continuous tone shared a stream with 176400 total source frames. WAV + FLAC shared one mixer stream with 1058400 frames and zero underruns.
 - Imported an APO preset, edited a 440 Hz peaking filter and bypassed during direct playback. All 529200 source frames delivered. Manual direct Stop also completed with clock and gain restored. EQ left bypassed.
-- Telemetry confirms playback continuity at the host. No loopback or subjective verification of the join, EQ change or direct Stop. Keep Processing. A second phone and DAC are still outstanding per BRIEF §10.
+- Telemetry confirms playback continuity at the host. No loopback or isolated subjective verification of the join, EQ change or direct Stop. Keep Processing. A second phone and DAC are still outstanding per BRIEF §10.
 
 ## P1.5 implementation
 EQ settings apply to decoder workers. The managed and direct routes share a guarded preset, 10 ms transitions and a bypass. Integer output gets TPDF only on processed 16/24-bit samples. No output verification is inferred from disabling EQ. See docs/LOCAL.md.

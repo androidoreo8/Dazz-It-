@@ -67,6 +67,8 @@ class MainActivity : Activity() {
         is PlaybackState.Paused -> "Paused at ${s.positionMs} ms"
     }
 
+    private val saved by lazy { SavedQueue(this, ::append) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         probe = AudioProbe(getSystemService(Context.AUDIO_SERVICE) as AudioManager)
@@ -87,6 +89,20 @@ class MainActivity : Activity() {
         statusLine = TextView(this).apply { textSize = 17f; text = "Dazz-It · Local playback" }
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            addView(button("Saved queue · edit or play") {
+                saved.show { tracks, direct ->
+                    if (direct) usbProbe.start(direct = { play(tracks, true) })
+                    else play(tracks, false)
+                }
+            })
+            addView(button("Add music to queue") {
+                if (UsbProbe.busy.get()) append("Stop playback before adding music.")
+                else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "audio/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }, 74)
+            })
             addView(button("Android mixer · choose tracks") {
                 if (UsbProbe.busy.get()) append("Stop playback or wait for USB release.")
                 else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -174,13 +190,16 @@ class MainActivity : Activity() {
             }.start()
             return
         }
-        if (requestCode !in 71..72 || resultCode != RESULT_OK) return
+        if ((requestCode !in 71..72 && requestCode != 74) || resultCode != RESULT_OK) return
         val clip = data?.clipData
         val uris = if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
                    else listOfNotNull(data?.data)
+        if (requestCode == 74) saved.add(uris) else play(uris, requestCode == 72)
+    }
+
+    private fun play(uris: List<android.net.Uri>, direct: Boolean) {
         if (uris.size !in 1..32) return append("Select 1–32 tracks.")
         if (!UsbProbe.busy.compareAndSet(false, true)) return append("Audio busy.")
-        val direct = requestCode == 72
         directOutput = direct
         val session = LocalSession()
         val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -207,7 +226,7 @@ class MainActivity : Activity() {
                         docs.add(contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open document"))
                     }
                     val files = docs.map { it.fd }
-                    append("Queue · ${files.size} tracks in picker order")
+                    append("Queue · ${files.size} tracks in queue order")
                     if (direct) usbProbe.directFile { usbFd, raw ->
                         append(player.playDirect(files, usbFd, raw, session))
                     } else append(player.playLocal(files, session))
