@@ -180,4 +180,167 @@ class DazzitCoreTests {
         assertEquals(48_000L + 9_600L, tone.totalFrames())
         assertNotNull(tone.nextFrame())
     }
+
+    @Test
+    fun librarySettingsDefaultsAndMigrationMatchSpec() {
+        assertEquals("Default", app.dazzit.player.data.LibraryTheme.DEFAULT.title)
+        assertEquals(
+            app.dazzit.player.data.LibraryTheme.DEFAULT,
+            app.dazzit.player.data.LibraryTheme.fromStoredName(null),
+        )
+        assertEquals(
+            app.dazzit.player.data.LibraryTheme.DEFAULT,
+            app.dazzit.player.data.LibraryTheme.fromStoredName("FLICK_XMB"),
+        )
+        assertEquals(
+            app.dazzit.player.data.LibraryTheme.CLUSTER,
+            app.dazzit.player.data.LibraryTheme.fromStoredName("WATCH_GRID"),
+        )
+        assertEquals(
+            app.dazzit.player.data.DefaultLibraryStyle.LEFT_ARC,
+            app.dazzit.player.data.DefaultLibraryStyle.fromStoredName(null),
+        )
+        assertEquals(
+            app.dazzit.player.data.DefaultLibraryStyle.POV_HORIZONTAL,
+            app.dazzit.player.data.DefaultLibraryStyle.fromStoredName("POV_HORIZONTAL"),
+        )
+        app.dazzit.player.data.LibraryTheme.entries.forEach {
+            assertFalse(it.title.contains("Orbit", ignoreCase = true))
+        }
+        app.dazzit.player.data.DefaultLibraryStyle.entries.forEach {
+            assertFalse(it.title.contains("Orbit", ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun playerUiFadeDefaultsAndNeverRule() {
+        val defaults = app.dazzit.player.data.UserSettings()
+        assertEquals(5, defaults.controlsFadeSeconds)
+        assertEquals(5, defaults.textFadeSeconds)
+        assertEquals(2, defaults.hudFadeSeconds)
+        assertTrue(defaults.fadeSeekbar)
+        assertTrue(defaults.fadeBottomButtons)
+        assertTrue(defaults.fadeTopButtons)
+        assertTrue(defaults.fadeActionDock)
+        assertEquals("Never", app.dazzit.player.data.formatFadeSeconds(0))
+        assertEquals("Never", app.dazzit.player.data.formatFadeSeconds(-3))
+        assertEquals("5s", app.dazzit.player.data.formatFadeSeconds(5))
+    }
+
+    @Test
+    fun playerNavButtonTargetDefaultsToHomeAndRestoresLibrary() {
+        val defaults = app.dazzit.player.data.UserSettings()
+        assertEquals(app.dazzit.player.data.PlayerNavButtonTarget.HOME, defaults.playerNavButtonTarget)
+        assertTrue(defaults.smartTransitions)
+        assertTrue(defaults.smartDjVoice)
+        assertEquals(
+            app.dazzit.player.data.PlayerNavButtonTarget.HOME,
+            app.dazzit.player.data.PlayerNavButtonTarget.fromStoredName(null),
+        )
+        assertEquals(
+            app.dazzit.player.data.PlayerNavButtonTarget.LIBRARY,
+            app.dazzit.player.data.PlayerNavButtonTarget.fromStoredName("LIBRARY"),
+        )
+    }
+
+    @Test
+    fun smartAudioEngineCapsHomePlaylistsAtThreeAndUsesSmartNaming() {
+        val tracks = (1..8).map { i ->
+            app.dazzit.player.ui.LibraryTrack(
+                id = "track_$i",
+                title = if (i % 2 == 0) "Midnight Velvet $i" else "Electric Pulse $i",
+                artist = "Artist ${(i % 4) + 1}",
+                album = "Album ${(i % 3) + 1}",
+                codec = if (i <= 5) LocalCodec.FLAC else LocalCodec.MP3,
+                format = AudioFormat(if (i <= 3) 96_000 else 44_100, if (i <= 3) 24 else 16, 2),
+                durationMs = 180_000L + i * 20_000L,
+                bitrateKbps = if (i <= 5) 2400 else 320,
+            )
+        }
+
+        val playlists = app.dazzit.player.core.smart.SmartAudioEngine.generateHomePlaylists(tracks)
+        assertTrue(playlists.size in 1..3)
+        assertEquals(3, playlists.size)
+
+        playlists.forEach { pl ->
+            assertFalse(pl.title.contains(Regex("\\bAI\\b")))
+            assertFalse(pl.subtitle.contains(Regex("\\bAI\\b")))
+            assertTrue(pl.tracks.isNotEmpty())
+        }
+
+        val singlePlaylist = app.dazzit.player.core.smart.SmartAudioEngine.generateHomePlaylists(tracks.take(1))
+        assertEquals(1, singlePlaylist.size)
+
+        val current = tracks.first()
+        val memory = app.dazzit.player.core.smart.SmartSessionMemory().recordPlay(current)
+        val picked = app.dazzit.player.core.smart.SmartAudioEngine.pickNextSmartShuffle(
+            queue = tracks,
+            currentTrack = current,
+            memory = memory,
+            random = kotlin.random.Random(42),
+        )
+        assertNotNull(picked)
+        assertTrue(picked!!.id != current.id)
+
+        val djSet = app.dazzit.player.core.smart.SmartAudioEngine.buildSmartDjSet(
+            pool = tracks,
+            currentTrack = current,
+            memory = memory,
+        )
+        assertTrue(djSet.queue.size in 1..4)
+        assertFalse(djSet.chapterTitle.contains(Regex("\\bAI\\b")))
+        assertFalse(djSet.spokenCue.contains(Regex("\\bAI\\b")))
+    }
+
+    @Test
+    fun dazzWazzItStatsAndMergeDefaultAreAccurate() {
+        assertEquals("Dazz It! Engine v1.0.0", DazzitCorePlayer().helloFromCore())
+        assertTrue(app.dazzit.player.data.UserSettings().mergeListeningStats)
+
+        val flacTrack = app.dazzit.player.ui.LibraryTrack(
+            id = "t1",
+            title = "Velvet Echoes",
+            artist = "Nils Frahm",
+            album = "All Melody",
+            codec = LocalCodec.FLAC,
+            format = AudioFormat(96_000, 24, 2),
+            durationMs = 240_000L,
+            bitrateKbps = 3100,
+        )
+        val mp3Track = app.dazzit.player.ui.LibraryTrack(
+            id = "t2",
+            title = "Night Drive",
+            artist = "Kavinsky",
+            album = "OutRun",
+            codec = LocalCodec.MP3,
+            format = AudioFormat(44_100, 16, 2),
+            durationMs = 180_000L,
+            bitrateKbps = 320,
+        )
+
+        var stats = app.dazzit.player.data.ListeningStatsData()
+        stats = app.dazzit.player.data.recordPlayStartInStats(stats, flacTrack, 23, "2026-04-01")
+        stats = app.dazzit.player.data.recordListeningDurationInStats(stats, flacTrack, 180_000L, "2026-04-01")
+        stats = app.dazzit.player.data.recordPlayStartInStats(stats, flacTrack, 23, "2026-04-02")
+        stats = app.dazzit.player.data.recordListeningDurationInStats(stats, flacTrack, 120_000L, "2026-04-02")
+        stats = app.dazzit.player.data.recordPlayStartInStats(stats, mp3Track, 14, "2026-04-02")
+        stats = app.dazzit.player.data.recordListeningDurationInStats(stats, mp3Track, 60_000L, "2026-04-02")
+
+        val summary = app.dazzit.player.data.computeDazzWazzItSummary(stats)
+        assertEquals(360_000L, summary.totalListeningMs)
+        assertEquals(6, summary.totalMinutes)
+        assertEquals("6m", summary.formattedDuration)
+        assertEquals(3, summary.totalPlays)
+        assertEquals(2, summary.uniqueArtistsCount)
+        assertEquals(2, summary.uniqueTracksCount)
+        assertEquals(2, summary.activeDaysCount)
+        assertEquals(83, summary.losslessPercent)
+        assertEquals("Nils Frahm", summary.topArtists.first().artist)
+        assertEquals("Velvet Echoes", summary.topTracks.first().title)
+        assertEquals("All Melody", summary.topAlbum)
+        assertEquals("FLAC", summary.topCodec)
+        assertEquals("24-bit / 96 kHz", summary.peakFormatLabel)
+        assertEquals(23, summary.peakHour)
+        assertEquals("Night Owl", summary.listenerPersona)
+    }
 }

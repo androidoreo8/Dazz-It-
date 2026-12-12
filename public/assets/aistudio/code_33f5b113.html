@@ -1,0 +1,574 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Library (3D Wall) — XMB Audio</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#00666C',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#008189',
+        'light-on-primary-container': '#F4FEFF',
+        'light-secondary': '#575C82',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CDD1FE',
+        'light-on-secondary-container': '#54597F',
+        'light-tertiary': '#7B5500',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#9B6C00',
+        'light-on-tertiary-container': '#FFFBFF',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F6FAFA',
+        'light-on-background': '#171C1D',
+        'light-surface': '#F6FAFA',
+        'light-surface-dim': '#D6DBDB',
+        'light-surface-bright': '#F6FAFA',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F0F4F4',
+        'light-surface-container': '#EAEFEF',
+        'light-surface-container-high': '#E4E9E9',
+        'light-surface-container-highest': '#DFE3E3',
+        'light-on-surface': '#171C1D',
+        'light-surface-variant': '#D8E5E6',
+        'light-on-surface-variant': '#3D494A',
+        'light-outline': '#6D797A',
+        'light-outline-variant': '#BCC9CA',
+        'light-inverse-surface': '#2C3132',
+        'light-inverse-on-surface': '#EDF2F2',
+        'light-inverse-primary': '#69D6DF',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#69D6DF',
+        'dark-on-primary': '#00363A',
+        'dark-primary-container': '#239FA8',
+        'dark-on-primary-container': '#002123',
+        'dark-secondary': '#BFC4F0',
+        'dark-on-secondary': '#292E51',
+        'dark-secondary-container': '#3F4469',
+        'dark-on-secondary-container': '#AEB2DE',
+        'dark-tertiary': '#FFBA36',
+        'dark-on-tertiary': '#432C00',
+        'dark-tertiary-container': '#BF8600',
+        'dark-on-tertiary-container': '#2A1A00',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#0F1415',
+        'dark-on-background': '#DFE3E3',
+        'dark-surface': '#0F1415',
+        'dark-surface-dim': '#0F1415',
+        'dark-surface-bright': '#353A3A',
+        'dark-surface-container-lowest': '#0A0F10',
+        'dark-surface-container-low': '#171C1D',
+        'dark-surface-container': '#1B2121',
+        'dark-surface-container-high': '#262B2B',
+        'dark-surface-container-highest': '#303636',
+        'dark-on-surface': '#DFE3E3',
+        'dark-surface-variant': '#3D494A',
+        'dark-on-surface-variant': '#BCC9CA',
+        'dark-outline': '#879394',
+        'dark-outline-variant': '#3D494A',
+        'dark-inverse-surface': '#DFE3E3',
+        'dark-inverse-on-surface': '#2C3132',
+        'dark-inverse-primary': '#00696F',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '20px',
+      },
+      fontFamily: {
+        'display': ['"SUSE"', 'sans-serif'],
+        'headline': ['"SUSE"', 'sans-serif'],
+        'title': ['"Ubuntu Sans"', 'sans-serif'],
+        'body': ['"Ubuntu Sans"', 'sans-serif'],
+        'label': ['"Ubuntu Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg-mobile': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-md': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-sm': ['10px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'xmb-glide': '220ms',
+        'surface-enter': '250ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'xmb-glide': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'xmb-glide': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=SUSE:wght@400;600;700&amp;family=Ubuntu+Sans:wght@400;500;700&amp;family=Source+Code+Pro:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    #wall-viewport {
+      perspective: 650px;
+      perspective-origin: 50% 46%;
+    }
+    #wall-plane {
+      transform-style: preserve-3d;
+      will-change: transform;
+    }
+    .wall-tile {
+      position: absolute;
+      transform-style: preserve-3d;
+      will-change: transform;
+      transition: box-shadow 200ms cubic-bezier(0.2, 0, 0, 1), border-color 180ms ease-out;
+    }
+    .wall-tile.is-hovered {
+      z-index: 50;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.9), 0 0 26px rgba(105, 214, 223, 0.34);
+    }
+  </style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div id="app-shell" class="relative min-h-[884px] w-full max-w-md mx-auto flex flex-col justify-between bg-dark-surface overflow-hidden" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Full-Bleed Endless 3D Showroom Library Wall (seamless behind top & bottom areas) -->
+    <main class="pointer-events-auto absolute inset-0 z-10 flex items-center justify-center overflow-hidden">
+      <div id="wall-viewport" aria-label="Endless 3D library wall" class="relative w-full h-full flex items-center justify-center select-none touch-none cursor-grab active:cursor-grabbing">
+        <div id="wall-plane" class="relative w-0 h-0">
+          <!-- Tiles populated dynamically by script -->
+        </div>
+      </div>
+    </main>
+
+    <!-- Seamless Top & Bottom Gradient Fades so the 3D wall blends into header & dock -->
+    <div class="pointer-events-none absolute inset-x-0 top-0 h-32 z-10 bg-gradient-to-b from-dark-surface via-dark-surface/75 to-transparent" aria-hidden="true"></div>
+    <div class="pointer-events-none absolute inset-x-0 bottom-0 h-64 z-10 bg-gradient-to-t from-dark-surface via-dark-surface/85 to-transparent" aria-hidden="true"></div>
+
+    <!-- Top XMB Library Header -->
+    <header class="relative z-20 pointer-events-none px-page-margin pt-gutter-xl pb-gutter-xs flex items-center justify-between gap-gutter-md">
+      <div class="flex flex-col gap-gutter-xs">
+        <h1 id="library-count" data-component-id="typography-display" data-component-type="typography" data-component-variant="display" data-design-text-token="headline-lg-mobile" class="font-headline text-headline-lg-mobile text-dark-on-surface tabular-nums">384 Tracks</h1>
+      </div>
+    </header>
+
+    <!-- Lower Stack: Miniplayer -> Library Tabs -> Primary Page Nav (Home / Library / Settings) -->
+    <footer class="relative z-20 px-page-margin pb-gutter-lg pt-gutter-xs flex flex-col gap-gutter-sm">
+
+      <!-- Miniplayer Card (click to open player, swipe left/right to skip/reverse, shuffle + play/pause same WxH) -->
+      <section id="miniplayer-card" aria-label="Miniplayer" class="flex items-stretch rounded-lg overflow-hidden bg-dark-surface-container border border-dark-outline-variant">
+        <div id="miniplayer-body" role="button" tabindex="0" aria-label="Open Now Playing: Midnight Frequency by Kensuke Ushio" class="flex-1 min-w-0 flex items-center gap-gutter-md p-gutter-sm cursor-pointer select-none touch-pan-y">
+          <img id="mini-art" src="https://lh3.googleusercontent.com/aida/ALJJyrBfW4uYBCC0hirV6jJIFpuv9bM-i15Boiu2FALXX1pRFgLPXbXBcQ0CCDUE4njMjZ9q67odPvaT5VjqxUlAFr4tRWyeqQUPup9aYOqFN7n1NxXyOz5ZVxLv52_gCVNUk1D7xBzLesvyuHSQupn1ea4FKcrlzDpLFG6qNNOoQGdTUJo91HVH0TuS7jQOHwKu8KTkAjPS6nGkDC--retxSJO1aoLAO4AHotPjmAjYjeZgFUmQgEa6XtOlPLca7GV2" alt="Midnight Frequency artwork" class="w-12 h-12 rounded-sm object-cover shrink-0">
+          <div class="min-w-0 flex-1 flex flex-col gap-gutter-xs">
+            <span id="mini-title" data-design-text-token="label-lg" class="font-label text-label-lg text-dark-on-surface truncate">Midnight Frequency</span>
+            <span id="mini-artist" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant truncate">Kensuke Ushio</span>
+          </div>
+        </div>
+
+        <button id="miniplayer-shuffle-btn" data-component-id="button-icon-transport" data-component-type="button" data-component-variant="icon" type="button" aria-label="Shuffle all tracks" onclick="shuffleLibrary()" class="w-14 shrink-0 bg-dark-surface-container-high text-dark-on-surface border-l border-dark-outline-variant flex items-center justify-center transition-colors duration-state-change ease-state-change hover:text-dark-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary">
+          <span class="material-symbols-outlined">shuffle</span>
+        </button>
+
+        <button id="miniplayer-play-btn" data-component-id="button-icon-transport" data-component-type="button" data-component-variant="icon" type="button" aria-label="Pause playback" class="w-14 shrink-0 bg-dark-primary text-dark-on-primary flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-dark-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary">
+          <span class="material-symbols-outlined" style="font-variation-settings: &#39;FILL&#39; 1;">pause</span>
+        </button>
+      </section>
+
+      <!-- Library Category Tabs (near bottom, below miniplayer) -->
+      <nav aria-label="Library categories" class="flex items-center justify-between gap-gutter-xs border-b border-dark-outline-variant">
+        <button type="button" onclick="selectCategory(this, &#39;384 Tracks&#39;)" class="xmb-cat flex flex-col items-center justify-center gap-gutter-xs px-gutter-xs py-gutter-md text-dark-primary border-b-2 border-dark-primary">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Songs</span>
+        </button>
+        <button type="button" onclick="selectCategory(this, &#39;42 Albums&#39;)" class="xmb-cat flex flex-col items-center justify-center gap-gutter-xs px-gutter-xs py-gutter-md text-dark-on-surface-variant hover:text-dark-on-surface">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Albums</span>
+        </button>
+        <button type="button" onclick="selectCategory(this, &#39;28 Artists&#39;)" class="xmb-cat flex flex-col items-center justify-center gap-gutter-xs px-gutter-xs py-gutter-md text-dark-on-surface-variant hover:text-dark-on-surface">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Artists</span>
+        </button>
+        <button type="button" onclick="selectCategory(this, &#39;11 Playlists&#39;)" class="xmb-cat flex flex-col items-center justify-center gap-gutter-xs px-gutter-xs py-gutter-md text-dark-on-surface-variant hover:text-dark-on-surface">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Playlists</span>
+        </button>
+        <button type="button" onclick="selectCategory(this, &#39;16 Folders&#39;)" class="xmb-cat flex flex-col items-center justify-center gap-gutter-xs px-gutter-xs py-gutter-md text-dark-on-surface-variant hover:text-dark-on-surface">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Folders</span>
+        </button>
+      </nav>
+
+      <!-- Primary Page Navigation: Home (left) | Library (center, active) | Settings (right) -->
+      <nav aria-label="Primary navigation" class="grid grid-cols-3 items-center pt-gutter-xs">
+        <button type="button" aria-label="Home" class="flex items-center justify-center py-gutter-sm text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+          <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5"></path>
+            <path d="M5.5 8.5V20h13V8.5"></path>
+            <path d="M10 20v-5.5h4V20"></path>
+          </svg>
+        </button>
+
+        <button type="button" aria-label="Library" aria-current="page" class="flex flex-col items-center justify-center gap-gutter-xs py-gutter-sm text-dark-primary">
+          <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18V5l11-2v13"></path>
+            <circle cx="6.5" cy="18" r="2.5"></circle>
+            <circle cx="17.5" cy="16" r="2.5"></circle>
+          </svg>
+        </button>
+
+        <button type="button" aria-label="Settings" class="flex items-center justify-center py-gutter-sm text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+          <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="7" width="18" height="13" rx="2"></rect>
+            <path d="M8.5 7V5a1.5 1.5 0 0 1 1.5-1.5h4A1.5 1.5 0 0 1 15.5 5v2"></path>
+            <path d="M3 12h18"></path>
+            <path d="M10 12v2.5h4V12"></path>
+          </svg>
+        </button>
+      </nav>
+    </footer>
+  </div>
+
+  <script data-stitch-original-script="cf7e86f759db0658===../../images/album_resonant_signals.jpg|||14fa2fe289163c37===../../images/track_art_eclipse.jpg|||9fcd2146961fca26===../../images/track_art_horizon.jpg|||c6858018008e6e92===../../images/track_art_mirage.jpg|||677a44abc4fffad9===../../images/album_neon_drift.jpg|||df037de6e5428485===../../images/album_velvet_static.jpg|||ef306a0e80ef547c===../../images/hero_home_soundscape.jpg|||14fa2fe289163c37===../../images/track_art_eclipse.jpg|||9fcd2146961fca26===../../images/track_art_horizon.jpg|||c6858018008e6e92===../../images/track_art_mirage.jpg|||677a44abc4fffad9===../../images/album_neon_drift.jpg|||df037de6e5428485===../../images/album_velvet_static.jpg">
+    const trackCatalog = [
+      { title: 'Midnight Frequency', artist: 'Kensuke Ushio', codec: 'FLAC 24/96', art: 'https://lh3.googleusercontent.com/aida/ALJJyrBfW4uYBCC0hirV6jJIFpuv9bM-i15Boiu2FALXX1pRFgLPXbXBcQ0CCDUE4njMjZ9q67odPvaT5VjqxUlAFr4tRWyeqQUPup9aYOqFN7n1NxXyOz5ZVxLv52_gCVNUk1D7xBzLesvyuHSQupn1ea4FKcrlzDpLFG6qNNOoQGdTUJo91HVH0TuS7jQOHwKu8KTkAjPS6nGkDC--retxSJO1aoLAO4AHotPjmAjYjeZgFUmQgEa6XtOlPLca7GV2' },
+      { title: 'Afterglow Protocol', artist: 'Ryoichi Kuroda', codec: 'FLAC 24/96', art: 'https://lh3.googleusercontent.com/aida/ALJJyrBouw8ESpBzkxPAyGNf00cV691gX4eC1diIIxveouH0euw0YAoWXDKLqrbtSwCX_NwgUB3hy2nfy2s8oJX5ZbphBOITZwNxX0dwrb3fihmZF5xl-cL1D-w20Ml1IjhpFI61AGzB7pG-bqLe7lC6NCIJpsDsstVErDz6z4SHvPnFXoEoXvtsu2j32deIbJ3IdBvSoNDHaAn2m6LKGoaAIMTZ0WqGsH7vFRmX-27mWx4uGK_LG-ZagPh_pz4' },
+      { title: 'Chrome Horizon', artist: 'Mika Nakashima', codec: 'FLAC 16/44', art: 'https://lh3.googleusercontent.com/aida/ALJJyrBqUsGthvjdgVJNWSYzObsHStfwhIovtnXbPeQlkhJRLFWJRLvd-HdRHGjnOoqotEh0si4xiYXA1e-n1AsN-VHn4MFmBaDGQLwwrz9rPLkPTDg_bZH25LdH594qsYV3Ammdkt5Z9iTWIcCyXObQoxG0JTqxoanHXVhFp-rqjnioM_R_kuZonOVWgDoIUFdWtnIsQrvXsDdTSiFXCucQGe0NVrLyQZxR0YvTYsOYFcoGNVZRH5AhdUC6dzE' },
+      { title: 'Dusk Telemetry', artist: 'Susumu Hirasawa', codec: 'DSD 2.8', art: 'https://lh3.googleusercontent.com/aida/ALJJyrDwmiYRoNGvyPMYOwygYdd0vTpc-oV0Pfqnng7Mr93llxaUUSRKjlrXpdh665DtdsarmmZ8Vj1nJ4JL4T5l-kDYHm6r-aZV8oEDQ0z11udixU6Hqh7xfupGr_Uo9xNCUlGtiBLydpDIyG-qFzEV_aeKFLubaEA2TPjC3DDWz3oGNa6DKEFx6OvEEpqdsLwoKpxgSsKREMxJlfu0AzWMJTZcoMSxvM6wblAn3CwLw62msRJaca5A8it-aA' },
+      { title: 'Neon Drift', artist: 'Cornelius', codec: 'FLAC 24/96', art: 'https://lh3.googleusercontent.com/aida/ALJJyrDABnnF0xKGxMfVKhBYsDJJNMIvjJ3YENjiL1nvFggwI2UpVsIRcRU5IQ_-AvfWYnJGgaWIXELhYJbVMUheL6MuIrvIy3D3E3uegn73-8l_jKpOnQVAZgF2w9cQZ2U1TYWhZvMskfnExTXqhJ2W-lhSJhO8qIJi4LFwa4RTIqYdFlMjzScHPmF44R5KFwaI5_zhS9fNyxpttT0eRztM4oOn4F7e-OH5zSdC0Q8d21JmRndmAqSbR4sQ1Q' },
+      { title: 'Velvet Static', artist: 'Mondialito', codec: 'FLAC 24/192', art: 'https://lh3.googleusercontent.com/aida/ALJJyrCuabEpUr2XZPv-TcOxnGk-cDbSYhyOpxoGR_hUdsmSQtV7VXTaPfUqyE7lHYzUKbImOdbSurbEBiyn9ZZnMdNhWlbZm8aK1YFF-hj4J5eeMTqlMpTxhGQ0qCpsFvsLa3LF-rIud9WythgZLWZbCOpcNd2GFJYHcTQ-v0tCPQRkTX-WkKw-LcBtzhmeeO7fmCrUs42KG6GCwDAtxazUAxQMXthWD8tsSkZ0_zCgzet2nCmIEQknrubEitIEDw' },
+      { title: 'Glass Resonance', artist: 'Yoko Kanno', codec: 'FLAC 24/192', art: 'https://lh3.googleusercontent.com/aida/ALJJyrAXAf0hlBwCrqJoSCzkrQmLyse2bj18TLQu21AEbjQwH_jbH3JJQKIKu98094SSii8T2XlJUlN5TbVdDsfYhswvTYWrlcvfv2zXzf1f2OqRDUTgFnoXEbHJAUiOMk-Bl7G-84yMu9rNbg8L7Yd-0HgehHFq_xgEz7ZLJpPDucTCycRIyXnKR9hCBha2TEn888iy0LzI4LjDxJq606r5aR-F1JqDOmYTUR9tRtNGdevHD9DCowfE0HMxK-Oa82U' },
+      { title: 'Monolith Echo', artist: 'Ado', codec: 'FLAC 24/96', art: 'https://lh3.googleusercontent.com/aida/ALJJyrBouw8ESpBzkxPAyGNf00cV691gX4eC1diIIxveouH0euw0YAoWXDKLqrbtSwCX_NwgUB3hy2nfy2s8oJX5ZbphBOITZwNxX0dwrb3fihmZF5xl-cL1D-w20Ml1IjhpFI61AGzB7pG-bqLe7lC6NCIJpsDsstVErDz6z4SHvPnFXoEoXvtsu2j32deIbJ3IdBvSoNDHaAn2m6LKGoaAIMTZ0WqGsH7vFRmX-27mWx4uGK_LG-ZagPh_pz4' },
+      { title: 'Nocturne Signal', artist: 'Rei Harakami', codec: 'FLAC 16/44', art: 'https://lh3.googleusercontent.com/aida/ALJJyrBqUsGthvjdgVJNWSYzObsHStfwhIovtnXbPeQlkhJRLFWJRLvd-HdRHGjnOoqotEh0si4xiYXA1e-n1AsN-VHn4MFmBaDGQLwwrz9rPLkPTDg_bZH25LdH594qsYV3Ammdkt5Z9iTWIcCyXObQoxG0JTqxoanHXVhFp-rqjnioM_R_kuZonOVWgDoIUFdWtnIsQrvXsDdTSiFXCucQGe0NVrLyQZxR0YvTYsOYFcoGNVZRH5AhdUC6dzE' },
+      { title: 'Silver Waveforms', artist: 'Ryuichi Sakamoto', codec: 'FLAC 24/192', art: 'https://lh3.googleusercontent.com/aida/ALJJyrDwmiYRoNGvyPMYOwygYdd0vTpc-oV0Pfqnng7Mr93llxaUUSRKjlrXpdh665DtdsarmmZ8Vj1nJ4JL4T5l-kDYHm6r-aZV8oEDQ0z11udixU6Hqh7xfupGr_Uo9xNCUlGtiBLydpDIyG-qFzEV_aeKFLubaEA2TPjC3DDWz3oGNa6DKEFx6OvEEpqdsLwoKpxgSsKREMxJlfu0AzWMJTZcoMSxvM6wblAn3CwLw62msRJaca5A8it-aA' },
+      { title: 'Titanium Drift', artist: 'Ken Ishii', codec: 'FLAC 16/44', art: 'https://lh3.googleusercontent.com/aida/ALJJyrDABnnF0xKGxMfVKhBYsDJJNMIvjJ3YENjiL1nvFggwI2UpVsIRcRU5IQ_-AvfWYnJGgaWIXELhYJbVMUheL6MuIrvIy3D3E3uegn73-8l_jKpOnQVAZgF2w9cQZ2U1TYWhZvMskfnExTXqhJ2W-lhSJhO8qIJi4LFwa4RTIqYdFlMjzScHPmF44R5KFwaI5_zhS9fNyxpttT0eRztM4oOn4F7e-OH5zSdC0Q8d21JmRndmAqSbR4sQ1Q' },
+      { title: 'Zero Latency', artist: 'Towa Tei', codec: 'FLAC 24/96', art: 'https://lh3.googleusercontent.com/aida/ALJJyrCuabEpUr2XZPv-TcOxnGk-cDbSYhyOpxoGR_hUdsmSQtV7VXTaPfUqyE7lHYzUKbImOdbSurbEBiyn9ZZnMdNhWlbZm8aK1YFF-hj4J5eeMTqlMpTxhGQ0qCpsFvsLa3LF-rIud9WythgZLWZbCOpcNd2GFJYHcTQ-v0tCPQRkTX-WkKw-LcBtzhmeeO7fmCrUs42KG6GCwDAtxazUAxQMXthWD8tsSkZ0_zCgzet2nCmIEQknrubEitIEDw' }
+    ];
+
+    const COLS = 17;
+    const ROWS = 15;
+    const CELL = 76; // 70px tile + 6px gap
+    const TILE_SIZE = 70;
+    const WALL_W = COLS * CELL;
+    const WALL_H = ROWS * CELL;
+
+    const viewportEl = document.getElementById('wall-viewport');
+    const planeEl = document.getElementById('wall-plane');
+
+    // Physics & 3D showroom state
+    let panX = 0;
+    let panY = 0;
+    let vx = 0;
+    let vy = 0;
+    const BASE_ROT_Y = -24; // Showroom perspective skew matching reference
+    const BASE_ROT_X = 5;
+    let rotY = BASE_ROT_Y;
+    let rotX = BASE_ROT_X;
+    let zoom = 0.72;
+
+    // Center tile (col=8, row=7) starts hovered above the plane
+    const CENTER_COL = 8;
+    const CENTER_ROW = 7;
+    let hoveredKey = `${CENTER_COL}-${CENTER_ROW}`;
+    let confirmedKey = null;
+    let miniIdx = 0;
+
+    const tiles = [];
+
+    function buildWall() {
+      planeEl.innerHTML = '';
+      tiles.length = 0;
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const trackIdx = (r * COLS + c) % trackCatalog.length;
+          // Ensure center tile is Midnight Frequency (index 0)
+          const resolvedIdx = (c === CENTER_COL && r === CENTER_ROW) ? 0 : (trackIdx === 0 ? 4 : trackIdx);
+          const t = trackCatalog[resolvedIdx];
+          const key = `${c}-${r}`;
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.dataset.key = key;
+          btn.dataset.trackIdx = resolvedIdx;
+          btn.setAttribute('aria-label', `${t.title} by ${t.artist}`);
+          btn.style.width = `${TILE_SIZE}px`;
+          btn.style.height = `${TILE_SIZE}px`;
+          btn.style.left = `${-TILE_SIZE / 2}px`;
+          btn.style.top = `${-TILE_SIZE / 2}px`;
+
+          btn.className = 'wall-tile rounded-md overflow-hidden border border-dark-outline-variant bg-dark-surface-container text-left';
+          btn.innerHTML = `
+            <img src="${t.art}" alt="${t.title} artwork" class="w-full h-full object-cover">
+            <div class="tile-overlay hidden absolute inset-0 bg-gradient-to-t from-dark-surface via-dark-surface/80 to-transparent flex flex-col justify-end p-gutter-xs">
+              <span data-design-text-token="mono-sm" class="font-label text-mono-sm text-dark-on-surface leading-tight">${t.title}</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary">${t.codec}</span>
+            </div>
+          `;
+
+          btn.addEventListener('click', (e) => {
+            if (dragMoved) return;
+            e.stopPropagation();
+            if (hoveredKey === key) {
+              // Second tap: confirm playback selection
+              confirmedKey = key;
+              miniIdx = resolvedIdx;
+              updateMiniplayer(t);
+              const playIcon = document.querySelector('#miniplayer-play-btn .material-symbols-outlined');
+              playIcon.textContent = 'pause';
+              updateTileStates();
+            } else {
+              // First tap: hover/enlarge above the plane
+              hoveredKey = key;
+              confirmedKey = null;
+              updateTileStates();
+            }
+          });
+
+          planeEl.appendChild(btn);
+          tiles.push({ el: btn, col: c, row: r, key });
+        }
+      }
+      updateTileStates();
+    }
+
+    function updateTileStates() {
+      tiles.forEach((tile) => {
+        const isHovered = tile.key === hoveredKey;
+        const overlay = tile.el.querySelector('.tile-overlay');
+        if (isHovered) {
+          tile.el.classList.add('is-hovered', 'border-dark-primary');
+          tile.el.classList.remove('border-dark-outline-variant');
+          overlay.classList.remove('hidden');
+        } else {
+          tile.el.classList.remove('is-hovered', 'border-dark-primary');
+          tile.el.classList.add('border-dark-outline-variant');
+          overlay.classList.add('hidden');
+        }
+      });
+    }
+
+    function wrapMod(val, span) {
+      return ((((val + span / 2) % span) + span) % span) - span / 2;
+    }
+
+    function renderFrame() {
+      // Inertia when not actively dragging
+      if (!isDragging && activePointers.size < 2) {
+        panX += vx;
+        panY += vy;
+        vx *= 0.92;
+        vy *= 0.92;
+        if (Math.abs(vx) < 0.02) vx = 0;
+        if (Math.abs(vy) < 0.02) vy = 0;
+      }
+
+      // Exponential skew from velocity: faster drag/swipe => exponentially larger skew
+      const expSkewX = Math.sign(vx) * Math.min(36, (Math.exp(Math.min(Math.abs(vx) * 0.055, 2.2)) - 1) * 5.2);
+      const expSkewY = Math.sign(vy) * Math.min(28, (Math.exp(Math.min(Math.abs(vy) * 0.055, 2.2)) - 1) * 4.2);
+
+      const targetRotY = BASE_ROT_Y + expSkewX;
+      const targetRotX = BASE_ROT_X - expSkewY;
+
+      rotY += (targetRotY - rotY) * 0.18;
+      rotX += (targetRotX - rotX) * 0.18;
+
+      planeEl.style.transform = `scale(${zoom.toFixed(3)}) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg)`;
+
+      // Position each tile with endless toroidal wrapping
+      tiles.forEach((tile) => {
+        const rawX = (tile.col - CENTER_COL) * CELL + panX;
+        const rawY = (tile.row - CENTER_ROW) * CELL + panY;
+        const wx = wrapMod(rawX, WALL_W);
+        const wy = wrapMod(rawY, WALL_H);
+
+        if (tile.key === hoveredKey) {
+          tile.el.style.transform = `translate3d(${wx.toFixed(1)}px, ${wy.toFixed(1)}px, 120px) scale(1.75)`;
+        } else {
+          tile.el.style.transform = `translate3d(${wx.toFixed(1)}px, ${wy.toFixed(1)}px, 0px) scale(1)`;
+        }
+      });
+
+      requestAnimationFrame(renderFrame);
+    }
+
+    // Pointer drag, flick & 2-finger pinch-to-zoom
+    const activePointers = new Map();
+    let isDragging = false;
+    let dragMoved = false;
+    let lastX = 0;
+    let lastY = 0;
+    let lastPinchDist = null;
+
+    function getPinchDist() {
+      const pts = [...activePointers.values()];
+      const dx = pts[0].x - pts[1].x;
+      const dy = pts[0].y - pts[1].y;
+      return Math.hypot(dx, dy);
+    }
+
+    viewportEl.addEventListener('pointerdown', (e) => {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      viewportEl.setPointerCapture(e.pointerId);
+
+      if (activePointers.size === 1) {
+        isDragging = true;
+        dragMoved = false;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        vx = 0;
+        vy = 0;
+      } else if (activePointers.size === 2) {
+        isDragging = false;
+        lastPinchDist = getPinchDist();
+      }
+    });
+
+    viewportEl.addEventListener('pointermove', (e) => {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 2) {
+        const dist = getPinchDist();
+        if (lastPinchDist) {
+          zoom = Math.max(0.55, Math.min(1.85, zoom * (dist / lastPinchDist)));
+        }
+        lastPinchDist = dist;
+        dragMoved = true;
+        return;
+      }
+
+      if (isDragging) {
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragMoved = true;
+        panX += dx;
+        panY += dy;
+        vx = dx * 0.85;
+        vy = dy * 0.85;
+        lastX = e.clientX;
+        lastY = e.clientY;
+      }
+    });
+
+    function endPointer(e) {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) lastPinchDist = null;
+      if (activePointers.size === 0) isDragging = false;
+    }
+
+    viewportEl.addEventListener('pointerup', endPointer);
+    viewportEl.addEventListener('pointercancel', endPointer);
+
+    // Trackpad pinch (ctrlKey + wheel) & 2D wheel pan
+    viewportEl.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (e.ctrlKey) {
+        zoom = Math.max(0.55, Math.min(1.85, zoom - e.deltaY * 0.005));
+      } else {
+        vx = -e.deltaX * 0.35;
+        vy = -e.deltaY * 0.35;
+        panX += vx;
+        panY += vy;
+      }
+    }, { passive: false });
+
+    // Miniplayer controls
+    function updateMiniplayer(track) {
+      document.getElementById('mini-art').src = track.art;
+      document.getElementById('mini-art').alt = `${track.title} artwork`;
+      document.getElementById('mini-title').textContent = track.title;
+      document.getElementById('mini-artist').textContent = track.artist;
+      document.getElementById('miniplayer-body').setAttribute('aria-label', `Open Now Playing: ${track.title} by ${track.artist}`);
+    }
+
+    const miniBody = document.getElementById('miniplayer-body');
+    const miniPlayBtn = document.getElementById('miniplayer-play-btn');
+    let miniStartX = null;
+
+    miniBody.addEventListener('pointerdown', (e) => {
+      miniStartX = e.clientX;
+    });
+    miniBody.addEventListener('pointerup', (e) => {
+      if (miniStartX === null) return;
+      const dx = e.clientX - miniStartX;
+      miniStartX = null;
+      if (Math.abs(dx) > 28) {
+        miniIdx = (miniIdx + (dx < 0 ? 1 : -1) + trackCatalog.length) % trackCatalog.length;
+        updateMiniplayer(trackCatalog[miniIdx]);
+      } else {
+        window.location.href = '../now-playing/NowPlaying.html';
+      }
+    });
+
+    miniPlayBtn.addEventListener('click', () => {
+      const icon = miniPlayBtn.querySelector('.material-symbols-outlined');
+      const isPlaying = icon.textContent.trim() === 'pause';
+      icon.textContent = isPlaying ? 'play_arrow' : 'pause';
+      miniPlayBtn.setAttribute('aria-label', isPlaying ? 'Resume playback' : 'Pause playback');
+    });
+
+    function selectCategory(btn, countText) {
+      document.querySelectorAll('.xmb-cat').forEach((el) => {
+        el.className = 'xmb-cat flex flex-col items-center justify-center gap-gutter-xs px-gutter-xs py-gutter-md text-dark-on-surface-variant hover:text-dark-on-surface';
+      });
+      btn.className = 'xmb-cat flex flex-col items-center justify-center gap-gutter-xs px-gutter-xs py-gutter-md text-dark-primary border-b-2 border-dark-primary';
+      document.getElementById('library-count').textContent = countText;
+    }
+
+    function shuffleLibrary() {
+      const randTile = tiles[Math.floor(Math.random() * tiles.length)];
+      hoveredKey = randTile.key;
+      const t = trackCatalog[Number(randTile.el.dataset.trackIdx)];
+      updateTileStates();
+      updateMiniplayer(t);
+    }
+
+    buildWall();
+    requestAnimationFrame(renderFrame);
+  </script>
+
+
+</body></html>

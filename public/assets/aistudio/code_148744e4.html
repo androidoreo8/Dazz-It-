@@ -1,0 +1,505 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Library (Cluster) — XMB Audio</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#00666C',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#008189',
+        'light-on-primary-container': '#F4FEFF',
+        'light-secondary': '#575C82',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CDD1FE',
+        'light-on-secondary-container': '#54597F',
+        'light-tertiary': '#7B5500',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#9B6C00',
+        'light-on-tertiary-container': '#FFFBFF',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F6FAFA',
+        'light-on-background': '#171C1D',
+        'light-surface': '#F6FAFA',
+        'light-surface-dim': '#D6DBDB',
+        'light-surface-bright': '#F6FAFA',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F0F4F4',
+        'light-surface-container': '#EAEFEF',
+        'light-surface-container-high': '#E4E9E9',
+        'light-surface-container-highest': '#DFE3E3',
+        'light-on-surface': '#171C1D',
+        'light-surface-variant': '#D8E5E6',
+        'light-on-surface-variant': '#3D494A',
+        'light-outline': '#6D797A',
+        'light-outline-variant': '#BCC9CA',
+        'light-inverse-surface': '#2C3132',
+        'light-inverse-on-surface': '#EDF2F2',
+        'light-inverse-primary': '#69D6DF',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#69D6DF',
+        'dark-on-primary': '#00363A',
+        'dark-primary-container': '#239FA8',
+        'dark-on-primary-container': '#002123',
+        'dark-secondary': '#BFC4F0',
+        'dark-on-secondary': '#292E51',
+        'dark-secondary-container': '#3F4469',
+        'dark-on-secondary-container': '#AEB2DE',
+        'dark-tertiary': '#FFBA36',
+        'dark-on-tertiary': '#432C00',
+        'dark-tertiary-container': '#BF8600',
+        'dark-on-tertiary-container': '#2A1A00',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#0F1415',
+        'dark-on-background': '#DFE3E3',
+        'dark-surface': '#0F1415',
+        'dark-surface-dim': '#0F1415',
+        'dark-surface-bright': '#353A3A',
+        'dark-surface-container-lowest': '#0A0F10',
+        'dark-surface-container-low': '#171C1D',
+        'dark-surface-container': '#1B2121',
+        'dark-surface-container-high': '#262B2B',
+        'dark-surface-container-highest': '#303636',
+        'dark-on-surface': '#DFE3E3',
+        'dark-surface-variant': '#3D494A',
+        'dark-on-surface-variant': '#BCC9CA',
+        'dark-outline': '#879394',
+        'dark-outline-variant': '#3D494A',
+        'dark-inverse-surface': '#DFE3E3',
+        'dark-inverse-on-surface': '#2C3132',
+        'dark-inverse-primary': '#00696F',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '20px',
+      },
+      fontFamily: {
+        'display': ['"SUSE"', 'sans-serif'],
+        'headline': ['"SUSE"', 'sans-serif'],
+        'title': ['"Ubuntu Sans"', 'sans-serif'],
+        'body': ['"Ubuntu Sans"', 'sans-serif'],
+        'label': ['"Ubuntu Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg-mobile': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-md': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-sm': ['10px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'xmb-glide': '220ms',
+        'surface-enter': '250ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'xmb-glide': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'xmb-glide': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=SUSE:wght@400;600;700&amp;family=Ubuntu+Sans:wght@400;500;700&amp;family=Source+Code+Pro:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    .cluster-mask {
+      -webkit-mask-image: radial-gradient(circle at center, black 82%, transparent 100%);
+      mask-image: radial-gradient(circle at center, black 82%, transparent 100%);
+    }
+  </style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div id="app-shell" class="relative min-h-[884px] w-full max-w-md mx-auto flex flex-col justify-between bg-dark-surface overflow-hidden" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Subtle Sony XMB Silk-Wave Atmospheric Backdrop -->
+    <svg class="pointer-events-none absolute inset-0 w-full h-full opacity-25" viewBox="0 0 390 884" fill="none" aria-hidden="true">
+      <path d="M-20 260C80 190 190 330 290 245C350 192 385 225 415 210" stroke="currentColor" class="text-dark-primary" stroke-width="1.25"></path>
+      <path d="M-20 295C95 230 205 355 305 275C365 222 390 252 415 240" stroke="currentColor" class="text-dark-secondary" stroke-width="0.75"></path>
+    </svg>
+
+    <!-- Top Header (matches Library.html) -->
+    <header class="relative z-20 px-page-margin pt-gutter-xl pb-gutter-xs flex items-center justify-between gap-gutter-md">
+      <h1 id="library-count" data-component-id="typography-display" data-component-type="typography" data-component-variant="display" data-design-text-token="headline-lg-mobile" class="font-headline text-headline-lg-mobile text-dark-on-surface tabular-nums">384 Tracks</h1>
+    </header>
+
+    <!-- Main Stage: Full-Width Apple Watch-Style Honeycomb Fisheye Cluster -->
+    <main class="relative z-10 flex-1 flex flex-col">
+      <section id="cluster-stage" aria-label="Honeycomb track cluster" class="cluster-mask relative flex-1 w-full min-h-96 overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing">
+        <div id="cluster-nodes" class="absolute inset-0"></div>
+      </section>
+    </main>
+
+    <!-- Lower Stack: Exact Same Miniplayer -> Library Category Tabs -> Primary Page Nav -->
+    <footer class="relative z-20 px-page-margin pb-gutter-lg pt-gutter-xs flex flex-col gap-gutter-sm bg-dark-surface">
+
+      <!-- Miniplayer Card (click to open player, swipe left/right to skip/reverse, shuffle + play/pause same WxH) -->
+      <section id="miniplayer-card" aria-label="Miniplayer" class="flex items-stretch rounded-lg overflow-hidden bg-dark-surface-container border border-dark-outline-variant">
+        <div id="miniplayer-body" role="button" tabindex="0" aria-label="Open Now Playing: Midnight Frequency by Kensuke Ushio" class="flex-1 min-w-0 flex items-center gap-gutter-md p-gutter-sm cursor-pointer select-none touch-pan-y">
+          <img id="mini-art" src="https://lh3.googleusercontent.com/aida/ALJJyrBfW4uYBCC0hirV6jJIFpuv9bM-i15Boiu2FALXX1pRFgLPXbXBcQ0CCDUE4njMjZ9q67odPvaT5VjqxUlAFr4tRWyeqQUPup9aYOqFN7n1NxXyOz5ZVxLv52_gCVNUk1D7xBzLesvyuHSQupn1ea4FKcrlzDpLFG6qNNOoQGdTUJo91HVH0TuS7jQOHwKu8KTkAjPS6nGkDC--retxSJO1aoLAO4AHotPjmAjYjeZgFUmQgEa6XtOlPLca7GV2" alt="Midnight Frequency artwork" class="w-12 h-12 rounded-sm object-cover shrink-0">
+          <div class="min-w-0 flex-1 flex flex-col gap-gutter-xs">
+            <span id="mini-title" data-design-text-token="label-lg" class="font-label text-label-lg text-dark-on-surface truncate">Midnight Frequency</span>
+            <span id="mini-artist" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant truncate">Kensuke Ushio</span>
+          </div>
+        </div>
+
+        <button id="miniplayer-shuffle-btn" data-component-id="button-icon-transport" data-component-type="button" data-component-variant="icon" type="button" aria-label="Shuffle all tracks" onclick="shuffleCluster()" class="w-14 shrink-0 bg-dark-surface-container-high text-dark-on-surface border-l border-dark-outline-variant flex items-center justify-center transition-colors duration-state-change ease-state-change hover:text-dark-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary">
+          <span class="material-symbols-outlined">shuffle</span>
+        </button>
+
+        <button id="miniplayer-play-btn" data-component-id="button-icon-transport" data-component-type="button" data-component-variant="icon" type="button" aria-label="Pause playback" class="w-14 shrink-0 bg-dark-primary text-dark-on-primary flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-dark-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary">
+          <span class="material-symbols-outlined" style="font-variation-settings: &#39;FILL&#39; 1;">pause</span>
+        </button>
+      </section>
+
+      <!-- Library Category Tabs (exact parity with Library.html) -->
+      <nav aria-label="Library categories" class="flex items-center justify-between gap-gutter-xs border-b border-dark-outline-variant">
+        <button type="button" onclick="selectCategory(this, &#39;384 Tracks&#39;)" class="xmb-cat flex flex-col items-center justify-center gap-gutter-xs px-gutter-xs py-gutter-md text-dark-primary border-b-2 border-dark-primary">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Songs</span>
+        </button>
+        <button type="button" onclick="selectCategory(this, &#39;42 Albums&#39;)" class="xmb-cat flex flex-col items-center justify-center gap-gutter-xs px-gutter-xs py-gutter-md text-dark-on-surface-variant hover:text-dark-on-surface">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Albums</span>
+        </button>
+        <button type="button" onclick="selectCategory(this, &#39;28 Artists&#39;)" class="xmb-cat flex flex-col items-center justify-center gap-gutter-xs px-gutter-xs py-gutter-md text-dark-on-surface-variant hover:text-dark-on-surface">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Artists</span>
+        </button>
+        <button type="button" onclick="selectCategory(this, &#39;11 Playlists&#39;)" class="xmb-cat flex flex-col items-center justify-center gap-gutter-xs px-gutter-xs py-gutter-md text-dark-on-surface-variant hover:text-dark-on-surface">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Playlists</span>
+        </button>
+        <button type="button" onclick="selectCategory(this, &#39;16 Folders&#39;)" class="xmb-cat flex flex-col items-center justify-center gap-gutter-xs px-gutter-xs py-gutter-md text-dark-on-surface-variant hover:text-dark-on-surface">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Folders</span>
+        </button>
+      </nav>
+
+      <!-- Primary Page Navigation: Home (left) | Library (center, active) | Settings (right) -->
+      <nav aria-label="Primary navigation" class="grid grid-cols-3 items-center pt-gutter-xs">
+        <button type="button" aria-label="Home" onclick="window.location.href=&#39;../home/Home.html&#39;" class="flex items-center justify-center py-gutter-sm text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+          <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5"></path>
+            <path d="M5.5 8.5V20h13V8.5"></path>
+            <path d="M10 20v-5.5h4V20"></path>
+          </svg>
+        </button>
+
+        <button type="button" aria-label="Library" aria-current="page" class="flex flex-col items-center justify-center gap-gutter-xs py-gutter-sm text-dark-primary">
+          <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18V5l11-2v13"></path>
+            <circle cx="6.5" cy="18" r="2.5"></circle>
+            <circle cx="17.5" cy="16" r="2.5"></circle>
+          </svg>
+        </button>
+
+        <button type="button" aria-label="Settings" onclick="window.location.href=&#39;../settings/Settings.html&#39;" class="flex items-center justify-center py-gutter-sm text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+          <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="7" width="18" height="13" rx="2"></rect>
+            <path d="M8.5 7V5a1.5 1.5 0 0 1 1.5-1.5h4A1.5 1.5 0 0 1 15.5 5v2"></path>
+            <path d="M3 12h18"></path>
+            <path d="M10 12v2.5h4V12"></path>
+          </svg>
+        </button>
+      </nav>
+    </footer>
+  </div>
+
+  <script data-stitch-original-script="cf7e86f759db0658===../../images/album_resonant_signals.jpg|||677a44abc4fffad9===../../images/album_neon_drift.jpg|||df037de6e5428485===../../images/album_velvet_static.jpg|||14fa2fe289163c37===../../images/track_art_eclipse.jpg|||9fcd2146961fca26===../../images/track_art_horizon.jpg|||c6858018008e6e92===../../images/track_art_mirage.jpg|||ef306a0e80ef547c===../../images/hero_home_soundscape.jpg">
+    // 37-node Hexagonal Honeycomb (center + ring 1 + ring 2 + ring 3)
+    const arts = [
+      'https://lh3.googleusercontent.com/aida/ALJJyrBfW4uYBCC0hirV6jJIFpuv9bM-i15Boiu2FALXX1pRFgLPXbXBcQ0CCDUE4njMjZ9q67odPvaT5VjqxUlAFr4tRWyeqQUPup9aYOqFN7n1NxXyOz5ZVxLv52_gCVNUk1D7xBzLesvyuHSQupn1ea4FKcrlzDpLFG6qNNOoQGdTUJo91HVH0TuS7jQOHwKu8KTkAjPS6nGkDC--retxSJO1aoLAO4AHotPjmAjYjeZgFUmQgEa6XtOlPLca7GV2',
+      'https://lh3.googleusercontent.com/aida/ALJJyrDABnnF0xKGxMfVKhBYsDJJNMIvjJ3YENjiL1nvFggwI2UpVsIRcRU5IQ_-AvfWYnJGgaWIXELhYJbVMUheL6MuIrvIy3D3E3uegn73-8l_jKpOnQVAZgF2w9cQZ2U1TYWhZvMskfnExTXqhJ2W-lhSJhO8qIJi4LFwa4RTIqYdFlMjzScHPmF44R5KFwaI5_zhS9fNyxpttT0eRztM4oOn4F7e-OH5zSdC0Q8d21JmRndmAqSbR4sQ1Q',
+      'https://lh3.googleusercontent.com/aida/ALJJyrCuabEpUr2XZPv-TcOxnGk-cDbSYhyOpxoGR_hUdsmSQtV7VXTaPfUqyE7lHYzUKbImOdbSurbEBiyn9ZZnMdNhWlbZm8aK1YFF-hj4J5eeMTqlMpTxhGQ0qCpsFvsLa3LF-rIud9WythgZLWZbCOpcNd2GFJYHcTQ-v0tCPQRkTX-WkKw-LcBtzhmeeO7fmCrUs42KG6GCwDAtxazUAxQMXthWD8tsSkZ0_zCgzet2nCmIEQknrubEitIEDw',
+      'https://lh3.googleusercontent.com/aida/ALJJyrBouw8ESpBzkxPAyGNf00cV691gX4eC1diIIxveouH0euw0YAoWXDKLqrbtSwCX_NwgUB3hy2nfy2s8oJX5ZbphBOITZwNxX0dwrb3fihmZF5xl-cL1D-w20Ml1IjhpFI61AGzB7pG-bqLe7lC6NCIJpsDsstVErDz6z4SHvPnFXoEoXvtsu2j32deIbJ3IdBvSoNDHaAn2m6LKGoaAIMTZ0WqGsH7vFRmX-27mWx4uGK_LG-ZagPh_pz4',
+      'https://lh3.googleusercontent.com/aida/ALJJyrBqUsGthvjdgVJNWSYzObsHStfwhIovtnXbPeQlkhJRLFWJRLvd-HdRHGjnOoqotEh0si4xiYXA1e-n1AsN-VHn4MFmBaDGQLwwrz9rPLkPTDg_bZH25LdH594qsYV3Ammdkt5Z9iTWIcCyXObQoxG0JTqxoanHXVhFp-rqjnioM_R_kuZonOVWgDoIUFdWtnIsQrvXsDdTSiFXCucQGe0NVrLyQZxR0YvTYsOYFcoGNVZRH5AhdUC6dzE',
+      'https://lh3.googleusercontent.com/aida/ALJJyrDwmiYRoNGvyPMYOwygYdd0vTpc-oV0Pfqnng7Mr93llxaUUSRKjlrXpdh665DtdsarmmZ8Vj1nJ4JL4T5l-kDYHm6r-aZV8oEDQ0z11udixU6Hqh7xfupGr_Uo9xNCUlGtiBLydpDIyG-qFzEV_aeKFLubaEA2TPjC3DDWz3oGNa6DKEFx6OvEEpqdsLwoKpxgSsKREMxJlfu0AzWMJTZcoMSxvM6wblAn3CwLw62msRJaca5A8it-aA',
+      'https://lh3.googleusercontent.com/aida/ALJJyrAXAf0hlBwCrqJoSCzkrQmLyse2bj18TLQu21AEbjQwH_jbH3JJQKIKu98094SSii8T2XlJUlN5TbVdDsfYhswvTYWrlcvfv2zXzf1f2OqRDUTgFnoXEbHJAUiOMk-Bl7G-84yMu9rNbg8L7Yd-0HgehHFq_xgEz7ZLJpPDucTCycRIyXnKR9hCBha2TEn888iy0LzI4LjDxJq606r5aR-F1JqDOmYTUR9tRtNGdevHD9DCowfE0HMxK-Oa82U'
+    ];
+    const songCatalog = [
+      ['Midnight Frequency', 'Kensuke Ushio'], ['Titanium Drift', 'Ken Ishii'], ['Chrome Horizon', 'Mika Nakashima'],
+      ['Afterglow Protocol', 'Ryoichi Kuroda'], ['Nocturne Signal', 'Rei Harakami'], ['Dusk Telemetry', 'Susumu Hirasawa'],
+      ['2026 Soundscape', 'Various Artists'], ['Silver Waveforms', 'Ryuichi Sakamoto'], ['Glass Resonance', 'Yoko Kanno'],
+      ['Monolith Echo', 'Ado'], ['Radiant Silk', 'Cornelius'], ['Velvet Carrier', 'Mondialito'],
+      ['Zero Latency', 'Towa Tei'], ['Obsidian Pulse', 'Denki Groove'], ['Luminous Arc', 'Nujabes'],
+      ['Quiet Glass', 'Haruka Nakamura'], ['Prism Drift', 'Shin Sakiura'], ['Phase Lock', 'YMO'],
+      ['Subharmonic', 'Autechre'], ['Blue Static', 'Fishmans'], ['Amber Carrier', 'Lamp'],
+      ['Analog Rain', 'Taeko Onuki'], ['Signal Path', 'Akiko Yano'], ['Glass Ribbon', 'toe'],
+      ['Neon Harbor', 'Tatsuro Yamashita'], ['Mirror Loop', 'Casiopea'], ['Cold Horizon', 'Mono'],
+      ['Night Carrier', 'Kirinji'], ['Silent Relay', 'Uyama Hiroto'], ['Deep Obsidian', 'Ryoji Ikeda'],
+      ['Soft Harmonics', 'Ichiko Aoba'], ['Pulse Matrix', 'Kenji Kawai'], ['Dark Chorus', 'Boris'],
+      ['Wavefront', 'Soichi Terada'], ['Crystal Clock', 'Shigeo Sekito'], ['Midnight Train', 'Toshiki Kadomatsu'],
+      ['Echo Chamber', 'Mondo Grosso']
+    ];
+
+    const clusterTracks = [];
+    let songIdx = 1;
+    for (let r = -4; r <= 4; r++) {
+      for (let q = -4; q <= 4; q++) {
+        if (Math.abs(q + r) <= 4) {
+          if (q === 0 && r === 0) {
+            clusterTracks.push({
+              q, r,
+              title: songCatalog[0][0],
+              artist: songCatalog[0][1],
+              art: arts[0]
+            });
+          } else {
+            const [title, artist] = songCatalog[songIdx % songCatalog.length];
+            clusterTracks.push({
+              q, r, title, artist,
+              art: arts[songIdx % arts.length]
+            });
+            songIdx++;
+          }
+        }
+      }
+    }
+
+    const appShell = document.getElementById('app-shell');
+    const stageEl = document.getElementById('cluster-stage');
+    const nodesEl = document.getElementById('cluster-nodes');
+
+    const hexRadius = 58;
+    const baseSize = 96;
+    let panX = 0;
+    let panY = 0;
+    let centeredIndex = 0;
+    const nodeBtns = [];
+
+    function hexToPixel(q, r) {
+      const x = hexRadius * (Math.sqrt(3) * q + (Math.sqrt(3) / 2) * r);
+      const y = hexRadius * (1.5 * r);
+      return { x, y };
+    }
+
+    clusterTracks.forEach((t, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('aria-label', `${t.title} by ${t.artist}`);
+      btn.className = 'absolute rounded-full overflow-hidden bg-dark-surface-container transition-shadow duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary';
+      btn.style.width = baseSize + 'px';
+      btn.style.height = baseSize + 'px';
+      btn.innerHTML = `<img src="${t.art}" alt="${t.title} artwork" class="w-full h-full object-cover pointer-events-none">`;
+      btn.addEventListener('click', (e) => {
+        if (movedDuringDrag) return;
+        e.stopPropagation();
+        if (centeredIndex === idx) {
+          updateMiniplayer(t);
+        } else {
+          const pos = hexToPixel(t.q, t.r);
+          panX = -pos.x;
+          panY = -pos.y;
+          renderCluster();
+        }
+      });
+      nodesEl.appendChild(btn);
+      nodeBtns.push(btn);
+    });
+
+    function renderCluster() {
+      const stageRect = stageEl.getBoundingClientRect();
+      const cx = stageRect.width / 2;
+      const cy = stageRect.height / 2;
+
+      let bestIdx = 0;
+      let bestDist = Infinity;
+
+      clusterTracks.forEach((t, idx) => {
+        const pos = hexToPixel(t.q, t.r);
+        const rawDx = pos.x + panX;
+        const rawDy = pos.y + panY;
+        const dist = Math.hypot(rawDx, rawDy);
+
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = idx;
+        }
+
+        // Fisheye spherical barrel compression + magnified center-to-edge scale curve
+        const norm = Math.min(1, dist / 260);
+        const warp = 1 - 0.16 * norm * norm;
+        const dx = rawDx * warp;
+        const dy = rawDy * warp;
+        const scale = Math.max(0.28, 1.18 - Math.pow(norm, 0.85) * 0.90);
+        const opacity = Math.max(0.42, 1 - Math.pow(norm, 1.5) * 0.58);
+
+        const btn = nodeBtns[idx];
+        btn.style.left = (cx + dx - baseSize / 2) + 'px';
+        btn.style.top = (cy + dy - baseSize / 2) + 'px';
+        btn.style.transform = `scale(${scale.toFixed(3)})`;
+        btn.style.opacity = opacity.toFixed(3);
+        btn.style.zIndex = String(Math.round(100 - dist * 0.2));
+      });
+
+      centeredIndex = bestIdx;
+      nodeBtns.forEach((btn, idx) => {
+        if (idx === centeredIndex) {
+          btn.classList.add('ring-2', 'ring-dark-primary');
+        } else {
+          btn.classList.remove('ring-2', 'ring-dark-primary');
+        }
+      });
+    }
+
+    // 2D Panning + Snap to Nearest Node
+    let dragStartX = null;
+    let dragStartY = null;
+    let startPanX = 0;
+    let startPanY = 0;
+    let movedDuringDrag = false;
+
+    stageEl.addEventListener('pointerdown', (e) => {
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      startPanX = panX;
+      startPanY = panY;
+      movedDuringDrag = false;
+      stageEl.setPointerCapture(e.pointerId);
+    });
+
+    stageEl.addEventListener('pointermove', (e) => {
+      if (dragStartX === null) return;
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      if (Math.hypot(dx, dy) > 6) movedDuringDrag = true;
+      panX = Math.max(-220, Math.min(220, startPanX + dx));
+      panY = Math.max(-220, Math.min(220, startPanY + dy));
+      renderCluster();
+    });
+
+    stageEl.addEventListener('pointerup', () => {
+      if (dragStartX === null) return;
+      dragStartX = null;
+      dragStartY = null;
+      if (movedDuringDrag) {
+        const target = clusterTracks[centeredIndex];
+        const pos = hexToPixel(target.q, target.r);
+        panX = -pos.x;
+        panY = -pos.y;
+        renderCluster();
+      }
+    });
+
+    window.addEventListener('resize', renderCluster);
+    renderCluster();
+    requestAnimationFrame(renderCluster);
+
+    // --- Miniplayer & Tabs ---
+    let miniIdx = 0;
+    let isPlaying = true;
+    const miniBody = document.getElementById('miniplayer-body');
+    const miniPlayBtn = document.getElementById('miniplayer-play-btn');
+
+    function updateMiniplayer(track) {
+      document.getElementById('mini-art').src = track.art;
+      document.getElementById('mini-art').alt = `${track.title} artwork`;
+      document.getElementById('mini-title').textContent = track.title;
+      document.getElementById('mini-artist').textContent = track.artist;
+      miniBody.setAttribute('aria-label', `Open Now Playing: ${track.title} by ${track.artist}`);
+    }
+
+    function shuffleCluster() {
+      const idx = Math.floor(Math.random() * clusterTracks.length);
+      const t = clusterTracks[idx];
+      const pos = hexToPixel(t.q, t.r);
+      panX = -pos.x;
+      panY = -pos.y;
+      renderCluster();
+      updateMiniplayer(t);
+    }
+
+    miniPlayBtn.addEventListener('click', () => {
+      isPlaying = !isPlaying;
+      miniPlayBtn.querySelector('.material-symbols-outlined').textContent = isPlaying ? 'pause' : 'play_arrow';
+      miniPlayBtn.setAttribute('aria-label', isPlaying ? 'Pause playback' : 'Resume playback');
+    });
+
+    let miniStartX = null;
+    miniBody.addEventListener('pointerdown', (e) => {
+      miniStartX = e.clientX;
+    });
+    miniBody.addEventListener('pointerup', (e) => {
+      if (miniStartX === null) return;
+      const dx = e.clientX - miniStartX;
+      miniStartX = null;
+      if (dx < -28) {
+        miniIdx = (miniIdx + 1) % clusterTracks.length;
+        updateMiniplayer(clusterTracks[miniIdx]);
+      } else if (dx > 28) {
+        miniIdx = (miniIdx - 1 + clusterTracks.length) % clusterTracks.length;
+        updateMiniplayer(clusterTracks[miniIdx]);
+      } else {
+        window.location.href = '../now-playing/NowPlaying.html';
+      }
+    });
+    miniBody.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        window.location.href = '../now-playing/NowPlaying.html';
+      }
+    });
+
+    function selectCategory(btn, countText) {
+      document.querySelectorAll('.xmb-cat').forEach((el) => {
+        el.classList.remove('text-dark-primary', 'border-b-2', 'border-dark-primary');
+        el.classList.add('text-dark-on-surface-variant');
+      });
+      btn.classList.remove('text-dark-on-surface-variant');
+      btn.classList.add('text-dark-primary', 'border-b-2', 'border-dark-primary');
+      document.getElementById('library-count').textContent = countText;
+    }
+  </script>
+
+
+</body></html>

@@ -1,0 +1,837 @@
+package app.dazzit.player.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import app.dazzit.player.core.OutputFacts
+import app.dazzit.player.data.SeekbarStyle
+import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.components.FidelityStatusPill
+import app.dazzit.player.ui.components.formatDurationMs
+import app.dazzit.player.ui.theme.MonoMdStyle
+import app.dazzit.player.ui.theme.MonoSmStyle
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sign
+
+data class XmbDockAction(
+    val id: String,
+    val label: String,
+    val icon: ImageVector,
+)
+
+/**
+ * Exponential-momentum PSP-style horizontal swiping dock.
+ * Clicking any side icon immediately triggers that button's action without changing focus.
+ */
+@Composable
+fun XmbSwipingDock(
+    items: List<XmbDockAction>,
+    selectedIndex: Int,
+    onIndexChange: (Int) -> Unit,
+    onActivateItem: (Int) -> Unit,
+) {
+    if (items.isEmpty()) return
+    val clampedSelected = selectedIndex.coerceIn(0, items.lastIndex)
+    val animIndex = remember { Animatable(clampedSelected.toFloat()) }
+    var isDragging by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+
+    val latestItemsSize by rememberUpdatedState(items.size)
+    val latestOnIndexChange by rememberUpdatedState(onIndexChange)
+    val latestOnActivateItem by rememberUpdatedState(onActivateItem)
+
+    LaunchedEffect(clampedSelected) {
+        if (!isDragging && abs(animIndex.value - clampedSelected.toFloat()) > 0.01f) {
+            animIndex.animateTo(
+                targetValue = clampedSelected.toFloat(),
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+            )
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .clipToBounds()
+            .pointerInput(items.size) {
+                val velocityTracker = VelocityTracker()
+                val slotPx = (size.width / 5f).coerceAtLeast(1f)
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        isDragging = true
+                        velocityTracker.resetTracking()
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        val deltaSlots = -dragAmount / slotPx
+                        val lastIdx = (latestItemsSize - 1).coerceAtLeast(0).toFloat()
+                        scope.launch {
+                            val cur = animIndex.value
+                            val damped = if ((cur < 0f && deltaSlots < 0f) || (cur > lastIdx && deltaSlots > 0f)) {
+                                deltaSlots * 0.30f
+                            } else {
+                                deltaSlots
+                            }
+                            animIndex.snapTo((cur + damped).coerceIn(-0.42f, lastIdx + 0.42f))
+                        }
+                    },
+                    onDragEnd = {
+                        isDragging = false
+                        val lastIdx = (latestItemsSize - 1).coerceAtLeast(0)
+                        val vx = velocityTracker.calculateVelocity().x
+                        val speedSlotsPerSec = abs(vx) / slotPx
+                        val throwSlots = -sign(vx) * (speedSlotsPerSec * 0.22f + speedSlotsPerSec.pow(1.45f) * 0.045f)
+                        val targetIdx = (animIndex.value + throwSlots).roundToInt().coerceIn(0, lastIdx)
+                        latestOnIndexChange(targetIdx)
+                        scope.launch {
+                            animIndex.animateTo(
+                                targetValue = targetIdx.toFloat(),
+                                animationSpec = spring(
+                                    dampingRatio = 0.86f,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                                initialVelocity = (-vx / slotPx).coerceIn(-12f, 12f),
+                            )
+                        }
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                        val lastIdx = (latestItemsSize - 1).coerceAtLeast(0)
+                        val targetIdx = animIndex.value.roundToInt().coerceIn(0, lastIdx)
+                        latestOnIndexChange(targetIdx)
+                        scope.launch {
+                            animIndex.animateTo(
+                                targetValue = targetIdx.toFloat(),
+                                animationSpec = spring(
+                                    dampingRatio = 0.86f,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                            )
+                        }
+                    },
+                )
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val slotWidth = maxWidth / 5f
+        val slotWidthPx = with(density) { slotWidth.toPx() }
+        val centerOffsetPx = with(density) { ((maxWidth - slotWidth) * 0.5f).toPx() }
+        val currentIdx = animIndex.value
+
+        items.forEachIndexed { idx, item ->
+            val rel = idx - currentIdx
+            val dist = abs(rel)
+            val itemAlpha = (1f - 0.48f * min(1f, dist) - 0.34f * (dist - 1f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+            val itemScale = (1.06f - 0.18f * min(1f, dist) - 0.14f * (dist - 1f).coerceIn(0f, 1f)).coerceIn(0.70f, 1.06f)
+            val isFocused = dist < 0.45f
+
+            if (itemAlpha > 0.02f) {
+                Column(
+                    modifier = Modifier
+                        .offset { IntOffset((centerOffsetPx + rel * slotWidthPx).roundToInt(), 0) }
+                        .width(slotWidth)
+                        .fillMaxHeight()
+                        .minimumInteractiveComponentSize()
+                        .graphicsLayer {
+                            scaleX = itemScale
+                            scaleY = itemScale
+                            alpha = itemAlpha
+                        }
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { latestOnActivateItem(idx) }
+                        .padding(vertical = 6.dp)
+                        .testTag("xmb_dock_${item.id}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = item.label,
+                        tint = if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(26.dp),
+                    )
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isFocused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SeekbarWithVolumeHud(
+    positionMs: Long,
+    durationMs: Long,
+    volume: Float,
+    seekbarStyle: SeekbarStyle,
+    showRemainingTime: Boolean,
+    trackSeed: Int,
+    showVolumeHud: Boolean,
+    onSeekTo: (Long) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onVolumeHudVisibility: (Boolean) -> Unit,
+) {
+    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        AnimatedVisibility(
+            visible = showVolumeHud,
+            enter = fadeIn(tween(120)),
+            exit = fadeOut(tween(200)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = (-42).dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.VolumeUp,
+                    contentDescription = "Volume",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(volume.coerceIn(0f, 1f))
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+                Text(
+                    text = "${(volume * 100).roundToInt()}%",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (seekbarStyle == SeekbarStyle.CENTERED_WAVE) {
+                CenteredPlayheadSeekbar(
+                    progress = progress,
+                    durationMs = durationMs,
+                    volume = volume,
+                    trackSeed = trackSeed,
+                    onSeekTo = onSeekTo,
+                    onVolumeChange = onVolumeChange,
+                    onVolumeHudVisibility = onVolumeHudVisibility,
+                )
+            } else {
+                ClassicLinearSeekbar(
+                    progress = progress,
+                    durationMs = durationMs,
+                    volume = volume,
+                    onSeekTo = onSeekTo,
+                    onVolumeChange = onVolumeChange,
+                    onVolumeHudVisibility = onVolumeHudVisibility,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = formatDurationMs(positionMs),
+                    style = MonoMdStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = if (showRemainingTime && durationMs > 0L) {
+                        "-${formatDurationMs((durationMs - positionMs).coerceAtLeast(0L))}"
+                    } else {
+                        formatDurationMs(durationMs)
+                    },
+                    style = MonoMdStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CenteredPlayheadSeekbar(
+    progress: Float,
+    durationMs: Long,
+    volume: Float,
+    trackSeed: Int,
+    onSeekTo: (Long) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onVolumeHudVisibility: (Boolean) -> Unit,
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val unplayedColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val trackBaseColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    val surfaceColor = MaterialTheme.colorScheme.surface
+
+    val barCount = 72
+    val waveHeights = remember(trackSeed) {
+        FloatArray(barCount) { i ->
+            val a = kotlin.math.sin((i + 1) * 0.42 + (trackSeed % 17) * 0.3)
+            val b = kotlin.math.cos((i + 3) * 0.87)
+            (0.28f + 0.68f * kotlin.math.abs((a * 0.65 + b * 0.35).toFloat())).coerceIn(0.22f, 1.0f)
+        }
+    }
+
+    val latestProgress by rememberUpdatedState(progress)
+    val latestVolume by rememberUpdatedState(volume)
+    val latestDurationMs by rememberUpdatedState(durationMs)
+    val latestOnSeekTo by rememberUpdatedState(onSeekTo)
+    val latestOnVolumeChange by rememberUpdatedState(onVolumeChange)
+    val latestOnVolumeHudVisibility by rememberUpdatedState(onVolumeHudVisibility)
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clipToBounds()
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val dur = latestDurationMs
+                    if (size.width > 0 && dur > 0L) {
+                        val centerX = size.width * 0.5f
+                        val trackSpan = size.width * 1.1f
+                        val startX = centerX - latestProgress * trackSpan
+                        val tappedRatio = ((offset.x - startX) / trackSpan).coerceIn(0f, 1f)
+                        latestOnSeekTo((tappedRatio * dur).toLong())
+                    }
+                }
+            }
+            .pointerInput(Unit) {
+                var currentVol = latestVolume
+                var dragProgress = latestProgress
+                detectDragGestures(
+                    onDragStart = {
+                        currentVol = latestVolume
+                        dragProgress = latestProgress
+                    },
+                    onDragEnd = { latestOnVolumeHudVisibility(false) },
+                    onDragCancel = { latestOnVolumeHudVisibility(false) },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        val dur = latestDurationMs
+                        if (abs(dragAmount.y) > abs(dragAmount.x) * 1.15f) {
+                            latestOnVolumeHudVisibility(true)
+                            currentVol = (currentVol - dragAmount.y / 260f).coerceIn(0f, 1f)
+                            latestOnVolumeChange(currentVol)
+                        } else if (size.width > 0 && dur > 0L) {
+                            val trackSpan = size.width * 1.1f
+                            dragProgress = (dragProgress - dragAmount.x / trackSpan).coerceIn(0f, 1f)
+                            latestOnSeekTo((dragProgress * dur).toLong())
+                        }
+                    },
+                )
+            }
+            .testTag("seekbar_zone_centered"),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val centerX = w * 0.5f
+            val centerY = h * 0.5f
+            val trackSpan = w * 1.1f
+            val startX = centerX - progress * trackSpan
+            val barSlot = trackSpan / barCount.toFloat()
+            val barWidth = (barSlot * 0.54f).coerceAtLeast(2.5f)
+            val maxBarHeight = h * 0.72f
+
+            drawLine(
+                color = trackBaseColor,
+                start = Offset(startX, centerY),
+                end = Offset(startX + trackSpan, centerY),
+                strokeWidth = 2f,
+            )
+
+            for (i in 0 until barCount) {
+                val barCenterX = startX + (i + 0.5f) * barSlot
+                if (barCenterX < -barWidth || barCenterX > w + barWidth) continue
+                val barH = maxBarHeight * waveHeights[i]
+                val edgeDist = abs(barCenterX - centerX) / (w * 0.5f)
+                val edgeFade = (1f - (edgeDist - 0.72f).coerceAtLeast(0f) / 0.28f).coerceIn(0.18f, 1f)
+                val isPlayed = barCenterX <= centerX
+                drawRoundRect(
+                    color = (if (isPlayed) primaryColor else unplayedColor).copy(alpha = edgeFade),
+                    topLeft = Offset(barCenterX - barWidth * 0.5f, centerY - barH * 0.5f),
+                    size = Size(barWidth, barH),
+                    cornerRadius = CornerRadius(barWidth * 0.5f, barWidth * 0.5f),
+                )
+            }
+
+            drawLine(
+                color = surfaceColor.copy(alpha = 0.75f),
+                start = Offset(centerX, 2f),
+                end = Offset(centerX, h - 2f),
+                strokeWidth = 7f,
+            )
+            drawRoundRect(
+                color = primaryColor,
+                topLeft = Offset(centerX - 1.5.dp.toPx(), 1.dp.toPx()),
+                size = Size(3.dp.toPx(), h - 2.dp.toPx()),
+                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ClassicLinearSeekbar(
+    progress: Float,
+    durationMs: Long,
+    volume: Float,
+    onSeekTo: (Long) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onVolumeHudVisibility: (Boolean) -> Unit,
+) {
+    val latestVolume by rememberUpdatedState(volume)
+    val latestDurationMs by rememberUpdatedState(durationMs)
+    val latestOnSeekTo by rememberUpdatedState(onSeekTo)
+    val latestOnVolumeChange by rememberUpdatedState(onVolumeChange)
+    val latestOnVolumeHudVisibility by rememberUpdatedState(onVolumeHudVisibility)
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val dur = latestDurationMs
+                    if (size.width > 0 && dur > 0L) {
+                        val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        latestOnSeekTo((ratio * dur).toLong())
+                    }
+                }
+            }
+            .pointerInput(Unit) {
+                var currentVol = latestVolume
+                detectDragGestures(
+                    onDragStart = { currentVol = latestVolume },
+                    onDragEnd = { latestOnVolumeHudVisibility(false) },
+                    onDragCancel = { latestOnVolumeHudVisibility(false) },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        val dur = latestDurationMs
+                        if (abs(dragAmount.y) > abs(dragAmount.x) * 1.15f) {
+                            latestOnVolumeHudVisibility(true)
+                            currentVol = (currentVol - dragAmount.y / 260f).coerceIn(0f, 1f)
+                            latestOnVolumeChange(currentVol)
+                        } else if (size.width > 0 && dur > 0L) {
+                            val ratio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            latestOnSeekTo((ratio * dur).toLong())
+                        }
+                    },
+                )
+            }
+            .testTag("seekbar_zone_linear"),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val trackWidthPx = constraints.maxWidth.toFloat()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(progress)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .offset {
+                    val x = (trackWidthPx * progress).roundToInt() - 7.dp.roundToPx()
+                    IntOffset(x.coerceAtLeast(0), 0)
+                }
+                .size(14.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
+        )
+    }
+}
+
+@Composable
+fun FileInfoSheet(
+    uiState: DazzitUiState,
+    onOpenProbe: () -> Unit,
+    onOpenEq: () -> Unit,
+) {
+    val track = uiState.activeTrack
+    val facts: OutputFacts? = uiState.outputFacts
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 16.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "File Info",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            FidelityStatusPill(status = uiState.outputStatus)
+        }
+
+        InfoRow("Title", track?.title ?: "None")
+        InfoRow("Artist", track?.artist ?: "—")
+        InfoRow("Album", track?.album ?: "—")
+        InfoRow("Codec", track?.codec?.name ?: "—")
+        InfoRow("Format", track?.format?.formatted() ?: "—")
+        InfoRow("Bitrate", track?.let { "${it.bitrateKbps} kbps" } ?: "—")
+        InfoRow("Duration", track?.let { formatDurationMs(it.durationMs) } ?: "—")
+        InfoRow(
+            "Location",
+            track?.let {
+                when {
+                    it.isReferenceTone -> "Internal Reference"
+                    it.uri != null -> it.uri.lastPathSegment ?: it.uri.toString()
+                    else -> "Local"
+                }
+            } ?: "—",
+        )
+        InfoRow("Output", facts?.deviceType?.name ?: "Unprobed")
+        InfoRow("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT")
+        InfoRow("EQ", if (uiState.eqEnabled) uiState.eqPreset.name else "Off")
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenEq),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text(
+                    text = "Parametric EQ",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 14.dp),
+                )
+            }
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenProbe),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text(
+                    text = "DAC Probe",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.secondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 14.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MonoMdStyle,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+fun SmartDjSheet(
+    uiState: DazzitUiState,
+    onPivotVibe: () -> Unit,
+    onSelectTrack: (LibraryTrack) -> Unit,
+    onToggleVoice: (Boolean) -> Unit,
+    onToggleTransitions: (Boolean) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 16.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = uiState.smartDjChapterTitle ?: "Smart DJ",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 40.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+                    .clickable(onClick = onPivotVibe)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .testTag("smart_dj_shift_vibe"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "Shift Vibe",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+
+        if (!uiState.smartDjNote.isNullOrBlank()) {
+            Text(
+                text = uiState.smartDjNote,
+                style = MonoSmStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clickable { onToggleVoice(!uiState.settings.smartDjVoice) }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.RecordVoiceOver,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = "Smart DJ Voice",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = uiState.settings.smartDjVoice,
+                onCheckedChange = onToggleVoice,
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clickable { onToggleTransitions(!uiState.settings.smartTransitions) }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.GraphicEq,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = "Smart Transitions",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = uiState.settings.smartTransitions,
+                onCheckedChange = onToggleTransitions,
+            )
+        }
+
+        if (uiState.smartDjUpcoming.isNotEmpty()) {
+            Text(
+                text = "UP NEXT",
+                style = MonoSmStyle,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            uiState.smartDjUpcoming.take(4).forEach { track ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
+                        .clickable { onSelectTrack(track) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${track.artist} · ${track.codec.name}",
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = formatDurationMs(track.durationMs),
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Dazzit</string>
+    <string name="app_name">Dazz It!</string>
     <string name="nav_player">Player</string>
     <string name="nav_eq">Parametric EQ</string>
     <string name="nav_probe">DAC Probe</string>

@@ -319,7 +319,7 @@ class UsbProbe(
     }
 
     private fun summary(raw: ByteArray, conn: UsbDeviceConnection, d: UsbDevice, takeover: Boolean): String {
-        val sb = StringBuilder("\nDazzit's reading of this DAC:\n")
+        val sb = StringBuilder("\nDazz It!'s reading of this DAC:\n")
         try {
             val info = UsbDescriptors.parse(raw)
             sb.appendLine("  USB Audio Class ${info.uacVersion}.0")

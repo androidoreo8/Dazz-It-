@@ -46,6 +46,7 @@ class LocalAudioEngine(
     private val stopRequested = AtomicBoolean(false)
     private val eqPresetRef = AtomicReference<PeqPreset?>(null)
     private val volumeRef = AtomicReference(0.68f)
+    private val duckGainTargetRef = AtomicReference(1.0f)
     private val seekRequestMs = AtomicReference<Long?>(null)
     private var playbackThread: Thread? = null
 
@@ -135,6 +136,10 @@ class LocalAudioEngine(
         volumeRef.set(volume01.coerceIn(0f, 1f))
     }
 
+    fun setDuckGain(gain01: Float) {
+        duckGainTargetRef.set(gain01.coerceIn(0.15f, 1.0f))
+    }
+
     fun seekTo(positionMs: Long) {
         seekRequestMs.set(positionMs.coerceAtLeast(0L))
     }
@@ -157,6 +162,7 @@ class LocalAudioEngine(
 
     fun playUri(
         uri: Uri,
+        fadeInMs: Long = 0L,
         onPosition: (positionMs: Long, durationMs: Long) -> Unit,
         onCompleted: () -> Unit,
         onError: (String) -> Unit,
@@ -249,6 +255,8 @@ class LocalAudioEngine(
                 var sawInputEos = false
                 var sawOutputEos = false
                 var lastPosReport = 0L
+                var currentSmoothedGain = if (fadeInMs > 0L) 0.05f else volumeRef.get() * duckGainTargetRef.get()
+                var playedFrames = 0L
 
                 while (!stopRequested.get() && !sawOutputEos) {
                     if (isPausedFlag.get()) {
@@ -308,12 +316,20 @@ class LocalAudioEngine(
                                 }
                                 peqProcessor?.processInterleaved(floatSamples)
 
-                                val vol = volumeRef.get()
-                                if (vol < 0.999f) {
+                                val fadeInFrames = ((fadeInMs / 1000.0) * sampleRate).toLong().coerceAtLeast(1L)
+                                val fadeInEnv = if (fadeInMs > 0L && playedFrames < fadeInFrames) {
+                                    (playedFrames.toFloat() / fadeInFrames.toFloat()).coerceIn(0.05f, 1f)
+                                } else {
+                                    1f
+                                }
+                                val targetGain = volumeRef.get() * duckGainTargetRef.get() * fadeInEnv
+                                if (currentSmoothedGain < 0.999f || targetGain < 0.999f) {
                                     for (i in floatSamples.indices) {
-                                        floatSamples[i] *= vol
+                                        currentSmoothedGain += (targetGain - currentSmoothedGain) * 0.0025f
+                                        floatSamples[i] *= currentSmoothedGain
                                     }
                                 }
+                                playedFrames += (floatSamples.size / channels.coerceAtLeast(1))
                                 outTrack.write(floatSamples, 0, floatSamples.size, AudioTrack.WRITE_BLOCKING)
                             }
                             mc.releaseOutputBuffer(outIdx, false)

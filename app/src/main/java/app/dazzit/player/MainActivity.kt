@@ -1,25 +1,65 @@
 package app.dazzit.player
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.dazzit.player.ui.DazzitViewModel
+import app.dazzit.player.ui.components.PrimaryNavTab
+import app.dazzit.player.ui.screens.DazzWazzItScreen
+import app.dazzit.player.ui.screens.HomeScreen
 import app.dazzit.player.ui.screens.LibraryScreen
 import app.dazzit.player.ui.screens.PeqScreen
 import app.dazzit.player.ui.screens.ProbeScreen
 import app.dazzit.player.ui.screens.SettingsScreen
 import app.dazzit.player.ui.screens.XmbNowPlayingScreen
 import app.dazzit.player.ui.theme.DazzitTheme
+import app.dazzit.player.ui.theme.MonoSmStyle
+import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
+
+@Serializable
+object HomeRoute
 
 @Serializable
 object NowPlayingRoute
@@ -36,6 +76,9 @@ object EqRoute
 @Serializable
 object ProbeRoute
 
+@Serializable
+object DazzWazzItRoute
+
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,6 +88,7 @@ class MainActivity : ComponentActivity() {
             val vm: DazzitViewModel = viewModel()
             val uiState by vm.uiState.collectAsStateWithLifecycle()
             val navController = rememberNavController()
+            val appleEase = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
 
             val pickSingleAudio = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument(),
@@ -62,91 +106,266 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            fun navigateTopLevel(tab: PrimaryNavTab) {
+                when (tab) {
+                    PrimaryNavTab.HOME -> navController.navigate(HomeRoute) {
+                        launchSingleTop = true
+                        popUpTo<HomeRoute> { inclusive = false }
+                    }
+                    PrimaryNavTab.LIBRARY -> navController.navigate(LibraryRoute) {
+                        launchSingleTop = true
+                        popUpTo<HomeRoute> { inclusive = false }
+                    }
+                    PrimaryNavTab.SETTINGS -> navController.navigate(SettingsRoute) {
+                        launchSingleTop = true
+                        popUpTo<HomeRoute> { inclusive = false }
+                    }
+                }
+            }
+
+            fun shareDazzWazzItSummary() {
+                val activeTrack = uiState.activeTrack ?: uiState.queue.firstOrNull()
+                val recap = uiState.dazzWazzItSummary
+                val summary = buildString {
+                    append("Dazz It! — 2026 Dazz Wazz It!")
+                    if (recap.totalPlays > 0) {
+                        append("\n${recap.formattedDuration} listened · ${recap.totalPlays} plays · ${recap.losslessPercent}% lossless")
+                        recap.topArtists.firstOrNull()?.let { append("\nTop Artist: ${it.artist}") }
+                        recap.topTracks.firstOrNull()?.let { append("\nTop Track: ${it.title}") }
+                    } else {
+                        val losslessCount = uiState.queue.count { it.codec.isLossless() }
+                        append("\n${uiState.queue.size} tracks queued ($losslessCount lossless)")
+                    }
+                    if (activeTrack != null) {
+                        append("\nNow Listening: ${activeTrack.title} — ${activeTrack.artist} [${activeTrack.codec.name} ${activeTrack.format.formatted()}]")
+                    }
+                    append("\nOutput: ${uiState.outputStatus.name}")
+                }
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Dazz It! — Dazz Wazz It!")
+                    putExtra(Intent.EXTRA_TEXT, summary)
+                }
+                startActivity(Intent.createChooser(shareIntent, "Share Dazz Wazz It!"))
+            }
+
+            LaunchedEffect(uiState.transientStatus, uiState.settings.hudFadeSeconds) {
+                if (uiState.transientStatus != null && uiState.settings.hudFadeSeconds > 0) {
+                    delay(uiState.settings.hudFadeSeconds * 1000L)
+                    vm.clearTransientStatus()
+                }
+            }
+
             DazzitTheme(darkTheme = uiState.settings.darkTheme) {
-                NavHost(
-                    navController = navController,
-                    startDestination = NowPlayingRoute,
-                ) {
-                    composable<NowPlayingRoute> {
-                        XmbNowPlayingScreen(
-                            uiState = uiState,
-                            onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                            onNavigateLibrary = { navController.navigate(LibraryRoute) },
-                            onNavigateEq = { navController.navigate(EqRoute) },
-                            onNavigateProbe = { navController.navigate(ProbeRoute) },
-                            onNavigateSettings = { navController.navigate(SettingsRoute) },
-                            onTogglePlayPause = vm::togglePlayPause,
-                            onSkipNext = vm::skipNext,
-                            onSkipPrevious = vm::skipPrevious,
-                            onStopAndReset = vm::stopAndReset,
-                            onRestartTrack = vm::restartTrack,
-                            onCyclePlaybackMode = vm::cyclePlaybackMode,
-                            onSeekTo = vm::seekTo,
-                            onVolumeChange = vm::setVolume,
-                            onToggleLyrics = vm::toggleLyrics,
-                            onDockIndexChange = vm::setXmbDockIndex,
-                        )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = HomeRoute,
+                        enterTransition = { fadeIn(tween(260, easing = appleEase)) },
+                        exitTransition = { fadeOut(tween(220, easing = appleEase)) },
+                        popEnterTransition = { fadeIn(tween(260, easing = appleEase)) },
+                        popExitTransition = { fadeOut(tween(220, easing = appleEase)) },
+                    ) {
+                        composable<HomeRoute> {
+                            HomeScreen(
+                                uiState = uiState,
+                                onOpenNowPlaying = { navController.navigate(NowPlayingRoute) },
+                                onOpenDazzWazzIt = { navController.navigate(DazzWazzItRoute) },
+                                onNavigateTab = ::navigateTopLevel,
+                                onSelectTrack = vm::selectTrackAndPlay,
+                                onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
+                                onShareDazzWazzIt = ::shareDazzWazzItSummary,
+                                onEnableMergeStats = { vm.setMergeListeningStats(true) },
+                                onTogglePlayPause = vm::togglePlayPause,
+                                onSkipNext = vm::skipNext,
+                                onSkipPrevious = vm::skipPrevious,
+                                onShufflePlay = vm::shufflePlay,
+                                onPlayPlaylist = { playlist -> vm.playPlaylist(playlist) },
+                                onStartSmartDj = { tracks ->
+                                    vm.startSmartDj(tracks)
+                                    navController.navigate(NowPlayingRoute)
+                                },
+                                onDismissMiniplayer = vm::dismissMiniplayer,
+                            )
+                        }
+
+                        composable<DazzWazzItRoute> {
+                            DazzWazzItScreen(
+                                uiState = uiState,
+                                onBack = { navController.popBackStack() },
+                                onShare = ::shareDazzWazzItSummary,
+                                onSelectTrack = { track ->
+                                    vm.selectTrackAndPlay(track)
+                                    navController.navigate(NowPlayingRoute)
+                                },
+                                onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
+                            )
+                        }
+
+                        composable<NowPlayingRoute> {
+                            XmbNowPlayingScreen(
+                                uiState = uiState,
+                                onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
+                                onMinimize = {
+                                    vm.showMiniplayer()
+                                    if (!navController.popBackStack()) {
+                                        navigateTopLevel(PrimaryNavTab.HOME)
+                                    }
+                                },
+                                onNavigateHome = { navigateTopLevel(PrimaryNavTab.HOME) },
+                                onNavigateLibrary = { navigateTopLevel(PrimaryNavTab.LIBRARY) },
+                                onNavigateEq = { navController.navigate(EqRoute) },
+                                onNavigateProbe = { navController.navigate(ProbeRoute) },
+                                onNavigateSettings = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
+                                onTogglePlayPause = vm::togglePlayPause,
+                                onSkipNext = vm::skipNext,
+                                onSkipPrevious = vm::skipPrevious,
+                                onStopAndReset = vm::stopAndReset,
+                                onRestartTrack = vm::restartTrack,
+                                onCyclePlaybackMode = vm::cyclePlaybackMode,
+                                onSeekTo = vm::seekTo,
+                                onVolumeChange = vm::setVolume,
+                                onToggleLyrics = vm::toggleLyrics,
+                                onDockIndexChange = vm::setXmbDockIndex,
+                                onPivotSmartDj = vm::pivotSmartDj,
+                                onSelectTrack = vm::selectTrackAndPlay,
+                                onSetSmartDjVoice = vm::setSmartDjVoice,
+                                onSetSmartTransitions = vm::setSmartTransitions,
+                            )
+                        }
+
+                        composable<LibraryRoute> {
+                            LibraryScreen(
+                                uiState = uiState,
+                                onOpenNowPlaying = { navController.navigate(NowPlayingRoute) },
+                                onNavigateTab = ::navigateTopLevel,
+                                onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
+                                onSelectTrack = vm::selectTrackAndPlay,
+                                onTogglePlayPause = vm::togglePlayPause,
+                                onSkipNext = vm::skipNext,
+                                onSkipPrevious = vm::skipPrevious,
+                                onShufflePlay = vm::shufflePlay,
+                                onDismissMiniplayer = vm::dismissMiniplayer,
+                            )
+                        }
+
+                        composable<SettingsRoute> {
+                            SettingsScreen(
+                                uiState = uiState,
+                                onNavigateTab = ::navigateTopLevel,
+                                onOpenNowPlaying = { navController.navigate(NowPlayingRoute) },
+                                onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
+                                onSelectLibraryTheme = vm::setLibraryTheme,
+                                onSelectDefaultLibraryStyle = vm::setDefaultLibraryStyle,
+                                onSelectSeekbarStyle = vm::setSeekbarStyle,
+                                onSelectPlaySwipeUp = vm::setPlaySwipeUpAction,
+                                onSelectPlaySwipeDown = vm::setPlaySwipeDownAction,
+                                onSelectModeSwipeLeft = vm::setModeSwipeLeftAction,
+                                onSelectModeSwipeRight = vm::setModeSwipeRightAction,
+                                onSetControlsFadeSeconds = vm::setControlsFadeSeconds,
+                                onSetFadeSeekbar = vm::setFadeSeekbar,
+                                onSetFadeBottomButtons = vm::setFadeBottomButtons,
+                                onSetFadeTopButtons = vm::setFadeTopButtons,
+                                onSetFadeActionDock = vm::setFadeActionDock,
+                                onSetTextFadeSeconds = vm::setTextFadeSeconds,
+                                onSetHudFadeSeconds = vm::setHudFadeSeconds,
+                                onSetFadeGhostOpacity = vm::setFadeGhostOpacity,
+                                onSetShowRemainingTime = vm::setShowRemainingTime,
+                                onSetShowArtworkWaveOverlay = vm::setShowArtworkWaveOverlay,
+                                onSetPlayerNavButtonTarget = vm::setPlayerNavButtonTarget,
+                                onSetSmartTransitions = vm::setSmartTransitions,
+                                onSetSmartDjVoice = vm::setSmartDjVoice,
+                                onSetMergeListeningStats = vm::setMergeListeningStats,
+                                onToggleDarkTheme = vm::setDarkTheme,
+                                onToggleEq = vm::toggleEqEnabled,
+                                onOpenEq = { navController.navigate(EqRoute) },
+                                onOpenProbe = { navController.navigate(ProbeRoute) },
+                                onTogglePlayPause = vm::togglePlayPause,
+                                onSkipNext = vm::skipNext,
+                                onSkipPrevious = vm::skipPrevious,
+                                onShufflePlay = vm::shufflePlay,
+                                onDismissMiniplayer = vm::dismissMiniplayer,
+                            )
+                        }
+
+                        composable<EqRoute> {
+                            PeqScreen(
+                                uiState = uiState,
+                                onBack = { navController.popBackStack() },
+                                onToggleEq = vm::toggleEqEnabled,
+                                onSelectPreset = vm::selectEqPreset,
+                                onPreampChange = vm::updatePreampDb,
+                                onAutoPreamp = vm::applyRecommendedPreamp,
+                                onUpdateBand = vm::updateBand,
+                                onAddBand = vm::addBand,
+                                onRemoveBand = vm::removeBand,
+                                onImportText = vm::importPeqText,
+                                onExportText = vm::exportCurrentPeqText,
+                            )
+                        }
+
+                        composable<ProbeRoute> {
+                            ProbeScreen(
+                                uiState = uiState,
+                                onBack = { navController.popBackStack() },
+                                onPingCore = vm::pingCore,
+                                onScanOutputs = vm::scanOutputs,
+                                onTryBitPerfect = vm::tryBitPerfect,
+                                onClearBitPerfect = vm::clearBitPerfect,
+                                onReadUsbDescriptors = vm::readUsbDescriptors,
+                                onPlayUsbTestTone = vm::playUsbTestTone,
+                                onParseTp65Fixture = vm::parseBundledTp65Fixture,
+                            )
+                        }
                     }
 
-                    composable<LibraryRoute> {
-                        LibraryScreen(
-                            uiState = uiState,
-                            onBackToNowPlaying = { navController.popBackStack() },
-                            onOpenSettings = { navController.navigate(SettingsRoute) },
-                            onOpenEq = { navController.navigate(EqRoute) },
-                            onOpenProbe = { navController.navigate(ProbeRoute) },
-                            onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
-                            onSelectTrack = { track ->
-                                vm.selectTrackAndPlay(track)
-                                navController.popBackStack(NowPlayingRoute, inclusive = false)
-                            },
-                        )
-                    }
-
-                    composable<SettingsRoute> {
-                        SettingsScreen(
-                            uiState = uiState,
-                            onBack = { navController.popBackStack() },
-                            onSelectLibraryTheme = vm::setLibraryTheme,
-                            onSelectSeekbarStyle = vm::setSeekbarStyle,
-                            onSelectPlaySwipeUp = vm::setPlaySwipeUpAction,
-                            onSelectPlaySwipeDown = vm::setPlaySwipeDownAction,
-                            onSelectModeSwipeLeft = vm::setModeSwipeLeftAction,
-                            onSelectModeSwipeRight = vm::setModeSwipeRightAction,
-                            onToggleDarkTheme = vm::setDarkTheme,
-                            onOpenEq = { navController.navigate(EqRoute) },
-                            onOpenProbe = { navController.navigate(ProbeRoute) },
-                        )
-                    }
-
-                    composable<EqRoute> {
-                        PeqScreen(
-                            uiState = uiState,
-                            onBack = { navController.popBackStack() },
-                            onToggleEq = vm::toggleEqEnabled,
-                            onSelectPreset = vm::selectEqPreset,
-                            onPreampChange = vm::updatePreampDb,
-                            onAutoPreamp = vm::applyRecommendedPreamp,
-                            onUpdateBand = vm::updateBand,
-                            onAddBand = vm::addBand,
-                            onRemoveBand = vm::removeBand,
-                            onImportText = vm::importPeqText,
-                            onExportText = vm::exportCurrentPeqText,
-                        )
-                    }
-
-                    composable<ProbeRoute> {
-                        ProbeScreen(
-                            uiState = uiState,
-                            onBack = { navController.popBackStack() },
-                            onPingCore = vm::pingCore,
-                            onScanOutputs = vm::scanOutputs,
-                            onTryBitPerfect = vm::tryBitPerfect,
-                            onClearBitPerfect = vm::clearBitPerfect,
-                            onReadUsbDescriptors = vm::readUsbDescriptors,
-                            onPlayUsbTestTone = vm::playUsbTestTone,
-                            onParseTp65Fixture = vm::parseBundledTp65Fixture,
-                        )
+                    // Global top floating pill notification
+                    AnimatedVisibility(
+                        visible = uiState.transientStatus != null,
+                        enter = slideInVertically(tween(300, easing = appleEase)) { -it } +
+                            fadeIn(tween(260, easing = appleEase)),
+                        exit = slideOutVertically(tween(220, easing = appleEase)) { -it } +
+                            fadeOut(tween(200, easing = appleEase)),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(top = 12.dp, start = 20.dp, end = 20.dp),
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .widthIn(max = 360.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(999.dp),
+                                )
+                                .clickable { vm.clearTransientStatus() }
+                                .testTag("top_notification_pill"),
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f),
+                            shadowElevation = 6.dp,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary),
+                                )
+                                Text(
+                                    text = uiState.transientStatus.orEmpty(),
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }

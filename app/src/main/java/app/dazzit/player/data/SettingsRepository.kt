@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -13,29 +14,102 @@ import kotlinx.coroutines.flow.map
 private val Context.dazzitDataStore: DataStore<Preferences> by preferencesDataStore(name = "dazzit_settings")
 
 /**
- * Three selectable library UI themes over one shared data layer (BRIEF.md section 4).
- * Default is the first one made: [FLICK_XMB].
+ * Selectable library UI interfaces over one shared data layer.
+ * Default is [DEFAULT] (curved XMB track wheel with quick-jump rail).
  */
 enum class LibraryTheme(
     val title: String,
     val subtitle: String,
     val badge: String,
 ) {
-    FLICK_XMB(
-        title = "Flick / XMB",
-        subtitle = "Primary phone UI with silk-wave cards & swiping categories",
+    DEFAULT(
+        title = "Default",
+        subtitle = "Curved XMB track wheel with quick-jump rail & angle views",
         badge = "Default",
     ),
-    WATCH_GRID(
-        title = "Watch Grid",
-        subtitle = "Circular quick-launcher album cluster",
+    CARD_DECK(
+        title = "Card Deck",
+        subtitle = "Stacked physical deck with peel-away shuffle",
+        badge = "Tactile",
+    ),
+    CLUSTER(
+        title = "Cluster",
+        subtitle = "Honeycomb fisheye quick-launcher",
         badge = "Compact",
+    ),
+    DOOR_FLIP(
+        title = "Door Flip",
+        subtitle = "1-point perspective hallway with hinged doors",
+        badge = "3D",
+    ),
+    WALL_3D(
+        title = "3D Wall",
+        subtitle = "Endless tilted album wall with pinch zoom",
+        badge = "Showroom",
     ),
     JRIVER_DPAD(
         title = "JRiver D-Pad",
         subtitle = "High-density technical browser for DAPs & keyboard navigation",
         badge = "Audiophile",
+    );
+
+    companion object {
+        fun fromStoredName(raw: String?): LibraryTheme {
+            return when (raw) {
+                null -> DEFAULT
+                "FLICK_XMB" -> DEFAULT
+                "WATCH_GRID" -> CLUSTER
+                else -> entries.firstOrNull { it.name == raw } ?: DEFAULT
+            }
+        }
+    }
+}
+
+/**
+ * Modifications nested under the Default library interface.
+ * Default is [LEFT_ARC].
+ */
+enum class DefaultLibraryStyle(
+    val title: String,
+    val subtitle: String,
+    val badge: String,
+) {
+    LEFT_ARC(
+        title = "Left Arc",
+        subtitle = "Vertical left-anchored curve with right A–Z rail",
+        badge = "Default",
     ),
+    RIGHT_ARC(
+        title = "Right Arc",
+        subtitle = "Mirrored vertical right-anchored curve",
+        badge = "Mod",
+    ),
+    TOP_ARC(
+        title = "Top Arc",
+        subtitle = "Horizontal carousel curved downward from top",
+        badge = "Mod",
+    ),
+    BOTTOM_ARC(
+        title = "Bottom Arc",
+        subtitle = "Horizontal carousel curved upward from bottom",
+        badge = "Mod",
+    ),
+    POV_HORIZONTAL(
+        title = "POV Azimuth",
+        subtitle = "First-person 360° concave horizontal cylinder",
+        badge = "Mod",
+    ),
+    POV_VERTICAL(
+        title = "POV Pitch",
+        subtitle = "First-person 360° concave vertical drum",
+        badge = "Mod",
+    );
+
+    companion object {
+        fun fromStoredName(raw: String?): DefaultLibraryStyle {
+            return entries.firstOrNull { it.name == raw } ?: LEFT_ARC
+        }
+    }
 }
 
 /**
@@ -146,13 +220,42 @@ enum class ModeSwipeAction(
     ),
 }
 
+enum class PlayerNavButtonTarget(val title: String) {
+    HOME("Home"),
+    LIBRARY("Library"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): PlayerNavButtonTarget {
+            return entries.firstOrNull { it.name == raw } ?: HOME
+        }
+    }
+}
+
+fun formatFadeSeconds(seconds: Int): String = if (seconds <= 0) "Never" else "${seconds}s"
+
 data class UserSettings(
-    val libraryTheme: LibraryTheme = LibraryTheme.FLICK_XMB,
+    val libraryTheme: LibraryTheme = LibraryTheme.DEFAULT,
+    val defaultLibraryStyle: DefaultLibraryStyle = DefaultLibraryStyle.LEFT_ARC,
     val seekbarStyle: SeekbarStyle = SeekbarStyle.CENTERED_WAVE,
     val playSwipeUpAction: PlaySwipeAction = PlaySwipeAction.UNASSIGNED,
     val playSwipeDownAction: PlaySwipeAction = PlaySwipeAction.UNASSIGNED,
     val modeSwipeLeftAction: ModeSwipeAction = ModeSwipeAction.UNASSIGNED,
     val modeSwipeRightAction: ModeSwipeAction = ModeSwipeAction.UNASSIGNED,
+    val controlsFadeSeconds: Int = 5,
+    val fadeSeekbar: Boolean = true,
+    val fadeBottomButtons: Boolean = true,
+    val fadeTopButtons: Boolean = true,
+    val fadeActionDock: Boolean = true,
+    val textFadeSeconds: Int = 5,
+    val hudFadeSeconds: Int = 2,
+    val fadeGhostOpacity: Boolean = false,
+    val showRemainingTime: Boolean = false,
+    val showArtworkWaveOverlay: Boolean = true,
+    val playerNavButtonTarget: PlayerNavButtonTarget = PlayerNavButtonTarget.HOME,
+    val smartTransitions: Boolean = true,
+    val smartDjVoice: Boolean = true,
+    val mergeListeningStats: Boolean = true,
     val darkTheme: Boolean = true,
 )
 
@@ -160,18 +263,32 @@ class SettingsRepository(private val context: Context) {
 
     private object Keys {
         val LIBRARY_THEME = stringPreferencesKey("library_theme")
+        val DEFAULT_LIBRARY_STYLE = stringPreferencesKey("default_library_style")
         val SEEKBAR_STYLE = stringPreferencesKey("seekbar_style")
         val PLAY_SWIPE_UP = stringPreferencesKey("play_swipe_up_action")
         val PLAY_SWIPE_DOWN = stringPreferencesKey("play_swipe_down_action")
         val MODE_SWIPE_LEFT = stringPreferencesKey("mode_swipe_left_action")
         val MODE_SWIPE_RIGHT = stringPreferencesKey("mode_swipe_right_action")
+        val CONTROLS_FADE_SECONDS = intPreferencesKey("controls_fade_seconds")
+        val FADE_SEEKBAR = booleanPreferencesKey("fade_seekbar")
+        val FADE_BOTTOM_BUTTONS = booleanPreferencesKey("fade_bottom_buttons")
+        val FADE_TOP_BUTTONS = booleanPreferencesKey("fade_top_buttons")
+        val FADE_ACTION_DOCK = booleanPreferencesKey("fade_action_dock")
+        val TEXT_FADE_SECONDS = intPreferencesKey("text_fade_seconds")
+        val HUD_FADE_SECONDS = intPreferencesKey("hud_fade_seconds")
+        val FADE_GHOST_OPACITY = booleanPreferencesKey("fade_ghost_opacity")
+        val SHOW_REMAINING_TIME = booleanPreferencesKey("show_remaining_time")
+        val SHOW_ARTWORK_WAVE_OVERLAY = booleanPreferencesKey("show_artwork_wave_overlay")
+        val PLAYER_NAV_BUTTON_TARGET = stringPreferencesKey("player_nav_button_target")
+        val SMART_TRANSITIONS = booleanPreferencesKey("smart_transitions")
+        val SMART_DJ_VOICE = booleanPreferencesKey("smart_dj_voice")
+        val MERGE_LISTENING_STATS = booleanPreferencesKey("merge_listening_stats")
         val DARK_THEME = booleanPreferencesKey("dark_theme")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data.map { prefs ->
-        val themeName = prefs[Keys.LIBRARY_THEME] ?: LibraryTheme.FLICK_XMB.name
-        val libraryTheme = LibraryTheme.entries.firstOrNull { it.name == themeName }
-            ?: LibraryTheme.FLICK_XMB
+        val libraryTheme = LibraryTheme.fromStoredName(prefs[Keys.LIBRARY_THEME])
+        val defaultLibraryStyle = DefaultLibraryStyle.fromStoredName(prefs[Keys.DEFAULT_LIBRARY_STYLE])
         val seekbarName = prefs[Keys.SEEKBAR_STYLE] ?: SeekbarStyle.CENTERED_WAVE.name
         val seekbarStyle = SeekbarStyle.entries.firstOrNull { it.name == seekbarName }
             ?: SeekbarStyle.CENTERED_WAVE
@@ -187,57 +304,117 @@ class SettingsRepository(private val context: Context) {
         val modeRightName = prefs[Keys.MODE_SWIPE_RIGHT] ?: ModeSwipeAction.UNASSIGNED.name
         val modeSwipeRightAction = ModeSwipeAction.entries.firstOrNull { it.name == modeRightName }
             ?: ModeSwipeAction.UNASSIGNED
-        val darkTheme = prefs[Keys.DARK_THEME] ?: true
         UserSettings(
             libraryTheme = libraryTheme,
+            defaultLibraryStyle = defaultLibraryStyle,
             seekbarStyle = seekbarStyle,
             playSwipeUpAction = playSwipeUpAction,
             playSwipeDownAction = playSwipeDownAction,
             modeSwipeLeftAction = modeSwipeLeftAction,
             modeSwipeRightAction = modeSwipeRightAction,
-            darkTheme = darkTheme,
+            controlsFadeSeconds = (prefs[Keys.CONTROLS_FADE_SECONDS] ?: 5).coerceAtLeast(0),
+            fadeSeekbar = prefs[Keys.FADE_SEEKBAR] ?: true,
+            fadeBottomButtons = prefs[Keys.FADE_BOTTOM_BUTTONS] ?: true,
+            fadeTopButtons = prefs[Keys.FADE_TOP_BUTTONS] ?: true,
+            fadeActionDock = prefs[Keys.FADE_ACTION_DOCK] ?: true,
+            textFadeSeconds = (prefs[Keys.TEXT_FADE_SECONDS] ?: 5).coerceAtLeast(0),
+            hudFadeSeconds = (prefs[Keys.HUD_FADE_SECONDS] ?: 2).coerceAtLeast(0),
+            fadeGhostOpacity = prefs[Keys.FADE_GHOST_OPACITY] ?: false,
+            showRemainingTime = prefs[Keys.SHOW_REMAINING_TIME] ?: false,
+            showArtworkWaveOverlay = prefs[Keys.SHOW_ARTWORK_WAVE_OVERLAY] ?: true,
+            playerNavButtonTarget = PlayerNavButtonTarget.fromStoredName(prefs[Keys.PLAYER_NAV_BUTTON_TARGET]),
+            smartTransitions = prefs[Keys.SMART_TRANSITIONS] ?: true,
+            smartDjVoice = prefs[Keys.SMART_DJ_VOICE] ?: true,
+            mergeListeningStats = prefs[Keys.MERGE_LISTENING_STATS] ?: true,
+            darkTheme = prefs[Keys.DARK_THEME] ?: true,
         )
     }
 
     suspend fun setLibraryTheme(theme: LibraryTheme) {
-        context.dazzitDataStore.edit { prefs ->
-            prefs[Keys.LIBRARY_THEME] = theme.name
-        }
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.LIBRARY_THEME] = theme.name }
+    }
+
+    suspend fun setDefaultLibraryStyle(style: DefaultLibraryStyle) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.DEFAULT_LIBRARY_STYLE] = style.name }
     }
 
     suspend fun setSeekbarStyle(style: SeekbarStyle) {
-        context.dazzitDataStore.edit { prefs ->
-            prefs[Keys.SEEKBAR_STYLE] = style.name
-        }
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.SEEKBAR_STYLE] = style.name }
     }
 
     suspend fun setPlaySwipeUpAction(action: PlaySwipeAction) {
-        context.dazzitDataStore.edit { prefs ->
-            prefs[Keys.PLAY_SWIPE_UP] = action.name
-        }
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAY_SWIPE_UP] = action.name }
     }
 
     suspend fun setPlaySwipeDownAction(action: PlaySwipeAction) {
-        context.dazzitDataStore.edit { prefs ->
-            prefs[Keys.PLAY_SWIPE_DOWN] = action.name
-        }
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAY_SWIPE_DOWN] = action.name }
     }
 
     suspend fun setModeSwipeLeftAction(action: ModeSwipeAction) {
-        context.dazzitDataStore.edit { prefs ->
-            prefs[Keys.MODE_SWIPE_LEFT] = action.name
-        }
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.MODE_SWIPE_LEFT] = action.name }
     }
 
     suspend fun setModeSwipeRightAction(action: ModeSwipeAction) {
-        context.dazzitDataStore.edit { prefs ->
-            prefs[Keys.MODE_SWIPE_RIGHT] = action.name
-        }
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.MODE_SWIPE_RIGHT] = action.name }
+    }
+
+    suspend fun setControlsFadeSeconds(seconds: Int) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.CONTROLS_FADE_SECONDS] = seconds.coerceAtLeast(0) }
+    }
+
+    suspend fun setFadeSeekbar(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.FADE_SEEKBAR] = enabled }
+    }
+
+    suspend fun setFadeBottomButtons(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.FADE_BOTTOM_BUTTONS] = enabled }
+    }
+
+    suspend fun setFadeTopButtons(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.FADE_TOP_BUTTONS] = enabled }
+    }
+
+    suspend fun setFadeActionDock(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.FADE_ACTION_DOCK] = enabled }
+    }
+
+    suspend fun setTextFadeSeconds(seconds: Int) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.TEXT_FADE_SECONDS] = seconds.coerceAtLeast(0) }
+    }
+
+    suspend fun setHudFadeSeconds(seconds: Int) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.HUD_FADE_SECONDS] = seconds.coerceAtLeast(0) }
+    }
+
+    suspend fun setFadeGhostOpacity(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.FADE_GHOST_OPACITY] = enabled }
+    }
+
+    suspend fun setShowRemainingTime(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.SHOW_REMAINING_TIME] = enabled }
+    }
+
+    suspend fun setShowArtworkWaveOverlay(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.SHOW_ARTWORK_WAVE_OVERLAY] = enabled }
+    }
+
+    suspend fun setPlayerNavButtonTarget(target: PlayerNavButtonTarget) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAYER_NAV_BUTTON_TARGET] = target.name }
+    }
+
+    suspend fun setSmartTransitions(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.SMART_TRANSITIONS] = enabled }
+    }
+
+    suspend fun setSmartDjVoice(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.SMART_DJ_VOICE] = enabled }
+    }
+
+    suspend fun setMergeListeningStats(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.MERGE_LISTENING_STATS] = enabled }
     }
 
     suspend fun setDarkTheme(dark: Boolean) {
-        context.dazzitDataStore.edit { prefs ->
-            prefs[Keys.DARK_THEME] = dark
-        }
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.DARK_THEME] = dark }
     }
 }

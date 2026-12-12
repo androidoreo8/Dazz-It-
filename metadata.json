@@ -1,6 +1,6 @@
 {
-  "name": "Dazzit",
-  "description": "Audiophile Android music player with a strict fidelity truth model, UAC2 USB DAC probing, and AutoEq parametric EQ.",
+  "name": "Dazz It!",
+  "description": "Dazz It! audiophile Android music player with a strict fidelity truth model, UAC2 USB DAC probing, AutoEq parametric EQ, and Dazz Wazz It! listening stats.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

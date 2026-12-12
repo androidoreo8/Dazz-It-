@@ -15,7 +15,7 @@ class DazzitCorePlayer {
     private var lastStatus: OutputStatus? = null
     private var eq: PeqPreset? = null
 
-    fun helloFromCore(): String = "Dazzit Audio Core v1.0.0 (Native Kotlin Engine)"
+    fun helloFromCore(): String = "Dazz It! Engine v1.0.0"
 
     fun setObserver(observer: PlaybackObserver) {
         synchronized(lock) {

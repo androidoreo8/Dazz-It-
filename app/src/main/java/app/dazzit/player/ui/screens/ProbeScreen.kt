@@ -84,7 +84,7 @@ fun ProbeScreen(
                     IconButton(
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("Dazzit report", uiState.probeLog))
+                            cm.setPrimaryClip(ClipData.newPlainText("Dazz It! report", uiState.probeLog))
                             Toast.makeText(context, "Copied report", Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.testTag("probe_copy_report_button"),

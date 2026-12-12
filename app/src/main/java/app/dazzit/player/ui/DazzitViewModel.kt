@@ -18,22 +18,38 @@ import app.dazzit.player.core.PlaybackObserver
 import app.dazzit.player.core.PlaybackState
 import app.dazzit.player.core.TrackSource
 import app.dazzit.player.core.dsp.PeqEngine
+import app.dazzit.player.core.smart.SmartAudioEngine
+import app.dazzit.player.core.smart.SmartPlaylist
+import app.dazzit.player.core.smart.SmartSessionMemory
+import app.dazzit.player.data.DazzWazzItSummary
+import app.dazzit.player.data.DefaultLibraryStyle
 import app.dazzit.player.data.LibraryTheme
+import app.dazzit.player.data.ListeningStatsRepository
 import app.dazzit.player.data.ModeSwipeAction
 import app.dazzit.player.data.PlaySwipeAction
+import app.dazzit.player.data.PlayerNavButtonTarget
 import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.data.SettingsRepository
 import app.dazzit.player.data.UserSettings
+import app.dazzit.player.data.computeDazzWazzItSummary
 import app.dazzit.player.hardware.AudioProbe
 import app.dazzit.player.hardware.LocalAudioEngine
+import app.dazzit.player.hardware.SmartDjVoice
 import app.dazzit.player.hardware.UsbProbe
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.LocalTime
 
 enum class PlaybackMode(val label: String) {
+    SMART_SHUFFLE("Smart Shuffle"),
+    SMART_DJ("Smart DJ"),
     SHUFFLE("Shuffle"),
     REPEAT_ALL("Repeat All"),
     REPEAT_ONE("Repeat One"),
@@ -56,6 +72,7 @@ data class LibraryTrack(
 data class DazzitUiState(
     val activeTrack: LibraryTrack? = null,
     val queue: List<LibraryTrack> = emptyList(),
+    val homePlaylists: List<SmartPlaylist> = emptyList(),
     val playbackState: PlaybackState = PlaybackState.Stopped,
     val outputStatus: OutputStatus = OutputStatus.IDLE,
     val outputFacts: OutputFacts? = null,
@@ -63,7 +80,7 @@ data class DazzitUiState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val volume: Float = 0.68f,
-    val playbackMode: PlaybackMode = PlaybackMode.SHUFFLE,
+    val playbackMode: PlaybackMode = PlaybackMode.SMART_SHUFFLE,
     val showLyrics: Boolean = false,
     val xmbDockIndex: Int = 2,
     val transientStatus: String? = null,
@@ -71,6 +88,12 @@ data class DazzitUiState(
     val eqPreset: PeqPreset = PeqEngine.builtInPresets.first(),
     val eqError: String? = null,
     val settings: UserSettings = UserSettings(),
+    val isMiniplayerVisible: Boolean = true,
+    val smartDjActive: Boolean = false,
+    val smartDjChapterTitle: String? = null,
+    val smartDjNote: String? = null,
+    val smartDjUpcoming: List<LibraryTrack> = emptyList(),
+    val dazzWazzItSummary: DazzWazzItSummary = DazzWazzItSummary(),
     val probeLog: String = "",
 )
 
@@ -80,26 +103,40 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val audioProbe = AudioProbe(audioManager)
     private val localEngine = LocalAudioEngine(application, audioManager)
+    private val smartDjVoice = SmartDjVoice(application)
     private val settingsRepo = SettingsRepository(application)
+    private val statsRepo = ListeningStatsRepository(application)
+    private val statsPersistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val usbProbe = UsbProbe(application) { line ->
         appendProbeLog(line)
     }
 
+    private var smartMemory = SmartSessionMemory()
+    private val playHistory = mutableListOf<LibraryTrack>()
+    private var smartDjMoodPivot = 0
+    private var lastTrackedTrackId: String? = null
+    private var lastTrackedPosMs: Long = 0L
+    private var bufferedTrack: LibraryTrack? = null
+    private var bufferedListenMs: Long = 0L
+
+    private val initialQueue = listOf(
+        LibraryTrack(
+            id = "ref-tone-96",
+            title = "1 kHz Reference Tone (-30 dBFS)",
+            artist = "Reference Signal",
+            album = "Hardware Verification Signal",
+            codec = LocalCodec.FLAC,
+            format = AudioFormat(sampleRate = 96_000, bitDepth = 24, channels = 2),
+            durationMs = 3_200L,
+            bitrateKbps = 4608,
+            isReferenceTone = true,
+        )
+    )
+
     private val _uiState = MutableStateFlow(
         DazzitUiState(
-            queue = listOf(
-                LibraryTrack(
-                    id = "ref-tone-96",
-                    title = "1 kHz Reference Tone (-30 dBFS)",
-                    artist = "Dazzit Audio Core",
-                    album = "Hardware Verification Signal",
-                    codec = LocalCodec.FLAC,
-                    format = AudioFormat(sampleRate = 96_000, bitDepth = 24, channels = 2),
-                    durationMs = 3_200L,
-                    bitrateKbps = 4608,
-                    isReferenceTone = true,
-                )
-            ),
+            queue = initialQueue,
+            homePlaylists = SmartAudioEngine.generateHomePlaylists(initialQueue),
             probeLog = corePlayer.helloFromCore() + "\nReady. Open a local audio file or run a hardware probe.",
         )
     )
@@ -138,9 +175,16 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update { it.copy(settings = settings) }
             }
         }
+        viewModelScope.launch {
+            statsRepo.statsFlow.collect { stats ->
+                _uiState.update { it.copy(dazzWazzItSummary = computeDazzWazzItSummary(stats)) }
+            }
+        }
     }
 
     override fun onCleared() {
+        flushListeningBuffer()
+        smartDjVoice.release()
         localEngine.stop()
         usbProbe.stop()
         super.onCleared()
@@ -148,7 +192,15 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     // ---- Now Playing & Transport ----
 
-    fun selectTrackAndPlay(track: LibraryTrack) {
+    fun selectTrackAndPlay(track: LibraryTrack, recordInHistory: Boolean = true) {
+        flushListeningBuffer()
+        val prevState = _uiState.value
+        val prevTrack = prevState.activeTrack
+        if (prevTrack != null && prevTrack.id != track.id && recordInHistory) {
+            playHistory.add(prevTrack)
+            if (playHistory.size > 32) playHistory.removeAt(0)
+        }
+
         localEngine.stop()
         val source = if (track.isReferenceTone) {
             TrackSource.LocalFile(path = "reference_tone_1khz.flac", codec = track.codec)
@@ -159,6 +211,17 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         corePlayer.loadSource(source, track.format)
         corePlayer.reportOutputFacts(observedFacts)
 
+        smartMemory = smartMemory.recordPlay(track)
+        lastTrackedTrackId = track.id
+        lastTrackedPosMs = 0L
+        bufferedTrack = track
+        bufferedListenMs = 0L
+        val playHour = LocalTime.now().hour
+        val playDate = LocalDate.now().toString()
+        statsPersistScope.launch {
+            statsRepo.recordPlayStart(track, playHour, playDate)
+        }
+
         _uiState.update {
             it.copy(
                 activeTrack = track,
@@ -166,7 +229,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 positionMs = 0L,
                 outputFacts = observedFacts,
                 outputStatus = corePlayer.currentStatus(),
-                transientStatus = "${track.codec.name} · ${track.format.formatted()}",
+                isMiniplayerVisible = true,
             )
         }
 
@@ -182,6 +245,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 bits = track.format.bitDepth,
                 useFeedback = true,
             )
+            statsPersistScope.launch {
+                statsRepo.recordListeningDuration(track, track.durationMs, playDate)
+            }
             _uiState.update {
                 it.copy(
                     isPlaying = false,
@@ -195,9 +261,21 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     playbackState = PlaybackState.Playing(0L, track.durationMs),
                 )
             }
+            val fadeIn = if (_uiState.value.settings.smartTransitions) 650L else 0L
             localEngine.playUri(
                 uri = track.uri,
+                fadeInMs = fadeIn,
                 onPosition = { pos, dur ->
+                    if (lastTrackedTrackId == track.id) {
+                        val delta = pos - lastTrackedPosMs
+                        lastTrackedPosMs = pos
+                        if (delta in 1L..2_500L) {
+                            bufferedListenMs += delta
+                            if (bufferedListenMs >= 5_000L) {
+                                flushListeningBuffer()
+                            }
+                        }
+                    }
                     val effectiveDur = if (dur > 0) dur else track.durationMs
                     _uiState.update {
                         it.copy(
@@ -237,7 +315,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         )
         _uiState.update { state ->
             val updated = (listOf(track) + state.queue.filterNot { it.id == track.id })
-            state.copy(queue = updated)
+            state.copy(
+                queue = updated,
+                homePlaylists = SmartAudioEngine.generateHomePlaylists(updated),
+            )
         }
         selectTrackAndPlay(track)
     }
@@ -260,11 +341,64 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
         _uiState.update { state ->
             val existingIds = added.map { it.id }.toSet()
-            state.copy(queue = added + state.queue.filterNot { it.id in existingIds })
+            val updated = added + state.queue.filterNot { it.id in existingIds }
+            state.copy(
+                queue = updated,
+                homePlaylists = SmartAudioEngine.generateHomePlaylists(updated),
+            )
         }
         if (_uiState.value.activeTrack == null && added.isNotEmpty()) {
             selectTrackAndPlay(added.first())
         }
+    }
+
+    fun playPlaylist(playlist: SmartPlaylist) {
+        val first = playlist.tracks.firstOrNull() ?: return
+        val remaining = playlist.tracks.drop(1)
+        _uiState.update {
+            it.copy(
+                smartDjActive = false,
+                smartDjChapterTitle = playlist.title,
+                smartDjNote = playlist.subtitle,
+                smartDjUpcoming = remaining,
+                transientStatus = playlist.title,
+            )
+        }
+        selectTrackAndPlay(first)
+    }
+
+    fun startSmartDj(seedTracks: List<LibraryTrack>? = null, moodPivotDelta: Int = 0) {
+        val state = _uiState.value
+        val pool = (seedTracks ?: state.queue).ifEmpty { state.queue }
+        if (pool.isEmpty()) return
+
+        smartDjMoodPivot += moodPivotDelta
+        val djSet = SmartAudioEngine.buildSmartDjSet(
+            pool = pool,
+            currentTrack = state.activeTrack,
+            memory = smartMemory,
+            moodPivot = smartDjMoodPivot,
+        )
+        val lead = djSet.queue.firstOrNull() ?: return
+        val upcoming = djSet.queue.drop(1)
+
+        _uiState.update {
+            it.copy(
+                playbackMode = PlaybackMode.SMART_DJ,
+                smartDjActive = true,
+                smartDjChapterTitle = djSet.chapterTitle,
+                smartDjNote = djSet.curatorNote,
+                smartDjUpcoming = upcoming,
+                transientStatus = "Smart DJ · ${djSet.chapterTitle}",
+            )
+        }
+
+        selectTrackAndPlay(lead)
+        maybeSpeakDjTransition(djSet.spokenCue)
+    }
+
+    fun pivotSmartDj() {
+        startSmartDj(seedTracks = _uiState.value.queue, moodPivotDelta = 1)
     }
 
     fun togglePlayPause() {
@@ -275,7 +409,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         if (state.isPlaying) {
+            flushListeningBuffer()
             localEngine.pause()
+            smartDjVoice.stopSpeaking()
+            localEngine.setDuckGain(1.0f)
             _uiState.update {
                 it.copy(
                     isPlaying = false,
@@ -292,7 +429,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             } else {
-                selectTrackAndPlay(track)
+                selectTrackAndPlay(track, recordInHistory = false)
             }
         }
     }
@@ -300,9 +437,45 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     fun skipNext() {
         val state = _uiState.value
         if (state.queue.isEmpty()) return
-        val currentIdx = state.queue.indexOfFirst { it.id == state.activeTrack?.id }
-        val nextIdx = if (currentIdx < 0) 0 else (currentIdx + 1) % state.queue.size
-        selectTrackAndPlay(state.queue[nextIdx])
+
+        // Live skip learning: if skipped early in a non-reference track, penalize similar acoustic profiles
+        val active = state.activeTrack
+        if (active != null && state.durationMs > 25_000L && state.positionMs in 1_000L..18_000L) {
+            smartMemory = smartMemory.recordEarlySkip(active, SmartAudioEngine.profileOf(active))
+        }
+
+        when (state.playbackMode) {
+            PlaybackMode.SMART_DJ -> advanceSmartDj()
+            PlaybackMode.SMART_SHUFFLE -> {
+                val chosen = SmartAudioEngine.pickNextSmartShuffle(
+                    queue = state.queue,
+                    currentTrack = active,
+                    memory = smartMemory,
+                ) ?: return
+                selectTrackAndPlay(chosen)
+            }
+            PlaybackMode.SHUFFLE -> {
+                val chosen = SmartAudioEngine.pickNextSmartShuffle(
+                    queue = state.queue,
+                    currentTrack = active,
+                    memory = smartMemory,
+                    temperature = 0.65f,
+                ) ?: return
+                selectTrackAndPlay(chosen)
+            }
+            else -> {
+                val upcoming = state.smartDjUpcoming
+                if (upcoming.isNotEmpty() && !state.smartDjActive) {
+                    val next = upcoming.first()
+                    _uiState.update { it.copy(smartDjUpcoming = upcoming.drop(1)) }
+                    selectTrackAndPlay(next)
+                } else {
+                    val currentIdx = state.queue.indexOfFirst { it.id == active?.id }
+                    val nextIdx = if (currentIdx < 0) 0 else (currentIdx + 1) % state.queue.size
+                    selectTrackAndPlay(state.queue[nextIdx])
+                }
+            }
+        }
     }
 
     fun skipPrevious() {
@@ -312,18 +485,62 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             seekTo(0L)
             return
         }
+        val prevFromHistory = playHistory.removeLastOrNull()
+        if (prevFromHistory != null) {
+            selectTrackAndPlay(prevFromHistory, recordInHistory = false)
+            return
+        }
         val currentIdx = state.queue.indexOfFirst { it.id == state.activeTrack?.id }
         val prevIdx = if (currentIdx <= 0) state.queue.lastIndex else currentIdx - 1
-        selectTrackAndPlay(state.queue[prevIdx])
+        selectTrackAndPlay(state.queue[prevIdx], recordInHistory = false)
+    }
+
+    fun shufflePlay() {
+        val state = _uiState.value
+        if (state.queue.isEmpty()) return
+        val chosen = SmartAudioEngine.pickNextSmartShuffle(
+            queue = state.queue,
+            currentTrack = state.activeTrack,
+            memory = smartMemory,
+        ) ?: return
+        _uiState.update {
+            it.copy(
+                playbackMode = PlaybackMode.SMART_SHUFFLE,
+                smartDjActive = false,
+                transientStatus = "Smart Shuffle · ${chosen.title}",
+            )
+        }
+        selectTrackAndPlay(chosen)
+    }
+
+    fun setTransientStatus(message: String?) {
+        _uiState.update { it.copy(transientStatus = message) }
+    }
+
+    fun clearTransientStatus() {
+        _uiState.update { it.copy(transientStatus = null) }
+    }
+
+    fun dismissMiniplayer() {
+        _uiState.update { it.copy(isMiniplayerVisible = false) }
+    }
+
+    fun showMiniplayer() {
+        _uiState.update { it.copy(isMiniplayerVisible = true) }
     }
 
     fun seekTo(positionMs: Long) {
+        flushListeningBuffer()
         val clamped = positionMs.coerceIn(0L, _uiState.value.durationMs.coerceAtLeast(1L))
+        lastTrackedPosMs = clamped
         localEngine.seekTo(clamped)
         _uiState.update { it.copy(positionMs = clamped) }
     }
 
     fun stopAndReset() {
+        flushListeningBuffer()
+        smartDjVoice.stopSpeaking()
+        localEngine.setDuckGain(1.0f)
         localEngine.stop()
         _uiState.update {
             it.copy(
@@ -349,12 +566,19 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     fun cyclePlaybackMode(direction: Int = 1) {
         val modes = PlaybackMode.entries
         val cur = _uiState.value.playbackMode.ordinal
-        val next = (cur + direction + modes.size) % modes.size
-        _uiState.update {
-            it.copy(
-                playbackMode = modes[next],
-                transientStatus = "Mode: ${modes[next].label}",
-            )
+        val next = modes[(cur + direction + modes.size) % modes.size]
+        if (next == PlaybackMode.SMART_DJ) {
+            startSmartDj()
+        } else {
+            smartDjVoice.stopSpeaking()
+            localEngine.setDuckGain(1.0f)
+            _uiState.update {
+                it.copy(
+                    playbackMode = next,
+                    smartDjActive = false,
+                    transientStatus = "Mode: ${next.label}",
+                )
+            }
         }
     }
 
@@ -368,19 +592,55 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun setXmbDockIndex(index: Int, statusMessage: String? = null) {
-        _uiState.update {
-            it.copy(
-                xmbDockIndex = index,
-                transientStatus = statusMessage ?: it.transientStatus,
-            )
+    fun setXmbDockIndex(index: Int) {
+        _uiState.update { it.copy(xmbDockIndex = index) }
+    }
+
+    private fun advanceSmartDj() {
+        val state = _uiState.value
+        val remaining = state.smartDjUpcoming
+        if (remaining.isNotEmpty()) {
+            val nextTrack = remaining.first()
+            _uiState.update {
+                it.copy(
+                    smartDjUpcoming = remaining.drop(1),
+                    smartDjNote = "${state.smartDjChapterTitle ?: "Smart DJ"} · Playing ${nextTrack.title}",
+                )
+            }
+            selectTrackAndPlay(nextTrack)
+        } else {
+            // Chapter finished -> spin up next curated Smart DJ chapter automatically!
+            startSmartDj(seedTracks = state.queue, moodPivotDelta = 1)
         }
     }
 
+    private fun maybeSpeakDjTransition(cue: String) {
+        if (!_uiState.value.settings.smartDjVoice) return
+        smartDjVoice.speakTransition(
+            text = cue,
+            onSpeechStart = { localEngine.setDuckGain(0.28f) },
+            onSpeechDone = { localEngine.setDuckGain(1.0f) },
+        )
+    }
+
     private fun onTrackFinished() {
+        flushListeningBuffer()
         val state = _uiState.value
         when (state.playbackMode) {
-            PlaybackMode.REPEAT_ONE -> state.activeTrack?.let { selectTrackAndPlay(it) }
+            PlaybackMode.REPEAT_ONE -> state.activeTrack?.let { selectTrackAndPlay(it, recordInHistory = false) }
+            PlaybackMode.SMART_DJ -> advanceSmartDj()
+            PlaybackMode.SMART_SHUFFLE -> {
+                if (state.queue.size > 1) {
+                    val chosen = SmartAudioEngine.pickNextSmartShuffle(
+                        queue = state.queue,
+                        currentTrack = state.activeTrack,
+                        memory = smartMemory,
+                    )
+                    if (chosen != null) selectTrackAndPlay(chosen)
+                } else {
+                    _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
+                }
+            }
             PlaybackMode.REPEAT_ALL, PlaybackMode.SHUFFLE -> {
                 if (state.queue.size > 1) skipNext()
                 else _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
@@ -487,44 +747,104 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     // ---- Settings ----
 
     fun setLibraryTheme(theme: LibraryTheme) {
-        viewModelScope.launch {
-            settingsRepo.setLibraryTheme(theme)
-        }
+        viewModelScope.launch { settingsRepo.setLibraryTheme(theme) }
+    }
+
+    fun setDefaultLibraryStyle(style: DefaultLibraryStyle) {
+        viewModelScope.launch { settingsRepo.setDefaultLibraryStyle(style) }
     }
 
     fun setSeekbarStyle(style: SeekbarStyle) {
-        viewModelScope.launch {
-            settingsRepo.setSeekbarStyle(style)
-        }
+        viewModelScope.launch { settingsRepo.setSeekbarStyle(style) }
     }
 
     fun setPlaySwipeUpAction(action: PlaySwipeAction) {
-        viewModelScope.launch {
-            settingsRepo.setPlaySwipeUpAction(action)
-        }
+        viewModelScope.launch { settingsRepo.setPlaySwipeUpAction(action) }
     }
 
     fun setPlaySwipeDownAction(action: PlaySwipeAction) {
-        viewModelScope.launch {
-            settingsRepo.setPlaySwipeDownAction(action)
-        }
+        viewModelScope.launch { settingsRepo.setPlaySwipeDownAction(action) }
     }
 
     fun setModeSwipeLeftAction(action: ModeSwipeAction) {
-        viewModelScope.launch {
-            settingsRepo.setModeSwipeLeftAction(action)
-        }
+        viewModelScope.launch { settingsRepo.setModeSwipeLeftAction(action) }
     }
 
     fun setModeSwipeRightAction(action: ModeSwipeAction) {
-        viewModelScope.launch {
-            settingsRepo.setModeSwipeRightAction(action)
+        viewModelScope.launch { settingsRepo.setModeSwipeRightAction(action) }
+    }
+
+    fun setControlsFadeSeconds(seconds: Int) {
+        viewModelScope.launch { settingsRepo.setControlsFadeSeconds(seconds) }
+    }
+
+    fun setFadeSeekbar(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setFadeSeekbar(enabled) }
+    }
+
+    fun setFadeBottomButtons(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setFadeBottomButtons(enabled) }
+    }
+
+    fun setFadeTopButtons(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setFadeTopButtons(enabled) }
+    }
+
+    fun setFadeActionDock(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setFadeActionDock(enabled) }
+    }
+
+    fun setTextFadeSeconds(seconds: Int) {
+        viewModelScope.launch { settingsRepo.setTextFadeSeconds(seconds) }
+    }
+
+    fun setHudFadeSeconds(seconds: Int) {
+        viewModelScope.launch { settingsRepo.setHudFadeSeconds(seconds) }
+    }
+
+    fun setFadeGhostOpacity(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setFadeGhostOpacity(enabled) }
+    }
+
+    fun setShowRemainingTime(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setShowRemainingTime(enabled) }
+    }
+
+    fun setShowArtworkWaveOverlay(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setShowArtworkWaveOverlay(enabled) }
+    }
+
+    fun setPlayerNavButtonTarget(target: PlayerNavButtonTarget) {
+        viewModelScope.launch { settingsRepo.setPlayerNavButtonTarget(target) }
+    }
+
+    fun setSmartTransitions(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setSmartTransitions(enabled) }
+    }
+
+    fun setSmartDjVoice(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setSmartDjVoice(enabled) }
+    }
+
+    fun setMergeListeningStats(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setMergeListeningStats(enabled) }
+        _uiState.update {
+            it.copy(transientStatus = if (enabled) "Merged Recap On" else "Recap Cards Split")
         }
     }
 
     fun setDarkTheme(dark: Boolean) {
-        viewModelScope.launch {
-            settingsRepo.setDarkTheme(dark)
+        viewModelScope.launch { settingsRepo.setDarkTheme(dark) }
+    }
+
+    private fun flushListeningBuffer() {
+        val track = bufferedTrack ?: return
+        val delta = bufferedListenMs
+        bufferedListenMs = 0L
+        if (delta <= 0L) return
+        val dateIso = LocalDate.now().toString()
+        statsPersistScope.launch {
+            statsRepo.recordListeningDuration(track, delta, dateIso)
         }
     }
 
