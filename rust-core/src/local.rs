@@ -20,6 +20,7 @@ pub struct Track {
     pub codec: LocalCodec,
     pub format: AudioFormat,
     pub duration_ms: u64,
+    first: Option<Vec<f32>>,
 }
 impl Track {
     pub fn open(source: Box<dyn MediaSource>) -> Result<Self, PlayerError> {
@@ -56,30 +57,33 @@ impl Track {
             .sample_rate
             .filter(|r| (8000..=384000).contains(r))
             .ok_or_else(|| error("Unsupported sample rate"))?;
-        let channels = p
-            .channels
-            .map(|c| c.count())
-            .filter(|n| matches!(n, 1 | 2))
-            .ok_or_else(|| error("Only mono or stereo supported"))? as u8;
         let format = AudioFormat {
             sample_rate,
-            channels,
+            channels: 0,
             bit_depth: p.bits_per_sample.unwrap_or(0) as u16,
         };
         let duration_ms = p.n_frames.unwrap_or(0).saturating_mul(1000) / u64::from(sample_rate);
         let decoder = symphonia::default::get_codecs()
             .make(p, &Default::default())
             .map_err(error)?;
-        Ok(Self {
+        let mut track = Self {
+            first: None,
             reader,
             decoder,
             id,
             codec,
             format,
             duration_ms,
-        })
+        };
+        // ALAC in MP4 can omit channel metadata. Probe PCM once and retain it.
+        let first = track.next()?.ok_or_else(|| error("No decoded audio"))?;
+        track.first = Some(first);
+        Ok(track)
     }
     pub fn next(&mut self) -> Result<Option<Vec<f32>>, PlayerError> {
+        if self.first.is_some() {
+            return Ok(self.first.take());
+        }
         loop {
             let packet = match self.reader.next_packet() {
                 Ok(p) => p,
@@ -91,6 +95,13 @@ impl Track {
             }
             let decoded = self.decoder.decode(&packet).map_err(error)?;
             let spec = *decoded.spec();
+            if self.format.channels == 0 {
+                let n = spec.channels.count();
+                if !matches!(n, 1 | 2) {
+                    return Err(error("Only mono or stereo supported"));
+                }
+                self.format.channels = n as u8;
+            }
             if spec.rate != self.format.sample_rate
                 || spec.channels.count() != self.format.channels as usize
             {

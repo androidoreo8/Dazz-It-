@@ -16,8 +16,11 @@ uniffi = "0.28"
 thiserror = "1"
 libc = "0.2"
 
+[dev-dependencies]
 symphonia = { version = "=0.5.5", default-features = false, features = ["flac", "wav", "pcm", "isomp4", "alac"] }
 rtrb = "0.3"
 
 [target.'cfg(target_os = "android")'.dependencies]
 oboe = "=0.6.1"
+symphonia = { version = "=0.5.5", default-features = false, features = ["flac", "wav", "pcm", "isomp4", "alac"] }
+rtrb = "0.3"
