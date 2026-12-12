@@ -87,6 +87,8 @@ import androidx.compose.ui.unit.dp
 import app.dazzit.player.R
 import app.dazzit.player.core.OutputFacts
 import app.dazzit.player.core.OutputStatus
+import app.dazzit.player.data.ModeSwipeAction
+import app.dazzit.player.data.PlaySwipeAction
 import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.PlaybackMode
@@ -118,6 +120,8 @@ fun XmbNowPlayingScreen(
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
+    onStopAndReset: () -> Unit,
+    onRestartTrack: () -> Unit,
     onCyclePlaybackMode: (Int) -> Unit,
     onSeekTo: (Long) -> Unit,
     onVolumeChange: (Float) -> Unit,
@@ -482,12 +486,28 @@ fun XmbNowPlayingScreen(
                     }
 
                     // Right: Mode Flick & Play/Pause Flick
+                    val latestSwipeUp by rememberUpdatedState(uiState.settings.playSwipeUpAction)
+                    val latestSwipeDown by rememberUpdatedState(uiState.settings.playSwipeDownAction)
+                    val latestModeSwipeLeft by rememberUpdatedState(uiState.settings.modeSwipeLeftAction)
+                    val latestModeSwipeRight by rememberUpdatedState(uiState.settings.modeSwipeRightAction)
+                    val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
+                    val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
+                    val latestOnSkipNext by rememberUpdatedState(onSkipNext)
+                    val latestOnToggleLyrics by rememberUpdatedState(onToggleLyrics)
+                    val latestOnStopAndReset by rememberUpdatedState(onStopAndReset)
+                    val latestOnRestartTrack by rememberUpdatedState(onRestartTrack)
+                    val latestOnNavigateLibrary by rememberUpdatedState(onNavigateLibrary)
+                    val latestOnNavigateEq by rememberUpdatedState(onNavigateEq)
+                    val latestOnNavigateProbe by rememberUpdatedState(onNavigateProbe)
+                    val latestOnCycleMode by rememberUpdatedState(onCyclePlaybackMode)
+
                     Row(
                         modifier = Modifier.align(Alignment.CenterEnd),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Mode flick button (tap or flick up/down)
+                        // Mode flick button (tap or flick up/down to cycle mode, optional left/right)
+                        var modeDragX by remember { mutableFloatStateOf(0f) }
                         var modeDragY by remember { mutableFloatStateOf(0f) }
                         val modeIcon = when (uiState.playbackMode) {
                             PlaybackMode.SHUFFLE -> Icons.Outlined.Shuffle
@@ -502,16 +522,42 @@ fun XmbNowPlayingScreen(
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                                 .pointerInput(Unit) {
-                                    detectTapGestures(onTap = { onCyclePlaybackMode(1) })
+                                    detectTapGestures(onTap = { latestOnCycleMode(1) })
                                 }
                                 .pointerInput(Unit) {
                                     detectDragGestures(
-                                        onDragStart = { modeDragY = 0f },
-                                        onDrag = { _, drag -> modeDragY += drag.y },
+                                        onDragStart = {
+                                            modeDragX = 0f
+                                            modeDragY = 0f
+                                        },
+                                        onDragCancel = {
+                                            modeDragX = 0f
+                                            modeDragY = 0f
+                                        },
+                                        onDrag = { change, drag ->
+                                            change.consume()
+                                            modeDragX += drag.x
+                                            modeDragY += drag.y
+                                        },
                                         onDragEnd = {
-                                            if (abs(modeDragY) > 28f) {
-                                                onCyclePlaybackMode(if (modeDragY < 0f) 1 else -1)
+                                            if (abs(modeDragY) >= abs(modeDragX) && abs(modeDragY) > 28f) {
+                                                latestOnCycleMode(if (modeDragY < 0f) 1 else -1)
+                                            } else if (abs(modeDragX) > abs(modeDragY) && abs(modeDragX) > 36f) {
+                                                val action = if (modeDragX < 0f) latestModeSwipeLeft else latestModeSwipeRight
+                                                when (action) {
+                                                    ModeSwipeAction.UNASSIGNED -> Unit
+                                                    ModeSwipeAction.PREVIOUS_TRACK -> latestOnSkipPrevious()
+                                                    ModeSwipeAction.NEXT_TRACK -> latestOnSkipNext()
+                                                    ModeSwipeAction.TOGGLE_PLAY_PAUSE -> latestOnTogglePlayPause()
+                                                    ModeSwipeAction.TOGGLE_LYRICS -> latestOnToggleLyrics()
+                                                    ModeSwipeAction.STOP_AND_RESET -> latestOnStopAndReset()
+                                                    ModeSwipeAction.RESTART_TRACK -> latestOnRestartTrack()
+                                                    ModeSwipeAction.OPEN_LIBRARY -> latestOnNavigateLibrary()
+                                                    ModeSwipeAction.OPEN_EQ -> latestOnNavigateEq()
+                                                    ModeSwipeAction.OPEN_PROBE -> latestOnNavigateProbe()
+                                                }
                                             }
+                                            modeDragX = 0f
                                             modeDragY = 0f
                                         },
                                     )
@@ -526,24 +572,50 @@ fun XmbNowPlayingScreen(
                             )
                         }
 
-                        // Play/Pause flick button (tap play/pause, flick left/right prev/next)
+                        // Play/Pause flick button (tap play/pause, flick left/right prev/next, optional up/down)
                         var playDragX by remember { mutableFloatStateOf(0f) }
+                        var playDragY by remember { mutableFloatStateOf(0f) }
                         Box(
                             modifier = Modifier
                                 .size(56.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary)
                                 .pointerInput(Unit) {
-                                    detectTapGestures(onTap = { onTogglePlayPause() })
+                                    detectTapGestures(onTap = { latestOnTogglePlayPause() })
                                 }
                                 .pointerInput(Unit) {
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { playDragX = 0f },
-                                        onHorizontalDrag = { _, dx -> playDragX += dx },
-                                        onDragEnd = {
-                                            if (playDragX < -36f) onSkipPrevious()
-                                            else if (playDragX > 36f) onSkipNext()
+                                    detectDragGestures(
+                                        onDragStart = {
                                             playDragX = 0f
+                                            playDragY = 0f
+                                        },
+                                        onDragCancel = {
+                                            playDragX = 0f
+                                            playDragY = 0f
+                                        },
+                                        onDrag = { change, drag ->
+                                            change.consume()
+                                            playDragX += drag.x
+                                            playDragY += drag.y
+                                        },
+                                        onDragEnd = {
+                                            if (abs(playDragX) >= abs(playDragY) && abs(playDragX) > 36f) {
+                                                if (playDragX < 0f) latestOnSkipPrevious()
+                                                else latestOnSkipNext()
+                                            } else if (abs(playDragY) > abs(playDragX) && abs(playDragY) > 36f) {
+                                                val action = if (playDragY < 0f) latestSwipeUp else latestSwipeDown
+                                                when (action) {
+                                                    PlaySwipeAction.UNASSIGNED -> Unit
+                                                    PlaySwipeAction.TOGGLE_LYRICS -> latestOnToggleLyrics()
+                                                    PlaySwipeAction.STOP_AND_RESET -> latestOnStopAndReset()
+                                                    PlaySwipeAction.RESTART_TRACK -> latestOnRestartTrack()
+                                                    PlaySwipeAction.OPEN_LIBRARY -> latestOnNavigateLibrary()
+                                                    PlaySwipeAction.OPEN_EQ -> latestOnNavigateEq()
+                                                    PlaySwipeAction.CYCLE_MODE -> latestOnCycleMode(1)
+                                                }
+                                            }
+                                            playDragX = 0f
+                                            playDragY = 0f
                                         },
                                     )
                                 }

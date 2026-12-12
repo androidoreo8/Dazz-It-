@@ -19,6 +19,8 @@ import app.dazzit.player.core.PlaybackState
 import app.dazzit.player.core.TrackSource
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.data.LibraryTheme
+import app.dazzit.player.data.ModeSwipeAction
+import app.dazzit.player.data.PlaySwipeAction
 import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.data.SettingsRepository
 import app.dazzit.player.data.UserSettings
@@ -321,6 +323,23 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(positionMs = clamped) }
     }
 
+    fun stopAndReset() {
+        localEngine.stop()
+        _uiState.update {
+            it.copy(
+                isPlaying = false,
+                positionMs = 0L,
+                playbackState = PlaybackState.Stopped,
+                transientStatus = "Stopped",
+            )
+        }
+    }
+
+    fun restartTrack() {
+        seekTo(0L)
+        _uiState.update { it.copy(transientStatus = "Restarted") }
+    }
+
     fun setVolume(volume01: Float) {
         val clamped = volume01.coerceIn(0f, 1f)
         localEngine.setVolume(clamped)
@@ -476,6 +495,30 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     fun setSeekbarStyle(style: SeekbarStyle) {
         viewModelScope.launch {
             settingsRepo.setSeekbarStyle(style)
+        }
+    }
+
+    fun setPlaySwipeUpAction(action: PlaySwipeAction) {
+        viewModelScope.launch {
+            settingsRepo.setPlaySwipeUpAction(action)
+        }
+    }
+
+    fun setPlaySwipeDownAction(action: PlaySwipeAction) {
+        viewModelScope.launch {
+            settingsRepo.setPlaySwipeDownAction(action)
+        }
+    }
+
+    fun setModeSwipeLeftAction(action: ModeSwipeAction) {
+        viewModelScope.launch {
+            settingsRepo.setModeSwipeLeftAction(action)
+        }
+    }
+
+    fun setModeSwipeRightAction(action: ModeSwipeAction) {
+        viewModelScope.launch {
+            settingsRepo.setModeSwipeRightAction(action)
         }
     }
 
