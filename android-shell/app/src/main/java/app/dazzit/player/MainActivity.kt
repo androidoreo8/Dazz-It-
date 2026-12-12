@@ -84,6 +84,7 @@ class MainActivity : Activity() {
             addView(button("USB test tone: 44.1 kHz / 16-bit (quiet, lower volume first)") { usbProbe.start(false, 44100, 16) })
             addView(button("USB test tone: 96 kHz / 24-bit (quiet, lower volume first)") { usbProbe.start(false, 96000, 24) })
             addView(button("USB test tone: 96 kHz / 24-bit, feedback OFF (diagnostic)") { usbProbe.start(false, 96000, 24, false) })
+            addView(button("USB 96 kHz: temporarily lower DAC by ≥6 dB") { usbProbe.start(false, 96000, 24, quieter = true) })
             addView(button("Clear bit-perfect request") { append(probe.clear()) })
             addView(button("Copy report") { copyReport() })
         }
@@ -91,8 +92,8 @@ class MainActivity : Activity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 64, 32, 32)
-            addView(buttons)
-            addView(ScrollView(this@MainActivity).apply { addView(log) })
+            addView(ScrollView(this@MainActivity).apply { addView(buttons) }, LinearLayout.LayoutParams(-1, 0, 2f))
+            addView(ScrollView(this@MainActivity).apply { addView(log) }, LinearLayout.LayoutParams(-1, 0, 1f))
         })
 
         player.setObserver(observer)

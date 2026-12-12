@@ -9,3 +9,6 @@ pub mod stream;
 pub mod tone;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub mod usbfs;
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+mod volume;

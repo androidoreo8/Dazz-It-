@@ -1,0 +1,157 @@
+//! Temporary UAC2 stereo attenuation. Values are signed 1/256 dB.
+use crate::api::{PlayerError, UsbControlRequest, UsbDacInfo};
+
+fn error(msg: &str) -> PlayerError {
+    PlayerError::UsbHardware { msg: msg.into() }
+}
+
+type Transfer<'a> = dyn FnMut(&UsbControlRequest, &mut [u8]) -> Result<usize, PlayerError> + 'a;
+
+struct Volume<'a> {
+    index: u16,
+    transfer: &'a mut Transfer<'a>,
+}
+
+impl Volume<'_> {
+    fn request(
+        &mut self,
+        channel: u8,
+        write: bool,
+        range: bool,
+        data: &mut [u8],
+    ) -> Result<(), PlayerError> {
+        let req = UsbControlRequest {
+            request_type: if write { 0x21 } else { 0xa1 },
+            request: if range { 2 } else { 1 },
+            value: 0x200 | u16::from(channel),
+            index: self.index,
+            length: data.len() as u16,
+        };
+        if (self.transfer)(&req, data)? != data.len() {
+            return Err(error("Short volume transfer"));
+        }
+        Ok(())
+    }
+
+    fn read(&mut self, ch: u8) -> Result<i16, PlayerError> {
+        let mut bytes = [0; 2];
+        self.request(ch, false, false, &mut bytes)?;
+        Ok(i16::from_le_bytes(bytes))
+    }
+
+    fn write(&mut self, ch: u8, value: i16) -> Result<(), PlayerError> {
+        self.request(ch, true, false, &mut value.to_le_bytes())?;
+        if self.read(ch)? != value {
+            return Err(error("Volume readback mismatch"));
+        }
+        Ok(())
+    }
+
+    fn plan(&mut self, ch: u8) -> Result<(i16, i16), PlayerError> {
+        let mut b = [0; 8];
+        self.request(ch, false, true, &mut b)?;
+        let word = |i: usize| i16::from_le_bytes([b[i], b[i + 1]]) as i32;
+        let (min, max, step) = (word(2), word(4), word(6));
+        let old = self.read(ch)? as i32;
+        if word(0) != 1
+            || step <= 0
+            || old < min
+            || old > max
+            || old == i16::MIN as i32
+            || (old - min) % step != 0
+        {
+            return Err(error("Unsupported volume range or current level"));
+        }
+        let target = old - ((6 * 256 + step - 1) / step) * step;
+        if target < min || target <= i16::MIN as i32 {
+            return Err(error("Insufficient volume range for attenuation"));
+        }
+        Ok((old as i16, target as i16))
+    }
+}
+
+pub(super) fn attenuated(
+    info: &UsbDacInfo,
+    mut transfer: impl FnMut(&UsbControlRequest, &mut [u8]) -> Result<usize, PlayerError>,
+    play: impl FnOnce() -> Result<String, PlayerError>,
+) -> Result<String, PlayerError> {
+    if info.volume_channels != [1, 2] {
+        return Err(error("Need writable stereo volume"));
+    }
+    let unit = info
+        .feature_unit_id
+        .ok_or_else(|| error("Missing feature unit"))?;
+    let mut v = Volume {
+        index: u16::from_be_bytes([unit, info.audio_control_interface]),
+        transfer: &mut transfer,
+    };
+    let (l, r) = (v.plan(1)?, v.plan(2)?);
+    let mut right = false;
+    let result = (|| {
+        v.write(1, l.1)?;
+        right = true;
+        v.write(2, r.1)?;
+        play()
+    })();
+    // A timed-out SET may have reached the DAC. Attempt both restorations independently.
+    let failed = right && v.write(2, r.0).is_err();
+    if v.write(1, l.0).is_err() || failed {
+        return Err(error(
+            "Volume restoration failed. Check both DAC channels before listening.",
+        ));
+    }
+    result.map(|s| {
+        format!(
+            "{s}Hardware L/R (1/256 dB): {l:?}, {r:?} (original, test), restored and verified\n"
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn stereo_transaction_rolls_back_on_success_and_errors() {
+        let info = crate::usb::descriptors::parse_hex(include_str!("fixtures/tp65.hex")).unwrap();
+        for fail in [0, 1, 2, 3] {
+            let mut levels = [-256i16, -512];
+            let mut played = false;
+            let result = attenuated(
+                &info,
+                |req, b| {
+                    assert_eq!(req.index, 0xa01);
+                    assert!([0x201, 0x202].contains(&req.value));
+                    let i = (req.value - 0x201) as usize;
+                    match (req.request_type, req.request) {
+                        (0xa1, 2) => {
+                            if fail == 3 {
+                                return Ok(2);
+                            }
+                            b.copy_from_slice(&[1, 0, 0, 0xc0, 0, 0, 0, 1]);
+                        }
+                        (0xa1, 1) => b.copy_from_slice(&levels[i].to_le_bytes()),
+                        (0x21, 1) => {
+                            levels[i] = i16::from_le_bytes([b[0], b[1]]);
+                            if fail == 1 && i == 1 && levels[i] == -2048 {
+                                return Err(error("timeout"));
+                            }
+                        }
+                        _ => panic!(),
+                    }
+                    Ok(b.len())
+                },
+                || {
+                    played = true;
+                    if fail == 2 {
+                        Err(error("stream"))
+                    } else {
+                        Ok(String::new())
+                    }
+                },
+            );
+            assert_eq!(played, fail == 0 || fail == 2);
+            assert_eq!(result.is_ok(), fail == 0);
+            assert_eq!(levels, [-256, -512]);
+        }
+    }
+}

@@ -366,6 +366,7 @@ pub fn usb_play_test_tone(
     bit_depth: u8,
     seconds: u8,
     use_feedback: bool,
+    attenuate: bool,
 ) -> Result<String, PlayerError> {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
@@ -376,6 +377,7 @@ pub fn usb_play_test_tone(
             bit_depth,
             seconds,
             use_feedback,
+            attenuate,
         )
     }
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
@@ -387,6 +389,7 @@ pub fn usb_play_test_tone(
             bit_depth,
             seconds,
             use_feedback,
+            attenuate,
         );
         Err(PlayerError::UsbHardware {
             msg: "direct USB audio needs Linux or Android".into(),

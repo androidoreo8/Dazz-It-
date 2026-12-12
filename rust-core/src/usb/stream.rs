@@ -42,8 +42,8 @@ pub struct StreamParams {
 }
 
 /// A gap this long between two transfer completions means we were not
-/// scheduled in time (each transfer is 1 ms of audio).
-pub const LATE_COMPLETION_US: u64 = 4000;
+/// scheduled in time (production transfers are 4 ms of audio).
+pub const LATE_COMPLETION_US: u64 = 8000;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct StreamStats {
@@ -52,6 +52,8 @@ pub struct StreamStats {
     pub frames_sent: u64,
     pub bytes_sent: u64,
     pub packet_errors: u64,
+    pub rejected: u64,
+    pub scaled: u64,
     pub feedback_count: u64,
     pub feedback_min: Option<u32>,
     pub feedback_max: Option<u32>,
@@ -75,17 +77,54 @@ fn err(msg: impl Into<String>) -> PlayerError {
     PlayerError::Output { msg: msg.into() }
 }
 
+// Adapted from Flick IsoPacketScheduler (MIT, docs/Flick-MIT.txt).
+// Accept Q16.16 per microframe or per millisecond only near the selected clock.
+// Keep extra precision so rounding the exponential average cannot accumulate bias.
+#[derive(Default)]
+struct Filter(Option<f64>);
+impl Filter {
+    fn update(&mut self, raw: u32, rate: u32, stats: &mut StreamStats) -> Option<u32> {
+        let nominal = (u64::from(rate) << 16) / 8000;
+        let valid = |x: u32| u64::from(x).abs_diff(nominal) * 100 <= nominal && x != 0;
+        let sample = if valid(raw) {
+            raw
+        } else if valid(raw / 8) {
+            stats.scaled += 1;
+            raw / 8
+        } else {
+            stats.rejected += 1;
+            return None;
+        };
+        let value = self
+            .0
+            .map_or(sample as f64, |prev| prev * 0.8 + sample as f64 * 0.2);
+        self.0 = Some(value);
+        Some(value.round() as u32)
+    }
+}
+
+struct Scratch {
+    lengths: Vec<u32>,
+    data: Vec<u8>,
+    samples: Vec<i32>,
+}
+
 /// Build the next transfer, or None when the tone is finished.
-fn build_urb(
+fn build_urb<'a>(
+    buf: &'a mut Scratch,
     sizer: &mut PacketSizer,
     gen: &mut ToneGen,
     p: &StreamParams,
     frames_sent: &mut u64,
-) -> Option<(Vec<u32>, Vec<u8>)> {
+) -> Option<(&'a [u32], &'a [u8])> {
     let frame_bytes = p.channels as u32 * p.slot_bytes as u32;
-    let mut lengths = Vec::with_capacity(p.packets_per_urb);
-    let mut data = Vec::new();
-    let mut samples: Vec<i32> = Vec::new();
+    let Scratch {
+        lengths,
+        data,
+        samples,
+    } = buf;
+    lengths.clear();
+    data.clear();
     for _ in 0..p.packets_per_urb {
         if gen.remaining() == 0 {
             break;
@@ -101,7 +140,7 @@ fn build_urb(
                 samples.push(s);
             }
         }
-        pcm::pack(&samples, p.slot_bytes, &mut data);
+        pcm::pack(samples, p.slot_bytes, data);
         lengths.push(frames as u32 * frame_bytes);
         *frames_sent += frames;
     }
@@ -127,15 +166,22 @@ pub fn run_stream<T: IsoTransport>(
         )));
     }
 
+    let mut scratch = Scratch {
+        lengths: Vec::with_capacity(p.packets_per_urb),
+        data: Vec::with_capacity(p.packets_per_urb * p.max_packet as usize),
+        samples: Vec::with_capacity(p.max_packet as usize),
+    };
+    let mut filter = Filter::default();
+
     let mut sizer = PacketSizer::new(p.rate);
     let mut stats = StreamStats::default();
     let mut inflight = 0usize;
 
     for slot in 0..p.slots {
-        match build_urb(&mut sizer, gen, p, &mut stats.frames_sent) {
+        match build_urb(&mut scratch, &mut sizer, gen, p, &mut stats.frames_sent) {
             Some((lengths, data)) => {
                 stats.bytes_sent += data.len() as u64;
-                t.submit(slot, &lengths, &data)?;
+                t.submit(slot, lengths, data)?;
                 stats.urbs_submitted += 1;
                 inflight += 1;
             }
@@ -147,7 +193,10 @@ pub fn run_stream<T: IsoTransport>(
     while inflight > 0 {
         match t.reap()? {
             Completion::Feedback { q16 } => {
-                if let Some(v) = q16 {
+                if last_data.elapsed().as_secs() >= 1 {
+                    return Err(err("No audio completions for one second"));
+                }
+                if let Some(v) = q16.and_then(|raw| filter.update(raw, p.rate, &mut stats)) {
                     sizer.set_feedback_q16(v);
                     stats.note_feedback(v);
                 }
@@ -166,10 +215,11 @@ pub fn run_stream<T: IsoTransport>(
                 inflight -= 1;
                 stats.urbs_completed += 1;
                 stats.packet_errors += packet_errors as u64;
-                if let Some((lengths, data)) = build_urb(&mut sizer, gen, p, &mut stats.frames_sent)
+                if let Some((lengths, data)) =
+                    build_urb(&mut scratch, &mut sizer, gen, p, &mut stats.frames_sent)
                 {
                     stats.bytes_sent += data.len() as u64;
-                    t.submit(slot, &lengths, &data)?;
+                    t.submit(slot, lengths, data)?;
                     stats.urbs_submitted += 1;
                     inflight += 1;
                 }
@@ -309,18 +359,18 @@ mod tests {
 
     #[test]
     fn feedback_changes_packet_sizes_but_not_the_total() {
-        // the "DAC" keeps asking for 7 frames per microframe (a 56 kHz-ish pace) at 48 kHz
+        // the "DAC" keeps asking for a slightly faster clock at 48 kHz
         let mut gen = ToneGen::new(48_000, 24, 1);
         let total = gen.total_frames();
         let mut m = Mock::new(4);
-        m.feedback_every = Some((5, 7 << 16));
+        m.feedback_every = Some((5, (6 << 16) + 1024));
         let stats = run_stream(&mut m, &params(48_000, 3, 4), &mut gen).unwrap();
         assert_eq!(stats.frames_sent, total);
         assert!(stats.feedback_count > 10);
-        assert_eq!(stats.feedback_last, Some(7 << 16));
+        assert_eq!(stats.feedback_last, Some((6 << 16) + 1024));
         assert_eq!(
             (stats.feedback_min, stats.feedback_max),
-            (Some(7 << 16), Some(7 << 16))
+            (Some((6 << 16) + 1024), Some((6 << 16) + 1024))
         );
         // later packets carry 7 frames (42 bytes), earlier ones about 6 (36 bytes)
         assert!(m.packet_lengths.contains(&42));
@@ -336,6 +386,19 @@ mod tests {
         assert!(m.packet_lengths.iter().all(|&l| l <= 776));
     }
 
+    #[test]
+    fn tp65_feedback_units_outliers_and_smoothing() {
+        let mut f = Filter::default();
+        let mut stats = StreamStats::default();
+        assert_eq!(f.update(96 << 16, 96000, &mut stats), Some(12 << 16));
+        assert_eq!(f.update(0, 96000, &mut stats), None);
+        assert_eq!(f.update(6 << 16, 96000, &mut stats), None);
+        assert_eq!(
+            f.update((12 << 16) + 500, 96000, &mut stats),
+            Some((12 << 16) + 100)
+        );
+        assert_eq!((stats.scaled, stats.rejected), (1, 2));
+    }
     #[test]
     fn timing_statistics_are_recorded() {
         let mut gen = ToneGen::new(48_000, 24, 1);

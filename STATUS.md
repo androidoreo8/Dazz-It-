@@ -1,6 +1,6 @@
 # Status
 
-**Current phase:** P1c (Tier B spike). Next: the Rust usbdevfs layer, then the first test tone. P1b (engine on Tier C) follows.
+**Current phase:** P1c (Tier B spike). TP65 feedback, volume and release retest pending. P1b waits for hardware evidence.
 
 ## Test hardware
 - Tablet: Lenovo TB321FU (Legion Y700 line), **Android 15 (API 35)** as reported by the probe
@@ -32,18 +32,11 @@
 - Defect reported by the owner: a clean tone for the first 0.5 to 1 s, then static, in both formats (volume was safe). The tone generator is unit-tested (frequency, level, fades), so the cause is most likely on the streaming side: either no feedback from the DAC (it was paced at the exact nominal rate) or scheduling hiccups (Android thread not woken in time; this would not show as packet errors). The Rust library was also a slow debug build.
 - This build: follows the DAC's **feedback endpoint**, 48 ms of queue instead of 16 ms, audio thread priority, an optimized release build, and new diagnostics in the report (build type, feedback values and the rate they imply, longest wait between completions, late completions). A diagnostic button turns feedback OFF to compare.
 
-## Written and tested in Rust only (not yet run on the device)
-- Feedback-driven pacing, feedback endpoint polling, release build. Mock-DAC tests cover feedback handling, clamping to the endpoint limit and statistics.
-- Not implemented yet: hardware volume.
-
-## Written but NOT yet verified
-- The updated `UsbProbe.kt` now also asks the DAC (read-only) for its supported sample rates and current rate. The Rust request builder/parser is tested on synthetic data built from the spec; the first real answer from the TP65 will become a test fixture.
-- The EQ engine is not connected to real audio yet (needs P1b).
-
-## Next steps
-1. Push the update files; watch CI (Kotlin and Rust both changed).
-2. **Test tone again** (volume low first): tap "USB test tone: 96 kHz / 24-bit" (feedback ON), then "...feedback OFF (diagnostic)", then 44.1 kHz / 16-bit. For each, say whether the tone stays clean for all 3 seconds, then "Copy report" and paste the whole report.
-3. Assistant: add the feedback endpoint, hardware volume, then P1b (engine on Tier C: FLAC decode and playback through Android's normal output).
+## P1c candidate (hardware unverified)
+- See docs/TP65.md for upstream comparison and test matrix. PR CI is the source of build and test results. Earlier device observations above apply to older builds only.
+- Bounded and smoothed feedback, reusable packet storage, 12 × 4 ms OUT transfers, bounded completion waits and clock restoration. The static cause remains unknown.
+- Optional stereo hardware attenuation test with readback and rollback. No software gain. No claim of bit-perfect output. EQ remains disconnected.
+- Next gate is a full three-second clean tone at both rates, feedback and timing reports, volume restoration, unplug and Android handover checks. A clean tone alone cannot establish bit accuracy.
 
 ## Expected for now
 Rust shows **Processing** or **Idle**. That is correct until Tier B exists.
