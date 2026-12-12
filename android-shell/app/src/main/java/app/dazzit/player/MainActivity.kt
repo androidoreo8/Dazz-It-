@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var statusLine: TextView
     private lateinit var log: TextView
     private val player = Player()
+    private val equalizer by lazy { Equalizer(this, player) { append(it) } }
     private var directOutput = false
     private var active: LocalSession? = null
     private lateinit var probe: AudioProbe
@@ -99,11 +100,19 @@ class MainActivity : Activity() {
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = "audio/*"
-                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                     }, 72)
                 })
             })
             addView(button("Stop music") { active?.stop() })
+            addView(button("Parametric EQ") { equalizer.show() })
+            addView(button("Import EQ · AutoEq / APO text") {
+                if (active != null) append("Stop playback before opening a preset.")
+                else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "text/*"
+                }, 73)
+            })
             addView(button("Copy report") { copyReport() })
             addView(button("Ping Rust") { if (active == null) player.emitTestEvents() })
             addView(button("Scan outputs") { append(probe.scan()) })
@@ -142,6 +151,29 @@ class MainActivity : Activity() {
     @Deprecated("Framework document picker result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 73 && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            Thread {
+                runCatching {
+                    val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use {
+                        val buf = CharArray(65537)
+                        var n = 0
+                        while (n < buf.size) {
+                            val got = it.read(buf, n, buf.size-n)
+                            if (got < 0) break
+                            n += got
+                        }
+                        require(n < buf.size) { "Preset exceeds 64K characters" }
+                        String(buf, 0, n)
+                    } ?: error("Cannot read preset")
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) runCatching { equalizer.imported(text) }
+                            .onFailure { append("EQ import failed: ${it.message}") }
+                    }
+                }.onFailure { append("EQ import failed: ${it.message}") }
+            }.start()
+            return
+        }
         if (requestCode !in 71..72 || resultCode != RESULT_OK) return
         val clip = data?.clipData
         val uris = if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
