@@ -354,6 +354,13 @@ pub fn standard_rates_in(ranges: Vec<RateRange>) -> Vec<u32> {
     crate::usb::control::standard_rates_in(&ranges)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ToneMode {
+    Hardware,
+    QuietSource,
+    RewriteCurrent,
+}
+
 /// Play a short, quiet test tone (1 kHz, -30 dBFS) straight to a USB DAC.
 /// Kotlin must already have claimed the DAC's audio interfaces (forcing Android's
 /// audio driver off) and passes the connection's file descriptor. Blocking: call
@@ -366,7 +373,7 @@ pub fn usb_play_test_tone(
     bit_depth: u8,
     seconds: u8,
     use_feedback: bool,
-    attenuate: bool,
+    mode: ToneMode,
 ) -> Result<String, PlayerError> {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
@@ -377,7 +384,7 @@ pub fn usb_play_test_tone(
             bit_depth,
             seconds,
             use_feedback,
-            attenuate,
+            mode,
         )
     }
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
@@ -389,7 +396,7 @@ pub fn usb_play_test_tone(
             bit_depth,
             seconds,
             use_feedback,
-            attenuate,
+            mode,
         );
         Err(PlayerError::UsbHardware {
             msg: "direct USB audio needs Linux or Android".into(),

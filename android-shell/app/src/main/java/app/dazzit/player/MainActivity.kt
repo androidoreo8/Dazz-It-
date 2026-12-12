@@ -1,5 +1,6 @@
 package app.dazzit.player
 
+import uniffi.dazzit_core.ToneMode
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -81,10 +82,11 @@ class MainActivity : Activity() {
             addView(button("Bit-perfect: 96 kHz") { tryBp(96000) })
             addView(button("USB: read DAC descriptors (safe)") { usbProbe.start(false) })
             addView(button("USB: take over DAC, read rates (pauses its audio)") { usbProbe.start(true) })
-            addView(button("USB test tone: 44.1 kHz / 16-bit (quiet, lower volume first)") { usbProbe.start(false, 44100, 16) })
-            addView(button("USB test tone: 96 kHz / 24-bit (quiet, lower volume first)") { usbProbe.start(false, 96000, 24) })
-            addView(button("USB test tone: 96 kHz / 24-bit, feedback OFF (diagnostic)") { usbProbe.start(false, 96000, 24, false) })
-            addView(button("USB 96 kHz: temporarily lower DAC by ≥6 dB") { usbProbe.start(false, 96000, 24, quieter = true) })
+            addView(button("A · 96/24 · DAC −6 dB") { usbProbe.start(false, 96000, 24) })
+            addView(button("B · 44.1/16 · DAC −6 dB") { usbProbe.start(false, 44100, 16) })
+            addView(button("C · 96/24 · quieter source, no gain writes") { usbProbe.start(false, 96000, 24, mode = ToneMode.QUIET_SOURCE) })
+            addView(button("D · 96/24 · quieter source, rewrite same gain") { usbProbe.start(false, 96000, 24, mode = ToneMode.REWRITE_CURRENT) })
+            addView(button("96/24 · DAC −6 dB · feedback OFF") { usbProbe.start(false, 96000, 24, false) })
             addView(button("Clear bit-perfect request") { append(probe.clear()) })
             addView(button("Copy report") { copyReport() })
         }

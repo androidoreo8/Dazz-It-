@@ -11,6 +11,7 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.Build
+import uniffi.dazzit_core.ToneMode
 import uniffi.dazzit_core.UsbSyncType
 import uniffi.dazzit_core.UsbControlRequest
 import uniffi.dazzit_core.UsbDacInfo
@@ -37,7 +38,7 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
         private val busy = java.util.concurrent.atomic.AtomicBoolean()
     }
     private var pending: String? = null
-    private var attenuate = false
+    private var toneMode = ToneMode.HARDWARE
     private val usb = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
     private val action = "app.dazzit.player.USB_PERMISSION"
     private var registered = false
@@ -66,9 +67,9 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
         (0 until d.interfaceCount).any { d.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_AUDIO }
 
     /** takeover = false: look only. takeover = true: also detach Android's audio driver and ask the clock. */
-    fun start(takeover: Boolean = false, toneRate: Int? = null, toneBits: Int = 24, useFeedback: Boolean = true, quieter: Boolean = false) {
+    fun start(takeover: Boolean = false, toneRate: Int? = null, toneBits: Int = 24, useFeedback: Boolean = true, mode: ToneMode = ToneMode.HARDWARE) {
         if (pending != null || busy.get()) return onReport("USB operation already in progress.")
-        attenuate = quieter
+        toneMode = mode
         this.takeover = takeover
         this.toneRate = toneRate
         this.toneBits = toneBits
@@ -101,12 +102,12 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
         val rate = toneRate
         val bits = toneBits
         val feedback = toneFeedback
-        val quieter = attenuate
+        val mode = toneMode
         val claim = takeover
         Thread {
             try {
                 if (rate == null) onReport(dump(dev, claim))
-                else runTone(dev, rate, bits, feedback, quieter)
+                else runTone(dev, rate, bits, feedback, mode)
             } catch (e: Exception) {
                 onReport("USB operation failed: ${e.message}")
             } finally {
@@ -115,7 +116,7 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
         }.start()
     }
 
-    private fun runTone(d: UsbDevice, rate: Int, bits: Int, feedback: Boolean, quieter: Boolean) {
+    private fun runTone(d: UsbDevice, rate: Int, bits: Int, feedback: Boolean, mode: ToneMode) {
         val conn = usb.openDevice(d) ?: return onReport("Could not open the DAC.")
         val claimed = mutableListOf<UsbInterface>()
         try {
@@ -130,8 +131,8 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
                 claimed.add(iface)
             }
             runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
-            onReport("USB tone: $rate Hz, $bits-bit, hardware attenuation: $quieter")
-            onReport(usbPlayTestTone(conn.fileDescriptor, raw, rate.toUInt(), bits.toUByte(), 3u, feedback, quieter))
+            onReport("USB tone: $rate Hz, $bits-bit, mode: $mode")
+            onReport(usbPlayTestTone(conn.fileDescriptor, raw, rate.toUInt(), bits.toUByte(), 3u, feedback, mode))
         } finally {
             for (iface in claimed.asReversed()) {
                 if (!runCatching { conn.releaseInterface(iface) }.getOrDefault(false)) {

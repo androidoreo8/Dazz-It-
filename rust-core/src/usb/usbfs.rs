@@ -13,6 +13,7 @@ use std::os::raw::c_void;
 use std::thread::sleep;
 use std::time::Duration;
 
+use crate::api::ToneMode;
 use crate::api::{PlayerError, UsbControlRequest, UsbDacInfo};
 use crate::usb::stream::{
     run_stream, Completion, IsoTransport, StreamParams, StreamStats, LATE_COMPLETION_US,
@@ -415,7 +416,7 @@ pub fn play_test_tone(
     bits: u8,
     seconds: u8,
     use_feedback: bool,
-    attenuate: bool,
+    mode: ToneMode,
 ) -> Result<String, PlayerError> {
     let info: UsbDacInfo = descriptors::parse(raw_descriptors)?;
     let alt = format::select_pcm_alt(&info, bits, 2)
@@ -426,13 +427,13 @@ pub fn play_test_tone(
     let seconds = seconds.clamp(1, 10);
     let mut report = String::new();
     report.push_str(&format!(
-        "build: {}\nformat: {} Hz, {}-bit samples in {}-byte slots (alt {}), tone {} s at -30 dBFS\n",
+        "build: {}\nformat: {} Hz, {}-bit samples in {}-byte slots (alt {}), tone {} s at {} dBFS, mode {mode:?}\n",
         if cfg!(debug_assertions) { "debug (slow)" } else { "release" },
         rate,
         bits,
         alt.subslot_bytes,
         alt.alt_setting,
-        seconds
+        seconds, if mode==ToneMode::Hardware {-30}else{-36}
     ));
 
     if !matches!(bits, 16 | 24 | 32)
@@ -499,7 +500,12 @@ pub fn play_test_tone(
             params.max_packet,
             fb,
         );
-        let mut gen = ToneGen::new(rate, bits, seconds as u32);
+        let tone = ToneGen::new(rate, bits, seconds as u32);
+        let mut gen = if mode == ToneMode::Hardware {
+            tone
+        } else {
+            tone.quieter()
+        };
         let result = transport
             .start_feedback()
             .and_then(|_| run_stream(&mut transport, &params, &mut gen));
@@ -538,11 +544,7 @@ pub fn play_test_tone(
         ));
         Ok(report)
     };
-    let result = if attenuate {
-        super::volume::attenuated(&info, |r, b| control_transfer(fd, r, b), play)
-    } else {
-        play()
-    };
+    let result = super::volume::with_volume(&info, mode, |r, b| control_transfer(fd, r, b), play);
     if original != rate {
         let restore = || -> Result<(), PlayerError> {
             let (req, mut payload) = control::set_rate_request(&info, original)?;

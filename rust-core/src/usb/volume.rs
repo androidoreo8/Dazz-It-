@@ -1,5 +1,5 @@
 //! Temporary UAC2 stereo attenuation. Values are signed 1/256 dB.
-use crate::api::{PlayerError, UsbControlRequest, UsbDacInfo};
+use crate::api::{PlayerError, ToneMode, UsbControlRequest, UsbDacInfo};
 
 fn error(msg: &str) -> PlayerError {
     PlayerError::UsbHardware { msg: msg.into() }
@@ -80,8 +80,9 @@ impl Volume<'_> {
     }
 }
 
-pub(super) fn attenuated(
+pub(super) fn with_volume(
     info: &UsbDacInfo,
+    mode: ToneMode,
     mut transfer: impl FnMut(&UsbControlRequest, &mut [u8]) -> Result<usize, PlayerError>,
     play: impl FnOnce() -> Result<String, PlayerError>,
 ) -> Result<String, PlayerError> {
@@ -95,7 +96,19 @@ pub(super) fn attenuated(
         index: u16::from_be_bytes([unit, info.audio_control_interface]),
         transfer: &mut transfer,
     };
-    let (l, r) = (v.plan(1)?, v.plan(2)?);
+    let (mut l, mut r) = (v.plan(1)?, v.plan(2)?);
+    if mode == ToneMode::QuietSource {
+        let report = play()?;
+        let after = (v.read(1)?, v.read(2)?);
+        return Ok(format!(
+            "{report}No volume writes. L/R before {:?}, after {after:?} (1/256 dB)\n",
+            (l.0, r.0)
+        ));
+    }
+    if mode == ToneMode::RewriteCurrent {
+        l.1 = l.0;
+        r.1 = r.0;
+    }
     let mut right = false;
     let result = (|| {
         v.write(1, l.1)?;
@@ -133,13 +146,46 @@ mod tests {
         assert!(v.restore(1, (-256, -1792)).is_err());
     }
     #[test]
+    fn source_controls_preserve_asymmetric_levels_and_only_rewrite_on_request() {
+        let info = crate::usb::descriptors::parse_hex(include_str!("fixtures/tp65.hex")).unwrap();
+        for mode in [ToneMode::QuietSource, ToneMode::RewriteCurrent] {
+            let mut writes = vec![];
+            with_volume(
+                &info,
+                mode,
+                |req, b| {
+                    let level = if req.value == 0x201 { -256i16 } else { -512i16 };
+                    match (req.request_type, req.request) {
+                        (0xa1, 2) => b.copy_from_slice(&[1, 0, 0, 0xc0, 0, 0, 0, 1]),
+                        (0xa1, 1) => b.copy_from_slice(&level.to_le_bytes()),
+                        (0x21, 1) => {
+                            assert_eq!(b, level.to_le_bytes());
+                            writes.push(req.value);
+                        }
+                        _ => panic!(),
+                    }
+                    Ok(b.len())
+                },
+                || Ok(String::new()),
+            )
+            .unwrap();
+            if mode == ToneMode::QuietSource {
+                assert!(writes.is_empty());
+            } else {
+                assert_eq!(writes, [0x201, 0x202]);
+            }
+        }
+    }
+
+    #[test]
     fn stereo_transaction_rolls_back_on_success_and_errors() {
         let info = crate::usb::descriptors::parse_hex(include_str!("fixtures/tp65.hex")).unwrap();
         for fail in [0, 1, 2, 3] {
             let mut levels = [-256i16, -512];
             let mut played = false;
-            let result = attenuated(
+            let result = with_volume(
                 &info,
+                ToneMode::Hardware,
                 |req, b| {
                     assert_eq!(req.index, 0xa01);
                     assert!([0x201, 0x202].contains(&req.value));
