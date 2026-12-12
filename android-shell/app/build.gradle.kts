@@ -20,6 +20,13 @@ android {
     buildTypes {
         release { isMinifyEnabled = false }
     }
+    // Optional side-by-side hardware test build. Leave the normal ID unchanged.
+    if (providers.gradleProperty("dazzitLab").isPresent) {
+        buildTypes.getByName("debug").applicationIdSuffix = ".lab"
+        defaultConfig.manifestPlaceholders["displayName"] = "Dazz-It Lab"
+    } else {
+        defaultConfig.manifestPlaceholders["displayName"] = "@string/app_name"
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

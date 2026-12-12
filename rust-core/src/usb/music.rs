@@ -1,10 +1,8 @@
 //! Direct local playback. Only the producer touches files or decoder memory.
 use super::stream::StereoSource;
 use crate::api::{AudioFormat, LocalCodec, LocalSession, PlayerError};
-use crate::local::Track;
+use crate::local::Group;
 use std::{
-    fs::File,
-    os::fd::FromRawFd,
     sync::atomic::{AtomicBool, Ordering::Acquire},
     thread::{self, sleep},
     time::Duration,
@@ -61,20 +59,36 @@ impl StereoSource for Music<'_> {
 }
 
 pub(crate) fn play(
-    fd: i32,
+    fds: Vec<i32>,
+    usb_fd: i32,
+    raw: &[u8],
+    session: &LocalSession,
+    mut ready: impl FnMut(LocalCodec, AudioFormat, u64, bool),
+) -> Result<String, PlayerError> {
+    let groups = Group::<i32>::open(fds, &session.cancelled)?;
+    let mut reports = Vec::new();
+    for (index, track) in groups.into_iter().enumerate() {
+        if session.cancelled.load(Acquire) {
+            break;
+        }
+        let count = track.count;
+        let text = play_group(track, usb_fd, raw, session, |c, f, d| {
+            ready(c, f, d, index > 0)
+        })?;
+        reports.push(format!(
+            "Group {} · {count} tracks · one USB stream\n{text}",
+            index + 1
+        ));
+    }
+    Ok(reports.join("\n"))
+}
+fn play_group(
+    mut track: Group<i32>,
     usb_fd: i32,
     raw: &[u8],
     session: &LocalSession,
     ready: impl FnOnce(LocalCodec, AudioFormat, u64),
 ) -> Result<String, PlayerError> {
-    // SAFETY: the JNI caller retains the document. Own only the duplicate.
-    let dup = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) };
-    if dup < 0 {
-        return Err(PlayerError::Io {
-            msg: std::io::Error::last_os_error().to_string(),
-        });
-    }
-    let mut track = Track::<i32>::open(Box::new(unsafe { File::from_raw_fd(dup) }))?;
     let fmt = track.format;
     let rate = fmt.sample_rate;
     if fmt.channels != 2
@@ -156,7 +170,14 @@ mod tests {
     use super::*;
     #[test]
     fn invalid_document_never_claims_output() {
-        assert!(play(-1, -1, &[], &LocalSession::new(), |_, _, _| panic!()).is_err());
+        assert!(play(
+            vec![-1],
+            -1,
+            &[],
+            &LocalSession::new(),
+            |_, _, _, _| panic!()
+        )
+        .is_err());
     }
     #[test]
     fn music_preserves_stereo_padding_and_eof() {

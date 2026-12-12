@@ -126,6 +126,78 @@ impl<S: symphonia::core::sample::Sample + symphonia::core::conv::ConvertibleSamp
     }
 }
 
+/// Adjacent tracks sharing a negotiated format use one producer and one output.
+/// Probe and retain the first decoded packet of every file before playback.
+#[cfg(any(target_os = "android", target_os = "linux"))]
+pub struct Group<S> {
+    tracks: std::collections::VecDeque<Track<S>>,
+    pub format: AudioFormat,
+    pub codec: LocalCodec,
+    pub duration_ms: u64,
+    pub count: usize,
+    pub floating: bool,
+}
+
+#[cfg(any(target_os = "android", target_os = "linux"))]
+impl<S: symphonia::core::sample::Sample + symphonia::core::conv::ConvertibleSample> Group<S> {
+    pub fn open(
+        fds: Vec<i32>,
+        stop: &std::sync::atomic::AtomicBool,
+    ) -> Result<Vec<Self>, PlayerError> {
+        use std::os::fd::FromRawFd;
+        if !(1..=32).contains(&fds.len()) {
+            return Err(error("Select 1–32 local tracks"));
+        }
+        let mut tracks = Vec::with_capacity(fds.len());
+        for fd in fds {
+            if stop.load(std::sync::atomic::Ordering::Acquire) {
+                return Ok(vec![]);
+            }
+            // SAFETY: Kotlin retains each original. Own only the duplicate.
+            let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) };
+            if copy < 0 {
+                return Err(PlayerError::Io {
+                    msg: std::io::Error::last_os_error().to_string(),
+                });
+            }
+            let file = unsafe { std::fs::File::from_raw_fd(copy) };
+            tracks.push(Track::open(Box::new(file))?);
+        }
+        Ok(Self::partition(tracks))
+    }
+    fn partition(tracks: Vec<Track<S>>) -> Vec<Self> {
+        let mut groups: Vec<Self> = Vec::new();
+        for t in tracks {
+            if let Some(group) = groups.last_mut().filter(|g| {
+                g.format == t.format && g.floating == t.floating && t.format.bit_depth != 0
+            }) {
+                group.duration_ms = group.duration_ms.saturating_add(t.duration_ms);
+                group.count += 1;
+                group.tracks.push_back(t);
+            } else {
+                groups.push(Self {
+                    format: t.format,
+                    codec: t.codec,
+                    duration_ms: t.duration_ms,
+                    count: 1,
+                    floating: t.floating,
+                    tracks: [t].into(),
+                });
+            }
+        }
+        groups
+    }
+    pub fn next(&mut self) -> Result<Option<Vec<S>>, PlayerError> {
+        while let Some(track) = self.tracks.front_mut() {
+            if let Some(samples) = track.next()? {
+                return Ok(Some(samples));
+            }
+            self.tracks.pop_front();
+        }
+        Ok(None)
+    }
+}
+
 pub type Frame = (f32, f32);
 /// Called from Oboe. No allocations, locks, I/O or cross-language calls.
 pub fn render(rx: &mut rtrb::Consumer<Frame>, frames: &mut [Frame]) -> usize {
@@ -232,6 +304,49 @@ mod tests {
             .iter()
             .map(|x| u8::from_str_radix(std::str::from_utf8(x).unwrap(), 16).unwrap())
             .collect()
+    }
+    #[cfg(target_os = "linux")]
+    fn queue_fixture(rate: u32, bits: u16, values: &[i32]) -> Track<i32> {
+        let mut t =
+            Track::<i32>::open(Box::new(Cursor::new(fixture(include_str!("flac.hex"))))).unwrap();
+        t.format.sample_rate = rate;
+        t.format.bit_depth = bits;
+        t.first = Some(values.to_vec());
+        t
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn gapless_boundary_preserves_adjacent_samples_and_reopens_on_changes() {
+        let mut groups = Group::partition(vec![
+            queue_fixture(44100, 16, &[1, -1, 2, -2]),
+            queue_fixture(44100, 16, &[3, -3]),
+            queue_fixture(48000, 16, &[4, -4]),
+            queue_fixture(48000, 24, &[5, -5]),
+            queue_fixture(44100, 16, &[6, -6]),
+        ]);
+        assert_eq!(groups.len(), 4);
+        assert_eq!(groups[0].count, 2);
+        let mut pcm = Vec::new();
+        while let Some(block) = groups[0].next().unwrap() {
+            pcm.extend(block);
+        }
+        assert_eq!(pcm, [1, -1, 2, -2, 3, -3]);
+        assert_eq!(groups[1].next().unwrap().unwrap(), [4, -4]);
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn rate_depth_matrix_groups_only_neighbors() {
+        let mut tracks = Vec::new();
+        for r in [44100, 48000, 88200, 96000, 176400, 192000] {
+            for bits in [16, 24] {
+                for _ in 0..2 {
+                    tracks.push(queue_fixture(r, bits, &[12, -12]));
+                }
+            }
+        }
+        let groups = Group::partition(tracks);
+        assert_eq!(groups.len(), 12);
+        assert!(groups.iter().all(|g| g.count == 2));
     }
     #[test]
     fn lossless_integer_path_retains_channel_order_and_low_bits() {

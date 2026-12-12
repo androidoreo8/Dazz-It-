@@ -86,18 +86,20 @@ class MainActivity : Activity() {
         statusLine = TextView(this).apply { textSize = 17f; text = "Dazz-It · Local playback" }
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(button("Play local file · FLAC / WAV / ALAC") {
+            addView(button("Android mixer · choose tracks") {
                 if (UsbProbe.busy.get()) append("Stop playback or wait for USB release.")
                 else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "audio/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                 }, 71)
             })
-            addView(button("Direct TP65 · play stereo file · −36 dB ceiling") {
+            addView(button("Direct TP65 · choose tracks · −36 dB ceiling") {
                 usbProbe.start(direct = {
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = "audio/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                     }, 72)
                 })
             })
@@ -141,7 +143,10 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode !in 71..72 || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
+        val clip = data?.clipData
+        val uris = if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+                   else listOfNotNull(data?.data)
+        if (uris.size !in 1..32) return append("Select 1–32 tracks.")
         if (!UsbProbe.busy.compareAndSet(false, true)) return append("Audio busy.")
         val direct = requestCode == 72
         directOutput = direct
@@ -164,11 +169,18 @@ class MainActivity : Activity() {
         append(if (direct) "Opening TP65 directly · no mixer fallback" else "Opening local audio through Android…")
         Thread {
             try {
-                val doc = contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open document")
-                doc.use { file ->
+                val docs = mutableListOf<android.os.ParcelFileDescriptor>()
+                try {
+                    for (uri in uris) {
+                        docs.add(contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open document"))
+                    }
+                    val files = docs.map { it.fd }
+                    append("Queue · ${files.size} tracks in picker order")
                     if (direct) usbProbe.directFile { usbFd, raw ->
-                        append(player.playDirect(file.fd, usbFd, raw, session))
-                    } else append(player.playLocal(file.fd, session))
+                        append(player.playDirect(files, usbFd, raw, session))
+                    } else append(player.playLocal(files, session))
+                } finally {
+                    docs.forEach { runCatching { it.close() } }
                 }
             } catch (e: Exception) {
                 append("Playback failed: ${e.message}")

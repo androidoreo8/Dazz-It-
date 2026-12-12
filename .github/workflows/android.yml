@@ -51,7 +51,7 @@ jobs:
 
       - name: Assemble APK
         working-directory: android-shell
-        run: sh ./gradlew assembleDebug
+        run: sh ./gradlew assembleDebug -PdazzitLab=true
 
       - uses: actions/upload-artifact@v4
         with:

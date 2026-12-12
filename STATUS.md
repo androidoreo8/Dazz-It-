@@ -2,6 +2,9 @@
 
 **Current phase:** P1, direct local playback on the TP65. Tier C manual stop passed listening test on 5b1090b.
 
+## P1 queue candidate
+Pick 1–32 files. Pre-open decoders, retain the first PCM blocks and group adjacent matching known formats in picker order. One ring and one output per group. Reopen on rate, precision, channel or floating-point changes. Unknown precision remains separate. Lab APK installs alongside the confirmed build. Hardware matrix pending. Processing remains required.
+
 ## Direct local playback on 66398ac — TB321FU, Android 15, EPZ TP65
 - Owner confirmed clean sound. The four 12-second runs below all completed with zero reported USB packet errors and zero underrun frames. Both channels returned to their original hardware gain and the previous DAC clock was verified after each run.
 - At 44.1 kHz, FLAC and WAV used 16-bit slots and ALAC used 32-bit slots. Each delivered 529,200 stereo source frames. Slot width alone does not establish source precision.

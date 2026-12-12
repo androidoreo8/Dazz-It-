@@ -2,14 +2,12 @@
 use crate::api::{
     AudioFormat, LocalCodec, LocalSession, PeqPreset, PlaybackObserver, PlaybackState, PlayerError,
 };
-use crate::local::{render, Frame, StopFade, Track};
+use crate::local::{render, Frame, Group, StopFade};
 use oboe::{
     AudioOutputCallback, AudioOutputStreamSafe, AudioStream, AudioStreamBuilder,
     DataCallbackResult, SampleRateConversionQuality, SharingMode, Stereo,
 };
 use std::{
-    fs::File,
-    os::fd::FromRawFd,
     sync::{
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*},
         Arc,
@@ -62,22 +60,34 @@ fn error(e: impl std::fmt::Debug) -> PlayerError {
     }
 }
 pub fn play(
-    fd: i32,
+    fds: Vec<i32>,
     session: &LocalSession,
     obs: &dyn PlaybackObserver,
     eq: Option<&PeqPreset>,
-    ready: impl FnOnce(LocalCodec, AudioFormat),
+    mut ready: impl FnMut(LocalCodec, AudioFormat, bool),
 ) -> Result<String, PlayerError> {
-    // SAFETY: Kotlin owns the original through this call. Only the duplicate
-    // is owned by File. Invalid descriptors fail before construction.
-    let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) };
-    if copy < 0 {
-        return Err(PlayerError::Io {
-            msg: std::io::Error::last_os_error().to_string(),
-        });
+    let groups = Group::<f32>::open(fds, &session.cancelled)?;
+    let mut reports = Vec::new();
+    for (index, t) in groups.into_iter().enumerate() {
+        if session.cancelled.load(Acquire) {
+            break;
+        }
+        let count = t.count;
+        ready(t.codec, t.format, index > 0);
+        let text = play_group(t, session, obs, eq)?;
+        reports.push(format!(
+            "Group {} · {count} tracks · one mixer stream · {text}",
+            index + 1
+        ));
     }
-    let file = unsafe { File::from_raw_fd(copy) };
-    let mut t = Track::<f32>::open(Box::new(file))?;
+    Ok(reports.join("\n"))
+}
+fn play_group(
+    mut t: Group<f32>,
+    session: &LocalSession,
+    obs: &dyn PlaybackObserver,
+    eq: Option<&PeqPreset>,
+) -> Result<String, PlayerError> {
     let rate = t.format.sample_rate;
     let mut dsp = eq.map(|preset| crate::dsp::peq::PeqProcessor::new(preset, rate, 2));
     let (mut tx, rx) = rtrb::RingBuffer::new(rate as usize / 2);
@@ -97,7 +107,7 @@ pub fn play(
         })
         .open_stream()
         .map_err(error)?;
-    ready(t.codec, t.format);
+
     // Wait on the worker only. Never block the callback or Android UI.
     // A disconnected or suspended stream may never invoke the callback again.
     let stopped = |running: bool| -> Result<String, PlayerError> {
