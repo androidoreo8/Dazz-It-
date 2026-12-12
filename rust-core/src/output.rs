@@ -2,7 +2,7 @@
 use crate::api::{
     AudioFormat, LocalCodec, LocalSession, PeqPreset, PlaybackObserver, PlaybackState, PlayerError,
 };
-use crate::local::{render, Frame, Track};
+use crate::local::{render, Frame, StopFade, Track};
 use oboe::{
     AudioOutputCallback, AudioOutputStreamSafe, AudioStream, AudioStreamBuilder,
     DataCallbackResult, SampleRateConversionQuality, SharingMode, Stereo,
@@ -24,8 +24,11 @@ struct Stats {
     underruns: AtomicU32,
     failed: AtomicBool,
     eof: AtomicBool,
+    faded: AtomicBool,
 }
 struct Sink {
+    cancelled: Arc<AtomicBool>,
+    fade: StopFade,
     rx: rtrb::Consumer<Frame>,
     stats: Arc<Stats>,
 }
@@ -36,6 +39,12 @@ impl AudioOutputCallback for Sink {
         _: &mut dyn AudioOutputStreamSafe,
         frames: &mut [Frame],
     ) -> DataCallbackResult {
+        if self.cancelled.load(Acquire) {
+            if self.fade.fill(&mut self.rx, frames) {
+                self.stats.faded.store(true, Release);
+            }
+            return DataCallbackResult::Continue;
+        }
         let n = render(&mut self.rx, frames);
         if n < frames.len() && !self.stats.eof.load(Acquire) {
             self.stats.underruns.fetch_add(1, Relaxed);
@@ -82,11 +91,31 @@ pub fn play(
         .set_sample_rate_conversion_quality(SampleRateConversionQuality::High)
         .set_callback(Sink {
             rx,
+            cancelled: session.cancelled.clone(),
+            fade: StopFade::new(rate),
             stats: stats.clone(),
         })
         .open_stream()
         .map_err(error)?;
     ready(t.codec, t.format);
+    // Wait on the worker only. Never block the callback or Android UI.
+    // A disconnected or suspended stream may never invoke the callback again.
+    let stopped = |running: bool| -> Result<String, PlayerError> {
+        if !running {
+            return Ok("Stopped before playback".into());
+        }
+        let deadline = Instant::now() + Duration::from_millis(250);
+        while !stats.faded.load(Acquire) && !stats.failed.load(Acquire) && Instant::now() < deadline
+        {
+            sleep(Duration::from_millis(2));
+        }
+        if !stats.faded.load(Acquire) {
+            return Ok("Stopped • fade not confirmed".into());
+        }
+        // Keep supplying zeros while Android presents the end of the ramp.
+        sleep(Duration::from_millis(70));
+        Ok("Stopped • fade rendered".into())
+    };
     let mut sent = 0u64;
     let mut started = false;
     let mut last = 0;
@@ -136,14 +165,14 @@ pub fn play(
             while tx.push(frame).is_err() {
                 if !started {
                     if session.cancelled.load(Acquire) {
-                        return Ok("Stopped".into());
+                        return stopped(started);
                     }
                     stream.start().map_err(error)?;
                     started = true;
                     announce();
                 }
                 if !check()? {
-                    return Ok("Stopped".into());
+                    return stopped(started);
                 }
                 sleep(Duration::from_millis(2));
             }
@@ -151,7 +180,7 @@ pub fn play(
         }
     }
     if session.cancelled.load(Acquire) {
-        return Ok("Stopped".into());
+        return stopped(started);
     }
     if sent == 0 {
         return Err(PlayerError::Decode {
@@ -161,16 +190,20 @@ pub fn play(
     stats.eof.store(true, Release);
     if !started {
         stream.start().map_err(error)?;
+        started = true;
         announce();
     }
     while stats.consumed.load(Acquire) < sent {
         if !check()? {
-            return Ok("Stopped".into());
+            return stopped(started);
         }
         sleep(Duration::from_millis(5));
     }
     // Allow the final callback to reach the managed mixer.
     sleep(Duration::from_millis(150));
+    if session.cancelled.load(Acquire) {
+        return stopped(started);
+    }
     stream.stop().map_err(error)?;
     let underruns = stats.underruns.load(Relaxed);
     obs.on_stream_stats(0, underruns);

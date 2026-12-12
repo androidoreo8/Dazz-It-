@@ -416,7 +416,7 @@ pub fn usb_play_test_tone(
 /// One cancellation token per file. A stop during document opening is retained.
 #[derive(uniffi::Object, Default)]
 pub struct LocalSession {
-    pub(crate) cancelled: AtomicBool,
+    pub(crate) cancelled: Arc<AtomicBool>,
 }
 #[uniffi::export]
 impl LocalSession {

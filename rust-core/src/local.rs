@@ -137,10 +137,90 @@ pub fn render(rx: &mut rtrb::Consumer<Frame>, frames: &mut [Frame]) -> usize {
     frames.len()
 }
 
+/// One-shot stereo ramp owned by the audio callback. Never drain the entire
+/// prefetch buffer on Stop. Shorten the ramp if the track is nearly finished.
+pub struct StopFade {
+    limit: usize,
+    length: Option<usize>,
+    position: usize,
+}
+impl StopFade {
+    pub fn new(rate: u32) -> Self {
+        Self {
+            limit: (rate as usize * 12).div_ceil(1000),
+            length: None,
+            position: 0,
+        }
+    }
+
+    pub fn fill(&mut self, rx: &mut rtrb::Consumer<Frame>, out: &mut [Frame]) -> bool {
+        let length = *self
+            .length
+            .get_or_insert_with(|| rx.slots().min(self.limit));
+        let count = (length - self.position).min(out.len());
+        for frame in &mut out[..count] {
+            let (l, r) = rx.pop().unwrap_or_default();
+            // Smoothstep has zero slope at both ends. One shared envelope
+            // preserves the stereo balance. A single remaining frame is silent.
+            let t = (length - 1 - self.position) as f32 / (length - 1).max(1) as f32;
+            let gain = t * t * (3.0 - 2.0 * t);
+            *frame = (l * gain, r * gain);
+            self.position += 1;
+        }
+        out[count..].fill((0., 0.));
+        self.position == length
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Cursor;
+    #[test]
+    fn stop_fades_across_callbacks_without_playing_the_prefetch_tail() {
+        for rate in [44100, 48000, 96000, 192000] {
+            let n = (rate as usize * 12).div_ceil(1000);
+            let (mut tx, mut rx) = rtrb::RingBuffer::new(n + 40);
+            for _ in 0..n + 40 {
+                tx.push((1., -0.5)).unwrap();
+            }
+            let mut fade = StopFade::new(rate);
+            let mut output = vec![(9., 9.); n + 200];
+            let mut rendered = 0;
+            for block in output.chunks_mut(97) {
+                rendered += block.len();
+                assert_eq!(fade.fill(&mut rx, block), rendered >= n);
+            }
+            assert_eq!(output[0], (1., -0.5));
+            assert!(output
+                .windows(2)
+                .all(|w| w[0].0 >= w[1].0 && w[0].0 - w[1].0 < 0.004));
+            assert!(output.iter().all(|&(l, r)| r == l * (-0.5)));
+            assert!(output[n - 1..].iter().all(|&f| f == (0., 0.)));
+            assert_eq!(rx.slots(), 40);
+        }
+    }
+    #[test]
+    fn stop_near_eof_or_empty_never_resumes() {
+        for n in [0, 1, 3] {
+            let (mut tx, mut rx) = rtrb::RingBuffer::new(8);
+            for _ in 0..n {
+                tx.push((1., 1.)).unwrap();
+            }
+            let mut fade = StopFade::new(44100);
+            let mut block = [(9., 9.); 8];
+            assert!(fade.fill(&mut rx, &mut block));
+            if n == 3 {
+                assert_eq!(block[..3], [(1., 1.), (0.5, 0.5), (0., 0.)]);
+            } else {
+                assert_eq!(block, [(0., 0.); 8]);
+            }
+            tx.push((1., 1.)).unwrap();
+            assert!(fade.fill(&mut rx, &mut block));
+            assert_eq!(block, [(0., 0.); 8]);
+        }
+    }
+
     fn fixture(s: &str) -> Vec<u8> {
         s.trim()
             .as_bytes()

@@ -2,9 +2,12 @@
 
 **Current phase:** P1b, local lossless playback via Android Tier C. Owner requested moving past the USB spike.
 
-## P1b candidate
+## P1b hardware results on 9f4c7ed
+Owner confirmed stereo imaging and complete playback of FLAC, WAV and ALAC on the TB321FU. Each 44.1 kHz sample delivered 529200 frames with zero reported ring underruns. Manual Stop caused a tick. Follow-up adds an output callback fade on cancellation only. Listening verification pending.
+
+## P1b implementation
 - 104 Rust tests passed including FLAC/ALAC sample comparison, mono WAV, invalid input and ring recovery. Build script requires resolved native symbols for the Android library. Audio notices are bundled in assets/audio-notices.txt.
-- Symphonia → optional existing PEQ → bounded stereo float ring → Oboe shared output. Android picker, focus and Stop. Foreground, single document only. See docs/LOCAL.md. Hardware verification pending. The label must be Processing.
+- Symphonia → optional existing PEQ → bounded stereo float ring → Oboe shared output. Android picker, focus and Stop. Foreground, single document only. See docs/LOCAL.md. Processing label verified on device.
 - 551ef82 results: paired 96 kHz clean twice, one early crackle on the second run. Long 32 ms queue clean. Four runs with zero packet errors and verified clock and gain restoration. Occasional noise remains unresolved. No claim of bit accuracy. USB timing unchanged in P1b.
 
 ## Test hardware
