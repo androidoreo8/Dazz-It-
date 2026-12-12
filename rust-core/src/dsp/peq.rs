@@ -289,8 +289,8 @@ mod tests {
         let mut proc = PeqProcessor::stereo(&left, &right, 48000);
         let mut buf = vec![0.25; 512];
         proc.process_interleaved(&mut buf);
-        assert!(buf.chunks_exact(2).all(|p| p[1] == 0.25));
-        assert!(buf.chunks_exact(2).any(|p| p[0] != 0.25));
+        assert!(buf.as_chunks::<2>().0.iter().all(|p| p[1] == 0.25));
+        assert!(buf.as_chunks::<2>().0.iter().any(|p| p[0] != 0.25));
     }
     const AUTOEQ: &str = "\
 Preamp: -6.2 dB
