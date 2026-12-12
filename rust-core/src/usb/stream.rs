@@ -240,6 +240,7 @@ mod tests {
         max_inflight_seen: usize,
         slots: usize,
         packet_lengths: Vec<u32>,
+        captured: Option<Vec<u8>>,
         bytes: u64,
         errors_every: Option<usize>,
         submits: usize,
@@ -256,6 +257,7 @@ mod tests {
                 max_inflight_seen: 0,
                 slots,
                 packet_lengths: vec![],
+                captured: None,
                 bytes: 0,
                 errors_every: None,
                 submits: 0,
@@ -278,6 +280,9 @@ mod tests {
             }
             self.busy[slot] = true;
             self.packet_lengths.extend_from_slice(lengths);
+            if let Some(bytes) = &mut self.captured {
+                bytes.extend_from_slice(data);
+            }
             self.bytes += data.len() as u64;
             let errs = match self.errors_every {
                 Some(n) if self.submits.is_multiple_of(n) => 1,
@@ -384,6 +389,33 @@ mod tests {
         m.feedback_every = Some((3, 150 << 16)); // absurd request: 150 frames per microframe
         run_stream(&mut m, &params(768_000, 4, 4), &mut gen).unwrap();
         assert!(m.packet_lengths.iter().all(|&l| l <= 776));
+    }
+
+    #[test]
+    fn tp65_three_seconds_preserve_every_pcm_byte_across_reused_slots() {
+        for (rate, width) in [(44100, 2), (96000, 3)] {
+            let mut p = params(rate, width, 12);
+            p.packets_per_urb = 32;
+            let mut m = Mock::new(p.slots);
+            m.captured = Some(Vec::new());
+            let nominal = ((u64::from(rate) << 16) / 8000) as u32;
+            m.feedback_every = Some((2, nominal + 35));
+            let mut tone = ToneGen::new(rate, width * 8, 3);
+            let stats = run_stream(&mut m, &p, &mut tone).unwrap();
+            assert_eq!(stats.frames_sent, u64::from(rate) * 32 / 10);
+            assert_eq!(stats.urbs_completed, stats.urbs_submitted);
+            assert_eq!(m.max_inflight_seen, 12);
+            assert!(stats.feedback_count > 300);
+            let mut reference = ToneGen::new(rate, width * 8, 3);
+            let bytes = m.captured.unwrap();
+            assert_eq!(bytes.len(), stats.frames_sent as usize * 2 * width as usize);
+            for (i, frame) in bytes.chunks_exact(2 * width as usize).enumerate() {
+                let sample = reference.next_frame().unwrap().to_le_bytes();
+                for channel in frame.chunks_exact(width as usize) {
+                    assert_eq!(channel, &sample[4 - width as usize..], "frame {i}");
+                }
+            }
+        }
     }
 
     #[test]

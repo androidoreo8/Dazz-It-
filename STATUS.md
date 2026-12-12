@@ -10,7 +10,7 @@
 ## Done and verified
 - **P0 complete on a real device.** CI builds the APK, it installs, and "Ping Rust" shows the hello line, `Stopped` and `Idle`. Kotlin to Rust and Rust to Kotlin both work.
 - `rust-core`: `api.rs` boundary, `fidelity.rs`, `engine/state.rs`, `dsp/` parametric EQ with AutoEq/APO import.
-- 91 Rust unit tests pass; `cargo fmt` and `cargo clippy -D warnings` clean.
+- Pre-PR baseline: 91 Rust unit tests passed; `cargo fmt` and `cargo clippy -D warnings` clean.
 
 ## Rate query result (verified on the device)
 - Confirmed: control requests fail until the app claims the interface; with the "take over" button they work.
@@ -33,7 +33,7 @@
 - This build: follows the DAC's **feedback endpoint**, 48 ms of queue instead of 16 ms, audio thread priority, an optimized release build, and new diagnostics in the report (build type, feedback values and the rate they imply, longest wait between completions, late completions). A diagnostic button turns feedback OFF to compare.
 
 ## P1c candidate (hardware unverified)
-- See docs/TP65.md for upstream comparison and test matrix. PR CI is the source of build and test results. Earlier device observations above apply to older builds only.
+- See docs/TP65.md for upstream comparison and test matrix. PR #1 runs scripts/check.sh and Android assembly. The first revision passed 93 Rust tests. The follow-up also checks every PCM byte through 3.2 s of queued transfers and protects manual volume reductions. See CI for the current result. Earlier device observations above apply to older builds only.
 - Bounded and smoothed feedback, reusable packet storage, 12 × 4 ms OUT transfers, bounded completion waits and clock restoration. The static cause remains unknown.
 - Optional stereo hardware attenuation test with readback and rollback. No software gain. No claim of bit-perfect output. EQ remains disconnected.
 - Next gate is a full three-second clean tone at both rates, feedback and timing reports, volume restoration, unplug and Android handover checks. A clean tone alone cannot establish bit accuracy.

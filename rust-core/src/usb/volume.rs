@@ -47,6 +47,16 @@ impl Volume<'_> {
         Ok(())
     }
 
+    // Respect a physical level change during the test. Never blindly raise gain
+    // after a failed read or a user adjustment.
+    fn restore(&mut self, ch: u8, (old, test): (i16, i16)) -> Result<(), PlayerError> {
+        match self.read(ch)? {
+            level if level == old => Ok(()),
+            level if level == test => self.write(ch, old),
+            _ => Err(error("Volume changed during test")),
+        }
+    }
+
     fn plan(&mut self, ch: u8) -> Result<(i16, i16), PlayerError> {
         let mut b = [0; 8];
         self.request(ch, false, true, &mut b)?;
@@ -94,8 +104,8 @@ pub(super) fn attenuated(
         play()
     })();
     // A timed-out SET may have reached the DAC. Attempt both restorations independently.
-    let failed = right && v.write(2, r.0).is_err();
-    if v.write(1, l.0).is_err() || failed {
+    let failed = right && v.restore(2, r).is_err();
+    if v.restore(1, l).is_err() || failed {
         return Err(error(
             "Volume restoration failed. Check both DAC channels before listening.",
         ));
@@ -110,6 +120,18 @@ pub(super) fn attenuated(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn restoration_respects_a_manual_volume_reduction() {
+        let mut v = Volume {
+            index: 0xa01,
+            transfer: &mut |req, b| {
+                assert_eq!(req.request_type, 0xa1);
+                b.copy_from_slice(&(-4096i16).to_le_bytes());
+                Ok(2)
+            },
+        };
+        assert!(v.restore(1, (-256, -1792)).is_err());
+    }
     #[test]
     fn stereo_transaction_rolls_back_on_success_and_errors() {
         let info = crate::usb::descriptors::parse_hex(include_str!("fixtures/tp65.hex")).unwrap();
