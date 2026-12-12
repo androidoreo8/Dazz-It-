@@ -132,9 +132,9 @@ pub fn set_interface(fd: i32, interface: u8, alt: u8) -> Result<(), PlayerError>
 
 // ---- the transport ----
 
-/// How the DAC's feedback endpoint is polled: a few transfers of several 4-byte packets.
-const FB_URBS: usize = 4;
-const FB_PACKETS: usize = 8;
+/// One report per URB so a burst of eight cannot hide seven corrections.
+const FB_URBS: usize = 12;
+const FB_PACKETS: usize = 1;
 
 struct Slot {
     /// URB header followed by iso descriptors, as u64 words for alignment.
@@ -259,30 +259,15 @@ impl UsbFsTransport {
         Ok(())
     }
 
-    /// Read the feedback values out of a finished feedback transfer: the last non-zero one.
     fn read_feedback(&mut self, slot: usize) -> Option<u32> {
-        let max_packet = self.feedback.as_ref()?.max_packet as usize;
         let s = &mut self.slots[slot];
         let urb = Self::urb_ptr(s);
-        let d = Self::descs(urb);
-        let mut last = None;
-        for i in 0..FB_PACKETS {
-            // SAFETY: the kernel filled the first FB_PACKETS descriptors of this URB.
-            let desc = unsafe { *d.add(i) };
-            let at = i * max_packet;
-            if desc.status == 0 && desc.actual_length == 4 && at + 4 <= s.data.len() {
-                let v = u32::from_le_bytes([
-                    s.data[at],
-                    s.data[at + 1],
-                    s.data[at + 2],
-                    s.data[at + 3],
-                ]);
-                if v != 0 {
-                    last = Some(v);
-                }
-            }
+        // SAFETY: the reaped feedback URB contains one packet descriptor.
+        let desc = unsafe { *Self::descs(urb) };
+        if desc.status != 0 || desc.actual_length != 4 {
+            return None;
         }
-        last
+        crate::usb::pacing::parse_feedback(&s.data)
     }
 }
 
@@ -424,6 +409,7 @@ pub fn play_test_tone(
             msg: format!("no {bits}-bit stereo PCM format on this DAC"),
         })?
         .clone();
+    let hardware = matches!(mode, ToneMode::Hardware | ToneMode::DeepQueue);
     let seconds = seconds.clamp(1, 10);
     let mut report = String::new();
     report.push_str(&format!(
@@ -433,7 +419,7 @@ pub fn play_test_tone(
         bits,
         alt.subslot_bytes,
         alt.alt_setting,
-        seconds, if mode==ToneMode::Hardware {-30}else{-36}
+        seconds, if hardware {-30}else{-36}
     ));
 
     if !matches!(bits, 16 | 24 | 32)
@@ -464,17 +450,13 @@ pub fn play_test_tone(
             });
         }
 
-        // 2. switch the streaming interface to the chosen format
-        set_interface(fd, alt.interface_number, alt.alt_setting)?;
-        sleep(Duration::from_millis(50));
-
-        // 3. stream (12 transfers of 4 ms = 48 ms of cushion against scheduling hiccups)
+        // Allocate before enabling the streaming interface.
         let params = StreamParams {
             rate,
             channels: 2,
             slot_bytes: alt.subslot_bytes,
-            slots: 12,
-            packets_per_urb: 32,
+            slots: if mode == ToneMode::DeepQueue { 32 } else { 12 },
+            packets_per_urb: 8,
             max_packet: alt.max_packet_size as u32,
         };
         let fb = if use_feedback {
@@ -501,11 +483,9 @@ pub fn play_test_tone(
             fb,
         );
         let tone = ToneGen::new(rate, bits, seconds as u32);
-        let mut gen = if mode == ToneMode::Hardware {
-            tone
-        } else {
-            tone.quieter()
-        };
+        let mut gen = if hardware { tone } else { tone.quieter() };
+        // Prime immediately. The generator already starts with 100 ms of zeros.
+        set_interface(fd, alt.interface_number, alt.alt_setting)?;
         let result = transport
             .start_feedback()
             .and_then(|_| run_stream(&mut transport, &params, &mut gen));
@@ -539,9 +519,10 @@ pub fn play_test_tone(
             _ => report.push_str("feedback: no values received\n"),
         }
         report.push_str(&format!(
-            "Feedback rejected: {}, divided by eight: {}; queue 12 x 4 ms\n",
-            stats.rejected, stats.scaled
+            "Feedback rejected: {}, divided by eight: {}; queue {} x 1 ms\n",
+            stats.rejected, stats.scaled, params.slots
         ));
+        report.push_str(&format!("Raw Q16 min/max {:?}/{:?}, missing {}, accepted beyond 1% {}, gaps >= queue duration {}\n",stats.raw_min,stats.raw_max,stats.missing,stats.outside_one_percent,stats.queue_gaps));
         Ok(report)
     };
     let result = super::volume::with_volume(&info, mode, |r, b| control_transfer(fd, r, b), play);

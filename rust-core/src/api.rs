@@ -356,6 +356,7 @@ pub fn standard_rates_in(ranges: Vec<RateRange>) -> Vec<u32> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum ToneMode {
+    DeepQueue,
     Hardware,
     QuietSource,
     RewriteCurrent,

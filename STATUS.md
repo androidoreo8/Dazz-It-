@@ -1,6 +1,6 @@
 # Status
 
-**Current phase:** P1c (Tier B spike). TP65 gain comparison pending. P1b waits for hardware evidence.
+**Current phase:** P1c (Tier B spike). TP65 queue comparison pending. P1b waits for hardware evidence.
 
 ## Test hardware
 - Tablet: Lenovo TB321FU (Legion Y700 line), **Android 15 (API 35)** as reported by the probe
@@ -32,10 +32,15 @@
 - Defect reported by the owner: a clean tone for the first 0.5 to 1 s, then static, in both formats (volume was safe). The tone generator is unit-tested (frequency, level, fades), so the cause is most likely on the streaming side: either no feedback from the DAC (it was paced at the exact nominal rate) or scheduling hiccups (Android thread not woken in time; this would not show as packet errors). The Rust library was also a slow debug build.
 - This build: follows the DAC's **feedback endpoint**, 48 ms of queue instead of 16 ms, audio thread priority, an optimized release build, and new diagnostics in the report (build type, feedback values and the rate they imply, longest wait between completions, late completions). A diagnostic button turns feedback OFF to compare.
 
+## TP65 results on f521db6
+All four gain modes distorted, now intermittently. The owner estimated a 50% improvement. Hardware attenuation alone did not reproduce the clean result. All four had zero packet errors, clock restoration and 55–152 rejected feedback values. The 44.1 kHz run rejected 152 of 398 sampled values. No rejected magnitudes were recorded, so their cause is unknown.
+
+Next test uses one feedback sample per completion, 1 ms OUT transfers, immediate priming and two queue depths. Compare A–D in docs/TP65.md. Hardware confirmation pending.
+
 ## TP65 follow-up on b8c9e25
 Owner heard distortion at 96/24 with feedback on and off and reported distortion at 44.1/16 (no log for that rate). The 96/24 hardware test was clean. Both controls went from 0 to −1536 in 1/256 dB units and back. All three logged runs completed 307200 frames with zero packet errors and restored 768 kHz. This is one positive run, not proof of clipping or a timing fix.
 
-The next build defaults both rates to temporary hardware attenuation. Compare against a −36 dBFS generated tone without volume writes and with an unchanged gain rewrite. See docs/TP65.md. This is diagnostic only. P1b and bit accuracy remain gated.
+The f521db6 build defaulted both rates to temporary hardware attenuation. Compare against a −36 dBFS generated tone without volume writes and with an unchanged gain rewrite. See docs/TP65.md. This is diagnostic only. P1b and bit accuracy remain gated.
 
 ## P1c implementation
 - See docs/TP65.md for upstream comparison and test matrix. PR #1 runs scripts/check.sh and Android assembly. The first revision passed 93 Rust tests. The follow-up also checks every PCM byte through 3.2 s of queued transfers and protects manual volume reductions. See CI for the current result. Earlier device observations above apply to older builds only.

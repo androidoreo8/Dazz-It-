@@ -41,8 +41,7 @@ pub struct StreamParams {
     pub max_packet: u32,
 }
 
-/// A gap this long between two transfer completions means we were not
-/// scheduled in time (production transfers are 4 ms of audio).
+/// Diagnostic threshold only. A late completion need not imply a lost packet.
 pub const LATE_COMPLETION_US: u64 = 8000;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -53,6 +52,11 @@ pub struct StreamStats {
     pub bytes_sent: u64,
     pub packet_errors: u64,
     pub rejected: u64,
+    pub missing: u64,
+    pub raw_min: Option<u32>,
+    pub raw_max: Option<u32>,
+    pub outside_one_percent: u64,
+    pub queue_gaps: u64,
     pub scaled: u64,
     pub feedback_count: u64,
     pub feedback_min: Option<u32>,
@@ -85,7 +89,12 @@ struct Filter(Option<f64>);
 impl Filter {
     fn update(&mut self, raw: u32, rate: u32, stats: &mut StreamStats) -> Option<u32> {
         let nominal = (u64::from(rate) << 16) / 8000;
-        let valid = |x: u32| u64::from(x).abs_diff(nominal) * 100 <= nominal && x != 0;
+        stats.raw_min = Some(stats.raw_min.map_or(raw, |x| x.min(raw)));
+        stats.raw_max = Some(stats.raw_max.map_or(raw, |x| x.max(raw)));
+        // Keep plausible FIFO corrections that the old 1% gate discarded.
+        // Bound them to 5% and at most one extra frame per microframe.
+        let valid =
+            |x: u32| u64::from(x).abs_diff(nominal) <= (nominal / 20).min(1 << 16) && x != 0;
         let sample = if valid(raw) {
             raw
         } else if valid(raw / 8) {
@@ -95,6 +104,9 @@ impl Filter {
             stats.rejected += 1;
             return None;
         };
+        if u64::from(sample).abs_diff(nominal) * 100 > nominal {
+            stats.outside_one_percent += 1;
+        }
         let value = self
             .0
             .map_or(sample as f64, |prev| prev * 0.8 + sample as f64 * 0.2);
@@ -196,6 +208,9 @@ pub fn run_stream<T: IsoTransport>(
                 if last_data.elapsed().as_secs() >= 1 {
                     return Err(err("No audio completions for one second"));
                 }
+                if q16.is_none() {
+                    stats.missing += 1;
+                }
                 if let Some(v) = q16.and_then(|raw| filter.update(raw, p.rate, &mut stats)) {
                     sizer.set_feedback_q16(v);
                     stats.note_feedback(v);
@@ -209,6 +224,9 @@ pub fn run_stream<T: IsoTransport>(
                 let gap = now.duration_since(last_data).as_micros() as u64;
                 last_data = now;
                 stats.max_gap_us = stats.max_gap_us.max(gap);
+                if gap >= (p.slots * p.packets_per_urb) as u64 * 125 {
+                    stats.queue_gaps += 1;
+                }
                 if gap > LATE_COMPLETION_US {
                     stats.late_completions += 1;
                 }
@@ -393,9 +411,9 @@ mod tests {
 
     #[test]
     fn tp65_three_seconds_preserve_every_pcm_byte_across_reused_slots() {
-        for (rate, width) in [(44100, 2), (96000, 3)] {
-            let mut p = params(rate, width, 12);
-            p.packets_per_urb = 32;
+        for (rate, width, slots) in [(44100, 2, 12), (96000, 3, 12), (96000, 3, 32)] {
+            let mut p = params(rate, width, slots);
+            p.packets_per_urb = 8;
             let mut m = Mock::new(p.slots);
             m.captured = Some(Vec::new());
             let nominal = ((u64::from(rate) << 16) / 8000) as u32;
@@ -404,7 +422,7 @@ mod tests {
             let stats = run_stream(&mut m, &p, &mut tone).unwrap();
             assert_eq!(stats.frames_sent, u64::from(rate) * 32 / 10);
             assert_eq!(stats.urbs_completed, stats.urbs_submitted);
-            assert_eq!(m.max_inflight_seen, 12);
+            assert_eq!(m.max_inflight_seen, slots);
             assert!(stats.feedback_count > 300);
             let mut reference = ToneGen::new(rate, width * 8, 3);
             let bytes = m.captured.unwrap();
@@ -430,6 +448,20 @@ mod tests {
             Some((12 << 16) + 100)
         );
         assert_eq!((stats.scaled, stats.rejected), (1, 2));
+    }
+    #[test]
+    fn feedback_retains_both_sides_of_fifo_correction() {
+        let mut stats = StreamStats::default();
+        let mut f = Filter::default();
+        let center = 12 << 16;
+        for raw in [center - 16000, center + 16000] {
+            assert!(f.update(raw, 96000, &mut stats).is_some());
+        }
+        assert!(f.update(center + 45000, 96000, &mut stats).is_none());
+        assert_eq!(stats.outside_one_percent, 2);
+        assert_eq!(stats.rejected, 1);
+        assert_eq!(stats.raw_min, Some(center - 16000));
+        assert_eq!(stats.raw_max, Some(center + 45000));
     }
     #[test]
     fn timing_statistics_are_recorded() {
