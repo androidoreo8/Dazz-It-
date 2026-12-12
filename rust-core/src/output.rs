@@ -27,6 +27,8 @@ struct Stats {
 struct Sink {
     cancelled: Arc<AtomicBool>,
     fade: StopFade,
+    paused: Arc<AtomicBool>,
+    ramp: crate::local::PauseRamp,
     rx: rtrb::Consumer<Frame>,
     stats: Arc<Stats>,
 }
@@ -38,13 +40,37 @@ impl AudioOutputCallback for Sink {
         frames: &mut [Frame],
     ) -> DataCallbackResult {
         if self.cancelled.load(Acquire) {
-            if self.fade.fill(&mut self.rx, frames) {
+            let done = self.fade.fill(&mut self.rx, frames);
+            let gain = self.ramp.gain();
+            for (l, r) in frames {
+                *l *= gain;
+                *r *= gain;
+            }
+            if done {
                 self.stats.faded.store(true, Release);
             }
             return DataCallbackResult::Continue;
         }
-        let n = render(&mut self.rx, frames);
-        if n < frames.len() && !self.stats.eof.load(Acquire) {
+        let paused = self.paused.load(Acquire);
+        let n = if paused || self.ramp.level != self.ramp.full {
+            let count = if paused {
+                frames.len().min(self.ramp.level as usize)
+            } else {
+                frames.len()
+            };
+            frames[count..].fill((0., 0.));
+            let n = render(&mut self.rx, &mut frames[..count]);
+            for (l, r) in &mut frames[..n] {
+                self.ramp.advance(paused);
+                let gain = self.ramp.gain();
+                *l *= gain;
+                *r *= gain;
+            }
+            n
+        } else {
+            render(&mut self.rx, frames)
+        };
+        if !paused && n < frames.len() && !self.stats.eof.load(Acquire) {
             self.stats.underruns.fetch_add(1, Relaxed);
         }
         self.stats.consumed.fetch_add(n as u64, Release);
@@ -103,6 +129,8 @@ fn play_group(
             rx,
             cancelled: session.cancelled.clone(),
             fade: StopFade::new(rate),
+            paused: session.paused.clone(),
+            ramp: crate::local::PauseRamp::new(rate),
             stats: stats.clone(),
         })
         .open_stream()
@@ -140,6 +168,10 @@ fn play_group(
             return Err(error("device disconnected"));
         }
         let n = stats.consumed.load(Acquire);
+        if session.paused.load(Acquire) {
+            progress = Instant::now();
+            return Ok(true);
+        }
         if n != last {
             last = n;
             progress = Instant::now();

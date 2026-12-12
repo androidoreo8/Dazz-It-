@@ -3,18 +3,21 @@
 [Full roadmap and exit criteria](BRIEF.md) · [P2 review](https://github.com/androidoreo8/Dazz-It-/pull/6) · [Library CI](https://github.com/androidoreo8/Dazz-It-/actions/runs/48993885773)
 
 - Working on the Y700: local lossless playback, direct TP65 up to 192 kHz, live EQ controls, saved queue and searchable file index.
-- Next in P2: background playback and system controls, then the player UI and library workflow. Playback currently stops when the activity leaves the foreground.
+- P2 in progress: foreground playback service and media controls. Next: player UI and library workflow.
 - Still open: independent digital verification, second device matrix, higher direct rates and DoP.
 
 **Current phase:** P2, library and player. Owner reports the P1.5 playback sounded fine overall. Individual EQ, join and stop effects were not separately rated.
 
-First slice: explicitly add documents to an ordered queue, move/remove tracks and replay via mixer or TP65 after relaunch. Only user-selected documents get persistent read grants. Test variant Dazz-It Queue installs separately. Still foreground-only. Module split, ViewModels, Flick shell and service/session controls remain ahead. P1 queue build 0a12eda passed 115 Rust tests and Android CI. TP65 format matrix passed. Physical bit accuracy remains outstanding. Do not promote the fidelity label.
+First slice: explicitly add documents to an ordered queue, move/remove tracks and replay via mixer or TP65 after relaunch. Only user-selected documents get persistent read grants. Test variant Dazz-It Queue installs separately. Previously foreground-only. Module split, ViewModels, Flick shell and service/session controls remain ahead. P1 queue build 0a12eda passed 115 Rust tests and Android CI. TP65 format matrix passed. Physical bit accuracy remains outstanding. Do not promote the fidelity label.
+
+## Background playback slice
+Dazz-It Media test package. PlaybackService owns focus, partial wake lock, open files and MediaSession through Rust completion and DAC handback. Home and screen-off should leave playback running. Pause keeps the stream open with silence for up to five minutes before Stop. Focus loss stops playback. Test both routes by sending Pause for more than four seconds, Play, then Stop while paused. Verify notification removal, DAC restoration and subsequent replay. No seek or per-track metadata within a grouped queue yet.
 
 ## Library build 543402d · TB321FU / TP65
 121 Rust tests, formatting, Clippy, scripts/check.sh and Android CI passed. Installed alongside Queue. Indexed 14 matrix FLACs. Searching 192000 returned exactly the 16 and 24-bit entries. Added the 24-bit entry to the queue, removed it from the index, force-stopped and reopened. Direct queue playback completed all 192000 frames with zero underruns and verified clock and gain restoration. Re-indexing all 14 yielded 14 entries. No listening or loopback claim.
 
 ## Library slice
-Index selected audio documents via Android SAF. Rust uses Lofty 0.26 without cover art. Kotlin caches title, artist, album, sample rate, depth and duration for search. Re-index to refresh. Files with unreadable tags fall back to filenames. A listed file is not a playback compatibility claim. Library and queue share grants. Test variant Dazz-It Library uses a separate sandbox, so reselect test files. No folder watching, background service or DoP yet.
+Index selected audio documents via Android SAF. Rust uses Lofty 0.26 without cover art. Kotlin caches title, artist, album, sample rate, depth and duration for search. Re-index to refresh. Files with unreadable tags fall back to filenames. A listed file is not a playback compatibility claim. Library and queue share grants. Test variant Dazz-It Library uses a separate sandbox, so reselect test files. No folder watching or DoP yet.
 
 ## Queue build ef5ab74 · TB321FU / TP65
 Rust checks and Android CI passed. Installed separately. Added 11-192000-16.flac and 12-192000-24.flac, exercised Move down, force-stopped and reopened the app. Both entries persisted. The initial order was not recorded, so repeat with a known starting order to verify the move. Saved queue direct playback completed 192000 source frames per file with zero packet errors and underruns. Clock and stereo gain restored twice. Host telemetry only. Current direct music limit is 192 kHz. No DoP tested.

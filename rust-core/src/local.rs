@@ -198,6 +198,33 @@ impl<S: symphonia::core::sample::Sample + symphonia::core::conv::ConvertibleSamp
     }
 }
 
+/// Callback-owned reversible five millisecond ramp. Hold the next source
+/// frame while paused. Integer unity bypass keeps direct samples unchanged.
+pub(crate) struct PauseRamp {
+    pub level: u32,
+    pub full: u32,
+}
+impl PauseRamp {
+    pub fn new(rate: u32) -> Self {
+        let full = (rate / 200).max(1);
+        Self { level: full, full }
+    }
+    pub fn advance(&mut self, paused: bool) -> bool {
+        if paused {
+            if self.level == 0 {
+                return false;
+            }
+            self.level -= 1;
+        } else if self.level < self.full {
+            self.level += 1;
+        }
+        true
+    }
+    pub fn gain(&self) -> f32 {
+        self.level as f32 / self.full as f32
+    }
+}
+
 pub type Frame = (f32, f32);
 /// Called from Oboe. No allocations, locks, I/O or cross-language calls.
 pub fn render(rx: &mut rtrb::Consumer<Frame>, frames: &mut [Frame]) -> usize {
@@ -249,6 +276,22 @@ impl StopFade {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pause_holds_then_resumes_without_a_gain_jump() {
+        let mut p = super::PauseRamp::new(800);
+        assert!(p.advance(true));
+        assert_eq!(p.gain(), 0.75);
+        assert!(p.advance(false));
+        assert_eq!(p.gain(), 1.);
+        for _ in 0..4 {
+            assert!(p.advance(true));
+        }
+        assert!(!p.advance(true));
+        assert_eq!(p.gain(), 0.);
+        assert!(p.advance(false));
+        assert_eq!(p.gain(), 0.25);
+    }
+
     use super::*;
     use std::io::Cursor;
     #[test]

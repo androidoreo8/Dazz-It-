@@ -47,11 +47,13 @@ private class Response(activity: Activity) : View(activity) {
 }
 
 class Equalizer(private val ctx: Activity, private val player: Player, private val report: (String) -> Unit) {
-    private fun flat() = PeqPreset("Custom", 0f, listOf(80, 250, 1000, 4000, 12000).map {
+    private companion object {
+        fun flat() = PeqPreset("Custom", 0f, listOf(80, 250, 1000, 4000, 12000).map {
         PeqBand(true, FilterKind.PEAKING, it.toFloat(), 0f, 1f)
     })
     private var preset = flat()
     private var enabled = false
+    }
     fun imported(text: String) {
         val parsed = parsePeqText("Imported", text)
         show(parsed)

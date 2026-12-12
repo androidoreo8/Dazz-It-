@@ -433,12 +433,16 @@ pub fn usb_play_test_tone(
 #[derive(uniffi::Object, Default)]
 pub struct LocalSession {
     pub(crate) cancelled: Arc<AtomicBool>,
+    pub(crate) paused: Arc<AtomicBool>,
 }
 #[uniffi::export]
 impl LocalSession {
     #[uniffi::constructor]
     pub fn new() -> Self {
         Self::default()
+    }
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Release);
     }
     pub fn stop(&self) {
         self.cancelled.store(true, Ordering::Release);

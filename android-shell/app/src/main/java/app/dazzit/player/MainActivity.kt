@@ -3,9 +3,6 @@ package app.dazzit.player
 import uniffi.dazzit_core.ToneMode
 import android.app.Activity
 import android.content.Intent
-import android.media.AudioFocusRequest
-import android.media.AudioAttributes
-import uniffi.dazzit_core.LocalSession
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -18,10 +15,6 @@ import android.widget.TextView
 import android.widget.Toast
 import uniffi.dazzit_core.AudioFormat
 import uniffi.dazzit_core.LocalCodec
-import uniffi.dazzit_core.OutputStatus
-import uniffi.dazzit_core.PlaybackObserver
-import uniffi.dazzit_core.PlaybackState
-import uniffi.dazzit_core.Player
 import uniffi.dazzit_core.TrackSource
 import uniffi.dazzit_core.helloFromRust
 
@@ -38,33 +31,15 @@ class MainActivity : Activity() {
 
     private lateinit var statusLine: TextView
     private lateinit var log: TextView
-    private val player = Player()
+    private val player = Playback.player
     private val equalizer by lazy { Equalizer(this, player) { append(it) } }
-    private var directOutput = false
-    private var active: LocalSession? = null
+    private val active get() = Playback.active
     private lateinit var probe: AudioProbe
     private lateinit var usbProbe: UsbProbe
 
-    private val observer = object : PlaybackObserver {
-        // Rust calls these from its own thread, so hop to the UI thread.
-        override fun onStateChanged(state: PlaybackState) = append("Rust says state: ${describe(state)}")
-        override fun onTrackEnded() = append("Rust says: track ended")
-        override fun onOutputStatusChanged(status: OutputStatus) = runOnUiThread {
-            statusLine.text = if (active != null && directOutput) "Direct TP65 · $status" else if (active != null) "Android mixer · $status" else "Output · $status"
-            append("Rust says label: $status")
-        }
-        override fun onStreamStats(bufferMs: UInt, underruns: UInt) =
-            append("Rust says stats: buffer=${bufferMs}ms underruns=$underruns")
-        override fun onError(message: String) = append("Rust ERROR: $message")
-    }
-
-    private fun describe(s: PlaybackState): String = when (s) {
-        is PlaybackState.Stopped -> "Stopped"
-        is PlaybackState.Buffering -> "Buffering"
-        is PlaybackState.RenegotiatingHardware ->
-            "Renegotiating to ${s.targetFormat.sampleRate} Hz / ${s.targetFormat.bitDepth} bit"
-        is PlaybackState.Playing -> "Playing ${s.positionMs}/${s.durationMs} ms"
-        is PlaybackState.Paused -> "Paused at ${s.positionMs} ms"
+    private val renderPlayback: () -> Unit = {
+        statusLine.text = Playback.status()
+        log.text = Playback.history.toString()
     }
 
     private val library by lazy { MusicLibrary(this, saved, ::append, ::route) }
@@ -131,6 +106,7 @@ class MainActivity : Activity() {
                     }, 72)
                 })
             })
+            addView(button("Pause / resume") { Playback.pause(!Playback.paused) })
             addView(button("Stop music") { active?.stop() })
             addView(button("Parametric EQ") { equalizer.show() })
             addView(button("Import EQ · AutoEq / APO text") {
@@ -171,7 +147,8 @@ class MainActivity : Activity() {
             addView(ScrollView(this@MainActivity).apply { addView(log) }, LinearLayout.LayoutParams(-1, 0, 1f))
         })
 
-        player.setObserver(observer)
+        Playback.listener = renderPlayback
+        renderPlayback()
         append(helloFromRust())
     }
 
@@ -212,59 +189,11 @@ class MainActivity : Activity() {
     private fun play(uris: List<android.net.Uri>, direct: Boolean) {
         if (uris.size !in 1..32) return append("Select 1–32 tracks.")
         if (!UsbProbe.busy.compareAndSet(false, true)) return append("Audio busy.")
-        directOutput = direct
-        val session = LocalSession()
-        val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            .setWillPauseWhenDucked(true)
-            .setOnAudioFocusChangeListener { if (it < 0 && active === session) session.stop() }
-            .build()
-        active = session
-        if (manager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            active = null
-            UsbProbe.busy.set(false)
-            session.close()
-            return append("Audio focus unavailable.")
-        }
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        append(if (direct) "Opening TP65 directly · no mixer fallback" else "Opening local audio through Android…")
-        Thread {
-            try {
-                val docs = mutableListOf<android.os.ParcelFileDescriptor>()
-                try {
-                    for (uri in uris) {
-                        docs.add(contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open document"))
-                    }
-                    val files = docs.map { it.fd }
-                    append("Queue · ${files.size} tracks in queue order")
-                    if (direct) usbProbe.directFile { usbFd, raw ->
-                        append(player.playDirect(files, usbFd, raw, session))
-                    } else append(player.playLocal(files, session))
-                } finally {
-                    docs.forEach { runCatching { it.close() } }
-                }
-            } catch (e: Exception) {
-                append("Playback failed: ${e.message}")
-            } finally {
-                runOnUiThread {
-                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    active = null
-                    UsbProbe.busy.set(false)
-                    manager.abandonAudioFocusRequest(focus)
-                    session.close()
-                }
-            }
-        }.start()
-    }
-
-    override fun onStop() {
-        active?.stop()
-        super.onStop()
+        Playback.start(this, uris, direct)
     }
 
     override fun onDestroy() {
+        if (Playback.listener === renderPlayback) Playback.listener = null
         usbProbe.stop()
         super.onDestroy()
     }
@@ -288,5 +217,5 @@ class MainActivity : Activity() {
         Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
     }
 
-    private fun append(line: String) = runOnUiThread { log.append(line + "\n\n") }
+    private fun append(line: String) = Playback.append(line)
 }

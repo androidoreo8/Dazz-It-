@@ -11,6 +11,8 @@ use std::{
 struct Music<'a> {
     rx: rtrb::Consumer<[i32; 2]>,
     stop: &'a AtomicBool,
+    paused: &'a AtomicBool,
+    pause: crate::local::PauseRamp,
     lead: u32,
     tail: u32,
     played: u64,
@@ -28,9 +30,16 @@ impl StereoSource for Music<'_> {
         }
         if !self.ended {
             if self.stop.load(Acquire) && self.fading.is_none() {
-                self.fading = Some(self.ramp.min(self.rx.slots() as u32));
+                self.fading = Some(if self.pause.level == 0 {
+                    0
+                } else {
+                    self.ramp.min(self.rx.slots() as u32)
+                });
             }
             if self.fading != Some(0) {
+                if self.fading.is_none() && !self.pause.advance(self.paused.load(Acquire)) {
+                    return Some([0; 2]);
+                }
                 let frame = self.rx.pop().ok().or_else(|| {
                     // Re-check after producer exit to include its final push.
                     if self.rx.is_abandoned() {
@@ -42,6 +51,12 @@ impl StereoSource for Music<'_> {
                 });
                 if let Some(mut pair) = frame {
                     self.played += 1;
+                    if self.pause.level < self.pause.full {
+                        pair = pair.map(|v| {
+                            (i64::from(v) * i64::from(self.pause.level)
+                                / i64::from(self.pause.full)) as i32
+                        });
+                    }
                     if let Some(left) = &mut self.fading {
                         *left -= 1;
                         pair = pair.map(|v| {
@@ -142,6 +157,8 @@ fn play_group(
     let mut source = Music {
         rx,
         stop,
+        paused: &session.paused,
+        pause: crate::local::PauseRamp::new(rate),
         lead: rate / 10,
         tail: rate / 10,
         played: 0,
@@ -191,6 +208,8 @@ mod tests {
         let mut s = Music {
             rx,
             stop: &stop,
+            paused: &AtomicBool::new(false),
+            pause: crate::local::PauseRamp::new(400),
             lead: 1,
             tail: 1,
             played: 0,
@@ -209,6 +228,42 @@ mod tests {
         assert_eq!(s.missing, 1);
     }
     #[test]
+    fn pause_keeps_usb_active_without_draining_or_counting_underruns() {
+        let (mut tx, rx) = rtrb::RingBuffer::new(6);
+        for _ in 0..6 {
+            tx.push([100, -100]).unwrap();
+        }
+        let session = LocalSession::new();
+        let mut s = Music {
+            rx,
+            stop: &session.cancelled,
+            paused: &session.paused,
+            pause: crate::local::PauseRamp::new(400),
+            lead: 0,
+            tail: 1,
+            played: 0,
+            missing: 0,
+            ramp: 2,
+            fading: None,
+            ended: false,
+        };
+        session.set_paused(true);
+        assert_eq!(s.next_stereo(), Some([50, -50]));
+        for _ in 0..1000 {
+            assert_eq!(s.next_stereo(), Some([0, 0]));
+        }
+        assert_eq!((s.played, s.missing), (2, 0));
+        session.set_paused(false);
+        assert_eq!(s.next_stereo(), Some([50, -50]));
+        assert_eq!(s.next_stereo(), Some([100, -100]));
+        session.set_paused(true);
+        s.next_stereo();
+        s.next_stereo();
+        session.stop();
+        assert_eq!(s.next_stereo(), Some([0, 0]));
+        assert_eq!(s.next_stereo(), None);
+    }
+    #[test]
     fn direct_stop_emits_only_ramp_and_tail() {
         let (mut tx, rx) = rtrb::RingBuffer::new(8);
         for _ in 0..8 {
@@ -218,6 +273,8 @@ mod tests {
         let mut s = Music {
             rx,
             stop: &stop,
+            paused: &AtomicBool::new(false),
+            pause: crate::local::PauseRamp::new(400),
             lead: 0,
             tail: 1,
             played: 0,
