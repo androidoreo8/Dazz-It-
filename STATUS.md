@@ -1,6 +1,9 @@
 # Status
 
-**Current phase:** P1, direct local playback on the TP65. Tier C manual stop passed listening test on 5b1090b.
+**Current phase:** P1.5, parametric EQ and headroom. P1 queue build 0a12eda passed 115 Rust tests and Android CI. Hardware format matrix and physical bit accuracy remain outstanding. Do not promote the fidelity label.
+
+## P1.5 candidate
+EQ settings apply to decoder workers. The managed and direct routes share a guarded preset, 10 ms transitions and a bypass. Integer output gets TPDF only on processed 16/24-bit samples. No output verification is inferred from disabling EQ. See docs/LOCAL.md.
 
 ## P1 queue candidate
 Pick 1–32 files. Pre-open decoders, retain the first PCM blocks and group adjacent matching known formats in picker order. One ring and one output per group. Reopen on rate, precision, channel or floating-point changes. Unknown precision remains separate. Lab APK installs alongside the confirmed build. Hardware matrix pending. Processing remains required.

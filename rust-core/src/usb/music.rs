@@ -63,6 +63,7 @@ pub(crate) fn play(
     usb_fd: i32,
     raw: &[u8],
     session: &LocalSession,
+    eq: crate::dsp::guard::Controls,
     mut ready: impl FnMut(LocalCodec, AudioFormat, u64, bool),
 ) -> Result<String, PlayerError> {
     let groups = Group::<i32>::open(fds, &session.cancelled)?;
@@ -72,7 +73,7 @@ pub(crate) fn play(
             break;
         }
         let count = track.count;
-        let text = play_group(track, usb_fd, raw, session, |c, f, d| {
+        let text = play_group(track, usb_fd, raw, session, &eq, |c, f, d| {
             ready(c, f, d, index > 0)
         })?;
         reports.push(format!(
@@ -87,6 +88,7 @@ fn play_group(
     usb_fd: i32,
     raw: &[u8],
     session: &LocalSession,
+    eq: &crate::dsp::guard::Controls,
     ready: impl FnOnce(LocalCodec, AudioFormat, u64),
 ) -> Result<String, PlayerError> {
     let fmt = track.format;
@@ -110,13 +112,15 @@ fn play_group(
     let (mut tx, rx) = rtrb::RingBuffer::new(rate as usize / 2);
     let stop = &session.cancelled;
     let cancel = stop.clone();
+    let mut chain = crate::dsp::guard::Chain::new(eq, rate);
     let worker = thread::Builder::new()
         .name("dazzit-decode".into())
         .spawn(move || -> Result<(), PlayerError> {
             while !cancel.load(Acquire) && !tx.is_abandoned() {
-                let Some(data) = track.next()? else {
+                let Some(mut data) = track.next()? else {
                     break;
                 };
+                chain.integer(&mut data, bits);
                 for pair in data.as_chunks::<2>().0 {
                     while tx.push(*pair).is_err() {
                         if cancel.load(Acquire) || tx.is_abandoned() {
@@ -175,6 +179,7 @@ mod tests {
             -1,
             &[],
             &LocalSession::new(),
+            Default::default(),
             |_, _, _, _| panic!()
         )
         .is_err());

@@ -315,6 +315,22 @@ pub fn peq_recommended_preamp_db(preset: PeqPreset, sample_rate: u32) -> f32 {
     crate::dsp::peq::recommended_preamp_db(&preset, sample_rate)
 }
 
+/// Batch preview for the Android editor. First value is guarded preamp,
+/// followed by 121 evenly log-spaced response samples from 20 Hz to 20 kHz.
+#[uniffi::export]
+pub fn eq_preview(mut preset: PeqPreset) -> Vec<f32> {
+    let rate = 48000;
+    preset.preamp_db = preset
+        .preamp_db
+        .min(crate::dsp::peq::recommended_preamp_db(&preset, rate));
+    let mut points = vec![preset.preamp_db];
+    for step in 0..=120 {
+        let hz = 20. * 10f32.powf(step as f32 / 40.);
+        points.push(crate::dsp::peq::response_db(&preset, rate, hz).clamp(-60., 60.));
+    }
+    points
+}
+
 /// Understand a DAC from the raw USB descriptors Android hands to Kotlin.
 #[uniffi::export]
 pub fn parse_usb_descriptors(raw: Vec<u8>) -> Result<UsbDacInfo, PlayerError> {
@@ -410,7 +426,7 @@ pub fn usb_play_test_tone(
 }
 
 // ---------------------------------------------------------------------
-// Player handle (P0: only the fidelity plumbing is real)
+// Player handle and shared DSP controls
 // ---------------------------------------------------------------------
 
 /// One cancellation token per file. A stop during document opening is retained.
@@ -436,7 +452,7 @@ struct Inner {
     source_format: Option<AudioFormat>,
     facts: Option<OutputFacts>,
     last_status: Option<OutputStatus>,
-    eq: Option<PeqPreset>,
+    eq: crate::dsp::guard::Controls,
 }
 
 #[derive(uniffi::Object)]
@@ -475,23 +491,20 @@ impl Player {
     ) -> Result<String, PlayerError> {
         #[cfg(target_os = "android")]
         {
-            let obs = {
+            let (observer, eq) = {
                 let inner = self.inner.lock().unwrap();
-                if Self::dsp_active(&inner) {
-                    return Err(PlayerError::Output {
-                        msg: "Disable EQ for direct USB".into(),
-                    });
-                }
-                inner.observer.clone().ok_or_else(|| PlayerError::Output {
-                    msg: "Missing observer".into(),
-                })?
+                (inner.observer.clone(), inner.eq.clone())
             };
+            let obs = observer.ok_or_else(|| PlayerError::Output {
+                msg: "Missing observer".into(),
+            })?;
             obs.on_state_changed(PlaybackState::Buffering);
             let result = crate::usb::music::play(
                 fds,
                 usb_fd,
                 &descriptors,
                 &session,
+                eq,
                 |codec, format, duration_ms, change| {
                     if change {
                         obs.on_state_changed(PlaybackState::RenegotiatingHardware {
@@ -546,22 +559,21 @@ impl Player {
                 msg: "Missing observer".into(),
             })?;
             obs.on_state_changed(PlaybackState::Buffering);
-            let result =
-                crate::output::play(fds, &session, obs, eq.as_ref(), |codec, format, change| {
-                    if change {
-                        obs.on_state_changed(PlaybackState::RenegotiatingHardware {
-                            target_format: format,
-                        });
-                    }
-                    let mut inner = self.inner.lock().unwrap();
-                    inner.facts = None;
-                    inner.source = Some(TrackSource::LocalFile {
-                        path: "Android document".into(),
-                        codec,
+            let result = crate::output::play(fds, &session, obs, &eq, |codec, format, change| {
+                if change {
+                    obs.on_state_changed(PlaybackState::RenegotiatingHardware {
+                        target_format: format,
                     });
-                    inner.source_format = Some(format);
-                    Self::recompute(&mut inner);
+                }
+                let mut inner = self.inner.lock().unwrap();
+                inner.facts = None;
+                inner.source = Some(TrackSource::LocalFile {
+                    path: "Android document".into(),
+                    codec,
                 });
+                inner.source_format = Some(format);
+                Self::recompute(&mut inner);
+            });
             self.clear_source();
             obs.on_state_changed(PlaybackState::Stopped);
             if result.is_ok() && !session.cancelled.load(Ordering::Acquire) {
@@ -578,7 +590,7 @@ impl Player {
         }
     }
 
-    /// Tell the engine what is about to play (P0: no audio yet).
+    /// Update the source used by the fidelity probe.
     pub fn load_source(&self, source: TrackSource, format: AudioFormat) {
         let mut inner = self.inner.lock().unwrap();
         inner.source = Some(source);
@@ -590,7 +602,7 @@ impl Player {
     /// audio, the label can never be BitPerfect.
     pub fn set_eq(&self, preset: Option<PeqPreset>) {
         let mut inner = self.inner.lock().unwrap();
-        inner.eq = preset;
+        inner.eq.set(preset);
         Self::recompute(&mut inner);
     }
 
@@ -625,10 +637,7 @@ impl Player {
 impl Player {
     /// True if any of OUR software is altering the samples.
     fn dsp_active(inner: &Inner) -> bool {
-        inner
-            .eq
-            .as_ref()
-            .is_some_and(crate::dsp::peq::changes_audio)
+        inner.eq.enabled()
     }
 
     fn recompute(inner: &mut Inner) {

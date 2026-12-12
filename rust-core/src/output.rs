@@ -1,6 +1,6 @@
 //! Tier C. The document worker feeds a bounded ring. Only Oboe consumes it.
 use crate::api::{
-    AudioFormat, LocalCodec, LocalSession, PeqPreset, PlaybackObserver, PlaybackState, PlayerError,
+    AudioFormat, LocalCodec, LocalSession, PlaybackObserver, PlaybackState, PlayerError,
 };
 use crate::local::{render, Frame, Group, StopFade};
 use oboe::{
@@ -63,7 +63,7 @@ pub fn play(
     fds: Vec<i32>,
     session: &LocalSession,
     obs: &dyn PlaybackObserver,
-    eq: Option<&PeqPreset>,
+    eq: &crate::dsp::guard::Controls,
     mut ready: impl FnMut(LocalCodec, AudioFormat, bool),
 ) -> Result<String, PlayerError> {
     let groups = Group::<f32>::open(fds, &session.cancelled)?;
@@ -86,10 +86,10 @@ fn play_group(
     mut t: Group<f32>,
     session: &LocalSession,
     obs: &dyn PlaybackObserver,
-    eq: Option<&PeqPreset>,
+    eq: &crate::dsp::guard::Controls,
 ) -> Result<String, PlayerError> {
     let rate = t.format.sample_rate;
-    let mut dsp = eq.map(|preset| crate::dsp::peq::PeqProcessor::new(preset, rate, 2));
+    let mut dsp = crate::dsp::guard::Chain::new(eq, rate);
     let (mut tx, rx) = rtrb::RingBuffer::new(rate as usize / 2);
     let stats = Arc::new(Stats::default());
     let mut stream = AudioStreamBuilder::default()
@@ -166,9 +166,7 @@ fn play_group(
         let Some(mut samples) = t.next()? else {
             break;
         };
-        if let Some(eq) = &mut dsp {
-            eq.process_interleaved(&mut samples);
-        }
+        dsp.float(&mut samples);
         for pair in samples.as_chunks::<2>().0 {
             let clean = |v: f32| if v.is_finite() { v.clamp(-1., 1.) } else { 0. };
             let frame = (clean(pair[0]), clean(pair[1]));

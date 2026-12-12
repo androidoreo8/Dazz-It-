@@ -2,3 +2,5 @@
 //! it is active the fidelity label must be `Processing`, never `BitPerfect`.
 pub mod biquad;
 pub mod peq;
+
+pub mod guard;

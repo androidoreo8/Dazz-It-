@@ -1,0 +1,186 @@
+//! Live PEQ is confined to the decoder worker. The output callbacks never lock.
+use super::peq::{changes_audio, recommended_preamp_db, PeqProcessor};
+use crate::api::PeqPreset;
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone, Default)]
+pub struct Controls(Arc<Mutex<(u64, Option<PeqPreset>)>>);
+impl Controls {
+    pub fn set(&self, preset: Option<PeqPreset>) {
+        let preset = preset.filter(changes_audio);
+        let mut state = self.0.lock().unwrap();
+        if state.1 != preset {
+            state.0 = state.0.wrapping_add(1);
+            state.1 = preset;
+        }
+    }
+    pub fn enabled(&self) -> bool {
+        self.0.lock().unwrap().1.is_some()
+    }
+}
+
+/// Optional processor. No float conversion or random noise on clean bypass.
+pub struct Chain {
+    controls: Controls,
+    generation: u64,
+    rate: u32,
+    current: Option<PeqProcessor>,
+    previous: Option<PeqProcessor>,
+    ramp: usize,
+    remaining: usize,
+    rng: u32,
+}
+impl Chain {
+    pub fn new(controls: &Controls, rate: u32) -> Self {
+        let mut chain = Self {
+            controls: controls.clone(),
+            generation: u64::MAX,
+            rate,
+            current: None,
+            previous: None,
+            ramp: (rate as usize / 100).max(1),
+            remaining: 0,
+            rng: 0xf147b35a,
+        };
+        chain.refresh();
+        chain.previous = None;
+        chain.remaining = 0;
+        chain
+    }
+    fn refresh(&mut self) {
+        if self.remaining != 0 {
+            return;
+        }
+        let state = self.controls.0.lock().unwrap();
+        if state.0 == self.generation {
+            return;
+        }
+        self.generation = state.0;
+        let preset = state.1.clone();
+        drop(state);
+        self.previous = self.current.take();
+        self.current = preset.map(|mut p| {
+            p.preamp_db = p.preamp_db.min(recommended_preamp_db(&p, self.rate));
+            PeqProcessor::new(&p, self.rate, 2)
+        });
+        self.remaining = self.ramp;
+    }
+
+    /// Returns number of modified samples. Preserve the rest on transition to bypass.
+    fn process(&mut self, samples: &mut [f32]) -> usize {
+        let mix = self.remaining.min(samples.len() / 2);
+        let mut old = samples[..mix * 2].to_vec();
+        if let Some(processor) = &mut self.previous {
+            processor.process_interleaved(&mut old);
+        }
+        if let Some(processor) = &mut self.current {
+            processor.process_interleaved(samples);
+        }
+        for (i, prior) in old.iter().enumerate() {
+            let alpha = (self.ramp - self.remaining + i / 2 + 1) as f32 / self.ramp as f32;
+            samples[i] = prior * (1. - alpha) + samples[i] * alpha;
+        }
+        self.remaining -= mix;
+        if self.remaining == 0 {
+            self.previous = None;
+        }
+        let changed = if self.current.is_some() {
+            samples.len()
+        } else {
+            mix * 2
+        };
+        for x in &mut samples[..changed] {
+            *x = if x.is_finite() { x.clamp(-1., 1.) } else { 0. };
+        }
+        changed
+    }
+    pub fn float(&mut self, data: &mut [f32]) {
+        self.refresh();
+        if self.current.is_some() || self.remaining != 0 {
+            self.process(data);
+        }
+    }
+    fn uniform(&mut self) -> f64 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 17;
+        self.rng ^= self.rng << 5;
+        f64::from(self.rng) / 4294967296.0
+    }
+    pub fn integer(&mut self, data: &mut [i32], bits: u8) {
+        self.refresh();
+        if self.current.is_none() && self.remaining == 0 {
+            return;
+        }
+        let mut floats: Vec<_> = data.iter().map(|&s| s as f32 / 2147483648.).collect();
+        let n = self.process(&mut floats);
+        let scale = (1u64 << (bits - 1)) as f64;
+        for (sample, value) in data[..n].iter_mut().zip(floats) {
+            let noise = if bits == 16 || bits == 24 {
+                self.uniform() - self.uniform()
+            } else {
+                0.
+            };
+            let quantized = (f64::from(value) * scale + noise)
+                .round()
+                .clamp(-scale, scale - 1.);
+            *sample = (quantized as i32) << (32 - bits);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn preset(db: f32) -> PeqPreset {
+        PeqPreset {
+            name: "test".into(),
+            preamp_db: db,
+            bands: vec![],
+        }
+    }
+    #[test]
+    fn bypass_preserves_every_low_bit() {
+        let c = Controls::default();
+        c.set(Some(preset(0.)));
+        let original = [i32::MAX, i32::MIN, 123, -456];
+        for bits in [16, 24, 32] {
+            let mut a = original;
+            Chain::new(&c, 44100).integer(&mut a, bits);
+            assert_eq!(a, original);
+        }
+    }
+    #[test]
+    fn live_ramp_is_stereo_linked_and_reaches_bypass() {
+        let c = Controls::default();
+        let mut fx = Chain::new(&c, 48000);
+        c.set(Some(preset(-6.)));
+        let mut f = [0.5; 960];
+        fx.float(&mut f);
+        assert!(f[0] > 0.49 && f[959] < 0.26 && f[959] > 0.24);
+        assert!(f.as_chunks::<2>().0.iter().all(|p| p[0] == p[1]));
+        c.set(None);
+        let mut a = [123456789; 1000];
+        fx.integer(&mut a, 32);
+        assert_eq!(&a[960..], &[123456789; 40]);
+    }
+    #[test]
+    fn tpdf_stays_within_one_lsb_on_silence() {
+        let c = Controls::default();
+        c.set(Some(preset(-3.)));
+        for bits in [16, 24] {
+            let mut a = [0; 4096];
+            Chain::new(&c, 96000).integer(&mut a, bits);
+            let lsb = 1 << (32 - bits);
+            assert!(a.contains(&lsb) && a.contains(&-lsb));
+            assert!(a.iter().all(|&s| s.abs() <= lsb && s % lsb == 0));
+        }
+    }
+    #[test]
+    fn positive_preamp_is_guarded() {
+        let c = Controls::default();
+        c.set(Some(preset(20.)));
+        let mut f = [0.5, -0.5];
+        Chain::new(&c, 48000).float(&mut f);
+        assert_eq!(f, [0.5, -0.5]);
+    }
+}
