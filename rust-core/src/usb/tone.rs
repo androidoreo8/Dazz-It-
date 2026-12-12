@@ -34,6 +34,12 @@ impl ToneGen {
         }
     }
 
+    /// Diagnostic only. Change the synthesized signal before quantization.
+    pub fn quieter(mut self) -> Self {
+        self.amp = 10f64.powf((TONE_DBFS - 6.0) / 20.0);
+        self
+    }
+
     pub fn total_frames(&self) -> u64 {
         self.silence + self.tone + self.tail
     }
@@ -71,6 +77,18 @@ mod tests {
     fn collect(rate: u32, bits: u8, secs: u32) -> Vec<i32> {
         let mut g = ToneGen::new(rate, bits, secs);
         std::iter::from_fn(|| g.next_frame()).collect()
+    }
+
+    #[test]
+    fn quieter_source_matches_six_db_without_changing_duration() {
+        let mut g = ToneGen::new(96000, 24, 3).quieter();
+        let peak = std::iter::from_fn(|| g.next_frame())
+            .map(|s| unjustify(s, 24).abs())
+            .max()
+            .unwrap();
+        assert_eq!(g.total_frames(), 307200);
+        let db = 20.0 * (peak as f64 / 8388607.0).log10();
+        assert!((db + 36.0).abs() < 0.001);
     }
 
     #[test]
