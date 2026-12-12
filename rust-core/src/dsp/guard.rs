@@ -107,12 +107,19 @@ impl Chain {
         f64::from(self.rng) / 4294967296.0
     }
     pub fn integer(&mut self, data: &mut [i32], bits: u8) {
+        self.quantize(data, bits, false);
+    }
+    pub fn tuned_integer(&mut self, data: &mut [i32], bits: u8) {
+        self.quantize(data, bits, true);
+    }
+    fn quantize(&mut self, data: &mut [i32], bits: u8, tuned: bool) {
         self.refresh();
-        if self.current.is_none() && self.remaining == 0 {
+        if !tuned && self.current.is_none() && self.remaining == 0 {
             return;
         }
         let mut floats: Vec<_> = data.iter().map(|&s| s as f32 / 2147483648.).collect();
-        let n = self.process(&mut floats);
+        let processed = self.process(&mut floats);
+        let n = if tuned { data.len() } else { processed };
         let scale = (1u64 << (bits - 1)) as f64;
         for (sample, value) in data[..n].iter_mut().zip(floats) {
             let noise = if bits == 16 || bits == 24 {

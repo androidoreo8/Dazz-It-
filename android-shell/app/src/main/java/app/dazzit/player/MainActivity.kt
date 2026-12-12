@@ -109,12 +109,37 @@ class MainActivity : Activity() {
             addView(button("Pause / resume") { Playback.pause(!Playback.paused) })
             addView(button("Stop music") { active?.stop() })
             addView(button("Parametric EQ") { equalizer.show() })
-            addView(button("Import EQ · AutoEq / APO text") {
+            addView(android.widget.CheckBox(this@MainActivity).apply {
+                text = "A=432 Hz · slow A440 by 1.82% · Processing"
+                isChecked = Playback.tuning
+                setOnClickListener {
+                    if (active != null) {
+                        isChecked = Playback.tuning
+                        append("Stop before changing tuning.")
+                    } else {
+                        Playback.tuning = isChecked
+                        renderPlayback()
+                    }
+                }
+            })
+            addView(button("Import EQ · Poweramp / APO parametric .txt") {
                 if (active != null) append("Stop playback before opening a preset.")
                 else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "text/*"
                 }, 73)
+            })
+            addView(button("Import measurement · REW text / CSV") {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }, 76)
+            })
+            addView(button("Credits & licenses") {
+                val notices = assets.open("audio-notices.txt").bufferedReader().use { it.readText() }
+                android.app.AlertDialog.Builder(this@MainActivity).setTitle("Credits & licenses")
+                    .setMessage("Measurement directory · Squiglink (squig.link)\nMeasurements credited to the selected reviewer on the graph.\n\n"+notices)
+                    .setPositiveButton("Close",null).show()
             })
             addView(button("Copy report") { copyReport() })
             addView(button("Ping Rust") { if (active == null) player.emitTestEvents() })
@@ -155,23 +180,29 @@ class MainActivity : Activity() {
     @Deprecated("Framework document picker result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 73 && resultCode == RESULT_OK) {
+        if ((requestCode == 73 || requestCode == 76) && resultCode == RESULT_OK) {
             val uri = data?.data ?: return
             Thread {
                 runCatching {
                     val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use {
-                        val buf = CharArray(65537)
+                        val buf = CharArray(if (requestCode == 76) 2000001 else 65537)
                         var n = 0
                         while (n < buf.size) {
                             val got = it.read(buf, n, buf.size-n)
                             if (got < 0) break
                             n += got
                         }
-                        require(n < buf.size) { "Preset exceeds 64K characters" }
+                        require(n < buf.size) { "Text file exceeds import limit" }
                         String(buf, 0, n)
                     } ?: error("Cannot read preset")
+                    val curve = if (requestCode == 76) uniffi.dazzit_core.measurementCurve(text) else null
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed) runCatching { equalizer.imported(text) }
+                        if (!isFinishing && !isDestroyed) runCatching {
+                            if (curve != null) {
+                                Measurements.current = Measurements.Curve("Local file",uri.lastPathSegment?.substringAfterLast('/') ?: "Imported",curve)
+                                equalizer.show()
+                            } else equalizer.imported(text)
+                        }
                             .onFailure { append("EQ import failed: ${it.message}") }
                     }
                 }.onFailure { append("EQ import failed: ${it.message}") }

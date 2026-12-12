@@ -35,14 +35,14 @@ The engine picks the highest available tier per output device and reports the re
 
 **DSP chain (P1.5, engine already started).** Implemented and tested in `rust-core/src/dsp/`:
 - Biquad filters (peaking, low/high shelf, low/high pass, notch, band pass), f64 math, f32 audio.
-- Parametric EQ preset with preamp and up to 32 bands.
+- Parametric EQ preset with preamp and an adjustable 1–64 bands.
 - Import and export of AutoEq / Equalizer APO style text (`parse_peq_text`, `export_peq_text`). Poweramp compatibility is a *goal to test* with real exported files, not an assumed fact.
 - Combined response for drawing the EQ curve (`peq_response_db`) and a clipping-safe preamp suggestion (`peq_recommended_preamp_db`).
 - `Player::set_eq` feeds the fidelity model: an EQ that changes the audio forces `Processing`; a flat or disabled EQ does not.
 
 Planned on the same engine: graphic EQ (fixed-frequency bands), bass/treble tone controls (shelves), per-output-device preset auto-switching (Kotlin reports the device, the UI picks the preset), preset library and file import through the Android file picker (Kotlin reads the file, Rust parses the text), a headroom/limiter guard, and TPDF dither when converting float to 16 or 24 bit. Wiring the processor into the real-time output path happens in P1.5, after P1 produces audio.
 
-**DSD (P3.5, after Tier B).**
+**DSD (P2.5, after the local player).**
 - DSD files (DSF, DFF) played untouched via **DoP**: each 24-bit PCM word carries 16 DSD bits under an alternating marker byte (0x05, 0xFA), so DSD64 travels as 176.4 kHz PCM, DSD128 as 352.8 kHz. This needs a DAC and path that keep the data exact (Tier A or B). Native DSD over USB is a later option.
 - PCM-to-DSD conversion with a sigma-delta modulator is an optional, off-by-default feature. It changes the audio, so the label is `Processing`.
 - Playing a DSD file untouched can be `BitPerfect` only once `LocalCodec` gains DSD variants and `fidelity.rs` is updated with tests.
@@ -161,17 +161,18 @@ Each phase produces something runnable. Fidelity is proven before UI work.
 - **P1b, engine on Tier C.** Symphonia FLAC/WAV/ALAC decode, lock-free ring buffer, Oboe output through the Android mixer. Audio plays, label correctly reads `Processing`.
 - **P1c, Tier B spike (promoted from P3).** Steps: (1) *done:* descriptor parser, rate queries, alt-setting choice, bit-exact packing and microframe pacing, all tested on real TP65 data; (2) *done in code, untested on hardware:* Rust `usbdevfs` layer (URB structures with layout tests, submit/reap) over the fd from Kotlin; (3) *first tone verified on the TP65: clock set, native 44.1 kHz accepted, no packet errors; static after ~1 s led to feedback-driven pacing, deeper queue and diagnostics, retest pending;* (4) volume through the feature unit's left/right controls; (5) hot-plug and clean release. Read the DAC's USB descriptors, parse them in Rust against real TP65 data, claim the audio streaming interface via the Kotlin-provided file descriptor, play a test tone over isochronous transfers. **Exit:** a verified bit-exact stream to the TP65.
 - **P1, bit-perfect local playback (summary of P1a to P1c).** Symphonia FLAC/WAV/ALAC decode into a lock-free ring buffer; Oboe output; Kotlin requests Tier A and reports facts; gapless within identical formats; debug screen only. **Exit:** plays a local FLAC to the owner's USB DAC; `BitPerfect` only when verified (section 10).
-- **P1.5, DSP chain.** Wire `PeqProcessor` into the output path, float-to-integer conversion with dither, headroom guard, EQ UI (curve, bands, import). **Exit:** EQ audibly works on a phone; label drops to `Processing` when active and returns to `BitPerfect` when off.
+- **P1.5, DSP chain.** Wire `PeqProcessor` into the output path, float-to-integer conversion with dither, headroom guard, interactive PEQ graph, selectable reviewer measurements with on-graph attribution, adjustable band count, Equalizer APO / Poweramp-compatible parametric .txt imports and optional A=432 tuning (54/55 speed and pitch, off by default, Processing only). **Exit:** EQ audibly works on a phone; label drops to `Processing` when active and returns to `BitPerfect` when off.
 - **P2, library and Flick UI.** Scanner (lofty), queue, ViewModels, Flick shell, `PlaybackService`, `MediaSession`, notification. **Exit:** a usable daily-driver local player.
+- **P2.5, DSD playback.** Index DSF/DFF and validate DSD64 DoP before higher rates. Keep DSD bits untouched. Require a compatible decoder and confirmed DAC support. Evaluate native USB DSD separately. No EQ or varispeed on passthrough.
 - **P3, Tier B production hardening:** clock and feedback endpoint handling, hardware volume, hot-plug, gapless across rate changes. **Exit:** bit-perfect where Tier A fails, or an explicit decision in `STATUS.md` to drop Tier B.
-- **P3.5, DSD.** DoP playback, then optional PCM-to-DSD.
+- **P3.5, optional conversion.** PCM-to-DSD (processing).
 - **P4, YouTube Music** (after the Opus gate).
 - **P5, streaming receiver.** **Exit:** a peer streams native-rate PCM and this device plays it bit-perfect.
 - **P6, streaming sender.** **Exit:** two devices, bit-perfect end to end over USB and Wi-Fi.
 - **P7, extra themes** (Watch grid, JRiver D-pad), theme choice in DataStore.
-- **P8, polish and hardening:** gapless verification across codecs, underrun counter, permission audit, multi-ABI CI.
+- **P8, polish and hardening:** optional lightweight mode (off by default, reduce UI refresh and release unused catalogs without changing DSP, output or playback quality), gapless verification across codecs, underrun counter, permission audit, multi-ABI CI.
 - **P9, Telegram FLAC download** (BYOB).
-- **P10, future:** fourth theme, remote receiver controls, DSD if hardware and decoder allow.
+- **P10, future:** fourth theme, remote receiver controls.
 
 ## 10. Bit-perfect verification checklist
 

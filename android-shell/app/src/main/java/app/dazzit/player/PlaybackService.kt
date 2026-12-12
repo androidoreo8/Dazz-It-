@@ -16,6 +16,7 @@ internal object Playback : PlaybackObserver {
     var listener: (() -> Unit)? = null
     val player = Player().also { it.setObserver(this) }
     var active: LocalSession? = null
+    var tuning = false
     var paused = false
     var direct = false
     var tracks = emptyList<Uri>()
@@ -25,7 +26,7 @@ internal object Playback : PlaybackObserver {
     fun start(context: Context, uris: List<Uri>, usb: Boolean) {
         tracks = uris.toList()
         direct = usb
-        active = LocalSession()
+        active = if (tuning) LocalSession.tunedSession() else LocalSession()
         paused = false
         try {
             context.startForegroundService(Intent(context, PlaybackService::class.java))
@@ -57,7 +58,7 @@ internal object Playback : PlaybackObserver {
 
     fun status(): String {
         val route = if (active == null) "Dazz-It" else if (direct) "Direct TP65" else "Android mixer"
-        return "$route · " + (if (paused) "Paused · " else "") + label
+        return "$route · " + (if (tuning) "A432 · " else "") + (if (paused) "Paused · " else "") + label
     }
 
     fun append(line: String) {

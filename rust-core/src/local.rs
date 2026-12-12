@@ -187,6 +187,24 @@ impl<S: symphonia::core::sample::Sample + symphonia::core::conv::ConvertibleSamp
         }
         groups
     }
+    pub fn tuned_next(
+        &mut self,
+        tuner: &mut Option<crate::dsp::tuning::Tuner>,
+    ) -> Result<Option<Vec<S>>, PlayerError>
+    where
+        S: crate::dsp::tuning::Sample,
+    {
+        let data = self.next()?;
+        if let Some(t) = tuner {
+            if let Some(samples) = data {
+                return Ok(Some(t.push(&samples, false)));
+            }
+            let tail = t.push::<S>(&[], true);
+            *tuner = None;
+            return Ok(Some(tail));
+        }
+        Ok(data)
+    }
     pub fn next(&mut self) -> Result<Option<Vec<S>>, PlayerError> {
         while let Some(track) = self.tracks.front_mut() {
             if let Some(samples) = track.next()? {

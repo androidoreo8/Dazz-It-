@@ -123,7 +123,13 @@ fn play_group(
         _ => 32,
     };
     let codec = track.codec;
-    let duration = track.duration_ms;
+    let tuned = session.tuned;
+    let mut tuner = session.tuned.then(crate::dsp::tuning::Tuner::default);
+    let duration = if session.tuned {
+        track.duration_ms.saturating_mul(55) / 54
+    } else {
+        track.duration_ms
+    };
     let (mut tx, rx) = rtrb::RingBuffer::new(rate as usize / 2);
     let stop = &session.cancelled;
     let cancel = stop.clone();
@@ -132,10 +138,14 @@ fn play_group(
         .name("dazzit-decode".into())
         .spawn(move || -> Result<(), PlayerError> {
             while !cancel.load(Acquire) && !tx.is_abandoned() {
-                let Some(mut data) = track.next()? else {
+                let Some(mut data) = track.tuned_next(&mut tuner)? else {
                     break;
                 };
-                chain.integer(&mut data, bits);
+                if tuned {
+                    chain.tuned_integer(&mut data, bits);
+                } else {
+                    chain.integer(&mut data, bits);
+                }
                 for pair in data.as_chunks::<2>().0 {
                     while tx.push(*pair).is_err() {
                         if cancel.load(Acquire) || tx.is_abandoned() {

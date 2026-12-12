@@ -159,7 +159,12 @@ fn play_group(
     let mut last = 0;
     let mut progress = Instant::now();
     let mut report = Instant::now();
-    let duration = t.duration_ms;
+    let mut tuner = session.tuned.then(crate::dsp::tuning::Tuner::default);
+    let duration = if session.tuned {
+        t.duration_ms.saturating_mul(55) / 54
+    } else {
+        t.duration_ms
+    };
     let mut check = || -> Result<bool, PlayerError> {
         if session.cancelled.load(Acquire) {
             return Ok(false);
@@ -195,7 +200,7 @@ fn play_group(
         })
     };
     while !session.cancelled.load(Acquire) {
-        let Some(mut samples) = t.next()? else {
+        let Some(mut samples) = t.tuned_next(&mut tuner)? else {
             break;
         };
         dsp.float(&mut samples);

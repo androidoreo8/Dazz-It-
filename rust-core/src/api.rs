@@ -315,6 +315,16 @@ pub fn peq_recommended_preamp_db(preset: PeqPreset, sample_rate: u32) -> f32 {
     crate::dsp::peq::recommended_preamp_db(&preset, sample_rate)
 }
 
+#[uniffi::export]
+pub fn eq_band_limit() -> u32 {
+    crate::dsp::peq::MAX_BANDS as u32
+}
+
+#[uniffi::export]
+pub fn measurement_curve(text: String) -> Result<Vec<f32>, PlayerError> {
+    crate::dsp::measurement::curve(&text)
+}
+
 /// Batch preview for the Android editor. First value is guarded preamp,
 /// followed by 121 evenly log-spaced response samples from 20 Hz to 20 kHz.
 #[uniffi::export]
@@ -434,12 +444,20 @@ pub fn usb_play_test_tone(
 pub struct LocalSession {
     pub(crate) cancelled: Arc<AtomicBool>,
     pub(crate) paused: Arc<AtomicBool>,
+    pub(crate) tuned: bool,
 }
 #[uniffi::export]
 impl LocalSession {
     #[uniffi::constructor]
     pub fn new() -> Self {
         Self::default()
+    }
+    #[uniffi::constructor]
+    pub fn tuned_session() -> Self {
+        Self {
+            tuned: true,
+            ..Self::default()
+        }
     }
     pub fn set_paused(&self, paused: bool) {
         self.paused.store(paused, Ordering::Release);
@@ -451,6 +469,7 @@ impl LocalSession {
 
 #[derive(Default)]
 struct Inner {
+    tuned: bool,
     observer: Option<Arc<dyn PlaybackObserver>>,
     source: Option<TrackSource>,
     source_format: Option<AudioFormat>,
@@ -518,6 +537,7 @@ impl Player {
                     {
                         let mut inner = self.inner.lock().unwrap();
                         inner.facts = None;
+                        inner.tuned = session.tuned;
                         inner.source = Some(TrackSource::LocalFile {
                             path: "USB document".into(),
                             codec,
@@ -571,6 +591,7 @@ impl Player {
                 }
                 let mut inner = self.inner.lock().unwrap();
                 inner.facts = None;
+                inner.tuned = session.tuned;
                 inner.source = Some(TrackSource::LocalFile {
                     path: "Android document".into(),
                     codec,
@@ -612,6 +633,7 @@ impl Player {
 
     pub fn clear_source(&self) {
         let mut inner = self.inner.lock().unwrap();
+        inner.tuned = false;
         inner.source = None;
         inner.source_format = None;
         Self::recompute(&mut inner);
@@ -641,7 +663,7 @@ impl Player {
 impl Player {
     /// True if any of OUR software is altering the samples.
     fn dsp_active(inner: &Inner) -> bool {
-        inner.eq.enabled()
+        inner.tuned || inner.eq.enabled()
     }
 
     fn recompute(inner: &mut Inner) {

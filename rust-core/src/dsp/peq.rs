@@ -10,7 +10,7 @@
 use crate::api::{FilterKind, PeqBand, PeqPreset, PlayerError};
 use crate::dsp::biquad::{Biquad, BiquadState};
 
-pub const MAX_BANDS: usize = 32;
+pub const MAX_BANDS: usize = 64;
 const MAX_ABS_GAIN_DB: f32 = 40.0;
 const DEFAULT_Q: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
@@ -88,6 +88,14 @@ pub fn parse_text(name: &str, text: &str) -> Result<PeqPreset, PlayerError> {
             continue;
         }
 
+        if lower.starts_with("graphiceq:")
+            || lower.starts_with("include:")
+            || lower.starts_with("channel:")
+        {
+            return Err(err(format!(
+                "line {lineno}: only stereo parametric filters supported"
+            )));
+        }
         if lower.starts_with("filter") {
             // "Filter 1: ON PK Fc 31 Hz Gain 6.1 dB Q 1.41"
             let after_colon = line.split_once(':').map(|x| x.1).unwrap_or("");
@@ -100,6 +108,9 @@ pub fn parse_text(name: &str, text: &str) -> Result<PeqPreset, PlayerError> {
                 "OFF" => false,
                 other => return Err(err(format!("line {lineno}: expected ON/OFF, got {other}"))),
             };
+            if !enabled && tokens[1].eq_ignore_ascii_case("none") {
+                continue;
+            }
             let kind = kind_from_code(tokens[1]).ok_or_else(|| {
                 err(format!(
                     "line {lineno}: unsupported filter type {}",
@@ -131,7 +142,7 @@ pub fn parse_text(name: &str, text: &str) -> Result<PeqPreset, PlayerError> {
                 q,
             });
         }
-        // anything else (Device:, Channel:, Include:...) is ignored
+        // Ignore unrelated metadata.
     }
 
     if bands.is_empty() {
@@ -299,6 +310,21 @@ Filter 3: ON HSC Fc 10000 Hz Gain -2.0 dB Q 0.70
         assert!(parse_text("x", "Filter 1: ON PK Gain 1 dB Q 1").is_err());
     }
 
+    #[test]
+    fn accepts_64_active_apo_bands_and_unused_slots() {
+        let mut txt = "Preamp: -2 dB\r\nFilter 0: OFF None\r\n".to_string();
+        for i in 1..=64 {
+            txt.push_str(&format!(
+                "Filter {i}: ON PK Fc {} Hz Gain -0.2 dB Q 1\r\n",
+                i * 100
+            ));
+        }
+        let p = parse_text("large", &txt).unwrap();
+        assert_eq!(p.bands.len(), 64);
+        let mut buf = vec![0.1; 4096];
+        PeqProcessor::new(&p, 192000, 2).process_interleaved(&mut buf);
+        assert!(buf.iter().all(|s| s.is_finite()));
+    }
     #[test]
     fn rejects_too_many_filters() {
         let mut txt = String::new();

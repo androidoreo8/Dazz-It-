@@ -10,7 +10,12 @@
 
 First slice: explicitly add documents to an ordered queue, move/remove tracks and replay via mixer or TP65 after relaunch. Only user-selected documents get persistent read grants. Test variant Dazz-It Queue installs separately. Previously foreground-only. Module split, ViewModels, Flick shell and service/session controls remain ahead. P1 queue build 0a12eda passed 115 Rust tests and Android CI. TP65 format matrix passed. Physical bit accuracy remains outstanding. Do not promote the fidelity label.
 
-## Background playback slice
+## DSP follow-up within P2
+Studio variant: adjustable 1–64 band editor, draggable graph, optional 54/55 varispeed at session start (A440 to A432), parametric APO-style .txt import and on-demand Squiglink reviewer directory. Only requested catalogs are loaded in memory. Model search spans loaded databases. Graph credit identifies the selected reviewer and measured channel. Local REW import supports ascending frequency and dB columns spanning 1 kHz. Predicted response is a calculation, not an actual listening measurement. Native Poweramp exports still need a real fixture. Lightweight UI mode deferred to P8. DSD playback now P2.5.
+
+## Background playback build 47e03b6
+123 Rust tests and Android CI passed. On Y700, sent Home and Android media Pause, Play, Pause, Stop on both mixer and direct 44.1 kHz FLAC. Five-second pause survived. Media sessions, service and wake locks released (power history confirmed REL). USB reported zero packet errors and underruns with clock and gain restored. Screen-off and physical lock-screen buttons not independently verified.
+
 Dazz-It Media test package. PlaybackService owns focus, partial wake lock, open files and MediaSession through Rust completion and DAC handback. Home and screen-off should leave playback running. Pause keeps the stream open with silence for up to five minutes before Stop. Focus loss stops playback. Test both routes by sending Pause for more than four seconds, Play, then Stop while paused. Verify notification removal, DAC restoration and subsequent replay. No seek or per-track metadata within a grouped queue yet.
 
 ## Library build 543402d · TB321FU / TP65
