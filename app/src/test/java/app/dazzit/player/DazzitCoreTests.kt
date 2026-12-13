@@ -36,6 +36,7 @@ import app.dazzit.player.core.usb.UsbIsoCompletion
 import app.dazzit.player.core.usb.UsbIsoTransport
 import app.dazzit.player.core.usb.UsbPcmRingBufferSource
 import app.dazzit.player.core.usb.UsbPcmStreamPlanner
+import app.dazzit.player.core.usb.UsbPcmStreamSession
 import app.dazzit.player.core.usb.UsbStreamParams
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1149,6 +1150,89 @@ class DazzitCoreTests {
         assertEquals(PlaybackState.Stopped, aborted.next)
         assertEquals(OutputStatus.IDLE, core.currentStatus())
         assertTrue(events.any { it is PlaybackState.RenegotiatingHardware })
+    }
+
+    @Test
+    fun usbPcmStreamSessionConvertsLePcmBitExactlyAndReportsStreamStats() {
+        val tp65 = UsbDescriptors.parseHex(UsbDescriptors.TP65_DESCRIPTOR_HEX)
+        val fmt24 = AudioFormat(96_000, 24, 2)
+        val session = UsbPcmStreamSession.createForDac(tp65, fmt24)!!
+        assertEquals(3, session.altSetting.subslotBytes)
+
+        // Two stereo 24-bit packed LE frames (L0=0x123456, R0=-1=0xFFFFFF, L1=0x000102, R1=0x7FFFFF)
+        val raw24 = byteArrayOf(
+            0x56, 0x34, 0x12,
+            0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(),
+            0x02, 0x01, 0x00,
+            0xFF.toByte(), 0xFF.toByte(), 0x7F,
+        )
+        val accepted = session.pushLePcmBuffer(
+            java.nio.ByteBuffer.wrap(raw24),
+            raw24.size,
+            android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED,
+        )
+        assertEquals(4, accepted)
+        assertEquals(2, session.snapshotHealth().queuedFrames)
+
+        // Also test 16-bit LE zero-extension into 32-bit MSB-justified frame
+        val session16 = UsbPcmStreamSession.createForDac(tp65, AudioFormat(44_100, 16, 2))!!
+        val raw16 = byteArrayOf(0x34, 0x12, 0x00, 0x80.toByte())
+        session16.pushLePcmBuffer(
+            java.nio.ByteBuffer.wrap(raw16),
+            raw16.size,
+            android.media.AudioFormat.ENCODING_PCM_16BIT,
+        )
+        val out16 = mutableListOf<Int>()
+        session16.readInterleavedFrames(1, 2, out16)
+        assertEquals(0x12340000, out16[0])
+        assertEquals(Int.MIN_VALUE, out16[1])
+
+        // Trigger an underrun when reading from empty buffer before EOF
+        val emptyOut = mutableListOf<Int>()
+        val padded = session16.readInterleavedFrames(8, 2, emptyOut)
+        assertEquals(8, padded)
+        assertEquals(1, session16.snapshotHealth().underruns)
+
+        // Drain 24-bit session cleanly through UsbPcmStreamPlanner
+        session.markEof()
+        val pendingSlots = ArrayDeque<Int>()
+        val packedOut = mutableListOf<Byte>()
+        val transport = object : UsbIsoTransport {
+            override fun submit(slot: Int, packetLengths: IntArray, data: ByteArray) {
+                for (b in data) packedOut.add(b)
+                pendingSlots.addLast(slot)
+            }
+
+            override fun reap(): UsbIsoCompletion =
+                UsbIsoCompletion.Data(slot = pendingSlots.removeFirst(), packetErrors = 0)
+        }
+        val params = UsbStreamParams(
+            rate = 96_000,
+            channels = 2,
+            slotBytes = session.altSetting.subslotBytes,
+            slots = 4,
+            packetsPerUrb = 8,
+            maxPacket = session.altSetting.maxPacketSize,
+        )
+        val stats = UsbPcmStreamPlanner.runStream(transport, params, session)
+        assertEquals(2L, stats.framesSent)
+        assertEquals(12, packedOut.size)
+        assertEquals(raw24.toList(), packedOut)
+
+        // Verify DazzitCorePlayer forwards stream telemetry to observer
+        val received = mutableListOf<Pair<Int, Int>>()
+        val core = DazzitCorePlayer()
+        core.setObserver(object : PlaybackObserver {
+            override fun onStateChanged(state: PlaybackState) = Unit
+            override fun onTrackEnded() = Unit
+            override fun onOutputStatusChanged(status: OutputStatus) = Unit
+            override fun onStreamStats(bufferMs: Int, underruns: Int) {
+                received += bufferMs to underruns
+            }
+            override fun onError(message: String) = Unit
+        })
+        core.reportStreamStats(48, 2)
+        assertEquals(listOf(48 to 2), received)
     }
 }
 

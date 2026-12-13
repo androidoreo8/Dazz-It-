@@ -21,6 +21,7 @@ import app.dazzit.player.core.dsp.PcmDither
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PeqProcessor
 import app.dazzit.player.core.dsp.TpdfDitherState
+import app.dazzit.player.core.usb.UsbDirectStreamSink
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -241,8 +242,10 @@ class LocalAudioEngine(
         tierABitPerfectEncoding: Int? = null,
         tierASampleRate: Int = 0,
         tierAChannels: Int = 0,
+        usbDirectSink: UsbDirectStreamSink? = null,
         gaplessBridge: GaplessQueueBridge? = null,
         onTierChanged: (isBitPerfect: Boolean, androidEncoding: Int, sampleRate: Int, channels: Int) -> Unit = { _, _, _, _ -> },
+        onStreamStats: (bufferMs: Int, underruns: Int) -> Unit = { _, _ -> },
         onPosition: (positionMs: Long, durationMs: Long) -> Unit,
         onCompleted: () -> Unit,
         onError: (String) -> Unit,
@@ -410,6 +413,7 @@ class LocalAudioEngine(
                 var sawOutputEos = false
                 var preloadAttempted = false
                 var lastPosReport = 0L
+                var lastStatsReport = 0L
                 var currentSmoothedGain = if (fadeInMs > 0L) 0.05f else volumeRef.get() * duckGainTargetRef.get()
                 var playedFrames = 0L
 
@@ -502,9 +506,30 @@ class LocalAudioEngine(
                                 outBuf.limit(bufferInfo.offset + bufferInfo.size)
                                 outBuf.order(ByteOrder.LITTLE_ENDIAN)
 
-                                val useTierA = canUseTierABitPerfect(sampleRate, channels, pcmEncoding) &&
+                                val canBypassDspForUsb = usbDirectSink != null &&
+                                    usbDirectSink.isNativeTransportActive &&
+                                    usbDirectSink.clockLockedRateHz == sampleRate &&
+                                    pcmEncoding != AndroidFormat.ENCODING_PCM_FLOAT &&
+                                    !PcmDither.isAudiblyChanging(ditherModeRef.get()) &&
+                                    (eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } != true) &&
+                                    fadeInMs <= 0L
+                                val wroteUsbDirect = if (canBypassDspForUsb) {
+                                    usbDirectSink!!.writeDecodedPcm(outBuf, bufferInfo.size, pcmEncoding)
+                                } else {
+                                    false
+                                }
+
+                                val useTierA = !wroteUsbDirect &&
+                                    canUseTierABitPerfect(sampleRate, channels, pcmEncoding) &&
                                     (pcmEncoding == tierABitPerfectEncoding)
-                                if (useTierA && tierABitPerfectEncoding != null) {
+                                if (wroteUsbDirect) {
+                                    val bytesPerSample = when (pcmEncoding) {
+                                        AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 3
+                                        AndroidFormat.ENCODING_PCM_32BIT -> 4
+                                        else -> 2
+                                    }
+                                    playedFrames += (bufferInfo.size / (bytesPerSample * channels.coerceAtLeast(1)))
+                                } else if (useTierA && tierABitPerfectEncoding != null) {
                                     val outTrack = ensureAudioTrack(sampleRate, channels, tierABitPerfectEncoding, bitPerfectMode = true)
                                     val bytesPerSample = when (pcmEncoding) {
                                         AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 3
@@ -590,6 +615,20 @@ class LocalAudioEngine(
                                 lastPosReport = posMs
                                 onPosition(posMs, durationMs)
                             }
+                            if (posMs - lastStatsReport >= 800L || posMs < lastStatsReport) {
+                                lastStatsReport = posMs
+                                val activeUsb = usbDirectSink?.takeIf { it.isNativeTransportActive }
+                                if (activeUsb != null) {
+                                    val health = activeUsb.health()
+                                    onStreamStats(health.bufferMs, health.underruns)
+                                } else {
+                                    track?.let { t ->
+                                        val bufMs = ((t.bufferSizeInFrames.toLong() * 1000L) /
+                                            t.sampleRate.coerceAtLeast(1)).toInt()
+                                        onStreamStats(bufMs, t.underrunCount)
+                                    }
+                                }
+                            }
 
                             if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                                 sawOutputEos = true
@@ -597,6 +636,7 @@ class LocalAudioEngine(
                         }
                     }
                 }
+                usbDirectSink?.markEndOfStream()
                 if (!stopRequested.get()) {
                     onCompleted()
                 }
@@ -606,6 +646,7 @@ class LocalAudioEngine(
                 }
             } finally {
                 isPlayingFlag.set(false)
+                usbDirectSink?.closeQuietly()
                 preloaded?.releaseQuietly()
                 try {
                     track?.stop()

@@ -77,6 +77,7 @@ import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Usb
+import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -241,6 +242,8 @@ fun SettingsScreen(
     onClearLyricsCache: () -> Unit = {},
     onShowTransientStatus: (String) -> Unit = {},
     onToggleEq: (Boolean) -> Unit,
+    onSetTierABitPerfectEnabled: (Boolean) -> Unit = {},
+    onSetTierBUsbExclusiveEnabled: (Boolean) -> Unit = {},
     onOpenEq: () -> Unit,
     onOpenProbe: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -703,10 +706,28 @@ fun SettingsScreen(
                             )
                         }
                         item {
+                            SettingsSwitchRow(
+                                icon = Icons.Outlined.Verified,
+                                title = "System Bit-Perfect (Tier A)",
+                                checked = settings.tierABitPerfectEnabled,
+                                tag = "settings_tier_a_toggle",
+                                onToggle = onSetTierABitPerfectEnabled,
+                            )
+                        }
+                        item {
+                            SettingsSwitchRow(
+                                icon = Icons.Outlined.Usb,
+                                title = "Direct USB DAC Mode (Tier B)",
+                                checked = settings.tierBUsbExclusiveEnabled,
+                                tag = "settings_tier_b_toggle",
+                                onToggle = onSetTierBUsbExclusiveEnabled,
+                            )
+                        }
+                        item {
                             SettingsNavRow(
                                 icon = Icons.Outlined.Usb,
                                 title = "USB DAC Probe",
-                                value = uiState.outputFacts?.deviceType?.name ?: "Scan",
+                                value = uiState.usbDacName ?: uiState.outputFacts?.deviceType?.name ?: "Scan",
                                 onClick = onOpenProbe,
                                 tag = "settings_open_probe",
                             )
@@ -725,6 +746,10 @@ fun SettingsScreen(
                                 FactLine("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT")
                                 FactLine("Format", facts?.actualFormat?.formatted() ?: "—")
                                 FactLine("Verification", facts?.verification?.name ?: "ASSUMED")
+                                FactLine("Stream Buffer", "${uiState.streamBufferMs} ms · ${uiState.streamUnderruns} underruns")
+                                uiState.usbSelectedAltSummary?.let { alt ->
+                                    FactLine("USB Alt Setting", alt)
+                                }
                             }
                         }
                     }

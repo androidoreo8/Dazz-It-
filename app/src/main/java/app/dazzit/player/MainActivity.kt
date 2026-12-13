@@ -561,6 +561,8 @@ class MainActivity : ComponentActivity() {
                                 onClearLyricsCache = vm::clearLyricsCache,
                                 onShowTransientStatus = vm::setTransientStatus,
                                 onToggleEq = vm::toggleEqEnabled,
+                                onSetTierABitPerfectEnabled = vm::setTierABitPerfectEnabled,
+                                onSetTierBUsbExclusiveEnabled = vm::setTierBUsbExclusiveEnabled,
                                 onOpenEq = { navController.navigate(EqRoute) },
                                 onOpenProbe = { navController.navigate(ProbeRoute) },
                                 onTogglePlayPause = vm::togglePlayPause,

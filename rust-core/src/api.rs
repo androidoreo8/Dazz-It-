@@ -480,6 +480,132 @@ pub fn usb_set_hardware_mute(
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct UsbStreamStats {
+    pub urbs_submitted: u64,
+    pub urbs_completed: u64,
+    pub frames_sent: u64,
+    pub bytes_sent: u64,
+    pub packet_errors: u64,
+    pub feedback_count: u64,
+    pub feedback_last: Option<u32>,
+    pub max_gap_us: u64,
+    pub late_completions: u64,
+    pub underruns: u32,
+}
+
+#[derive(uniffi::Object)]
+pub struct UsbPcmStream {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    inner: Mutex<Option<crate::usb::usbfs::UsbPcmStreamHandle>>,
+}
+
+#[uniffi::export]
+pub fn start_usb_pcm_stream(
+    fd: i32,
+    raw_descriptors: Vec<u8>,
+    sample_rate: u32,
+    bit_depth: u8,
+    channels: u8,
+    use_feedback: bool,
+) -> Result<std::sync::Arc<UsbPcmStream>, PlayerError> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        let handle = crate::usb::usbfs::start_pcm_stream(
+            fd,
+            &raw_descriptors,
+            sample_rate,
+            bit_depth,
+            channels,
+            use_feedback,
+        )?;
+        Ok(std::sync::Arc::new(UsbPcmStream {
+            inner: Mutex::new(Some(handle)),
+        }))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        let _ = (fd, raw_descriptors, sample_rate, bit_depth, channels, use_feedback);
+        Err(PlayerError::UsbHardware {
+            msg: "direct USB audio needs Linux or Android".into(),
+        })
+    }
+}
+
+#[uniffi::export]
+impl UsbPcmStream {
+    pub fn push_pcm_i32(&self, interleaved_msb_i32: Vec<i32>) -> u32 {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            if let Some(h) = self.inner.lock().unwrap().as_ref() {
+                return h.push_pcm_i32(&interleaved_msb_i32) as u32;
+            }
+        }
+        0
+    }
+
+    pub fn mark_eof(&self) {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        if let Some(h) = self.inner.lock().unwrap().as_ref() {
+            h.mark_eof();
+        }
+    }
+
+    pub fn stop(&self) {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        if let Some(h) = self.inner.lock().unwrap().as_ref() {
+            h.stop();
+        }
+    }
+
+    pub fn buffered_ms(&self) -> u32 {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            if let Some(h) = self.inner.lock().unwrap().as_ref() {
+                return h.buffered_ms();
+            }
+        }
+        0
+    }
+
+    pub fn underruns(&self) -> u32 {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            if let Some(h) = self.inner.lock().unwrap().as_ref() {
+                return h.underruns();
+            }
+        }
+        0
+    }
+
+    pub fn finish_stats(&self) -> Result<UsbStreamStats, PlayerError> {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            let handle = self.inner.lock().unwrap().take();
+            return match handle {
+                Some(h) => {
+                    let (stats, underruns) = h.finish()?;
+                    Ok(UsbStreamStats {
+                        urbs_submitted: stats.urbs_submitted,
+                        urbs_completed: stats.urbs_completed,
+                        frames_sent: stats.frames_sent,
+                        bytes_sent: stats.bytes_sent,
+                        packet_errors: stats.packet_errors,
+                        feedback_count: stats.feedback_count,
+                        feedback_last: stats.feedback_last,
+                        max_gap_us: stats.max_gap_us,
+                        late_completions: stats.late_completions,
+                        underruns,
+                    })
+                }
+                None => Ok(UsbStreamStats::default()),
+            };
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        Ok(UsbStreamStats::default())
+    }
+}
+
 // ---------------------------------------------------------------------
 // Player handle (P0: only the fidelity plumbing is real)
 // ---------------------------------------------------------------------

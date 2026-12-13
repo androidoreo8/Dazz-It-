@@ -46,6 +46,11 @@ class DazzitCorePlayer {
         }
     }
 
+    fun reportStreamStats(bufferMs: Int, underruns: Int) {
+        val obs = synchronized(lock) { observer }
+        obs?.onStreamStats(bufferMs.coerceAtLeast(0), underruns.coerceAtLeast(0))
+    }
+
     fun currentPlaybackState(): PlaybackState = synchronized(lock) { playbackState }
 
     fun beginFormatRenegotiation(targetFormat: AudioFormat): RenegotiationStateMachine.Transition {

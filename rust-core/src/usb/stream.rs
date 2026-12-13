@@ -93,6 +93,147 @@ impl PcmFrameSource for PcmRingBufferSource {
     }
 }
 
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+struct SharedRingInner {
+    samples: VecDeque<i32>,
+    capacity_samples: usize,
+    eof: bool,
+    stopped: bool,
+    underruns: u32,
+}
+
+/// Thread-safe producer/consumer ring buffer feeding `UsbFsTransport` from decoded PCM.
+pub struct SharedPcmRingBuffer {
+    channels: u8,
+    sample_rate: u32,
+    state: Mutex<SharedRingInner>,
+    cv: Condvar,
+}
+
+impl SharedPcmRingBuffer {
+    pub fn new(channels: u8, sample_rate: u32, capacity_frames: usize) -> Arc<Self> {
+        let ch = channels.max(1) as usize;
+        Arc::new(Self {
+            channels: channels.max(1),
+            sample_rate: sample_rate.max(1),
+            state: Mutex::new(SharedRingInner {
+                samples: VecDeque::with_capacity(capacity_frames * ch),
+                capacity_samples: capacity_frames * ch,
+                eof: false,
+                stopped: false,
+                underruns: 0,
+            }),
+            cv: Condvar::new(),
+        })
+    }
+
+    /// Push interleaved MSB-justified `i32` samples into the ring buffer.
+    /// Returns the number of samples accepted (drops none unless stopped).
+    pub fn push_interleaved(&self, interleaved: &[i32]) -> usize {
+        let mut guard = self.state.lock().unwrap();
+        if guard.stopped || guard.eof {
+            return 0;
+        }
+        let room = guard.capacity_samples.saturating_sub(guard.samples.len());
+        let accept = interleaved.len().min(room);
+        guard.samples.extend(interleaved[..accept].iter().copied());
+        self.cv.notify_all();
+        accept
+    }
+
+    pub fn mark_eof(&self) {
+        let mut guard = self.state.lock().unwrap();
+        guard.eof = true;
+        self.cv.notify_all();
+    }
+
+    pub fn stop(&self) {
+        let mut guard = self.state.lock().unwrap();
+        guard.stopped = true;
+        guard.samples.clear();
+        self.cv.notify_all();
+    }
+
+    pub fn queued_frames(&self) -> usize {
+        let guard = self.state.lock().unwrap();
+        guard.samples.len() / self.channels as usize
+    }
+
+    pub fn buffered_ms(&self) -> u32 {
+        let frames = self.queued_frames() as u64;
+        ((frames * 1000) / self.sample_rate as u64) as u32
+    }
+
+    pub fn underruns(&self) -> u32 {
+        self.state.lock().unwrap().underruns
+    }
+
+    /// Wait briefly until at least `target_frames` are queued or EOF/stop arrives.
+    pub fn wait_for_cushion(&self, target_frames: usize, max_wait: Duration) {
+        let ch = self.channels as usize;
+        let target_samples = target_frames * ch;
+        let deadline = Instant::now() + max_wait;
+        let mut guard = self.state.lock().unwrap();
+        while !guard.stopped && !guard.eof && guard.samples.len() < target_samples {
+            let now = Instant::now();
+            if now >= deadline {
+                break;
+            }
+            let (g, _) = self.cv.wait_timeout(guard, deadline - now).unwrap();
+            guard = g;
+        }
+    }
+}
+
+pub struct SharedPcmRingConsumer {
+    ring: Arc<SharedPcmRingBuffer>,
+}
+
+impl SharedPcmRingConsumer {
+    pub fn new(ring: Arc<SharedPcmRingBuffer>) -> Self {
+        Self { ring }
+    }
+}
+
+impl PcmFrameSource for SharedPcmRingConsumer {
+    fn remaining_frames(&self) -> Option<u64> {
+        let guard = self.ring.state.lock().unwrap();
+        if guard.stopped {
+            Some(0)
+        } else if guard.eof {
+            Some((guard.samples.len() / self.ring.channels as usize) as u64)
+        } else {
+            None
+        }
+    }
+
+    fn read_interleaved_frames(&mut self, frames: usize, channels: u8, out: &mut Vec<i32>) -> usize {
+        let ch = channels.max(1) as usize;
+        let mut guard = self.ring.state.lock().unwrap();
+        if guard.stopped {
+            return 0;
+        }
+        let available_frames = guard.samples.len() / ch;
+        if available_frames < frames && !guard.eof {
+            guard.underruns = guard.underruns.saturating_add(1);
+        }
+        let to_read = frames.min(available_frames);
+        for _ in 0..(to_read * ch) {
+            if let Some(s) = guard.samples.pop_front() {
+                out.push(s);
+            }
+        }
+        if to_read == 0 && !guard.eof && !guard.stopped {
+            // Keep ISO pipeline synchronized with silence on temporary underrun until EOF/stop.
+            out.resize(out.len() + frames * ch, 0);
+            return frames;
+        }
+        to_read
+    }
+}
+
 pub enum Completion {
     /// A data transfer finished. `packet_errors` = packets that reported an error.
     Data { slot: usize, packet_errors: u32 },
@@ -468,5 +609,36 @@ mod tests {
         let stats = run_stream(&mut m, &params(48_000, 3, 8), &mut ring).unwrap();
         assert_eq!(stats.frames_sent, 1024);
         assert_eq!(stats.bytes_sent, 1024 * 2 * 3);
+    }
+
+    #[test]
+    fn shared_ring_buffer_streams_across_threads_and_tracks_underruns() {
+        let ring = SharedPcmRingBuffer::new(2, 48_000, 4096);
+        let producer = Arc::clone(&ring);
+        let handle = std::thread::spawn(move || {
+            let chunk: Vec<i32> = (0..512).flat_map(|i| [i << 8, -(i << 8)]).collect();
+            let accepted = producer.push_interleaved(&chunk);
+            assert_eq!(accepted, 1024);
+            assert!(producer.buffered_ms() >= 10);
+            producer.mark_eof();
+        });
+        ring.wait_for_cushion(256, Duration::from_millis(200));
+        handle.join().unwrap();
+
+        let mut consumer = SharedPcmRingConsumer::new(Arc::clone(&ring));
+        let mut m = Mock::new(4);
+        let stats = run_stream(&mut m, &params(48_000, 3, 4), &mut consumer).unwrap();
+        assert_eq!(stats.frames_sent, 512);
+        assert_eq!(ring.underruns(), 0);
+
+        // Now verify underrun counting and stop() cancellation when empty before EOF.
+        let empty = SharedPcmRingBuffer::new(2, 48_000, 256);
+        let mut c2 = SharedPcmRingConsumer::new(Arc::clone(&empty));
+        let mut silence_out = Vec::new();
+        let produced = c2.read_interleaved_frames(48, 2, &mut silence_out);
+        assert_eq!(produced, 48);
+        assert_eq!(empty.underruns(), 1);
+        empty.stop();
+        assert_eq!(c2.remaining_frames(), Some(0));
     }
 }

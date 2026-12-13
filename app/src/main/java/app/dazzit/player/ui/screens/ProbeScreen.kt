@@ -10,6 +10,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,7 +60,7 @@ import app.dazzit.player.ui.components.RenegotiationStatusPill
 import app.dazzit.player.ui.theme.MonoSmStyle
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProbeScreen(
     uiState: DazzitUiState,
@@ -262,6 +264,64 @@ fun ProbeScreen(
                                     style = MonoSmStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+
+                            if (uiState.usbLockedRateHz != null || uiState.usbSelectedAltSummary != null || uiState.streamBufferMs > 0 || uiState.streamUnderruns > 0) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        .testTag("probe_stream_telemetry_card"),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = buildString {
+                                            append("Buf ${uiState.streamBufferMs} ms · ${uiState.streamUnderruns} underruns")
+                                            uiState.usbSelectedAltSummary?.let { append(" · $it") }
+                                            uiState.usbLockedRateHz?.let { append(" · ${it / 1000.0} kHz") }
+                                        },
+                                        style = MonoSmStyle,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+
+                            if (uiState.usbSupportedRatesHz.isNotEmpty()) {
+                                FlowRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("probe_usb_rates_row"),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    uiState.usbSupportedRatesHz.forEach { rateHz ->
+                                        val isLocked = uiState.usbLockedRateHz == rateHz
+                                        val label = if (rateHz % 1000 == 0) "${rateHz / 1000}k"
+                                        else String.format(Locale.US, "%.1fk", rateHz / 1000.0)
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (isLocked) {
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerLow
+                                            },
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MonoSmStyle,
+                                                color = if (isLocked) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             Row(

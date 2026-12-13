@@ -34,6 +34,16 @@ data class UsbHardwareVolumeSnapshot(
     val report: String,
 )
 
+data class UsbRateLockResult(
+    val dacInfo: UsbDacInfo,
+    val deviceName: String,
+    val supportedRatesHz: List<Int>,
+    val selectedAlt: app.dazzit.player.core.UsbAudioAltSetting?,
+    val lockedRateHz: Int?,
+    val clockVerified: Boolean,
+    val report: String,
+)
+
 /**
  * USB audio device probe: monitors USB DAC hot-plug events, reads descriptors,
  * queries UAC2 clock rates and Feature Unit hardware volume/mute,
@@ -43,6 +53,7 @@ class UsbProbe(
     private val ctx: Context,
     private val onReport: (String) -> Unit,
     private val onHotPlugChange: ((attached: Boolean, deviceName: String?, info: UsbDacInfo?) -> Unit)? = null,
+    private val onRatesDiscovered: ((List<Int>) -> Unit)? = null,
 ) {
     private sealed interface PendingUsbAction {
         data object ProbeOrTone : PendingUsbAction
@@ -217,10 +228,89 @@ class UsbProbe(
         val rateBytes = UsbDescriptors.hexToBytes(Uac2Control.TP65_RATES_HEX)
         val ranges = Uac2Control.parseRateRanges(rateBytes)
         val rates = Uac2Control.standardRatesIn(ranges)
+        onRatesDiscovered?.invoke(rates)
         sb.appendLine("  Supported rates: ${rates.joinToString()}")
         val pcm24 = UsbFormat.selectPcmAlt(info, 24, 2)
         sb.appendLine("  Selected alt for 24-bit/2ch: alt ${pcm24?.altSetting} (${pcm24?.subslotBytes}-byte slots)")
         return info to sb.toString()
+    }
+
+    /**
+     * Queries connected USB DAC descriptors, supported sample rates, and optimal UAC2 alternate
+     * setting for [wantFormat]. When [lockClockWithTakeover] is true and USB permission is granted,
+     * programs SET_CUR + GET_CUR on the DAC clock source to verify rate lock.
+     */
+    fun prepareConnectedDacForFormat(
+        wantFormat: app.dazzit.player.core.AudioFormat,
+        lockClockWithTakeover: Boolean,
+    ): UsbRateLockResult? {
+        val dev = usb.deviceList.values.firstOrNull { isAudio(it) } ?: return null
+        if (!usb.hasPermission(dev)) return null
+        val conn = usb.openDevice(dev) ?: return null
+        val name = dev.productName ?: dev.deviceName
+        var claimed: UsbInterface? = null
+        return try {
+            val info = UsbDescriptors.parse(conn.rawDescriptors)
+            val alt = UsbFormat.selectPcmAlt(info, wantFormat.bitDepth, wantFormat.channels)
+            var supportedRates = emptyList<Int>()
+            var lockedRate: Int? = null
+            var clockVerified = false
+            val sb = StringBuilder("Tier B DAC prepare ($name):\n")
+
+            if (lockClockWithTakeover) {
+                val ctrlIface = (0 until dev.interfaceCount).map { dev.getInterface(it) }
+                    .firstOrNull { it.id == info.audioControlInterface }
+                if (ctrlIface != null && conn.claimInterface(ctrlIface, true)) {
+                    claimed = ctrlIface
+                }
+            }
+
+            val head = transfer(conn, Uac2Control.getRateRangeRequest(info, 2))
+            if (head.code >= 2) {
+                val totalLen = Uac2Control.rangeResponseLength(head.data)
+                val full = transfer(conn, Uac2Control.getRateRangeRequest(info, totalLen))
+                if (full.code >= totalLen) {
+                    val ranges = Uac2Control.parseRateRanges(full.data)
+                    supportedRates = Uac2Control.standardRatesIn(ranges)
+                    onRatesDiscovered?.invoke(supportedRates)
+                    sb.appendLine("  Supported rates: ${supportedRates.joinToString()}")
+                }
+            }
+
+            if (lockClockWithTakeover && info.clockRateWritable &&
+                (supportedRates.isEmpty() || wantFormat.sampleRate in supportedRates)
+            ) {
+                val (req, payload) = Uac2Control.setRateRequest(info, wantFormat.sampleRate)
+                val setCode = transferOut(conn, req, payload)
+                val cur = transfer(conn, Uac2Control.getCurrentRateRequest(info))
+                if (cur.code >= 4) {
+                    lockedRate = Uac2Control.parseCurrentRate(cur.data)
+                    clockVerified = (setCode >= 4 && lockedRate == wantFormat.sampleRate)
+                }
+                sb.appendLine("  Clock SET_CUR ${wantFormat.sampleRate} Hz -> readback=$lockedRate Hz (verified=$clockVerified)")
+            } else {
+                val cur = transfer(conn, Uac2Control.getCurrentRateRequest(info))
+                if (cur.code >= 4) {
+                    lockedRate = Uac2Control.parseCurrentRate(cur.data)
+                }
+                sb.appendLine("  Selected alt=${alt?.altSetting ?: "-"} (${alt?.subslotBytes ?: 0}B slots), current clock=${lockedRate ?: "-"} Hz")
+            }
+
+            UsbRateLockResult(
+                dacInfo = info,
+                deviceName = name,
+                supportedRatesHz = supportedRates,
+                selectedAlt = alt,
+                lockedRateHz = lockedRate,
+                clockVerified = clockVerified,
+                report = sb.toString().trimEnd(),
+            )
+        } catch (_: Exception) {
+            null
+        } finally {
+            claimed?.let { conn.releaseInterface(it) }
+            conn.close()
+        }
     }
 
     fun readHardwareVolume(
@@ -749,7 +839,9 @@ class UsbProbe(
                 if (full.code >= total) {
                     val ranges = Uac2Control.parseRateRanges(full.data)
                     for (r in ranges) sb.appendLine("  range: ${r.minHz} to ${r.maxHz} Hz, step ${r.stepHz}")
-                    sb.appendLine("  common rates allowed: ${Uac2Control.standardRatesIn(ranges).joinToString()}")
+                    val common = Uac2Control.standardRatesIn(ranges)
+                    onRatesDiscovered?.invoke(common)
+                    sb.appendLine("  common rates allowed: ${common.joinToString()}")
                     sb.appendLine("  raw range answer: ${full.data.joinToString("") { "%02x".format(Locale.US, it) }}")
                 }
             }

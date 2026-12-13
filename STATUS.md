@@ -34,20 +34,21 @@
 
 ## Written and tested in Rust only (not yet run on the device)
 - Feedback-driven pacing, feedback endpoint polling, release build. Mock-DAC tests cover feedback handling, clamping to the endpoint limit and statistics.
-- **Unverified in container (awaiting CI / local `cargo test`):** UAC2 Feature Unit hardware volume & mute requests/range parsing (`usb/control.rs`, `usb/usbfs.rs`, `api.rs`) and `PcmFrameSource` / `PcmRingBufferSource` live PCM scheduling (`usb/stream.rs`).
+- **Unverified in container (awaiting CI / local `cargo test`):** UAC2 Feature Unit hardware volume & mute requests/range parsing (`usb/control.rs`, `usb/usbfs.rs`, `api.rs`), `PcmFrameSource` / `SharedPcmRingBuffer` / `SharedPcmRingConsumer`, and `UsbPcmStream` (`start_usb_pcm_stream`) live USB PCM streaming.
 
 ## Written and verified in Kotlin (`:app:testDebugUnitTest`)
-- UAC2 Feature Unit hardware volume & mute control (`Uac2Control.kt`), USB hot-plug monitor & Probe UI controls (`UsbProbe.kt`, `ProbeScreen.kt`, `DazzitViewModel.kt`), and live USB PCM ring-buffer planner (`UsbPcmStreamPlanner.kt`).
+- UAC2 Feature Unit hardware volume & mute control (`Uac2Control.kt`), USB hot-plug monitor & Probe UI controls (`UsbProbe.kt`, `ProbeScreen.kt`, `DazzitViewModel.kt`), and live USB PCM ring-buffer planner & session (`UsbPcmStreamPlanner.kt`, `UsbPcmStreamSession.kt`).
 - True same-format gapless preload/continuity (`LocalAudioEngine.kt`, `GaplessPolicy.kt`) and hardware format renegotiation state machine with 2000 ms timeout guard (`DazzitCorePlayer.kt`, `DazzitViewModel.kt`).
+- Live stream buffer depth & `AudioTrack` underrun telemetry (`LocalAudioEngine.kt` -> `DazzitCorePlayer.reportStreamStats` -> `ProbeScreen`, `SettingsScreen`, `NowPlayingComponents`) plus Tier B USB DAC clock/alt-setting prep & supported rate chips (`UsbProbe.prepareConnectedDacForFormat`, `SettingsRepository`).
 
 ## Written but NOT yet verified
-- Live on-device UAC2 Feature Unit `controlTransfer` / `usbdevfs` isochronous playback and multi-track hardware gapless timing require physical audio hardware (cannot be exercised in the build container).
-- Follow-up: verify CI build of `rust-core` and test hardware volume + live Tone/PCM on physical USB DAC hardware.
+- Live on-device UAC2 Feature Unit `controlTransfer` / `usbdevfs` isochronous playback, Tier B PCM ring-buffer streaming over physical USB-OTG, and multi-track hardware gapless timing require physical audio hardware (cannot be exercised in the build container).
+- Follow-up: verify CI build of `rust-core` (`scripts/check.sh`) and regenerate UniFFI bindings (`scripts/gen-bindings.sh`) so Android binds `start_usb_pcm_stream` and tests hardware volume + live Tone/PCM on physical USB DAC hardware.
 
 ## Next steps
 1. Run `./scripts/check.sh` locally or inspect GitHub Actions CI for `rust-core` clippy + unit tests + JNI bindings.
-2. Connect the EPZ TP65 and verify hot-plug detection, "Read HW Vol", mute switch, hardware gain slider, and Takeover mode in Hardware & DAC Probe.
-3. Wire decoded PCM playback into `rust-core` `usb/stream.rs` (`PcmRingBufferSource`) via `scripts/gen-bindings.sh` for end-to-end Tier B USB exclusive playback.
+2. Connect the EPZ TP65 and verify hot-plug detection, supported sample rate chips, "Read HW Vol", hardware gain slider, live stream buffer/underrun telemetry, and Takeover mode in Hardware & DAC Probe.
+3. Run `scripts/gen-bindings.sh` + `scripts/build-rust.sh` to bundle `libdazzit_core.so` for live `usbdevfs` PCM playback on device.
 
 ## Expected for now
 Rust shows **Processing** or **Idle**. That is correct until Tier B exists.

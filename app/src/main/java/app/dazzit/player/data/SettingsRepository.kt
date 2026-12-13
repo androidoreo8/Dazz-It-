@@ -362,6 +362,7 @@ data class UserSettings(
     val autoSwitchEqByDevice: Boolean = true,
     val deviceEqBindings: Map<String, DeviceEqBinding> = emptyMap(),
     val tierABitPerfectEnabled: Boolean = true,
+    val tierBUsbExclusiveEnabled: Boolean = true,
     val graphicEqEnabled: Boolean = false,
     val graphicEqBandsDb: List<Float> = DspToneAndGraphicState.DEFAULT_GRAPHIC_GAINS,
     val toneEnabled: Boolean = false,
@@ -440,6 +441,7 @@ class SettingsRepository(private val context: Context) {
         val AUTO_SWITCH_EQ_BY_DEVICE = booleanPreferencesKey("auto_switch_eq_by_device")
         val DEVICE_EQ_BINDINGS_JSON = stringPreferencesKey("device_eq_bindings_json")
         val TIER_A_BIT_PERFECT_ENABLED = booleanPreferencesKey("tier_a_bit_perfect_enabled")
+        val TIER_B_USB_EXCLUSIVE_ENABLED = booleanPreferencesKey("tier_b_usb_exclusive_enabled")
         val GRAPHIC_EQ_ENABLED = booleanPreferencesKey("graphic_eq_enabled")
         val GRAPHIC_EQ_BANDS_JSON = stringPreferencesKey("graphic_eq_bands_json")
         val TONE_ENABLED = booleanPreferencesKey("tone_enabled")
@@ -520,6 +522,7 @@ class SettingsRepository(private val context: Context) {
             autoSwitchEqByDevice = prefs[Keys.AUTO_SWITCH_EQ_BY_DEVICE] ?: true,
             deviceEqBindings = decodeOrDefault(prefs[Keys.DEVICE_EQ_BINDINGS_JSON]) { emptyMap<String, DeviceEqBinding>() },
             tierABitPerfectEnabled = prefs[Keys.TIER_A_BIT_PERFECT_ENABLED] ?: true,
+            tierBUsbExclusiveEnabled = prefs[Keys.TIER_B_USB_EXCLUSIVE_ENABLED] ?: true,
             graphicEqEnabled = prefs[Keys.GRAPHIC_EQ_ENABLED] ?: false,
             graphicEqBandsDb = decodeOrDefault(prefs[Keys.GRAPHIC_EQ_BANDS_JSON]) { DspToneAndGraphicState.DEFAULT_GRAPHIC_GAINS }
                 .let { list ->
@@ -783,6 +786,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setTierABitPerfectEnabled(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.TIER_A_BIT_PERFECT_ENABLED] = enabled }
+    }
+
+    suspend fun setTierBUsbExclusiveEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.TIER_B_USB_EXCLUSIVE_ENABLED] = enabled }
     }
 
     suspend fun setGraphicEqEnabled(enabled: Boolean) {

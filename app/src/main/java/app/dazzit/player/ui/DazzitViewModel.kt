@@ -164,6 +164,11 @@ data class DazzitUiState(
     val usbHardwareVolumeDb: Float = 0f,
     val usbHardwareMuted: Boolean = false,
     val usbTakeoverEnabled: Boolean = false,
+    val usbSupportedRatesHz: List<Int> = emptyList(),
+    val usbLockedRateHz: Int? = null,
+    val usbSelectedAltSummary: String? = null,
+    val streamBufferMs: Int = 0,
+    val streamUnderruns: Int = 0,
 ) {
     fun dspExtras(): DspToneAndGraphicState = DspToneAndGraphicState(
         graphicEqEnabled = settings.graphicEqEnabled,
@@ -223,11 +228,19 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                             usbDacInfo = null,
                             usbHardwareVolumeRange = null,
                             usbHardwareMuted = false,
+                            usbSupportedRatesHz = emptyList(),
+                            usbLockedRateHz = null,
+                            usbSelectedAltSummary = null,
                             transientStatus = "USB DAC detached",
                         )
                     }
                     refreshActiveOutputDevice(autoApplyEq = true)
                 }
+            }
+        },
+        onRatesDiscovered = { rates ->
+            mainHandler.post {
+                _uiState.update { it.copy(usbSupportedRatesHz = rates) }
             }
         },
     )
@@ -342,7 +355,16 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         override fun onStreamStats(bufferMs: Int, underruns: Int) {
-            appendProbeLog("Stream stats: buffer=${bufferMs}ms underruns=$underruns")
+            val prevUnderruns = _uiState.value.streamUnderruns
+            _uiState.update {
+                it.copy(
+                    streamBufferMs = bufferMs,
+                    streamUnderruns = underruns,
+                )
+            }
+            if (underruns > prevUnderruns) {
+                appendProbeLog("Stream underrun detected (count=$underruns, buffer=${bufferMs}ms)")
+            }
         }
 
         override fun onError(message: String) {
@@ -579,6 +601,28 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             syncMediaSession(force = true)
 
             renegotiationJob = viewModelScope.launch {
+                val tierBPrep = if (stateSnapshot.settings.tierBUsbExclusiveEnabled &&
+                    stateSnapshot.usbDacName != null
+                ) {
+                    withContext(Dispatchers.IO) {
+                        usbProbe.prepareConnectedDacForFormat(
+                            wantFormat = track.format,
+                            lockClockWithTakeover = stateSnapshot.usbTakeoverEnabled,
+                        )
+                    }
+                } else null
+                if (tierBPrep != null) {
+                    _uiState.update { st ->
+                        st.copy(
+                            usbDacInfo = tierBPrep.dacInfo,
+                            usbSupportedRatesHz = tierBPrep.supportedRatesHz.ifEmpty { st.usbSupportedRatesHz },
+                            usbLockedRateHz = tierBPrep.lockedRateHz,
+                            usbSelectedAltSummary = tierBPrep.selectedAlt?.let { alt ->
+                                "alt ${alt.altSetting} · ${alt.bitResolution}b/${alt.subslotBytes}B"
+                            },
+                        )
+                    }
+                }
                 val tierA = if (allowTierA) {
                     withTimeoutOrNull(RenegotiationStateMachine.RENEGOTIATION_TIMEOUT_MS) {
                         withContext(Dispatchers.IO) {
@@ -606,6 +650,27 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
+        if (!track.isReferenceTone &&
+            stateSnapshot.settings.tierBUsbExclusiveEnabled &&
+            stateSnapshot.usbDacName != null
+        ) {
+            val tierBPrep = usbProbe.prepareConnectedDacForFormat(
+                wantFormat = track.format,
+                lockClockWithTakeover = stateSnapshot.usbTakeoverEnabled,
+            )
+            if (tierBPrep != null) {
+                _uiState.update { st ->
+                    st.copy(
+                        usbDacInfo = tierBPrep.dacInfo,
+                        usbSupportedRatesHz = tierBPrep.supportedRatesHz.ifEmpty { st.usbSupportedRatesHz },
+                        usbLockedRateHz = tierBPrep.lockedRateHz,
+                        usbSelectedAltSummary = tierBPrep.selectedAlt?.let { alt ->
+                            "alt ${alt.altSetting} · ${alt.bitResolution}b/${alt.subslotBytes}B"
+                        },
+                    )
+                }
+            }
+        }
         val tierA = if (!track.isReferenceTone) {
             audioProbe.negotiateTierABitPerfect(track.format, allowTierA)
         } else null
@@ -702,6 +767,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     }
                     syncMediaSession(force = true)
+                },
+                onStreamStats = { bufMs, underruns ->
+                    mainHandler.post {
+                        corePlayer.reportStreamStats(bufMs, underruns)
+                    }
                 },
                 onPosition = { pos, dur ->
                     val currentActive = _uiState.value.activeTrack ?: track
@@ -1780,6 +1850,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setTierABitPerfectEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.setTierABitPerfectEnabled(enabled) }
+    }
+
+    fun setTierBUsbExclusiveEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setTierBUsbExclusiveEnabled(enabled) }
     }
 
     fun pinCurrentEqToActiveDevice() {

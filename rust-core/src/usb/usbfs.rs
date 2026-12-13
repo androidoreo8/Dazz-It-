@@ -10,12 +10,14 @@
 
 use std::io;
 use std::os::raw::c_void;
-use std::thread::sleep;
+use std::sync::Arc;
+use std::thread::{sleep, JoinHandle};
 use std::time::Duration;
 
 use crate::api::{PlayerError, UsbControlRequest, UsbDacInfo};
 use crate::usb::stream::{
-    run_stream, Completion, IsoTransport, StreamParams, StreamStats, LATE_COMPLETION_US,
+    run_stream, Completion, IsoTransport, SharedPcmRingBuffer, SharedPcmRingConsumer, StreamParams,
+    StreamStats, LATE_COMPLETION_US,
 };
 use crate::usb::tone::ToneGen;
 use crate::usb::{control, descriptors, format};
@@ -500,6 +502,129 @@ pub fn play_test_tone(
         _ => report.push_str("feedback: no values received\n"),
     }
     Ok(report)
+}
+
+pub struct UsbPcmStreamHandle {
+    ring: Arc<SharedPcmRingBuffer>,
+    worker: Option<JoinHandle<Result<StreamStats, PlayerError>>>,
+}
+
+impl UsbPcmStreamHandle {
+    pub fn push_pcm_i32(&self, interleaved_msb_i32: &[i32]) -> usize {
+        self.ring.push_interleaved(interleaved_msb_i32)
+    }
+
+    pub fn mark_eof(&self) {
+        self.ring.mark_eof();
+    }
+
+    pub fn stop(&self) {
+        self.ring.stop();
+    }
+
+    pub fn buffered_ms(&self) -> u32 {
+        self.ring.buffered_ms()
+    }
+
+    pub fn underruns(&self) -> u32 {
+        self.ring.underruns()
+    }
+
+    pub fn finish(mut self) -> Result<(StreamStats, u32), PlayerError> {
+        self.ring.mark_eof();
+        let stats = match self.worker.take() {
+            Some(handle) => handle.join().map_err(|_| PlayerError::Output {
+                msg: "USB PCM stream thread panicked".into(),
+            })??,
+            None => StreamStats::default(),
+        };
+        Ok((stats, self.ring.underruns()))
+    }
+}
+
+/// Start a dedicated live PCM USB isochronous stream on the claimed DAC.
+pub fn start_pcm_stream(
+    fd: i32,
+    raw_descriptors: &[u8],
+    rate: u32,
+    bits: u8,
+    channels: u8,
+    use_feedback: bool,
+) -> Result<UsbPcmStreamHandle, PlayerError> {
+    let info: UsbDacInfo = descriptors::parse(raw_descriptors)?;
+    let alt = format::select_pcm_alt(&info, bits, channels)
+        .ok_or_else(|| PlayerError::Output {
+            msg: format!("no {bits}-bit {channels}ch PCM format on this DAC"),
+        })?
+        .clone();
+
+    let (req, mut payload) = control::set_rate_request(&info, rate)?;
+    control_transfer(fd, &req, &mut payload)?;
+    sleep(Duration::from_millis(60));
+    let mut cur = [0u8; 4];
+    control_transfer(fd, &control::get_current_rate_request(&info)?, &mut cur)?;
+    let actual_rate = control::parse_current_rate(&cur)?;
+    if actual_rate != rate {
+        return Err(PlayerError::UsbHardware {
+            msg: format!("DAC refused {rate} Hz clock lock (reported {actual_rate} Hz)"),
+        });
+    }
+
+    set_interface(fd, alt.interface_number, alt.alt_setting)?;
+    sleep(Duration::from_millis(25));
+
+    let ring_capacity_frames = (rate as usize).max(44_100); // ~1 second cushion
+    let ring = SharedPcmRingBuffer::new(channels, rate, ring_capacity_frames);
+    let ring_for_thread = Arc::clone(&ring);
+
+    let params = StreamParams {
+        rate,
+        channels,
+        slot_bytes: alt.subslot_bytes,
+        slots: 48,
+        packets_per_urb: 8,
+        max_packet: alt.max_packet_size as u32,
+    };
+    let fb = if use_feedback {
+        alt.feedback_endpoint
+            .map(|ep| (ep, alt.feedback_max_packet as u32))
+    } else {
+        None
+    };
+    let iface_num = alt.interface_number;
+    let endpoint_addr = alt.endpoint_address;
+
+    let worker = std::thread::Builder::new()
+        .name("dazzit-usbfs-pcm".into())
+        .spawn(move || {
+            let cushion_frames = (params.rate as usize / 40).max(512); // ~25 ms cushion
+            ring_for_thread.wait_for_cushion(cushion_frames, Duration::from_millis(180));
+            let mut consumer = SharedPcmRingConsumer::new(Arc::clone(&ring_for_thread));
+            let mut transport = UsbFsTransport::new(
+                fd,
+                endpoint_addr,
+                params.slots,
+                params.packets_per_urb,
+                params.max_packet,
+                fb,
+            );
+            let res = transport
+                .start_feedback()
+                .and_then(|_| run_stream(&mut transport, &params, &mut consumer));
+            drop(transport);
+            let back = set_interface(fd, iface_num, 0);
+            let stats = res?;
+            back?;
+            Ok(stats)
+        })
+        .map_err(|e| PlayerError::Output {
+            msg: format!("failed to spawn USB PCM stream thread: {e}"),
+        })?;
+
+    Ok(UsbPcmStreamHandle {
+        ring,
+        worker: Some(worker),
+    })
 }
 
 /// Apply UAC2 hardware volume (dB) across the DAC's exposed feature-unit channels.
