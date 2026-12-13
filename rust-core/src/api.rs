@@ -486,6 +486,7 @@ pub struct PlaybackCursor {
 #[derive(uniffi::Object, Default)]
 pub struct LocalSession {
     pub(crate) mixer_gain: Option<Arc<std::sync::atomic::AtomicU32>>,
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
     pub(crate) fade_ms: u32,
     pub(crate) offset: u64,
     pub(crate) frames: std::sync::atomic::AtomicU64,

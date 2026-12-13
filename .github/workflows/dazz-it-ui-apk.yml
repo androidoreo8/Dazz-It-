@@ -51,7 +51,7 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           if [ ! -d "$ANDROID_NDK_HOME" ]; then
-            sdkmanager "ndk;27.2.12479018"
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
           fi
           cargo install cargo-ndk --locked
           bash scripts/build-rust.sh
