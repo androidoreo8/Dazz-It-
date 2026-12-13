@@ -919,3 +919,17 @@ pub fn inspect_music(fd: i32) -> Option<TrackTags> {
         None
     }
 }
+
+#[derive(uniffi::Record)]
+pub struct TagEdit {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub cover: Option<Vec<u8>>,
+}
+
+/// Only pass a private, disposable copy. Never write the user's source.
+#[uniffi::export]
+pub fn tag_copy(path: String, edit: TagEdit) -> Result<(), PlayerError> {
+    crate::library::write_copy(&path, edit).map_err(|msg| PlayerError::Io { msg })
+}
