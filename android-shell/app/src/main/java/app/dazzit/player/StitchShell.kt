@@ -208,6 +208,7 @@ fun StitchShell(status:String, history:String, actions: Map<String,()->Unit>, tu
                                 Switch(checked=tuning,onCheckedChange={toggle()})
                             }
                             tile("Import EQ","Import EQ","APO-compatible parametric text")
+                            tile("Local targets","AutoEQ targets","Import .txt or choose a saved curve")
                             tile("Import measurement","Import measurement","REW text or CSV")
                             tile("Credits","Credits & licenses","Software and measurement sources")
                             OutlinedButton(onClick={diagnostics=!diagnostics}) {Text("Diagnostics")}

@@ -38,6 +38,10 @@ internal class AutoEq(private val host: Activity) {
             pinned.text="L · ${credit(left)?:"Current"}\nR · ${credit(right)?:"Not set"}\nTarget · ${credit(target)?:"Flat at 1 kHz"}"
         }
         refresh()
+        box.addView(Button(host).apply {
+            text="Local targets · import or load .txt"
+            setOnClickListener { (host as MainActivity).targetFiles.show { refresh() } }
+        })
         val row=LinearLayout(host)
         listOf("Set L","Set R","Target","Clear").forEachIndexed { i,name ->
             row.addView(Button(host).apply {

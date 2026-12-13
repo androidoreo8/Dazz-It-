@@ -170,7 +170,7 @@ Each phase produces something runnable. Fidelity is proven before UI work.
 - **P5, streaming receiver.** **Exit:** a peer streams native-rate PCM and this device plays it bit-perfect.
 - **P6, streaming sender.** **Exit:** two devices, bit-perfect end to end over USB and Wi-Fi.
 - **P7, extra themes** (Watch grid, JRiver D-pad), theme choice in DataStore.
-- **P8, polish and hardening:** optional lightweight mode (off by default, reduce UI refresh and release unused catalogs without changing DSP, output or playback quality), gapless verification across codecs, underrun counter, permission audit, multi-ABI CI.
+- **P8, polish and hardening:** versioned user-controlled backup and restore of local target .txt files, settings, preferences, playlists and graphic EQ and PEQ presets (including left/right and preamp). Validate before restore and provide file relinking on new devices. Also include optional lightweight mode (off by default, reduce UI refresh and release unused catalogs without changing DSP, output or playback quality), gapless verification across codecs, underrun counter, permission audit, multi-ABI CI.
 - **P9, Telegram FLAC download** (BYOB).
 - **P10, future:** fourth theme, remote receiver controls.
 

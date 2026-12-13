@@ -21,6 +21,7 @@ class MainActivity : ComponentActivity() {
     private val statusLine = mutableStateOf("")
     private val log = mutableStateOf("")
     private val player = Playback.player
+    internal val targetFiles=TargetFiles(this)
     private val equalizer by lazy { Equalizer(this, player) { append(it) } }
     private val active get() = Playback.active
     private lateinit var probe: AudioProbe
@@ -92,6 +93,7 @@ class MainActivity : ComponentActivity() {
                     type = "text/*"
                 }, 73)
             }
+            button("Local targets") { targetFiles.show { } }
             button("Import measurement · REW text / CSV") {
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)

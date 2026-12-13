@@ -10,6 +10,9 @@
 
 First slice: explicitly add documents to an ordered queue, move/remove tracks and replay via mixer or TP65 after relaunch. Only user-selected documents get persistent read grants. Test variant Dazz-It Queue installs separately. Previously foreground-only. Module split, ViewModels, and Flick shell remain ahead. P1 queue build 0a12eda passed 115 Rust tests and Android CI. TP65 format matrix passed. Physical bit accuracy remains outstanding. Do not promote the fidelity label.
 
+## Target files
+Settings → AutoEQ targets, or Local targets in AutoEQ. Import ascending Hz and dB columns spanning 1 kHz. Use once or Save & use for a private text copy, available after restart. Choose a saved curve to reactivate it. Device-to-device backup and restore is on the P8 roadmap.
+
 ## Global reviewer search
 Open Equalizer → Reviewer & model → Global search. Enter two or more characters and tap Search all reviewers. Searches public root, subdomain and lab-folder catalogs from the directory plus Dart, saved reviewer URLs and loaded sources. No subdomain enumeration. Queries stay local. Four workers at most. Catalogs cache compressed for 24 hours. Release catalogs clears the cache. Closing search cancels pending tasks. Failures counted separately. Reviewers omitted by the directory must be added by URL unless already known. External domains and nonstandard formats still require local measurement import.
 

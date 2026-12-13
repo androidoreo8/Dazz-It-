@@ -87,6 +87,7 @@ private class Response(activity: Activity) : View(activity) {
         text(c, if(reference==null) "EQ + preamp" else "Predicted",5*d,height-21*d,green)
         text(c,"Band",92*d,height-21*d,gold)
         if(reference!=null) text(c,"Measured",140*d,height-21*d,gray)
+        if(reference!=null && AutoEq.target!=null) text(c,"Target",206*d,height-21*d,0xffce91ff.toInt())
         val credit=reference?.source ?: "Dazz-It · EQ only"
         pen.textSize=11*d
         val creditWidth=pen.measureText(credit)
