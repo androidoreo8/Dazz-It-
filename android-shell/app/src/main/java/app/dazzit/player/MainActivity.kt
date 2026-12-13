@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
         val actions=linkedMapOf<String,()->Unit>()
         fun button(label:String, action:()->Unit) { actions[label]=action }
         button("Music library · search and play") { library.show() }
+            button("Add folder") { imports.addFolder() }
             button("Index music files") { imports.menu() }
             button("Saved queue · edit or play") { saved.show(::route) }
             button("Add music to queue") {

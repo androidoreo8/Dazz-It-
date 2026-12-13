@@ -24,8 +24,8 @@ android {
     }
     // Optional side-by-side hardware test build. Leave the normal ID unchanged.
     if (providers.gradleProperty("dazzitLab").isPresent) {
-        buildTypes.getByName("debug").applicationIdSuffix = ".queuetest"
-        defaultConfig.manifestPlaceholders["displayName"] = "Dazz-It Queue Test"
+        buildTypes.getByName("debug").applicationIdSuffix = ".xmbtest"
+        defaultConfig.manifestPlaceholders["displayName"] = "Dazz-It XMB Test"
     } else {
         defaultConfig.manifestPlaceholders["displayName"] = "@string/app_name"
     }

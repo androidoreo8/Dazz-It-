@@ -424,7 +424,6 @@ internal fun StitchShell(library:MusicLibrary,lyrics:Lyrics,initialUsb:Boolean,o
     var expanded by rememberSaveable { mutableStateOf(false) }
     var category by rememberSaveable { mutableIntStateOf(0) }
     val sections=listOf("Output","Sound","Library","Player","About")
-    var showMiniEq by remember {mutableStateOf(prefs.getBoolean("miniEq",true))}
     var diagnostics by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
     var songs by remember { mutableStateOf(emptyList<MusicLibrary.Song>()) }
@@ -472,10 +471,6 @@ internal fun StitchShell(library:MusicLibrary,lyrics:Lyrics,initialUsb:Boolean,o
                 else Icon(Icons.Default.PlayArrow,if(active) "Resume" else "Open queue")
             }
         }
-        @Composable fun eq() {
-            Text("EQ",style=MaterialTheme.typography.labelMedium)
-            Switch(checked=eqOn,onCheckedChange=switchEq,modifier=Modifier.semantics {contentDescription="Toggle EQ"})
-        }
         Scaffold(bottomBar={
             if(!expanded) Surface(tonalElevation=4.dp) {
                 Column(Modifier.navigationBarsPadding().padding(horizontal=14.dp)) {
@@ -489,7 +484,6 @@ internal fun StitchShell(library:MusicLibrary,lyrics:Lyrics,initialUsb:Boolean,o
                                 Text(status,style=MonoSmStyle,color=colors.primary,maxLines=2)
                             }
                         }
-                        if(showMiniEq) eq()
                         control()
                         if(active) IconButton(onClick=action("Stop music")) {Icon(Icons.Default.Close,"Stop")}
                     }
@@ -535,7 +529,6 @@ internal fun StitchShell(library:MusicLibrary,lyrics:Lyrics,initialUsb:Boolean,o
                         Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,
                             horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                             TextButton(onClick={words=!words}) {Text(if(words) "Artwork" else "Lyrics")}
-                            eq()
                             TextButton(onClick=action("Parametric")) {Text("Equalizer")}
                             TextButton(onClick=action("Sound effects")) {Text("Effects")}
                             TextButton(onClick=action("Saved queue")) {Text("Queue")}
@@ -641,6 +634,7 @@ internal fun StitchShell(library:MusicLibrary,lyrics:Lyrics,initialUsb:Boolean,o
                         Row(verticalAlignment=Alignment.CenterVertically) {
                             Text("${filtered.size} Tracks",Modifier.weight(1f),style=MaterialTheme.typography.headlineMedium,maxLines=1)
                             IconButton(onClick={searchOpen=!searchOpen;if(!searchOpen) search=""}) { Icon(Icons.Default.Search,"Search") }
+                            TextButton(onClick=action("Add folder")) { Text("Add folder") }
                             IconButton(onClick=action("Index")) { Icon(Icons.Default.Add,"Index music files") }
                             IconButton(onClick={menu=true}) { Icon(Icons.Default.List,"Library layout") }
                             DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
@@ -656,7 +650,8 @@ internal fun StitchShell(library:MusicLibrary,lyrics:Lyrics,initialUsb:Boolean,o
                         if(searchOpen) OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),label={Text("Search music")},singleLine=true)
                         if(filtered.isEmpty()) EmptyLibraryStage(action("Index"))
                         else {
-                            DefaultLibraryView(layout,filtered,index,{selected=it},{song ->
+                            DefaultLibraryView(layout,LibraryScrollMode.EXPONENTIAL,filtered,index,{selected=it},{item ->
+                                val song=item.primaryTrack
                                 selected=filtered.indexOfFirst { it.primaryTrack.uri==song.uri }.coerceAtLeast(0)
                                 library.playNow(song,filtered.map {it.primaryTrack})
                             },
@@ -697,6 +692,7 @@ internal fun StitchShell(library:MusicLibrary,lyrics:Lyrics,initialUsb:Boolean,o
                     SettingsNavRow(Icons.Default.Add,"Import measurement","REW / CSV",action("Import measurement"),"measurement")
                     }
                     2 -> {
+                        SettingsNavRow(Icons.Default.Add,"Add folder","",action("Add folder"),"folder")
                         SettingsNavRow(Icons.Default.Add,"Add files","Library",action("Index"),"index")
                         SettingsNavRow(Icons.Default.List,"Saved queue","Edit",action("Saved queue"),"queue")
                         Text("Library layout",style=MaterialTheme.typography.titleMedium)
@@ -712,11 +708,8 @@ internal fun StitchShell(library:MusicLibrary,lyrics:Lyrics,initialUsb:Boolean,o
                     }
                     3 -> {
                         Row(verticalAlignment=Alignment.CenterVertically) {
-                            Text("Mini player EQ switch",Modifier.weight(1f))
-                            Switch(checked=showMiniEq,onCheckedChange={
-                                showMiniEq=it
-                                prefs.edit().putBoolean("miniEq",it).apply()
-                            })
+                            Text("Equalizer",Modifier.weight(1f))
+                            Switch(checked=eqOn,onCheckedChange=switchEq)
                         }
                         SettingsNavRow(Icons.Default.List,"Clear listening history","",{
                             android.app.AlertDialog.Builder(screenContext).setTitle("Clear listening history?")

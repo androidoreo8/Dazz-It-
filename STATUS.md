@@ -1,5 +1,9 @@
 # Status
 
+## Gemini integration · b4910cf
+
+Ported the updated XMB motion, orbit and spatial library implementations into android-shell. The root app retains Gemini's separate player. Preserve immediate playback, ordered library queues and the list layout. Dedicated folder picker, EQ switch moved to settings and persistent list quick navigation. Verify on tablet.
+
 ## P2 queue transport · acceptance pending
 
 Taps now supply the displayed list and selected position. Preserve original order for previous/next, with bounded local windows and single-item BYOS reads. Repeat and new-queue shuffle APIs are available for Gemini. Folder selection and single-root rescan are independent of device scanning. The two prior launch exits were recorded by Android as permissions revoked. Trigger unconfirmed.
