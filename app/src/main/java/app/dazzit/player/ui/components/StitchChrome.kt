@@ -28,13 +28,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -81,7 +84,9 @@ import app.dazzit.player.R
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.data.CustomPlaylist
+import app.dazzit.player.data.PerformanceTelemetry
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
@@ -344,30 +349,55 @@ fun buildCategoryItems(
     return header to ordered
 }
 
-private object EmbeddedArtCache {
-    private val cache = object : LruCache<String, ImageBitmap>(128) {}
+object EmbeddedArtCache {
+    private val cache = object : LruCache<String, ImageBitmap>(180) {}
+    private val accentCache = object : LruCache<String, Color>(180) {}
     private val misses = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
-    fun getCached(uri: Uri): ImageBitmap? = cache.get(uri.toString())
+    private fun cacheKey(uri: Uri, maxDimPx: Int): String = "${uri}_$maxDimPx"
+
+    fun getCached(uri: Uri, maxDimPx: Int = 360): ImageBitmap? {
+        val bmp = cache.get(cacheKey(uri, maxDimPx))
+        if (bmp != null) PerformanceTelemetry.recordArtCacheAccess(hit = true)
+        return bmp
+    }
+
+    fun getAccentColor(uri: Uri): Color? = accentCache.get(uri.toString())
 
     fun isKnownMiss(uri: Uri): Boolean = misses.contains(uri.toString())
 
-    suspend fun load(context: Context, uri: Uri): ImageBitmap? {
-        val key = uri.toString()
-        cache.get(key)?.let { return it }
-        if (misses.contains(key)) return null
+    suspend fun load(context: Context, uri: Uri, maxDimPx: Int = 360): ImageBitmap? {
+        val rawUriKey = uri.toString()
+        val key = cacheKey(uri, maxDimPx)
+        cache.get(key)?.let {
+            PerformanceTelemetry.recordArtCacheAccess(hit = true)
+            return it
+        }
+        if (misses.contains(rawUriKey)) return null
+        PerformanceTelemetry.recordArtCacheAccess(hit = false)
+        val startNs = System.nanoTime()
 
-        val decoded = withContext(Dispatchers.IO) {
+        val result = withContext(Dispatchers.IO) {
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(context, uri)
                 val bytes = retriever.embeddedPicture ?: return@withContext null
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-                val sampleSize = if (maxDim > 720) (maxDim / 360).coerceAtLeast(2) else 1
+                val srcMax = maxOf(bounds.outWidth, bounds.outHeight)
+                val sampleSize = if (maxDimPx > 0 && srcMax > maxDimPx) {
+                    var s = 1
+                    while (srcMax / (s * 2) >= maxDimPx) {
+                        s *= 2
+                    }
+                    s.coerceAtLeast(2)
+                } else {
+                    1
+                }
                 val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return@withContext null
+                val sampledAccent = sampleBitmapAccent(bmp)
+                bmp.asImageBitmap() to sampledAccent
             } catch (_: Exception) {
                 null
             } finally {
@@ -377,12 +407,53 @@ private object EmbeddedArtCache {
                 }
             }
         }
-        if (decoded != null) {
-            cache.put(key, decoded)
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000f
+        if (result != null) {
+            PerformanceTelemetry.recordOperation("Artwork Decode (${maxDimPx}px)", elapsedMs)
+            cache.put(key, result.first)
+            result.second?.let { accentCache.put(rawUriKey, it) }
+            return result.first
         } else {
-            misses.add(key)
+            misses.add(rawUriKey)
+            return null
         }
-        return decoded
+    }
+
+    private fun sampleBitmapAccent(bitmap: android.graphics.Bitmap): Color? {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return null
+        val stepX = (w / 6).coerceAtLeast(1)
+        val stepY = (h / 6).coerceAtLeast(1)
+        var rSum = 0L
+        var gSum = 0L
+        var bSum = 0L
+        var weightSum = 0L
+        var y = stepY / 2
+        while (y < h) {
+            var x = stepX / 2
+            while (x < w) {
+                val px = bitmap.getPixel(x, y)
+                val r = (px shr 16) and 0xFF
+                val g = (px shr 8) and 0xFF
+                val b = px and 0xFF
+                val maxC = maxOf(r, maxOf(g, b))
+                val minC = minOf(r, minOf(g, b))
+                val satWeight = (1 + (maxC - minC) / 16).toLong()
+                rSum += r * satWeight
+                gSum += g * satWeight
+                bSum += b * satWeight
+                weightSum += satWeight
+                x += stepX
+            }
+            y += stepY
+        }
+        if (weightSum <= 0L) return null
+        return Color(
+            red = (rSum / weightSum).toInt().coerceIn(0, 255),
+            green = (gSum / weightSum).toInt().coerceIn(0, 255),
+            blue = (bSum / weightSum).toInt().coerceIn(0, 255),
+        )
     }
 }
 
@@ -391,31 +462,38 @@ fun StitchTrackArtwork(
     uri: Uri?,
     contentDescription: String?,
     modifier: Modifier = Modifier,
+    maxDimPx: Int = 360,
+    blurRadiusDp: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val context = LocalContext.current
     val uriKey = uri?.toString()
-    val artState = remember(uriKey) {
-        mutableStateOf(uri?.let { EmbeddedArtCache.getCached(it) })
+    val artState = remember(uriKey, maxDimPx) {
+        mutableStateOf(uri?.let { EmbeddedArtCache.getCached(it, maxDimPx) })
     }
-    LaunchedEffect(uriKey) {
+    LaunchedEffect(uriKey, maxDimPx) {
         if (uri != null && artState.value == null && !EmbeddedArtCache.isKnownMiss(uri)) {
-            artState.value = EmbeddedArtCache.load(context, uri)
+            artState.value = EmbeddedArtCache.load(context, uri, maxDimPx)
         }
     }
     val resolvedBitmap = artState.value
+    val effectModifier = if (blurRadiusDp > 0.dp && android.os.Build.VERSION.SDK_INT >= 31) {
+        modifier.then(Modifier.clipToBounds())
+    } else {
+        modifier
+    }
     if (resolvedBitmap != null) {
         Image(
             bitmap = resolvedBitmap,
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
-            modifier = modifier,
+            modifier = effectModifier,
         )
     } else {
         Image(
             painter = painterResource(id = R.drawable.img_dac_artwork_1797111307415),
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
-            modifier = modifier,
+            modifier = effectModifier,
         )
     }
 }
@@ -437,6 +515,10 @@ fun StitchMiniplayerCard(
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalDazzitMotion.current
+    val adaptive = LocalDazzitAdaptive.current
+    val isMini = adaptive.miniplayerMinHeight < 58.dp
+    val actionWidth = if (isMini) 48.dp else 56.dp
+    val artSize = if (isMini) 38.dp else 48.dp
     val latestOpen by rememberUpdatedState(onOpenNowPlaying)
     val latestNext by rememberUpdatedState(onSkipNext)
     val latestPrev by rememberUpdatedState(onSkipPrevious)
@@ -445,7 +527,7 @@ fun StitchMiniplayerCard(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 64.dp)
+            .defaultMinSize(minHeight = adaptive.miniplayerMinHeight)
             .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(8.dp))
             .clipToBounds()
@@ -500,25 +582,26 @@ fun StitchMiniplayerCard(
                         },
                     )
                 }
-                .padding(8.dp)
+                .padding(if (isMini) 6.dp else 8.dp)
                 .testTag("miniplayer_body"),
         ) { currentTrack ->
             Row(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isMini) 8.dp else 12.dp),
             ) {
                 StitchTrackArtwork(
                     uri = currentTrack?.uri,
                     contentDescription = currentTrack?.let { "${it.title} artwork" } ?: "Dazz It! artwork",
+                    maxDimPx = if (isMini) 128 else 192,
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(artSize)
                         .clip(RoundedCornerShape(4.dp)),
                 )
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isMini) 2.dp else 4.dp),
                 ) {
                     Text(
                         text = currentTrack?.title ?: "No Track Loaded",
@@ -547,7 +630,7 @@ fun StitchMiniplayerCard(
         )
         Box(
             modifier = Modifier
-                .width(56.dp)
+                .width(actionWidth)
                 .fillMaxHeight()
                 .applePressScale(0.93f)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -565,7 +648,7 @@ fun StitchMiniplayerCard(
         // Play / Pause primary block
         Box(
             modifier = Modifier
-                .width(56.dp)
+                .width(actionWidth)
                 .fillMaxHeight()
                 .applePressScale(0.93f)
                 .background(MaterialTheme.colorScheme.primary)
@@ -673,10 +756,11 @@ fun StitchPrimaryNavBar(
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalDazzitMotion.current
+    val adaptive = LocalDazzitAdaptive.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 4.dp),
+            .padding(top = if (adaptive.isTinyScreen) 2.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PrimaryNavTab.entries.forEach { tab ->
@@ -695,7 +779,7 @@ fun StitchPrimaryNavBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 52.dp)
+                    .heightIn(min = adaptive.navBarMinHeight)
                     .clip(RoundedCornerShape(8.dp))
                     .then(if (!selected) Modifier.applePressScale(0.93f) else Modifier)
                     .clickable(
@@ -709,7 +793,7 @@ fun StitchPrimaryNavBar(
                         },
                     )
                     .semantics { contentDescription = tab.label }
-                    .padding(vertical = 8.dp)
+                    .padding(vertical = if (adaptive.isTinyScreen) 4.dp else 8.dp)
                     .testTag("nav_tab_${tab.name.lowercase()}"),
                 contentAlignment = Alignment.Center,
             ) {
@@ -721,6 +805,84 @@ fun StitchPrimaryNavBar(
                         scaleX = iconScale
                         scaleY = iconScale
                     },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Side Navigation Rail used on Expanded tablets (Redmi Pad Pro / Legion Y70) and wide landscape viewports.
+ */
+@Composable
+fun StitchPrimaryNavRail(
+    activeTab: PrimaryNavTab,
+    onSelectTab: (PrimaryNavTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val motion = LocalDazzitMotion.current
+    Column(
+        modifier = modifier
+            .width(76.dp)
+            .fillMaxHeight()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(vertical = 20.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+    ) {
+        PrimaryNavTab.entries.forEach { tab ->
+            val selected = tab == activeTab
+            val tint by animateColorAsState(
+                targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = motion.tweenSpec(220),
+                label = "railTint_${tab.name}",
+            )
+            val bgColor by animateColorAsState(
+                targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent,
+                animationSpec = motion.tweenSpec(220),
+                label = "railBg_${tab.name}",
+            )
+            val iconScale by animateFloatAsState(
+                targetValue = if (selected) 1.08f else 1f,
+                animationSpec = motion.springSpec(0.78f, 480f),
+                label = "railScale_${tab.name}",
+            )
+            val interactionSource = remember { MutableInteractionSource() }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 56.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(bgColor)
+                    .then(if (!selected) Modifier.applePressScale(0.94f) else Modifier)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = if (selected) null else LocalIndication.current,
+                        role = Role.Tab,
+                        onClick = { if (!selected) onSelectTab(tab) },
+                    )
+                    .semantics { contentDescription = tab.label }
+                    .padding(vertical = 8.dp, horizontal = 4.dp)
+                    .testTag("nav_rail_${tab.name.lowercase()}"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                StitchPrimaryNavIcon(
+                    tab = tab,
+                    tint = tint,
+                    strokeWidthDp = if (selected) 1.85f else 1.6f,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    },
+                )
+                Text(
+                    text = tab.label,
+                    style = MonoSmStyle,
+                    color = tint,
+                    maxLines = 1,
                 )
             }
         }

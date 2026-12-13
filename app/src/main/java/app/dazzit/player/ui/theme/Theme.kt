@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dazzit.player.R
 
-// --- Stitch XMB Audio Design Tokens ---
+// --- Stitch XMB Audio Design Tokens (PSP Go Inspired) ---
 val DarkPrimary = Color(0xFF69D6DF)
 val DarkOnPrimary = Color(0xFF00363A)
 val DarkPrimaryContainer = Color(0xFF239FA8)
@@ -34,43 +34,43 @@ val DarkError = Color(0xFFFFB4AB)
 val DarkOnError = Color(0xFF690005)
 val DarkErrorContainer = Color(0xFF93000A)
 val DarkOnErrorContainer = Color(0xFFFFDAD6)
-val DarkSurface = Color(0xFF0F1415)
-val DarkSurfaceContainerLowest = Color(0xFF0A0F10)
-val DarkSurfaceContainerLow = Color(0xFF171C1D)
-val DarkSurfaceContainer = Color(0xFF1B2121)
-val DarkSurfaceContainerHigh = Color(0xFF262B2B)
-val DarkSurfaceContainerHighest = Color(0xFF303636)
-val DarkOnSurface = Color(0xFFDFE3E3)
-val DarkOnSurfaceVariant = Color(0xFFBCC9CA)
-val DarkOutline = Color(0xFF879394)
-val DarkOutlineVariant = Color(0xFF3D494A)
+val DarkSurface = Color(0xFF090E12)
+val DarkSurfaceContainerLowest = Color(0xFF060A0D)
+val DarkSurfaceContainerLow = Color(0xFF10171D)
+val DarkSurfaceContainer = Color(0xFF151E25)
+val DarkSurfaceContainerHigh = Color(0xFF1E2931)
+val DarkSurfaceContainerHighest = Color(0xFF27343E)
+val DarkOnSurface = Color(0xFFE4ECEF)
+val DarkOnSurfaceVariant = Color(0xFFB7C7CC)
+val DarkOutline = Color(0xFF7D9096)
+val DarkOutlineVariant = Color(0xFF33434B)
 
-val LightPrimary = Color(0xFF00666C)
+val LightPrimary = Color(0xFF007B88)
 val LightOnPrimary = Color(0xFFFFFFFF)
-val LightPrimaryContainer = Color(0xFF008189)
-val LightOnPrimaryContainer = Color(0xFFF4FEFF)
-val LightSecondary = Color(0xFF575C82)
+val LightPrimaryContainer = Color(0xFF0099A8)
+val LightOnPrimaryContainer = Color(0xFFF6FEFF)
+val LightSecondary = Color(0xFF3D6898)
 val LightOnSecondary = Color(0xFFFFFFFF)
-val LightSecondaryContainer = Color(0xFFCDD1FE)
-val LightOnSecondaryContainer = Color(0xFF54597F)
-val LightTertiary = Color(0xFF7B5500)
+val LightSecondaryContainer = Color(0xFFCDE5FA)
+val LightOnSecondaryContainer = Color(0xFF1D436A)
+val LightTertiary = Color(0xFF8C5D00)
 val LightOnTertiary = Color(0xFFFFFFFF)
-val LightTertiaryContainer = Color(0xFF9B6C00)
-val LightOnTertiaryContainer = Color(0xFFFFFBFF)
+val LightTertiaryContainer = Color(0xFFE8A628)
+val LightOnTertiaryContainer = Color(0xFF261700)
 val LightError = Color(0xFFBA1A1A)
 val LightOnError = Color(0xFFFFFFFF)
 val LightErrorContainer = Color(0xFFFFDAD6)
 val LightOnErrorContainer = Color(0xFF93000A)
-val LightSurface = Color(0xFFF6FAFA)
+val LightSurface = Color(0xFFF0F8FB)
 val LightSurfaceContainerLowest = Color(0xFFFFFFFF)
-val LightSurfaceContainerLow = Color(0xFFF0F4F4)
-val LightSurfaceContainer = Color(0xFFEAEFEF)
-val LightSurfaceContainerHigh = Color(0xFFE4E9E9)
-val LightSurfaceContainerHighest = Color(0xFFDFE3E3)
-val LightOnSurface = Color(0xFF171C1D)
-val LightOnSurfaceVariant = Color(0xFF3D494A)
-val LightOutline = Color(0xFF6D797A)
-val LightOutlineVariant = Color(0xFFBCC9CA)
+val LightSurfaceContainerLow = Color(0xFFE8F4F8)
+val LightSurfaceContainer = Color(0xFFDFEFF5)
+val LightSurfaceContainerHigh = Color(0xFFD5E9F1)
+val LightSurfaceContainerHighest = Color(0xFFC8E0EA)
+val LightOnSurface = Color(0xFF0E1B20)
+val LightOnSurfaceVariant = Color(0xFF354B53)
+val LightOutline = Color(0xFF5D7680)
+val LightOutlineVariant = Color(0xFFA9C5D0)
 
 private val DazzitDarkColors: ColorScheme = darkColorScheme(
     primary = DarkPrimary,
@@ -246,13 +246,19 @@ val DazzitShapes = Shapes(
     extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
 )
 
+val LocalUiSoundTick = androidx.compose.runtime.compositionLocalOf<() -> Unit> { {} }
+
 @Composable
 fun DazzitTheme(
     darkTheme: Boolean = true,
     motionConfig: DazzitMotionConfig = DazzitMotionConfig(),
+    onUiSoundTick: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    CompositionLocalProvider(LocalDazzitMotion provides motionConfig) {
+    CompositionLocalProvider(
+        LocalDazzitMotion provides motionConfig,
+        LocalUiSoundTick provides onUiSoundTick,
+    ) {
         MaterialTheme(
             colorScheme = if (darkTheme) DazzitDarkColors else DazzitLightColors,
             typography = DazzitTypography,

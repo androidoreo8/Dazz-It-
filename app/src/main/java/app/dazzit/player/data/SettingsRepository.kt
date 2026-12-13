@@ -11,6 +11,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 private val Context.dazzitDataStore: DataStore<Preferences> by preferencesDataStore(name = "dazzit_settings")
 
@@ -45,8 +47,13 @@ enum class LibraryTheme(
     ),
     WALL_3D(
         title = "3D Wall",
-        subtitle = "Endless perspective album wall with pinch zoom & pickup hover",
+        subtitle = "Clean spatial album wall with track details & pinch zoom",
         badge = "Showroom",
+    ),
+    COVER_FLOW(
+        title = "Cover Flow",
+        subtitle = "Horizontal 3D album stage with floor reflection",
+        badge = "Stage",
     );
 
     companion object {
@@ -64,47 +71,47 @@ enum class LibraryTheme(
 
 /**
  * Modifications nested under the Default library interface.
- * Default is [LEFT_ARC].
+ * Default is [RIGHT_ARC] (called "Default").
  */
 enum class DefaultLibraryStyle(
     val title: String,
     val subtitle: String,
     val badge: String,
 ) {
+    RIGHT_ARC(
+        title = "Default",
+        subtitle = "Mirrored vertical right-anchored curve",
+        badge = "Default",
+    ),
     LEFT_ARC(
         title = "Left Arc",
         subtitle = "Vertical left-anchored curve with right A–Z rail",
-        badge = "Default",
-    ),
-    RIGHT_ARC(
-        title = "Right Arc",
-        subtitle = "Mirrored vertical right-anchored curve",
-        badge = "Mod",
+        badge = "Variant",
     ),
     TOP_ARC(
         title = "Top Arc",
         subtitle = "Horizontal carousel curved downward from top",
-        badge = "Mod",
+        badge = "Variant",
     ),
     BOTTOM_ARC(
         title = "Bottom Arc",
         subtitle = "Horizontal carousel curved upward from bottom",
-        badge = "Mod",
+        badge = "Variant",
     ),
     POV_HORIZONTAL(
         title = "POV Azimuth",
         subtitle = "First-person 360° concave horizontal cylinder",
-        badge = "Mod",
+        badge = "Variant",
     ),
     POV_VERTICAL(
         title = "POV Pitch",
         subtitle = "First-person 360° concave vertical drum",
-        badge = "Mod",
+        badge = "Variant",
     );
 
     companion object {
         fun fromStoredName(raw: String?): DefaultLibraryStyle {
-            return entries.firstOrNull { it.name == raw } ?: LEFT_ARC
+            return entries.firstOrNull { it.name == raw } ?: RIGHT_ARC
         }
     }
 }
@@ -293,7 +300,7 @@ fun rescanIntervalMillis(value: Int, unit: RescanIntervalUnit): Long {
 
 data class UserSettings(
     val libraryTheme: LibraryTheme = LibraryTheme.DEFAULT,
-    val defaultLibraryStyle: DefaultLibraryStyle = DefaultLibraryStyle.LEFT_ARC,
+    val defaultLibraryStyle: DefaultLibraryStyle = DefaultLibraryStyle.RIGHT_ARC,
     val seekbarStyle: SeekbarStyle = SeekbarStyle.CENTERED_WAVE,
     val playSwipeUpAction: PlaySwipeAction = PlaySwipeAction.UNASSIGNED,
     val playSwipeDownAction: PlaySwipeAction = PlaySwipeAction.UNASSIGNED,
@@ -315,13 +322,48 @@ data class UserSettings(
     val hideStatusBar: Boolean = false,
     val libraryScrollMode: LibraryScrollMode = LibraryScrollMode.EXPONENTIAL,
     val autoPlayOnLibrarySelect: Boolean = false,
+    val firstTapInstaPlay: Boolean = false,
+    val playerUiStyle: PlayerUiStyle = PlayerUiStyle.DEFAULT,
+    val performanceTelemetryEnabled: Boolean = true,
     val rescanIntervalValue: Int = 1,
     val rescanIntervalUnit: RescanIntervalUnit = RescanIntervalUnit.DAYS,
     val smartTransitions: Boolean = true,
     val smartDjVoice: Boolean = true,
     val mergeListeningStats: Boolean = true,
     val darkTheme: Boolean = true,
+    val arcConfig: ArcLibraryConfig = ArcLibraryConfig(),
+    val cardDeckConfig: CardDeckConfig = CardDeckConfig(),
+    val clusterConfig: ClusterConfig = ClusterConfig(),
+    val doorFlipConfig: DoorFlipConfig = DoorFlipConfig(),
+    val wall3DConfig: Wall3DConfig = Wall3DConfig(),
+    val coverFlowConfig: CoverFlowConfig = CoverFlowConfig(),
+    val uiSoundsEnabled: Boolean = true,
+    val uiSoundPreset: UiSoundPreset = UiSoundPreset.DECK_CLICK,
+    val uiSoundVolume: Float = 0.65f,
+    val muteUiSoundsWhilePlaying: Boolean = false,
+    val customUiSoundName: String? = null,
+    val showBottomLyricsCaption: Boolean = true,
+    val lyricsCanvasBackdrop: Boolean = true,
+    val onlineLyricsEnabled: Boolean = true,
+    val lyricsAnimationStyle: LyricsAnimationStyle = LyricsAnimationStyle.APPLE_WORD_GLOW,
+    val lyricsFontScale: Float = 1.0f,
+    val lyricsCenterAligned: Boolean = true,
+    val customLrcUris: Map<String, String> = emptyMap(),
 )
+
+private val ConfigJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+}
+
+private inline fun <reified T> decodeOrDefault(raw: String?, fallback: () -> T): T {
+    if (raw.isNullOrBlank()) return fallback()
+    return try {
+        ConfigJson.decodeFromString<T>(raw)
+    } catch (_: Exception) {
+        fallback()
+    }
+}
 
 class SettingsRepository(private val context: Context) {
 
@@ -349,12 +391,33 @@ class SettingsRepository(private val context: Context) {
         val HIDE_STATUS_BAR = booleanPreferencesKey("hide_status_bar")
         val LIBRARY_SCROLL_MODE = stringPreferencesKey("library_scroll_mode")
         val AUTO_PLAY_ON_LIBRARY_SELECT = booleanPreferencesKey("auto_play_on_library_select")
+        val FIRST_TAP_INSTA_PLAY = booleanPreferencesKey("first_tap_insta_play")
+        val PLAYER_UI_STYLE = stringPreferencesKey("player_ui_style")
+        val PERFORMANCE_TELEMETRY_ENABLED = booleanPreferencesKey("performance_telemetry_enabled")
         val RESCAN_INTERVAL_VALUE = intPreferencesKey("rescan_interval_value")
         val RESCAN_INTERVAL_UNIT = stringPreferencesKey("rescan_interval_unit")
         val SMART_TRANSITIONS = booleanPreferencesKey("smart_transitions")
         val SMART_DJ_VOICE = booleanPreferencesKey("smart_dj_voice")
         val MERGE_LISTENING_STATS = booleanPreferencesKey("merge_listening_stats")
         val DARK_THEME = booleanPreferencesKey("dark_theme")
+        val ARC_CONFIG_JSON = stringPreferencesKey("arc_config_json")
+        val CARD_DECK_CONFIG_JSON = stringPreferencesKey("card_deck_config_json")
+        val CLUSTER_CONFIG_JSON = stringPreferencesKey("cluster_config_json")
+        val DOOR_FLIP_CONFIG_JSON = stringPreferencesKey("door_flip_config_json")
+        val WALL_3D_CONFIG_JSON = stringPreferencesKey("wall_3d_config_json")
+        val COVER_FLOW_CONFIG_JSON = stringPreferencesKey("cover_flow_config_json")
+        val UI_SOUNDS_ENABLED = booleanPreferencesKey("ui_sounds_enabled")
+        val UI_SOUND_PRESET = stringPreferencesKey("ui_sound_preset")
+        val UI_SOUND_VOLUME = floatPreferencesKey("ui_sound_volume")
+        val MUTE_UI_SOUNDS_WHILE_PLAYING = booleanPreferencesKey("mute_ui_sounds_while_playing")
+        val CUSTOM_UI_SOUND_NAME = stringPreferencesKey("custom_ui_sound_name")
+        val SHOW_BOTTOM_LYRICS_CAPTION = booleanPreferencesKey("show_bottom_lyrics_caption")
+        val LYRICS_CANVAS_BACKDROP = booleanPreferencesKey("lyrics_canvas_backdrop")
+        val ONLINE_LYRICS_ENABLED = booleanPreferencesKey("online_lyrics_enabled")
+        val LYRICS_ANIMATION_STYLE = stringPreferencesKey("lyrics_animation_style")
+        val LYRICS_FONT_SCALE = floatPreferencesKey("lyrics_font_scale")
+        val LYRICS_CENTER_ALIGNED = booleanPreferencesKey("lyrics_center_aligned")
+        val CUSTOM_LRC_URIS_JSON = stringPreferencesKey("custom_lrc_uris_json")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data.map { prefs ->
@@ -399,12 +462,33 @@ class SettingsRepository(private val context: Context) {
             hideStatusBar = prefs[Keys.HIDE_STATUS_BAR] ?: false,
             libraryScrollMode = LibraryScrollMode.fromStoredName(prefs[Keys.LIBRARY_SCROLL_MODE]),
             autoPlayOnLibrarySelect = prefs[Keys.AUTO_PLAY_ON_LIBRARY_SELECT] ?: false,
+            firstTapInstaPlay = prefs[Keys.FIRST_TAP_INSTA_PLAY] ?: false,
+            playerUiStyle = PlayerUiStyle.fromStoredName(prefs[Keys.PLAYER_UI_STYLE]),
+            performanceTelemetryEnabled = prefs[Keys.PERFORMANCE_TELEMETRY_ENABLED] ?: true,
             rescanIntervalValue = (prefs[Keys.RESCAN_INTERVAL_VALUE] ?: 1).coerceIn(0, 365),
             rescanIntervalUnit = RescanIntervalUnit.fromStoredName(prefs[Keys.RESCAN_INTERVAL_UNIT]),
             smartTransitions = prefs[Keys.SMART_TRANSITIONS] ?: true,
             smartDjVoice = prefs[Keys.SMART_DJ_VOICE] ?: true,
             mergeListeningStats = prefs[Keys.MERGE_LISTENING_STATS] ?: true,
             darkTheme = prefs[Keys.DARK_THEME] ?: true,
+            arcConfig = decodeOrDefault(prefs[Keys.ARC_CONFIG_JSON]) { ArcLibraryConfig() }.clamped(),
+            cardDeckConfig = decodeOrDefault(prefs[Keys.CARD_DECK_CONFIG_JSON]) { CardDeckConfig() }.clamped(),
+            clusterConfig = decodeOrDefault(prefs[Keys.CLUSTER_CONFIG_JSON]) { ClusterConfig() }.clamped(),
+            doorFlipConfig = decodeOrDefault(prefs[Keys.DOOR_FLIP_CONFIG_JSON]) { DoorFlipConfig() }.clamped(),
+            wall3DConfig = decodeOrDefault(prefs[Keys.WALL_3D_CONFIG_JSON]) { Wall3DConfig() }.clamped(),
+            coverFlowConfig = decodeOrDefault(prefs[Keys.COVER_FLOW_CONFIG_JSON]) { CoverFlowConfig() }.clamped(),
+            uiSoundsEnabled = prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
+            uiSoundPreset = UiSoundPreset.fromStoredName(prefs[Keys.UI_SOUND_PRESET]),
+            uiSoundVolume = (prefs[Keys.UI_SOUND_VOLUME] ?: 0.65f).coerceIn(0.05f, 1.0f),
+            muteUiSoundsWhilePlaying = prefs[Keys.MUTE_UI_SOUNDS_WHILE_PLAYING] ?: false,
+            customUiSoundName = prefs[Keys.CUSTOM_UI_SOUND_NAME],
+            showBottomLyricsCaption = prefs[Keys.SHOW_BOTTOM_LYRICS_CAPTION] ?: true,
+            lyricsCanvasBackdrop = prefs[Keys.LYRICS_CANVAS_BACKDROP] ?: true,
+            onlineLyricsEnabled = prefs[Keys.ONLINE_LYRICS_ENABLED] ?: true,
+            lyricsAnimationStyle = LyricsAnimationStyle.fromStoredName(prefs[Keys.LYRICS_ANIMATION_STYLE]),
+            lyricsFontScale = (prefs[Keys.LYRICS_FONT_SCALE] ?: 1.0f).coerceIn(0.80f, 1.50f),
+            lyricsCenterAligned = prefs[Keys.LYRICS_CENTER_ALIGNED] ?: true,
+            customLrcUris = decodeOrDefault(prefs[Keys.CUSTOM_LRC_URIS_JSON]) { emptyMap<String, String>() },
         )
     }
 
@@ -502,6 +586,18 @@ class SettingsRepository(private val context: Context) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.AUTO_PLAY_ON_LIBRARY_SELECT] = enabled }
     }
 
+    suspend fun setFirstTapInstaPlay(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.FIRST_TAP_INSTA_PLAY] = enabled }
+    }
+
+    suspend fun setPlayerUiStyle(style: PlayerUiStyle) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAYER_UI_STYLE] = style.name }
+    }
+
+    suspend fun setPerformanceTelemetryEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.PERFORMANCE_TELEMETRY_ENABLED] = enabled }
+    }
+
     suspend fun setRescanInterval(value: Int, unit: RescanIntervalUnit) {
         context.dazzitDataStore.edit { prefs ->
             prefs[Keys.RESCAN_INTERVAL_VALUE] = value.coerceIn(0, 365)
@@ -523,5 +619,103 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setDarkTheme(dark: Boolean) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.DARK_THEME] = dark }
+    }
+
+    suspend fun setArcConfig(config: ArcLibraryConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.ARC_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
+    suspend fun setCardDeckConfig(config: CardDeckConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.CARD_DECK_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
+    suspend fun setClusterConfig(config: ClusterConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.CLUSTER_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
+    suspend fun setDoorFlipConfig(config: DoorFlipConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.DOOR_FLIP_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
+    suspend fun setWall3DConfig(config: Wall3DConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.WALL_3D_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
+    suspend fun setCoverFlowConfig(config: CoverFlowConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.COVER_FLOW_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
+    suspend fun resetArcConfig() = setArcConfig(ArcLibraryConfig())
+    suspend fun resetCardDeckConfig() = setCardDeckConfig(CardDeckConfig())
+    suspend fun resetClusterConfig() = setClusterConfig(ClusterConfig())
+    suspend fun resetDoorFlipConfig() = setDoorFlipConfig(DoorFlipConfig())
+    suspend fun resetWall3DConfig() = setWall3DConfig(Wall3DConfig())
+    suspend fun resetCoverFlowConfig() = setCoverFlowConfig(CoverFlowConfig())
+
+    suspend fun setUiSoundsEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.UI_SOUNDS_ENABLED] = enabled }
+    }
+
+    suspend fun setUiSoundPreset(preset: UiSoundPreset) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.UI_SOUND_PRESET] = preset.name }
+    }
+
+    suspend fun setUiSoundVolume(volume: Float) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.UI_SOUND_VOLUME] = volume.coerceIn(0.05f, 1.0f) }
+    }
+
+    suspend fun setMuteUiSoundsWhilePlaying(muted: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.MUTE_UI_SOUNDS_WHILE_PLAYING] = muted }
+    }
+
+    suspend fun setCustomUiSoundName(name: String?) {
+        context.dazzitDataStore.edit { prefs ->
+            if (name.isNullOrBlank()) prefs.remove(Keys.CUSTOM_UI_SOUND_NAME)
+            else prefs[Keys.CUSTOM_UI_SOUND_NAME] = name
+        }
+    }
+
+    suspend fun setShowBottomLyricsCaption(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.SHOW_BOTTOM_LYRICS_CAPTION] = enabled }
+    }
+
+    suspend fun setLyricsCanvasBackdrop(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.LYRICS_CANVAS_BACKDROP] = enabled }
+    }
+
+    suspend fun setOnlineLyricsEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.ONLINE_LYRICS_ENABLED] = enabled }
+    }
+
+    suspend fun setLyricsAnimationStyle(style: LyricsAnimationStyle) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.LYRICS_ANIMATION_STYLE] = style.name }
+    }
+
+    suspend fun setLyricsFontScale(scale: Float) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.LYRICS_FONT_SCALE] = scale.coerceIn(0.80f, 1.50f) }
+    }
+
+    suspend fun setLyricsCenterAligned(centered: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.LYRICS_CENTER_ALIGNED] = centered }
+    }
+
+    suspend fun saveCustomLrcUri(trackId: String, uriString: String) {
+        context.dazzitDataStore.edit { prefs ->
+            val current = decodeOrDefault(prefs[Keys.CUSTOM_LRC_URIS_JSON]) { emptyMap<String, String>() }.toMutableMap()
+            current[trackId] = uriString
+            prefs[Keys.CUSTOM_LRC_URIS_JSON] = ConfigJson.encodeToString(current)
+        }
     }
 }

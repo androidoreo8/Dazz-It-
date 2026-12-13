@@ -1,0 +1,1019 @@
+package app.dazzit.player.ui.screens
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Lyrics
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.RepeatOne
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material.icons.outlined.ShuffleOn
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.dazzit.player.data.LibraryScrollMode
+import app.dazzit.player.data.ModeSwipeAction
+import app.dazzit.player.data.PlaySwipeAction
+import app.dazzit.player.data.PlayerNavButtonTarget
+import app.dazzit.player.hardware.LyricsResolver
+import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.PlaybackMode
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import app.dazzit.player.ui.components.BottomLyricsCaptionStrip
+import app.dazzit.player.ui.components.CanvasLyricsStage
+import app.dazzit.player.ui.components.CoverFlowCarousel
+import app.dazzit.player.ui.components.FidelityStatusPill
+import app.dazzit.player.ui.components.LibraryBrowserItem
+import app.dazzit.player.ui.components.PrimaryNavTab
+import app.dazzit.player.ui.components.StitchPrimaryNavIcon
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
+import app.dazzit.player.ui.theme.LocalDazzitMotion
+import app.dazzit.player.ui.theme.MonoSmStyle
+import app.dazzit.player.ui.theme.applePressScale
+import kotlinx.coroutines.delay
+import java.util.Locale
+import kotlin.math.abs
+
+/**
+ * Second Music Player UI inspired by dark Cover Flow showcase with mirrored floor reflections.
+ * Adapts to mini DAPs, compact phones, landscape 2-pane, and wide tablets.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CoverFlowNowPlayingScreen(
+    uiState: DazzitUiState,
+    onOpenAudioFile: () -> Unit,
+    onMinimize: () -> Unit,
+    onNavigateHome: () -> Unit,
+    onNavigateLibrary: () -> Unit,
+    onNavigateEq: () -> Unit,
+    onNavigateProbe: () -> Unit,
+    onNavigateSettings: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSkipNext: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onStopAndReset: () -> Unit,
+    onRestartTrack: () -> Unit,
+    onCyclePlaybackMode: (Int) -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onToggleLyrics: () -> Unit,
+    onPivotSmartDj: () -> Unit = {},
+    onSelectTrack: (LibraryTrack) -> Unit = {},
+    onSetSmartDjVoice: (Boolean) -> Unit = {},
+    onSetSmartTransitions: (Boolean) -> Unit = {},
+    onLoadLrcFile: () -> Unit = {},
+    onRefreshLyrics: () -> Unit = {},
+    onPlayFromUpNext: (Int) -> Unit = {},
+    onRemoveFromUpNext: (Int) -> Unit = {},
+    onMoveUpNext: (Int, Int) -> Unit = { _, _ -> },
+    onClearUpNext: () -> Unit = {},
+) {
+    val activeTrack = uiState.activeTrack ?: uiState.queue.firstOrNull()
+    val settings = uiState.settings
+    val motion = LocalDazzitMotion.current
+    val adaptive = LocalDazzitAdaptive.current
+
+    var showInfoSheet by remember { mutableStateOf(false) }
+    var showSmartDjSheet by remember { mutableStateOf(false) }
+    var showQueueSheet by remember { mutableStateOf(false) }
+    var showVolumeHud by remember { mutableStateOf(false) }
+    var interactionEpoch by remember { mutableIntStateOf(0) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var textVisible by remember { mutableStateOf(true) }
+
+    LaunchedEffect(activeTrack?.id, uiState.showLyrics) {
+        interactionEpoch++
+    }
+
+    LaunchedEffect(
+        interactionEpoch,
+        settings.controlsFadeSeconds,
+        showInfoSheet,
+        showSmartDjSheet,
+        showQueueSheet,
+        uiState.isPlaying,
+    ) {
+        controlsVisible = true
+        if (uiState.isPlaying && settings.controlsFadeSeconds > 0 && !showInfoSheet && !showSmartDjSheet && !showQueueSheet) {
+            delay(settings.controlsFadeSeconds * 1000L)
+            controlsVisible = false
+        }
+    }
+
+    LaunchedEffect(
+        interactionEpoch,
+        settings.textFadeSeconds,
+        showInfoSheet,
+        showSmartDjSheet,
+        showQueueSheet,
+        uiState.isPlaying,
+    ) {
+        textVisible = true
+        if (uiState.isPlaying && settings.textFadeSeconds > 0 && !showInfoSheet && !showSmartDjSheet && !showQueueSheet) {
+            delay(settings.textFadeSeconds * 1000L)
+            textVisible = false
+        }
+    }
+
+    val fadedAlpha = if (settings.fadeGhostOpacity) 0.14f else 0f
+    val topButtonsAlpha by animateFloatAsState(
+        targetValue = if (controlsVisible || !settings.fadeTopButtons) 1f else fadedAlpha,
+        animationSpec = motion.tweenSpec(360),
+        label = "cfTopAlpha",
+    )
+    val seekbarAlpha by animateFloatAsState(
+        targetValue = if (controlsVisible || !settings.fadeSeekbar) 1f else fadedAlpha,
+        animationSpec = motion.tweenSpec(360),
+        label = "cfSeekAlpha",
+    )
+    val bottomButtonsAlpha by animateFloatAsState(
+        targetValue = if (controlsVisible || !settings.fadeBottomButtons) 1f else fadedAlpha,
+        animationSpec = motion.tweenSpec(360),
+        label = "cfBottomAlpha",
+    )
+    val textAlpha by animateFloatAsState(
+        targetValue = if (textVisible) 1f else fadedAlpha,
+        animationSpec = motion.tweenSpec(360),
+        label = "cfTextAlpha",
+    )
+
+    val carouselItems = remember(uiState.queue, activeTrack?.id) {
+        val list = if (uiState.queue.isNotEmpty()) uiState.queue else listOfNotNull(activeTrack)
+        list.map { track ->
+            val rateKhz = if (track.format.sampleRate % 1000 == 0) {
+                "${track.format.sampleRate / 1000}"
+            } else {
+                String.format(Locale.US, "%.1f", track.format.sampleRate / 1000f)
+            }
+            LibraryBrowserItem(
+                id = track.id,
+                title = track.title,
+                subtitle = track.artist,
+                codecLabel = "${track.codec.name} ${track.format.bitDepth}/$rateKhz",
+                isHiRes = track.codec.isLossless() && (track.format.sampleRate >= 48_000 || track.format.bitDepth >= 24),
+                durationLabel = "${track.durationMs / 1000}s",
+                bitrateLabel = "${track.bitrateKbps}kbps",
+                letter = track.title.firstOrNull()?.uppercaseChar() ?: '#',
+                primaryTrack = track,
+                tracks = listOf(track),
+            )
+        }
+    }
+    val activeCarouselIdx = remember(carouselItems, activeTrack?.id) {
+        val found = carouselItems.indexOfFirst { it.id == activeTrack?.id }
+        if (found >= 0) found else 0
+    }
+
+    val latestShowLyrics by rememberUpdatedState(uiState.showLyrics)
+    val latestOnToggleLyrics by rememberUpdatedState(onToggleLyrics)
+    val latestOnMinimize by rememberUpdatedState(onMinimize)
+
+    val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.55f to MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.65f),
+                    1.0f to MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                ),
+            )
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.any { it.changedToDownIgnoreConsumed() || it.positionChanged() }) {
+                            interactionEpoch++
+                        }
+                    }
+                }
+            }
+            .testTag("coverflow_player_screen"),
+    ) {
+        val useSplit = adaptive.useSplitLandscapeLayout
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = adaptive.stageMaxWidth)
+                .align(Alignment.Center)
+                .then(
+                    if (isImmersiveLyricsFullscreen) Modifier
+                    else Modifier.statusBarsPadding().navigationBarsPadding(),
+                ),
+        ) {
+            // Minimal dark top action bar modeled after the Cover Flow reference
+            AnimatedVisibility(
+                visible = !isImmersiveLyricsFullscreen,
+                enter = fadeIn(motion.tweenSpec(260)) + expandVertically(motion.tweenSpec(280)),
+                exit = fadeOut(motion.tweenSpec(220)) + shrinkVertically(motion.tweenSpec(260)),
+            ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = adaptive.horizontalPadding, vertical = if (adaptive.isTinyScreen) 4.dp else 8.dp)
+                    .graphicsLayer { alpha = topButtonsAlpha },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .applePressScale(0.90f)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f))
+                        .clickable(onClick = onMinimize)
+                        .testTag("cf_minimize_button"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = "Minimize",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onToggleLyrics,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .testTag("cf_lyrics_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lyrics,
+                            contentDescription = "Lyrics",
+                            tint = if (uiState.showLyrics) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = { showQueueSheet = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .testTag("cf_queue_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.QueueMusic,
+                            contentDescription = "Queue",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = onNavigateEq,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .testTag("cf_eq_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Tune,
+                            contentDescription = "Equalizer",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = { showInfoSheet = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .testTag("cf_info_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "File Info",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (!adaptive.isTinyScreen) {
+                        IconButton(
+                            onClick = onNavigateSettings,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .testTag("cf_settings_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = "Settings",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            }
+
+            if (useSplit) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = adaptive.horizontalPadding),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1.15f)
+                            .fillMaxHeight()
+                            .pointerInput(Unit) {
+                                var dragY = 0f
+                                detectVerticalDragGestures(
+                                    onDragStart = { dragY = 0f },
+                                    onDragCancel = { dragY = 0f },
+                                    onVerticalDrag = { c, d -> c.consume(); dragY += d },
+                                    onDragEnd = {
+                                        if (dragY < -48f && !latestShowLyrics) latestOnToggleLyrics()
+                                        else if (dragY > 48f) latestOnMinimize()
+                                        dragY = 0f
+                                    },
+                                )
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CoverFlowStageBody(
+                            uiState = uiState,
+                            carouselItems = carouselItems,
+                            activeIdx = activeCarouselIdx,
+                            controlsVisible = controlsVisible,
+                            onSelectTrack = onSelectTrack,
+                            onTogglePlayPause = onTogglePlayPause,
+                            onSeekTo = onSeekTo,
+                            onLoadLrcFile = onLoadLrcFile,
+                            onRefreshLyrics = onRefreshLyrics,
+                            onOpenInfo = { showInfoSheet = true },
+                            onOpenAudioFile = onOpenAudioFile,
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = !isImmersiveLyricsFullscreen,
+                        enter = fadeIn(motion.tweenSpec(260)),
+                        exit = fadeOut(motion.tweenSpec(220)),
+                    ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.SpaceEvenly,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        CoverFlowTrackHeader(
+                            activeTrack = activeTrack,
+                            smartDjActive = uiState.smartDjActive,
+                            smartDjTitle = uiState.smartDjChapterTitle,
+                            textAlpha = textAlpha,
+                            onOpenSmartDj = { showSmartDjSheet = true },
+                            onOpenInfo = { showInfoSheet = true },
+                        )
+                        BottomLyricsCaptionStrip(
+                            lyrics = uiState.activeLyrics,
+                            positionMs = uiState.positionMs,
+                            isLoading = uiState.isLoadingLyrics,
+                            visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
+                            onOpenFullLyrics = onToggleLyrics,
+                        )
+                        Box(modifier = Modifier.graphicsLayer { alpha = seekbarAlpha }) {
+                            SeekbarWithVolumeHud(
+                                positionMs = uiState.positionMs,
+                                durationMs = uiState.durationMs,
+                                volume = uiState.volume,
+                                seekbarStyle = settings.seekbarStyle,
+                                showRemainingTime = settings.showRemainingTime,
+                                trackSeed = activeTrack?.id?.hashCode() ?: 0,
+                                showVolumeHud = showVolumeHud,
+                                onSeekTo = onSeekTo,
+                                onVolumeChange = onVolumeChange,
+                                onVolumeHudVisibility = { showVolumeHud = it },
+                            )
+                        }
+                        CoverFlowTransportBar(
+                            uiState = uiState,
+                            alpha = bottomButtonsAlpha,
+                            onNavigateHome = onNavigateHome,
+                            onNavigateLibrary = onNavigateLibrary,
+                            onNavigateEq = onNavigateEq,
+                            onNavigateProbe = onNavigateProbe,
+                            onToggleLyrics = onToggleLyrics,
+                            onStopAndReset = onStopAndReset,
+                            onRestartTrack = onRestartTrack,
+                            onTogglePlayPause = onTogglePlayPause,
+                            onSkipPrevious = onSkipPrevious,
+                            onSkipNext = onSkipNext,
+                            onCyclePlaybackMode = onCyclePlaybackMode,
+                        )
+                    }
+                    }
+                }
+            } else {
+                // Portrait / Tiny DAP vertical layout
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    AnimatedVisibility(
+                        visible = !isImmersiveLyricsFullscreen,
+                        enter = fadeIn(motion.tweenSpec(260)) + expandVertically(motion.tweenSpec(280)),
+                        exit = fadeOut(motion.tweenSpec(220)) + shrinkVertically(motion.tweenSpec(260)),
+                    ) {
+                        CoverFlowTrackHeader(
+                            activeTrack = activeTrack,
+                            smartDjActive = uiState.smartDjActive,
+                            smartDjTitle = uiState.smartDjChapterTitle,
+                            textAlpha = textAlpha,
+                            onOpenSmartDj = { showSmartDjSheet = true },
+                            onOpenInfo = { showInfoSheet = true },
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .pointerInput(Unit) {
+                                var dragY = 0f
+                                detectVerticalDragGestures(
+                                    onDragStart = { dragY = 0f },
+                                    onDragCancel = { dragY = 0f },
+                                    onVerticalDrag = { c, d -> c.consume(); dragY += d },
+                                    onDragEnd = {
+                                        if (dragY < -48f && !latestShowLyrics) latestOnToggleLyrics()
+                                        else if (dragY > 48f) latestOnMinimize()
+                                        dragY = 0f
+                                    },
+                                )
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CoverFlowStageBody(
+                            uiState = uiState,
+                            carouselItems = carouselItems,
+                            activeIdx = activeCarouselIdx,
+                            controlsVisible = controlsVisible,
+                            onSelectTrack = onSelectTrack,
+                            onTogglePlayPause = onTogglePlayPause,
+                            onSeekTo = onSeekTo,
+                            onLoadLrcFile = onLoadLrcFile,
+                            onRefreshLyrics = onRefreshLyrics,
+                            onOpenInfo = { showInfoSheet = true },
+                            onOpenAudioFile = onOpenAudioFile,
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = !isImmersiveLyricsFullscreen,
+                        enter = fadeIn(motion.tweenSpec(260)) + expandVertically(motion.tweenSpec(280)),
+                        exit = fadeOut(motion.tweenSpec(220)) + shrinkVertically(motion.tweenSpec(260)),
+                    ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = adaptive.horizontalPadding)
+                            .padding(bottom = if (adaptive.isTinyScreen) 8.dp else 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (adaptive.isTinyScreen) 8.dp else 12.dp),
+                    ) {
+                        BottomLyricsCaptionStrip(
+                            lyrics = uiState.activeLyrics,
+                            positionMs = uiState.positionMs,
+                            isLoading = uiState.isLoadingLyrics,
+                            visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
+                            onOpenFullLyrics = onToggleLyrics,
+                        )
+                        Box(modifier = Modifier.graphicsLayer { alpha = seekbarAlpha }) {
+                            SeekbarWithVolumeHud(
+                                positionMs = uiState.positionMs,
+                                durationMs = uiState.durationMs,
+                                volume = uiState.volume,
+                                seekbarStyle = settings.seekbarStyle,
+                                showRemainingTime = settings.showRemainingTime,
+                                trackSeed = activeTrack?.id?.hashCode() ?: 0,
+                                showVolumeHud = showVolumeHud,
+                                onSeekTo = onSeekTo,
+                                onVolumeChange = onVolumeChange,
+                                onVolumeHudVisibility = { showVolumeHud = it },
+                            )
+                        }
+                        CoverFlowTransportBar(
+                            uiState = uiState,
+                            alpha = bottomButtonsAlpha,
+                            onNavigateHome = onNavigateHome,
+                            onNavigateLibrary = onNavigateLibrary,
+                            onNavigateEq = onNavigateEq,
+                            onNavigateProbe = onNavigateProbe,
+                            onToggleLyrics = onToggleLyrics,
+                            onStopAndReset = onStopAndReset,
+                            onRestartTrack = onRestartTrack,
+                            onTogglePlayPause = onTogglePlayPause,
+                            onSkipPrevious = onSkipPrevious,
+                            onSkipNext = onSkipNext,
+                            onCyclePlaybackMode = onCyclePlaybackMode,
+                        )
+                    }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showInfoSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showInfoSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            FileInfoSheet(
+                uiState = uiState,
+                onOpenProbe = {
+                    showInfoSheet = false
+                    onNavigateProbe()
+                },
+                onOpenEq = {
+                    showInfoSheet = false
+                    onNavigateEq()
+                },
+            )
+        }
+    }
+
+    if (showSmartDjSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showSmartDjSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            SmartDjSheet(
+                uiState = uiState,
+                onPivotVibe = onPivotSmartDj,
+                onSelectTrack = onSelectTrack,
+                onToggleVoice = onSetSmartDjVoice,
+                onToggleTransitions = onSetSmartTransitions,
+            )
+        }
+    }
+
+    if (showQueueSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showQueueSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            QueueSheet(
+                uiState = uiState,
+                onPlayFromUpNext = onPlayFromUpNext,
+                onMoveUpNext = onMoveUpNext,
+                onRemoveFromUpNext = onRemoveFromUpNext,
+                onClearUpNext = onClearUpNext,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CoverFlowStageBody(
+    uiState: DazzitUiState,
+    carouselItems: List<LibraryBrowserItem>,
+    activeIdx: Int,
+    controlsVisible: Boolean,
+    onSelectTrack: (LibraryTrack) -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onLoadLrcFile: () -> Unit,
+    onRefreshLyrics: () -> Unit,
+    onOpenInfo: () -> Unit,
+    onOpenAudioFile: () -> Unit,
+) {
+    val motion = LocalDazzitMotion.current
+    val settings = uiState.settings
+
+    AnimatedContent(
+        targetState = uiState.showLyrics,
+        transitionSpec = {
+            if (!motion.enabled) EnterTransition.None togetherWith ExitTransition.None
+            else {
+                (slideInVertically(motion.tweenSpec(320)) { if (targetState) it / 8 else -it / 8 } +
+                    fadeIn(motion.tweenSpec(280))) togetherWith
+                    (slideOutVertically(motion.tweenSpec(240)) { if (targetState) -it / 8 else it / 8 } +
+                        fadeOut(motion.tweenSpec(220)))
+            }
+        },
+        label = "cfStageBody",
+    ) { showingLyrics ->
+        if (!showingLyrics) {
+            if (carouselItems.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onOpenAudioFile)
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "No Track Loaded",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Tap to open an audio file",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            } else {
+                CoverFlowCarousel(
+                    items = carouselItems,
+                    activeIndex = activeIdx,
+                    config = settings.coverFlowConfig,
+                    scrollMode = settings.libraryScrollMode,
+                    onActiveIndexChange = { nextIdx ->
+                        carouselItems.getOrNull(nextIdx)?.primaryTrack?.let { onSelectTrack(it) }
+                    },
+                    onItemClick = { clickedIdx, item ->
+                        if (clickedIdx == activeIdx) {
+                            onTogglePlayPause()
+                        } else {
+                            onSelectTrack(item.primaryTrack)
+                        }
+                    },
+                    itemTagPrefix = "cf_player_cover",
+                    enableUiSoundTick = false,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        } else {
+            CanvasLyricsStage(
+                track = uiState.activeTrack ?: uiState.queue.firstOrNull(),
+                lyrics = uiState.activeLyrics,
+                positionMs = uiState.positionMs,
+                isLoading = uiState.isLoadingLyrics,
+                isPlaying = uiState.isPlaying,
+                controlsVisible = controlsVisible,
+                canvasBackdropEnabled = settings.lyricsCanvasBackdrop,
+                animationStyle = settings.lyricsAnimationStyle,
+                fontScale = settings.lyricsFontScale,
+                centerAligned = settings.lyricsCenterAligned,
+                onSeekTo = onSeekTo,
+                onLoadLrcFile = onLoadLrcFile,
+                onRefreshLyrics = onRefreshLyrics,
+                headerTrailing = {
+                    FidelityStatusPill(
+                        status = uiState.outputStatus,
+                        onClick = onOpenInfo,
+                    )
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CoverFlowTrackHeader(
+    activeTrack: LibraryTrack?,
+    smartDjActive: Boolean,
+    smartDjTitle: String?,
+    textAlpha: Float,
+    onOpenSmartDj: () -> Unit,
+    onOpenInfo: () -> Unit,
+) {
+    val adaptive = LocalDazzitAdaptive.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { alpha = textAlpha }
+            .padding(horizontal = adaptive.horizontalPadding, vertical = if (adaptive.isTinyScreen) 2.dp else 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        if (smartDjActive) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                    .clickable(onClick = onOpenSmartDj)
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                Text(
+                    text = "Smart DJ · ${smartDjTitle ?: "Live"}",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+            }
+        }
+        Text(
+            text = activeTrack?.title ?: "No Track",
+            style = if (adaptive.isTinyScreen) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.clickable(onClick = onOpenInfo),
+        )
+        Text(
+            text = activeTrack?.artist ?: "",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+        if (activeTrack != null && !adaptive.isTinyScreen) {
+            Text(
+                text = "${activeTrack.codec.name} · ${activeTrack.format.formatted()}",
+                style = MonoSmStyle,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CoverFlowTransportBar(
+    uiState: DazzitUiState,
+    alpha: Float,
+    onNavigateHome: () -> Unit,
+    onNavigateLibrary: () -> Unit,
+    onNavigateEq: () -> Unit,
+    onNavigateProbe: () -> Unit,
+    onToggleLyrics: () -> Unit,
+    onStopAndReset: () -> Unit,
+    onRestartTrack: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
+    onCyclePlaybackMode: (Int) -> Unit,
+) {
+    val adaptive = LocalDazzitAdaptive.current
+    val settings = uiState.settings
+    val navTarget = settings.playerNavButtonTarget
+    val btnSize = adaptive.transportButtonSize
+    val playSize = adaptive.playButtonSize
+
+    val latestSwipeUp by rememberUpdatedState(settings.playSwipeUpAction)
+    val latestSwipeDown by rememberUpdatedState(settings.playSwipeDownAction)
+    val latestModeLeft by rememberUpdatedState(settings.modeSwipeLeftAction)
+    val latestModeRight by rememberUpdatedState(settings.modeSwipeRightAction)
+    val latestTogglePlay by rememberUpdatedState(onTogglePlayPause)
+    val latestPrev by rememberUpdatedState(onSkipPrevious)
+    val latestNext by rememberUpdatedState(onSkipNext)
+    val latestLyrics by rememberUpdatedState(onToggleLyrics)
+    val latestStop by rememberUpdatedState(onStopAndReset)
+    val latestRestart by rememberUpdatedState(onRestartTrack)
+    val latestLib by rememberUpdatedState(onNavigateLibrary)
+    val latestEq by rememberUpdatedState(onNavigateEq)
+    val latestProbe by rememberUpdatedState(onNavigateProbe)
+    val latestCycleMode by rememberUpdatedState(onCyclePlaybackMode)
+
+    fun runPlayAction(action: PlaySwipeAction) {
+        when (action) {
+            PlaySwipeAction.UNASSIGNED -> Unit
+            PlaySwipeAction.TOGGLE_LYRICS -> latestLyrics()
+            PlaySwipeAction.STOP_AND_RESET -> latestStop()
+            PlaySwipeAction.RESTART_TRACK -> latestRestart()
+            PlaySwipeAction.OPEN_LIBRARY -> latestLib()
+            PlaySwipeAction.OPEN_EQ -> latestEq()
+            PlaySwipeAction.CYCLE_MODE -> latestCycleMode(1)
+        }
+    }
+
+    fun runModeAction(action: ModeSwipeAction) {
+        when (action) {
+            ModeSwipeAction.UNASSIGNED -> Unit
+            ModeSwipeAction.PREVIOUS_TRACK -> latestPrev()
+            ModeSwipeAction.NEXT_TRACK -> latestNext()
+            ModeSwipeAction.TOGGLE_PLAY_PAUSE -> latestTogglePlay()
+            ModeSwipeAction.TOGGLE_LYRICS -> latestLyrics()
+            ModeSwipeAction.STOP_AND_RESET -> latestStop()
+            ModeSwipeAction.RESTART_TRACK -> latestRestart()
+            ModeSwipeAction.OPEN_LIBRARY -> latestLib()
+            ModeSwipeAction.OPEN_EQ -> latestEq()
+            ModeSwipeAction.OPEN_PROBE -> latestProbe()
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { this.alpha = alpha },
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(btnSize)
+                .applePressScale(0.90f)
+                .clip(CircleShape)
+                .clickable {
+                    if (navTarget == PlayerNavButtonTarget.HOME) onNavigateHome() else onNavigateLibrary()
+                }
+                .semantics {
+                    contentDescription = if (navTarget == PlayerNavButtonTarget.HOME) "Open Home" else "Open Library"
+                }
+                .testTag("cf_nav_button"),
+            contentAlignment = Alignment.Center,
+        ) {
+            StitchPrimaryNavIcon(
+                tab = if (navTarget == PlayerNavButtonTarget.HOME) PrimaryNavTab.HOME else PrimaryNavTab.LIBRARY,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                strokeWidthDp = 1.8f,
+                modifier = Modifier.size(if (adaptive.isTinyScreen) 24.dp else 28.dp),
+            )
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(if (adaptive.isTinyScreen) 6.dp else 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onSkipPrevious,
+                modifier = Modifier
+                    .size(btnSize)
+                    .applePressScale(0.90f)
+                    .testTag("cf_prev_button"),
+            ) {
+                Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous track", tint = MaterialTheme.colorScheme.onSurface)
+            }
+
+            var playDragX by remember { mutableFloatStateOf(0f) }
+            var playDragY by remember { mutableFloatStateOf(0f) }
+            Box(
+                modifier = Modifier
+                    .size(playSize)
+                    .applePressScale(0.90f)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .pointerInput(Unit) { detectTapGestures(onTap = { latestTogglePlay() }) }
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragStart = { playDragX = 0f; playDragY = 0f },
+                            onDragCancel = { playDragX = 0f; playDragY = 0f },
+                            onDrag = { change, drag ->
+                                change.consume()
+                                playDragX += drag.x
+                                playDragY += drag.y
+                            },
+                            onDragEnd = {
+                                if (abs(playDragX) > abs(playDragY) && abs(playDragX) > 26f) {
+                                    if (playDragX > 0f) latestNext() else latestPrev()
+                                } else if (abs(playDragY) > 26f) {
+                                    if (playDragY < 0f) runPlayAction(latestSwipeUp) else runPlayAction(latestSwipeDown)
+                                }
+                                playDragX = 0f
+                                playDragY = 0f
+                            },
+                        )
+                    }
+                    .testTag("cf_play_button"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (uiState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = if (uiState.isPlaying) "Pause" else "Play",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(if (adaptive.isTinyScreen) 28.dp else 32.dp),
+                )
+            }
+
+            IconButton(
+                onClick = onSkipNext,
+                modifier = Modifier
+                    .size(btnSize)
+                    .applePressScale(0.90f)
+                    .testTag("cf_next_button"),
+            ) {
+                Icon(Icons.Outlined.SkipNext, contentDescription = "Next track", tint = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+
+        var modeDragX by remember { mutableFloatStateOf(0f) }
+        var modeDragY by remember { mutableFloatStateOf(0f) }
+        val modeIcon = when (uiState.playbackMode) {
+            PlaybackMode.SMART_SHUFFLE -> Icons.Outlined.ShuffleOn
+            PlaybackMode.SMART_DJ -> Icons.Outlined.AutoAwesome
+            PlaybackMode.SHUFFLE -> Icons.Outlined.Shuffle
+            PlaybackMode.REPEAT_ALL -> Icons.Outlined.Repeat
+            PlaybackMode.REPEAT_ONE -> Icons.Outlined.RepeatOne
+            PlaybackMode.SEQUENTIAL -> Icons.AutoMirrored.Outlined.QueueMusic
+        }
+        Box(
+            modifier = Modifier
+                .size(btnSize)
+                .applePressScale(0.90f)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                .pointerInput(Unit) { detectTapGestures(onTap = { latestCycleMode(1) }) }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = { modeDragX = 0f; modeDragY = 0f },
+                        onDragCancel = { modeDragX = 0f; modeDragY = 0f },
+                        onDrag = { change, drag ->
+                            change.consume()
+                            modeDragX += drag.x
+                            modeDragY += drag.y
+                        },
+                        onDragEnd = {
+                            if (abs(modeDragX) > abs(modeDragY) && abs(modeDragX) > 26f) {
+                                if (modeDragX < 0f) runModeAction(latestModeLeft) else runModeAction(latestModeRight)
+                            } else if (abs(modeDragY) > 26f) {
+                                if (modeDragY < 0f) latestCycleMode(1) else latestCycleMode(-1)
+                            }
+                            modeDragX = 0f
+                            modeDragY = 0f
+                        },
+                    )
+                }
+                .testTag("cf_mode_button"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(modeIcon, contentDescription = uiState.playbackMode.label, tint = MaterialTheme.colorScheme.primary)
+        }
+    }
+}

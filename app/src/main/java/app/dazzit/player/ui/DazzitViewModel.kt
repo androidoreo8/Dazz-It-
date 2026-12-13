@@ -22,9 +22,14 @@ import app.dazzit.player.core.smart.SmartAudioEngine
 import app.dazzit.player.core.smart.SmartPlaylist
 import app.dazzit.player.core.smart.SmartSessionMemory
 import android.content.Intent
+import app.dazzit.player.data.ArcLibraryConfig
+import app.dazzit.player.data.CardDeckConfig
+import app.dazzit.player.data.ClusterConfig
+import app.dazzit.player.data.CoverFlowConfig
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.DazzWazzItSummary
 import app.dazzit.player.data.DefaultLibraryStyle
+import app.dazzit.player.data.DoorFlipConfig
 import app.dazzit.player.data.LibraryFolderEntry
 import app.dazzit.player.data.LibraryIndexRepository
 import app.dazzit.player.data.LibraryIndexState
@@ -32,15 +37,20 @@ import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.data.LibraryScrollMode
 import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.ListeningStatsRepository
+import app.dazzit.player.data.LyricsAnimationStyle
 import app.dazzit.player.data.ModeSwipeAction
+import app.dazzit.player.data.PerformanceTelemetry
 import app.dazzit.player.data.PersistedLibraryTrack
 import app.dazzit.player.data.PlaySwipeAction
 import app.dazzit.player.data.PlayerNavButtonTarget
+import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.PlaylistRepository
 import app.dazzit.player.data.RescanIntervalUnit
 import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.data.SettingsRepository
+import app.dazzit.player.data.UiSoundPreset
 import app.dazzit.player.data.UserSettings
+import app.dazzit.player.data.Wall3DConfig
 import app.dazzit.player.data.computeDazzWazzItSummary
 import app.dazzit.player.data.folderLabelFromTreeUri
 import app.dazzit.player.data.rescanIntervalMillis
@@ -50,6 +60,7 @@ import app.dazzit.player.hardware.LocalAudioEngine
 import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.hardware.SmartDjVoice
 import app.dazzit.player.hardware.TrackLyrics
+import app.dazzit.player.hardware.UiSoundEngine
 import app.dazzit.player.hardware.UsbProbe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -205,8 +216,13 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         corePlayer.setObserver(observer)
+        UiSoundEngine.init(application)
         viewModelScope.launch {
             settingsRepo.settingsFlow.collect { settings ->
+                PerformanceTelemetry.setEnabled(settings.performanceTelemetryEnabled)
+                settings.customLrcUris.forEach { (id, uriStr) ->
+                    runCatching { Uri.parse(uriStr) }.getOrNull()?.let { customLrcUris[id] = it }
+                }
                 _uiState.update { it.copy(settings = settings) }
             }
         }
@@ -573,6 +589,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                         scanProgressLabel = if (silent) null else "Scanning $reasonLabel...",
                     )
                 }
+                val scanStartNs = System.nanoTime()
                 val currentPersisted = buildPersistedFromCurrentQueue()
                 val outcome = LibraryScanner.scanSources(
                     context = getApplication(),
@@ -586,6 +603,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                             _uiState.update { st -> st.copy(scanProgressLabel = prog.stageLabel) }
                         }
                     },
+                )
+                PerformanceTelemetry.recordOperation(
+                    feature = "Library Scan (${depth.title})",
+                    durationMs = (System.nanoTime() - scanStartNs) / 1_000_000f,
                 )
                 val finalRecords = if (outcome.tracks.any { it.isReferenceTone }) {
                     outcome.tracks
@@ -886,18 +907,29 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         takePersistablePermission(lrcUri)
         val track = _uiState.value.activeTrack ?: return
         customLrcUris[track.id] = lrcUri
+        viewModelScope.launch {
+            settingsRepo.saveCustomLrcUri(track.id, lrcUri.toString())
+        }
+        resolveLyricsForTrack(track)
+    }
+
+    fun refreshLyricsForActiveTrack() {
+        val track = _uiState.value.activeTrack ?: return
         resolveLyricsForTrack(track)
     }
 
     private fun resolveLyricsForTrack(track: LibraryTrack) {
         lyricsJob?.cancel()
         val overrideUri = customLrcUris[track.id]
+            ?: _uiState.value.settings.customLrcUris[track.id]?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val onlineEnabled = _uiState.value.settings.onlineLyricsEnabled
         lyricsJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingLyrics = true, activeLyrics = null) }
             val resolved = LyricsResolver.resolveForTrack(
                 context = getApplication(),
                 track = track,
                 lrcUriOverride = overrideUri,
+                onlineEnabled = onlineEnabled,
             )
             if (_uiState.value.activeTrack?.id == track.id) {
                 _uiState.update {
@@ -1397,6 +1429,19 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { settingsRepo.setAutoPlayOnLibrarySelect(enabled) }
     }
 
+    fun setFirstTapInstaPlay(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setFirstTapInstaPlay(enabled) }
+    }
+
+    fun setPlayerUiStyle(style: PlayerUiStyle) {
+        viewModelScope.launch { settingsRepo.setPlayerUiStyle(style) }
+    }
+
+    fun setPerformanceTelemetryEnabled(enabled: Boolean) {
+        PerformanceTelemetry.setEnabled(enabled)
+        viewModelScope.launch { settingsRepo.setPerformanceTelemetryEnabled(enabled) }
+    }
+
     fun setRescanInterval(value: Int, unit: RescanIntervalUnit) {
         viewModelScope.launch { settingsRepo.setRescanInterval(value, unit) }
     }
@@ -1418,6 +1463,159 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setDarkTheme(dark: Boolean) {
         viewModelScope.launch { settingsRepo.setDarkTheme(dark) }
+    }
+
+    fun setArcConfig(config: ArcLibraryConfig) {
+        viewModelScope.launch { settingsRepo.setArcConfig(config) }
+    }
+
+    fun resetArcConfig() {
+        viewModelScope.launch {
+            settingsRepo.resetArcConfig()
+            _uiState.update { it.copy(transientStatus = "Default settings reset") }
+        }
+    }
+
+    fun setCardDeckConfig(config: CardDeckConfig) {
+        viewModelScope.launch { settingsRepo.setCardDeckConfig(config) }
+    }
+
+    fun resetCardDeckConfig() {
+        viewModelScope.launch {
+            settingsRepo.resetCardDeckConfig()
+            _uiState.update { it.copy(transientStatus = "Card Deck settings reset") }
+        }
+    }
+
+    fun setClusterConfig(config: ClusterConfig) {
+        viewModelScope.launch { settingsRepo.setClusterConfig(config) }
+    }
+
+    fun resetClusterConfig() {
+        viewModelScope.launch {
+            settingsRepo.resetClusterConfig()
+            _uiState.update { it.copy(transientStatus = "Cluster settings reset") }
+        }
+    }
+
+    fun setDoorFlipConfig(config: DoorFlipConfig) {
+        viewModelScope.launch { settingsRepo.setDoorFlipConfig(config) }
+    }
+
+    fun resetDoorFlipConfig() {
+        viewModelScope.launch {
+            settingsRepo.resetDoorFlipConfig()
+            _uiState.update { it.copy(transientStatus = "Door Flip settings reset") }
+        }
+    }
+
+    fun setWall3DConfig(config: Wall3DConfig) {
+        viewModelScope.launch { settingsRepo.setWall3DConfig(config) }
+    }
+
+    fun resetWall3DConfig() {
+        viewModelScope.launch {
+            settingsRepo.resetWall3DConfig()
+            _uiState.update { it.copy(transientStatus = "3D Wall settings reset") }
+        }
+    }
+
+    fun setCoverFlowConfig(config: CoverFlowConfig) {
+        viewModelScope.launch { settingsRepo.setCoverFlowConfig(config) }
+    }
+
+    fun resetCoverFlowConfig() {
+        viewModelScope.launch {
+            settingsRepo.resetCoverFlowConfig()
+            _uiState.update { it.copy(transientStatus = "Cover Flow settings reset") }
+        }
+    }
+
+    fun playUiNavigationTick() {
+        val s = _uiState.value.settings
+        UiSoundEngine.playScrollTick(
+            context = getApplication(),
+            enabled = s.uiSoundsEnabled,
+            preset = s.uiSoundPreset,
+            volume = s.uiSoundVolume,
+            isMusicPlaying = _uiState.value.isPlaying,
+            muteWhilePlaying = s.muteUiSoundsWhilePlaying,
+        )
+    }
+
+    fun setUiSoundsEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setUiSoundsEnabled(enabled) }
+    }
+
+    fun setUiSoundPreset(preset: UiSoundPreset) {
+        viewModelScope.launch { settingsRepo.setUiSoundPreset(preset) }
+        UiSoundEngine.previewPreset(
+            context = getApplication(),
+            preset = preset,
+            volume = _uiState.value.settings.uiSoundVolume,
+        )
+    }
+
+    fun setUiSoundVolume(volume: Float) {
+        viewModelScope.launch { settingsRepo.setUiSoundVolume(volume) }
+    }
+
+    fun setMuteUiSoundsWhilePlaying(muted: Boolean) {
+        viewModelScope.launch { settingsRepo.setMuteUiSoundsWhilePlaying(muted) }
+    }
+
+    fun importCustomUiSound(uri: Uri) {
+        takePersistablePermission(uri)
+        viewModelScope.launch {
+            val label = UiSoundEngine.importCustomSound(getApplication(), uri)
+            if (label != null) {
+                settingsRepo.setCustomUiSoundName(label)
+                settingsRepo.setUiSoundPreset(UiSoundPreset.CUSTOM)
+                settingsRepo.setUiSoundsEnabled(true)
+                UiSoundEngine.previewPreset(
+                    context = getApplication(),
+                    preset = UiSoundPreset.CUSTOM,
+                    volume = _uiState.value.settings.uiSoundVolume,
+                )
+                _uiState.update { it.copy(transientStatus = "Loaded: $label") }
+            } else {
+                _uiState.update { it.copy(transientStatus = "Could not load sound") }
+            }
+        }
+    }
+
+    fun setShowBottomLyricsCaption(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setShowBottomLyricsCaption(enabled) }
+    }
+
+    fun setLyricsCanvasBackdrop(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setLyricsCanvasBackdrop(enabled) }
+    }
+
+    fun setOnlineLyricsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setOnlineLyricsEnabled(enabled)
+            _uiState.value.activeTrack?.let { resolveLyricsForTrack(it) }
+        }
+    }
+
+    fun setLyricsAnimationStyle(style: LyricsAnimationStyle) {
+        viewModelScope.launch { settingsRepo.setLyricsAnimationStyle(style) }
+    }
+
+    fun setLyricsFontScale(scale: Float) {
+        viewModelScope.launch { settingsRepo.setLyricsFontScale(scale) }
+    }
+
+    fun setLyricsCenterAligned(centered: Boolean) {
+        viewModelScope.launch { settingsRepo.setLyricsCenterAligned(centered) }
+    }
+
+    fun clearLyricsCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            LyricsResolver.clearOnlineCache(getApplication())
+            _uiState.update { it.copy(transientStatus = "Lyrics cache cleared") }
+        }
     }
 
     private fun flushListeningBuffer() {

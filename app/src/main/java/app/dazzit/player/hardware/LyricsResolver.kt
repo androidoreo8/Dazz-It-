@@ -6,36 +6,94 @@ import android.provider.DocumentsContract
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.nio.charset.Charset
 import java.util.Locale
+
+data class LyricWord(
+    val timeMs: Long,
+    val endMs: Long?,
+    val text: String,
+)
 
 data class LyricLine(
     val timeMs: Long?,
     val text: String,
+    val endMs: Long? = null,
+    val words: List<LyricWord> = emptyList(),
 )
 
 data class TrackLyrics(
     val lines: List<LyricLine>,
     val isSynced: Boolean,
     val sourceLabel: String,
+    val isWordSynced: Boolean = false,
+)
+
+@Serializable
+private data class CachedLyricsEntry(
+    val rawText: String,
+    val sourceLabel: String,
+    val tier: Int,
 )
 
 object LyricsResolver {
 
     private val TIMESTAMP_REGEX = Regex("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?]")
+    private val WORD_TAG_REGEX = Regex("<(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?>")
     private val META_TAG_REGEX = Regex("^\\[(ti|ar|al|au|by|re|ve|length|tool|la):.*]$", RegexOption.IGNORE_CASE)
     private val OFFSET_REGEX = Regex("^\\[offset:\\s*([+-]?\\d+)\\s*]$", RegexOption.IGNORE_CASE)
+    private val SRT_ARROW_REGEX = Regex("^\\s*(\\d{1,2}:)?(\\d{2}):(\\d{2})[,.](\\d{1,3})\\s*-->\\s*(\\d{1,2}:)?(\\d{2}):(\\d{2})[,.](\\d{1,3}).*", RegexOption.MULTILINE)
+    private val TTML_P_REGEX = Regex("<p\\b([^>]*)>(.*?)</p>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val XML_TAG_REGEX = Regex("<[^>]+>")
+    private val YRC_LINE_REGEX = Regex("^\\[(\\d+),(\\d+)](.+)$")
+    private val YRC_WORD_REGEX = Regex("\\((\\d+),(\\d+),\\d+\\)([^\\(]*)")
+
+    private val RelaxedJson = Json { ignoreUnknownKeys = true }
+
+    private const val TIER_WORD_SYNCED = 3
+    private const val TIER_LINE_SYNCED = 2
+    private const val TIER_PLAIN = 1
 
     fun parseLyricsText(rawText: String, sourceLabel: String): TrackLyrics? {
         val cleaned = rawText.replace("\r\n", "\n").replace('\r', '\n').trim('\uFEFF', '\u0000', ' ', '\n')
         if (cleaned.isBlank()) return null
 
+        // 1. NetEase YRC word-synced format
+        parseNetEaseYrc(cleaned, sourceLabel)?.let { return it }
+
+        // 2. TTML XML format
+        if (cleaned.contains("<tt", ignoreCase = true) || cleaned.contains("<p ", ignoreCase = true)) {
+            parseTtmlLyrics(cleaned, sourceLabel)?.let { return it }
+        }
+
+        // 3. SRT / VTT cue format
+        if (SRT_ARROW_REGEX.containsMatchIn(cleaned)) {
+            parseSrtOrVttLyrics(cleaned, sourceLabel)?.let { return it }
+        }
+
+        // 4. LRC / Enhanced LRC (ELRC) / Plain fallback
         var offsetMs = 0L
         val timedLines = mutableListOf<LyricLine>()
         val plainLines = mutableListOf<LyricLine>()
+        var foundWordTags = false
 
         cleaned.lineSequence().forEach { rawLine ->
             val trimmed = rawLine.trim()
@@ -52,30 +110,51 @@ object LyricsResolver {
 
             val matches = TIMESTAMP_REGEX.findAll(trimmed).toList()
             if (matches.isNotEmpty()) {
-                val textBody = TIMESTAMP_REGEX.replace(trimmed, "").trim()
+                val rawBody = TIMESTAMP_REGEX.replace(trimmed, "").trim()
+                val baseWords = parseEnhancedWordTags(rawBody, offsetMs)
+                if (baseWords.isNotEmpty()) foundWordTags = true
+                val plainBody = WORD_TAG_REGEX.replace(rawBody, "").trim()
                 matches.forEach { m ->
-                    val mins = m.groupValues[1].toLongOrNull() ?: 0L
-                    val secs = m.groupValues[2].toLongOrNull() ?: 0L
-                    val fracRaw = m.groupValues[3]
-                    val fracMs = when (fracRaw.length) {
-                        0 -> 0L
-                        1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
-                        2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
-                        else -> fracRaw.take(3).toLongOrNull() ?: 0L
+                    val totalMs = (parseClockMs(m.groupValues[1], m.groupValues[2], m.groupValues[3]) - offsetMs)
+                        .coerceAtLeast(0L)
+                    val adjustedWords = if (baseWords.isNotEmpty() && matches.size > 1) {
+                        val firstAnchor = baseWords.first().timeMs
+                        val delta = totalMs - firstAnchor
+                        baseWords.map { w ->
+                            LyricWord(
+                                timeMs = (w.timeMs + delta).coerceAtLeast(0L),
+                                endMs = w.endMs?.let { (it + delta).coerceAtLeast(0L) },
+                                text = w.text,
+                            )
+                        }
+                    } else {
+                        baseWords
                     }
-                    val totalMs = ((mins * 60L + secs) * 1000L + fracMs - offsetMs).coerceAtLeast(0L)
-                    timedLines.add(LyricLine(timeMs = totalMs, text = textBody.ifBlank { "♪" }))
+                    timedLines.add(
+                        LyricLine(
+                            timeMs = totalMs,
+                            text = plainBody.ifBlank { "♪" },
+                            words = adjustedWords,
+                        )
+                    )
                 }
             } else {
-                plainLines.add(LyricLine(timeMs = null, text = trimmed))
+                val cleanPlain = WORD_TAG_REGEX.replace(trimmed, "").trim()
+                plainLines.add(LyricLine(timeMs = null, text = cleanPlain))
             }
         }
 
         return if (timedLines.isNotEmpty()) {
+            val sorted = timedLines.sortedBy { it.timeMs ?: 0L }
+            val withEndTimes = sorted.mapIndexed { idx, line ->
+                val inferredEnd = line.endMs ?: sorted.getOrNull(idx + 1)?.timeMs
+                line.copy(endMs = inferredEnd)
+            }
             TrackLyrics(
-                lines = timedLines.sortedBy { it.timeMs ?: 0L },
+                lines = withEndTimes,
                 isSynced = true,
                 sourceLabel = sourceLabel,
+                isWordSynced = foundWordTags,
             )
         } else {
             val trimmedPlain = plainLines.dropWhile { it.text.isEmpty() }.dropLastWhile { it.text.isEmpty() }
@@ -84,7 +163,178 @@ object LyricsResolver {
                 lines = trimmedPlain,
                 isSynced = false,
                 sourceLabel = sourceLabel,
+                isWordSynced = false,
             )
+        }
+    }
+
+    private fun parseEnhancedWordTags(body: String, offsetMs: Long): List<LyricWord> {
+        val tags = WORD_TAG_REGEX.findAll(body).toList()
+        if (tags.isEmpty()) return emptyList()
+        val words = mutableListOf<LyricWord>()
+        for (i in tags.indices) {
+            val tag = tags[i]
+            val start = (parseClockMs(tag.groupValues[1], tag.groupValues[2], tag.groupValues[3]) - offsetMs)
+                .coerceAtLeast(0L)
+            val endTextIdx = if (i + 1 < tags.size) tags[i + 1].range.first else body.length
+            val chunk = body.substring(tag.range.last + 1, endTextIdx)
+            val endMs = if (i + 1 < tags.size) {
+                (parseClockMs(
+                    tags[i + 1].groupValues[1],
+                    tags[i + 1].groupValues[2],
+                    tags[i + 1].groupValues[3],
+                ) - offsetMs).coerceAtLeast(start)
+            } else {
+                null
+            }
+            if (chunk.isNotEmpty()) {
+                words.add(LyricWord(timeMs = start, endMs = endMs, text = chunk))
+            }
+        }
+        return words
+    }
+
+    private fun parseClockMs(minsStr: String, secsStr: String, fracRaw: String): Long {
+        val mins = minsStr.toLongOrNull() ?: 0L
+        val secs = secsStr.toLongOrNull() ?: 0L
+        val fracMs = when (fracRaw.length) {
+            0 -> 0L
+            1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
+            2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
+            else -> fracRaw.take(3).toLongOrNull() ?: 0L
+        }
+        return (mins * 60L + secs) * 1000L + fracMs
+    }
+
+    private fun parseNetEaseYrc(cleaned: String, sourceLabel: String): TrackLyrics? {
+        val lines = mutableListOf<LyricLine>()
+        cleaned.lineSequence().forEach { line ->
+            val trimmed = line.trim()
+            val m = YRC_LINE_REGEX.matchEntire(trimmed) ?: return@forEach
+            val lineStart = m.groupValues[1].toLongOrNull() ?: return@forEach
+            val lineDur = m.groupValues[2].toLongOrNull() ?: 0L
+            val body = m.groupValues[3]
+            val wordMatches = YRC_WORD_REGEX.findAll(body).toList()
+            if (wordMatches.isEmpty()) return@forEach
+            val words = wordMatches.mapNotNull { wm ->
+                val ws = wm.groupValues[1].toLongOrNull() ?: return@mapNotNull null
+                val wd = wm.groupValues[2].toLongOrNull() ?: 0L
+                val token = wm.groupValues[3]
+                if (token.isEmpty()) null else LyricWord(ws, ws + wd.coerceAtLeast(40L), token)
+            }
+            val joined = words.joinToString("") { it.text }.trim()
+            if (joined.isNotBlank()) {
+                lines.add(
+                    LyricLine(
+                        timeMs = lineStart,
+                        endMs = lineStart + lineDur,
+                        text = joined,
+                        words = words,
+                    )
+                )
+            }
+        }
+        if (lines.isEmpty()) return null
+        return TrackLyrics(
+            lines = lines.sortedBy { it.timeMs ?: 0L },
+            isSynced = true,
+            sourceLabel = sourceLabel,
+            isWordSynced = true,
+        )
+    }
+
+    private fun parseSrtOrVttLyrics(cleaned: String, sourceLabel: String): TrackLyrics? {
+        val rawLines = cleaned.lines()
+        val parsed = mutableListOf<LyricLine>()
+        var i = 0
+        while (i < rawLines.size) {
+            val line = rawLines[i].trim()
+            val m = SRT_ARROW_REGEX.matchEntire(line)
+            if (m != null) {
+                val startMs = parseSrtClock(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.groupValues[4])
+                val endMs = parseSrtClock(m.groupValues[5], m.groupValues[6], m.groupValues[7], m.groupValues[8])
+                val textParts = mutableListOf<String>()
+                i++
+                while (i < rawLines.size && rawLines[i].isNotBlank()) {
+                    val cleanText = XML_TAG_REGEX.replace(rawLines[i].trim(), "")
+                    if (cleanText.isNotBlank()) textParts.add(cleanText)
+                    i++
+                }
+                val combined = textParts.joinToString(" ").trim()
+                if (combined.isNotBlank()) {
+                    parsed.add(LyricLine(timeMs = startMs, endMs = endMs, text = combined))
+                }
+            }
+            i++
+        }
+        return if (parsed.isEmpty()) null else TrackLyrics(parsed, isSynced = true, sourceLabel = sourceLabel)
+    }
+
+    private fun parseSrtClock(hoursOpt: String, minsStr: String, secsStr: String, msStr: String): Long {
+        val hours = hoursOpt.removeSuffix(":").toLongOrNull() ?: 0L
+        val mins = minsStr.toLongOrNull() ?: 0L
+        val secs = secsStr.toLongOrNull() ?: 0L
+        val ms = when (msStr.length) {
+            1 -> (msStr.toLongOrNull() ?: 0L) * 100L
+            2 -> (msStr.toLongOrNull() ?: 0L) * 10L
+            else -> msStr.take(3).toLongOrNull() ?: 0L
+        }
+        return ((hours * 3600L) + (mins * 60L) + secs) * 1000L + ms
+    }
+
+    private fun parseTtmlLyrics(cleaned: String, sourceLabel: String): TrackLyrics? {
+        val matches = TTML_P_REGEX.findAll(cleaned).toList()
+        if (matches.isEmpty()) return null
+        val parsed = mutableListOf<LyricLine>()
+        val beginAttrRegex = Regex("begin=\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+        val endAttrRegex = Regex("end=\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+        matches.forEach { m ->
+            val attrs = m.groupValues[1]
+            val beginStr = beginAttrRegex.find(attrs)?.groupValues?.getOrNull(1)
+            val endStr = endAttrRegex.find(attrs)?.groupValues?.getOrNull(1)
+            val startMs = beginStr?.let { parseTtmlTimestamp(it) }
+            val endMs = endStr?.let { parseTtmlTimestamp(it) }
+            val text = XML_TAG_REGEX.replace(m.groupValues[2], " ")
+                .replace("&amp;", "&")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (text.isNotBlank()) {
+                parsed.add(LyricLine(timeMs = startMs, endMs = endMs, text = text))
+            }
+        }
+        if (parsed.isEmpty()) return null
+        val isSynced = parsed.any { it.timeMs != null }
+        return TrackLyrics(
+            lines = if (isSynced) parsed.sortedBy { it.timeMs ?: 0L } else parsed,
+            isSynced = isSynced,
+            sourceLabel = sourceLabel,
+        )
+    }
+
+    private fun parseTtmlTimestamp(raw: String): Long? {
+        val s = raw.trim()
+        if (s.endsWith("ms", ignoreCase = true)) {
+            return s.dropLast(2).toDoubleOrNull()?.toLong()
+        }
+        if (s.endsWith("s", ignoreCase = true)) {
+            return s.dropLast(1).toDoubleOrNull()?.let { (it * 1000.0).toLong() }
+        }
+        val parts = s.split(':')
+        return when (parts.size) {
+            2 -> {
+                val m = parts[0].toLongOrNull() ?: return null
+                val sec = parts[1].toDoubleOrNull() ?: return null
+                (m * 60_000L) + (sec * 1000.0).toLong()
+            }
+            3 -> {
+                val h = parts[0].toLongOrNull() ?: return null
+                val m = parts[1].toLongOrNull() ?: return null
+                val sec = parts[2].toDoubleOrNull() ?: return null
+                (h * 3_600_000L) + (m * 60_000L) + (sec * 1000.0).toLong()
+            }
+            else -> null
         }
     }
 
@@ -102,27 +352,312 @@ object LyricsResolver {
         return active
     }
 
+    fun lineProgressFraction(line: LyricLine, nextLineTimeMs: Long?, positionMs: Long): Float {
+        val start = line.timeMs ?: return 0f
+        val end = line.endMs ?: nextLineTimeMs ?: (start + 3_200L)
+        val span = (end - start).coerceAtLeast(350L)
+        return ((positionMs - start).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+    }
+
     suspend fun resolveForTrack(
         context: Context,
         track: LibraryTrack,
         lrcUriOverride: Uri? = null,
+        onlineEnabled: Boolean = true,
     ): TrackLyrics? = withContext(Dispatchers.IO) {
         if (lrcUriOverride != null) {
             readUriText(context, lrcUriOverride)?.let { raw ->
-                parseLyricsText(raw, "LRC")
+                parseLyricsText(raw, "Custom LRC")
             }?.let { return@withContext it }
         }
 
-        val uri = track.uri ?: return@withContext null
+        val uri = track.uri
+        var bestPlain: TrackLyrics? = null
 
-        // 1. Check sibling .lrc for SAF tree documents or direct file URIs
-        findSiblingLrcText(context, uri)?.let { raw ->
-            parseLyricsText(raw, "LRC")
-        }?.let { return@withContext it }
+        // 1. Local sibling files (.elrc, .lrc, .ttml, .srt, .vtt, .txt)
+        if (uri != null) {
+            findSiblingLrcText(context, uri)?.let { (ext, raw) ->
+                parseLyricsText(raw, ext.uppercase(Locale.US))?.let { parsed ->
+                    if (parsed.isSynced) return@withContext parsed
+                    bestPlain = parsed
+                }
+            }
 
-        // 2. Check embedded metadata tags (ID3v2 USLT, FLAC Vorbis comment, MP4 ©lyr, OGG)
-        extractEmbeddedLyrics(context, uri)?.let { raw ->
-            parseLyricsText(raw, "Embedded")
+            // 2. Embedded metadata frames (SYLT first, then USLT, TXXX, FLAC/OGG Vorbis, MP4, APEv2, RIFF ID3)
+            extractEmbeddedLyrics(context, uri)?.let { embedded ->
+                if (embedded.isSynced) return@withContext embedded
+                if (bestPlain == null) bestPlain = embedded
+            }
+        }
+
+        if (track.isReferenceTone || !onlineEnabled) {
+            return@withContext bestPlain
+        }
+
+        // 3. Cached online lyrics (returns immediately if synced, holds plain only as fallback)
+        readCachedOnline(context, track)?.let { cached ->
+            if (cached.isSynced) return@withContext cached
+            if (bestPlain == null) bestPlain = cached
+        }
+
+        // 4. Live free online lyrics waterfall: LRCLIB -> Karalyr -> NetEase -> Lyrics.ovh
+        val onlineCandidate = fetchBestOnlineLyrics(track)
+        if (onlineCandidate != null) {
+            val (parsed, rawText, tier) = onlineCandidate
+            writeCachedOnline(context, track, rawText, parsed.sourceLabel, tier)
+            if (parsed.isSynced) return@withContext parsed
+            if (bestPlain == null) bestPlain = parsed
+        }
+
+        bestPlain
+    }
+
+    private fun tierOf(parsed: TrackLyrics): Int = when {
+        parsed.isWordSynced -> TIER_WORD_SYNCED
+        parsed.isSynced -> TIER_LINE_SYNCED
+        else -> TIER_PLAIN
+    }
+
+    private data class OnlineFetchCandidate(
+        val parsed: TrackLyrics,
+        val rawText: String,
+        val tier: Int,
+    )
+
+    private fun pickBetter(
+        current: OnlineFetchCandidate?,
+        candidate: OnlineFetchCandidate?,
+    ): OnlineFetchCandidate? {
+        if (candidate == null) return current
+        if (current == null) return candidate
+        return if (candidate.tier > current.tier) candidate else current
+    }
+
+    private fun fetchBestOnlineLyrics(track: LibraryTrack): OnlineFetchCandidate? {
+        val cleanTitle = cleanTrackMetadata(track.title)
+        val cleanArtist = cleanTrackMetadata(track.artist)
+        val cleanAlbum = cleanTrackMetadata(track.album)
+        if (cleanTitle.isBlank()) return null
+        val durationSec = (track.durationMs / 1000L).toInt().takeIf { it in 1..3600 }
+
+        var best: OnlineFetchCandidate? = null
+
+        // Provider A: LRCLIB (get -> search)
+        best = pickBetter(best, queryLrcLibLike("https://lrclib.net", "LRCLIB", cleanTitle, cleanArtist, cleanAlbum, durationSec))
+        if (best != null && best.tier >= TIER_WORD_SYNCED) return best
+
+        // Provider B: Karalyr (LRCLIB-compatible karaoke / word-sync)
+        best = pickBetter(best, queryLrcLibLike("https://karalyr.com", "Karalyr", cleanTitle, cleanArtist, cleanAlbum, durationSec))
+        if (best != null && best.tier >= TIER_WORD_SYNCED) return best
+
+        // Provider C: NetEase Cloud Music (YRC word-sync + LRC + plain)
+        best = pickBetter(best, queryNetEase(cleanTitle, cleanArtist))
+        if (best != null && best.tier >= TIER_LINE_SYNCED) return best
+
+        // Provider D: Lyrics.ovh (plain-lyrics fallback only if nothing synced found)
+        if (best == null && cleanArtist.isNotBlank()) {
+            best = queryLyricsOvh(cleanTitle, cleanArtist)
+        }
+
+        return best
+    }
+
+    private fun queryLrcLibLike(
+        baseUrl: String,
+        providerName: String,
+        title: String,
+        artist: String,
+        album: String,
+        durationSec: Int?,
+    ): OnlineFetchCandidate? {
+        if (artist.isNotBlank()) {
+            val params = buildList {
+                add("track_name=${urlEnc(title)}")
+                add("artist_name=${urlEnc(artist)}")
+                if (album.isNotBlank()) add("album_name=${urlEnc(album)}")
+                if (durationSec != null) add("duration=$durationSec")
+            }.joinToString("&")
+            httpGet("$baseUrl/api/get?$params")?.let { body ->
+                extractFromLrcLibObject(body, providerName)?.let { candidate ->
+                    if (candidate.tier >= TIER_LINE_SYNCED) return candidate
+                    // hold plain candidate and try search too
+                    val searched = searchLrcLibLike(baseUrl, providerName, title, artist, album)
+                    return pickBetter(candidate, searched)
+                }
+            }
+        }
+        return searchLrcLibLike(baseUrl, providerName, title, artist, album)
+    }
+
+    private fun searchLrcLibLike(
+        baseUrl: String,
+        providerName: String,
+        title: String,
+        artist: String,
+        album: String,
+    ): OnlineFetchCandidate? {
+        val params = buildList {
+            add("track_name=${urlEnc(title)}")
+            if (artist.isNotBlank()) add("artist_name=${urlEnc(artist)}")
+            if (album.isNotBlank()) add("album_name=${urlEnc(album)}")
+        }.joinToString("&")
+        val body = httpGet("$baseUrl/api/search?$params") ?: return null
+        return try {
+            val arr = RelaxedJson.parseToJsonElement(body) as? JsonArray ?: return null
+            var best: OnlineFetchCandidate? = null
+            for (elem in arr.take(8)) {
+                val obj = elem as? JsonObject ?: continue
+                val cand = parseLrcLibJsonObject(obj, providerName)
+                best = pickBetter(best, cand)
+                if (best != null && best.tier >= TIER_WORD_SYNCED) break
+            }
+            best
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractFromLrcLibObject(body: String, providerName: String): OnlineFetchCandidate? {
+        return try {
+            val obj = RelaxedJson.parseToJsonElement(body).jsonObject
+            parseLrcLibJsonObject(obj, providerName)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseLrcLibJsonObject(obj: JsonObject, providerName: String): OnlineFetchCandidate? {
+        if (obj["instrumental"]?.jsonPrimitive?.booleanOrNull == true) return null
+        val synced = obj["syncedLyrics"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val plain = obj["plainLyrics"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        if (synced != null) {
+            val parsed = parseLyricsText(synced, providerName)
+            if (parsed != null) return OnlineFetchCandidate(parsed, synced, tierOf(parsed))
+        }
+        if (plain != null) {
+            val parsed = parseLyricsText(plain, providerName)
+            if (parsed != null) return OnlineFetchCandidate(parsed, plain, TIER_PLAIN)
+        }
+        return null
+    }
+
+    private fun queryNetEase(title: String, artist: String): OnlineFetchCandidate? {
+        val query = if (artist.isNotBlank()) "$artist $title" else title
+        val searchBody = httpGet("https://music.163.com/api/search/get?s=${urlEnc(query)}&type=1&limit=4")
+            ?: return null
+        val songIds = try {
+            val root = RelaxedJson.parseToJsonElement(searchBody).jsonObject
+            val songs = root["result"]?.jsonObject?.get("songs")?.jsonArray ?: return null
+            songs.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.longOrNull }
+        } catch (_: Exception) {
+            return null
+        }
+        var best: OnlineFetchCandidate? = null
+        for (songId in songIds.take(3)) {
+            val lyricBody = httpGet("https://music.163.com/api/song/lyric?id=$songId&lv=1&tv=1&yv=1") ?: continue
+            try {
+                val root = RelaxedJson.parseToJsonElement(lyricBody).jsonObject
+                val yrc = root["yrc"]?.jsonObject?.get("lyric")?.jsonPrimitive?.contentOrNull
+                val lrc = root["lrc"]?.jsonObject?.get("lyric")?.jsonPrimitive?.contentOrNull
+                if (!yrc.isNullOrBlank()) {
+                    parseLyricsText(yrc, "NetEase")?.let { parsed ->
+                        best = pickBetter(best, OnlineFetchCandidate(parsed, yrc, tierOf(parsed)))
+                    }
+                }
+                if ((best?.tier ?: 0) < TIER_LINE_SYNCED && !lrc.isNullOrBlank()) {
+                    parseLyricsText(lrc, "NetEase")?.let { parsed ->
+                        best = pickBetter(best, OnlineFetchCandidate(parsed, lrc, tierOf(parsed)))
+                    }
+                }
+                if ((best?.tier ?: 0) >= TIER_WORD_SYNCED) break
+            } catch (_: Exception) {
+            }
+        }
+        return best
+    }
+
+    private fun queryLyricsOvh(title: String, artist: String): OnlineFetchCandidate? {
+        val pathArtist = urlEnc(artist).replace("+", "%20")
+        val pathTitle = urlEnc(title).replace("+", "%20")
+        val body = httpGet("https://api.lyrics.ovh/v1/$pathArtist/$pathTitle") ?: return null
+        return try {
+            val obj = RelaxedJson.parseToJsonElement(body).jsonObject
+            val raw = obj["lyrics"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
+            val parsed = parseLyricsText(raw, "Lyrics.ovh") ?: return null
+            OnlineFetchCandidate(parsed, raw, tierOf(parsed))
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun httpGet(urlStr: String): String? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 4000
+                readTimeout = 6000
+                setRequestProperty("User-Agent", "DazzIt/1.0 (https://github.com/dazzit)")
+                setRequestProperty("Accept", "application/json")
+            }
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.use { it.readBytesBounded(512 * 1024).toString(Charsets.UTF_8) }
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun urlEnc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    private fun cleanTrackMetadata(raw: String): String {
+        return raw
+            .replace(Regex("\\s*[(\\[](feat\\.?|ft\\.?|with|remaster(?:ed)?|official|audio|lyric|explicit)[^)\\]]*[)\\]]", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    private fun cacheFileFor(context: Context, track: LibraryTrack): File {
+        val dir = File(context.cacheDir, "lyrics_cache")
+        if (!dir.exists()) dir.mkdirs()
+        val key = "${track.artist.lowercase(Locale.US)}|${track.title.lowercase(Locale.US)}|${track.durationMs / 1000L}"
+            .hashCode().toUInt().toString(16)
+        return File(dir, "$key.json")
+    }
+
+    private fun readCachedOnline(context: Context, track: LibraryTrack): TrackLyrics? {
+        return try {
+            val file = cacheFileFor(context, track)
+            if (!file.exists()) return null
+            val entry = RelaxedJson.decodeFromString<CachedLyricsEntry>(file.readText())
+            parseLyricsText(entry.rawText, entry.sourceLabel)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun writeCachedOnline(
+        context: Context,
+        track: LibraryTrack,
+        rawText: String,
+        sourceLabel: String,
+        tier: Int,
+    ) {
+        try {
+            val file = cacheFileFor(context, track)
+            file.writeText(RelaxedJson.encodeToString(CachedLyricsEntry(rawText, sourceLabel, tier)))
+        } catch (_: Exception) {
+        }
+    }
+
+    fun clearOnlineCache(context: Context) {
+        try {
+            File(context.cacheDir, "lyrics_cache").deleteRecursively()
+        } catch (_: Exception) {
         }
     }
 
@@ -137,15 +672,16 @@ object LyricsResolver {
         }
     }
 
-    private fun findSiblingLrcText(context: Context, audioUri: Uri): String? {
+    private fun findSiblingLrcText(context: Context, audioUri: Uri): Pair<String, String>? {
+        val extensions = listOf("elrc", "lrc", "LRC", "ttml", "srt", "vtt", "txt")
         if (audioUri.scheme.equals("file", ignoreCase = true)) {
             val path = audioUri.path ?: return null
             val base = path.substringBeforeLast('.', path)
-            listOf("$base.lrc", "$base.LRC").forEach { candidate ->
-                val f = File(candidate)
+            extensions.forEach { ext ->
+                val f = File("$base.$ext")
                 if (f.exists() && f.isFile) {
                     return try {
-                        f.readText()
+                        ext to decodeBestText(f.readBytes())
                     } catch (_: Exception) {
                         null
                     }
@@ -158,9 +694,12 @@ object LyricsResolver {
             try {
                 val docId = DocumentsContract.getDocumentId(audioUri)
                 if (docId.contains('.')) {
-                    val siblingId = docId.substringBeforeLast('.') + ".lrc"
-                    val siblingUri = DocumentsContract.buildDocumentUriUsingTree(audioUri, siblingId)
-                    readUriText(context, siblingUri)?.let { return it }
+                    val baseId = docId.substringBeforeLast('.')
+                    for (ext in extensions) {
+                        val siblingId = "$baseId.$ext"
+                        val siblingUri = DocumentsContract.buildDocumentUriUsingTree(audioUri, siblingId)
+                        readUriText(context, siblingUri)?.let { return ext to it }
+                    }
                 }
             } catch (_: Exception) {
             }
@@ -168,7 +707,7 @@ object LyricsResolver {
         return null
     }
 
-    private fun extractEmbeddedLyrics(context: Context, uri: Uri): String? {
+    private fun extractEmbeddedLyrics(context: Context, uri: Uri): TrackLyrics? {
         return try {
             context.contentResolver.openInputStream(uri)?.use { rawStream ->
                 val stream = BufferedInputStream(rawStream, 64 * 1024)
@@ -183,15 +722,18 @@ object LyricsResolver {
                         parseId3v2Lyrics(stream)
 
                     header[0] == 'f'.code.toByte() && header[1] == 'L'.code.toByte() && header[2] == 'a'.code.toByte() && header[3] == 'C'.code.toByte() ->
-                        parseFlacVorbisLyrics(stream)
+                        parseFlacVorbisLyrics(stream)?.let { parseLyricsText(it, "Embedded") }
 
                     read >= 8 && header[4] == 'f'.code.toByte() && header[5] == 't'.code.toByte() && header[6] == 'y'.code.toByte() && header[7] == 'p'.code.toByte() ->
-                        parseMp4Lyrics(stream)
+                        parseMp4Lyrics(stream)?.let { parseLyricsText(it, "Embedded") }
 
                     header[0] == 'O'.code.toByte() && header[1] == 'g'.code.toByte() && header[2] == 'g'.code.toByte() && header[3] == 'S'.code.toByte() ->
-                        parseOggCommentLyrics(stream)
+                        parseOggCommentLyrics(stream)?.let { parseLyricsText(it, "Embedded") }
 
-                    else -> null
+                    read >= 12 && header[0] == 'R'.code.toByte() && header[1] == 'I'.code.toByte() && header[2] == 'F'.code.toByte() && header[3] == 'F'.code.toByte() ->
+                        parseRiffEmbeddedId3(stream)
+
+                    else -> parseApeTagFallback(stream)?.let { parseLyricsText(it, "Embedded") }
                 }
             }
         } catch (_: Exception) {
@@ -199,12 +741,13 @@ object LyricsResolver {
         }
     }
 
-    private fun parseId3v2Lyrics(stream: InputStream): String? {
+    private fun parseId3v2Lyrics(stream: InputStream): TrackLyrics? {
         val header = ByteArray(10)
         if (stream.readExact(header) < 10) return null
+        if (header[0] != 'I'.code.toByte() || header[1] != 'D'.code.toByte() || header[2] != '3'.code.toByte()) return null
         val majorVersion = header[3].toInt() and 0xFF
         val flags = header[5].toInt() and 0xFF
-        val tagSize = syncSafeInt(header, 6).coerceAtMost(2 * 1024 * 1024)
+        val tagSize = syncSafeInt(header, 6).coerceAtMost(3 * 1024 * 1024)
         if (tagSize <= 0) return null
         val tagBytes = stream.readBytesBounded(tagSize)
 
@@ -214,6 +757,8 @@ object LyricsResolver {
             pos += extSize.coerceAtLeast(4)
         }
 
+        var fallbackPlainOrUslt: TrackLyrics? = null
+
         while (pos + 10 <= tagBytes.size) {
             val frameId = String(tagBytes, pos, 4, Charsets.ISO_8859_1)
             if (frameId.all { it == '\u0000' }) break
@@ -221,21 +766,104 @@ object LyricsResolver {
             pos += 10
             if (frameSize <= 0 || pos + frameSize > tagBytes.size) break
 
-            if (frameId == "USLT") {
-                decodeUsltFrame(tagBytes, pos, frameSize)?.let { return it }
-            } else if (frameId == "TXXX") {
-                decodeTxxxLyricsFrame(tagBytes, pos, frameSize)?.let { return it }
+            when (frameId) {
+                "SYLT" -> {
+                    decodeSyltFrame(tagBytes, pos, frameSize)?.let { return it }
+                }
+                "USLT" -> {
+                    decodeUsltFrame(tagBytes, pos, frameSize)?.let { raw ->
+                        parseLyricsText(raw, "Embedded")?.let { parsed ->
+                            if (parsed.isSynced) return parsed
+                            if (fallbackPlainOrUslt == null) fallbackPlainOrUslt = parsed
+                        }
+                    }
+                }
+                "TXXX" -> {
+                    decodeTxxxLyricsFrame(tagBytes, pos, frameSize)?.let { raw ->
+                        parseLyricsText(raw, "Embedded")?.let { parsed ->
+                            if (parsed.isSynced) return parsed
+                            if (fallbackPlainOrUslt == null) fallbackPlainOrUslt = parsed
+                        }
+                    }
+                }
             }
             pos += frameSize
         }
-        return null
+        return fallbackPlainOrUslt
+    }
+
+    private fun decodeSyltFrame(data: ByteArray, offset: Int, len: Int): TrackLyrics? {
+        if (len < 7) return null
+        val encodingByte = data[offset].toInt() and 0xFF
+        val charset = id3Charset(encodingByte)
+        val isWide = encodingByte == 1 || encodingByte == 2
+        val timestampFormat = data[offset + 4].toInt() and 0xFF
+        // Format 2 = absolute milliseconds; Format 1 = MPEG frames (fallback skip if not ms)
+        if (timestampFormat != 2) return null
+
+        val payloadEnd = offset + len
+        val descStart = offset + 6
+        val descEnd = findStringTerminator(data, descStart, payloadEnd, isWide)
+        var pos = (descEnd + if (isWide) 2 else 1).coerceAtMost(payloadEnd)
+
+        val syltLines = mutableListOf<LyricLine>()
+        val currentLineWords = mutableListOf<LyricWord>()
+        var currentLineStart: Long? = null
+
+        while (pos < payloadEnd) {
+            val textEnd = findStringTerminator(data, pos, payloadEnd, isWide)
+            val textChunk = if (textEnd > pos) {
+                String(data, pos, textEnd - pos, charset).trim('\u0000')
+            } else {
+                ""
+            }
+            pos = textEnd + if (isWide) 2 else 1
+            if (pos + 4 > payloadEnd) break
+            val tsMs = (int32Be(data, pos).toLong() and 0xFFFFFFFFL)
+            pos += 4
+
+            val endsWithNewline = textChunk.endsWith("\n") || textChunk.endsWith("\r")
+            val cleanPiece = textChunk.replace("\r", "").replace("\n", "")
+            if (currentLineStart == null) currentLineStart = tsMs
+            if (cleanPiece.isNotBlank()) {
+                currentLineWords.add(LyricWord(timeMs = tsMs, endMs = null, text = cleanPiece))
+            }
+            if (endsWithNewline || textChunk.contains('\n')) {
+                val joined = currentLineWords.joinToString("") { it.text }.trim()
+                if (joined.isNotBlank() && currentLineStart != null) {
+                    syltLines.add(
+                        LyricLine(
+                            timeMs = currentLineStart,
+                            text = joined,
+                            words = currentLineWords.toList(),
+                        )
+                    )
+                }
+                currentLineWords.clear()
+                currentLineStart = null
+            }
+        }
+        if (currentLineWords.isNotEmpty() && currentLineStart != null) {
+            val joined = currentLineWords.joinToString("") { it.text }.trim()
+            if (joined.isNotBlank()) {
+                syltLines.add(LyricLine(timeMs = currentLineStart, text = joined, words = currentLineWords.toList()))
+            }
+        }
+        if (syltLines.isEmpty()) return null
+        val sorted = syltLines.sortedBy { it.timeMs ?: 0L }
+        return TrackLyrics(
+            lines = sorted,
+            isSynced = true,
+            sourceLabel = "SYLT",
+            isWordSynced = sorted.any { it.words.size > 1 },
+        )
     }
 
     private fun decodeUsltFrame(data: ByteArray, offset: Int, len: Int): String? {
         if (len < 5) return null
         val encodingByte = data[offset].toInt() and 0xFF
         val charset = id3Charset(encodingByte)
-        val payloadStart = offset + 4 // skip encoding + 3-byte language
+        val payloadStart = offset + 4
         val payloadEnd = offset + len
         if (payloadStart >= payloadEnd) return null
         val descEnd = findStringTerminator(data, payloadStart, payloadEnd, encodingByte == 1 || encodingByte == 2)
@@ -253,7 +881,11 @@ object LyricsResolver {
         val payloadEnd = offset + len
         val descEnd = findStringTerminator(data, payloadStart, payloadEnd, isWide)
         val desc = String(data, payloadStart, (descEnd - payloadStart).coerceAtLeast(0), charset).trim('\u0000')
-        if (!desc.equals("LYRICS", ignoreCase = true) && !desc.equals("UNSYNCEDLYRICS", ignoreCase = true)) {
+        if (!desc.equals("LYRICS", ignoreCase = true) &&
+            !desc.equals("SYNCEDLYRICS", ignoreCase = true) &&
+            !desc.equals("UNSYNCEDLYRICS", ignoreCase = true) &&
+            !desc.equals("LRCLIB", ignoreCase = true)
+        ) {
             return null
         }
         val valStart = (descEnd + if (isWide) 2 else 1).coerceAtMost(payloadEnd)
@@ -295,35 +927,43 @@ object LyricsResolver {
         pos += vendorLen
         val count = int32Le(data, pos).coerceIn(0, 1024)
         pos += 4
+        var plainFallback: String? = null
         repeat(count) {
-            if (pos + 4 > data.size) return null
+            if (pos + 4 > data.size) return@repeat
             val entryLen = int32Le(data, pos)
             pos += 4
-            if (entryLen <= 0 || pos + entryLen > data.size) return null
+            if (entryLen <= 0 || pos + entryLen > data.size) return@repeat
             val comment = String(data, pos, entryLen, Charsets.UTF_8)
             pos += entryLen
             val eqIdx = comment.indexOf('=')
             if (eqIdx > 0) {
                 val key = comment.substring(0, eqIdx).trim().uppercase(Locale.US)
-                if (key == "LYRICS" || key == "UNSYNCEDLYRICS" || key == "SYNCEDLYRICS") {
-                    val value = comment.substring(eqIdx + 1).trim()
-                    if (value.isNotBlank()) return value
+                val value = comment.substring(eqIdx + 1).trim()
+                if (value.isNotBlank()) {
+                    if (key == "SYNCEDLYRICS") return value
+                    if (key == "LYRICS" || key == "UNSYNCEDLYRICS") {
+                        if (TIMESTAMP_REGEX.containsMatchIn(value)) return value
+                        if (plainFallback == null) plainFallback = value
+                    }
                 }
             }
         }
-        return null
+        return plainFallback
     }
 
     private fun parseOggCommentLyrics(stream: InputStream): String? {
-        val bytes = stream.readBytesBounded(256 * 1024)
-        val marker = "LYRICS=".toByteArray(Charsets.US_ASCII)
-        val idx = indexOfBytesIgnoreCase(bytes, marker)
-        if (idx < 0 || idx < 4) return null
-        // Vorbis comment strings are preceded by 4-byte little-endian length
-        val len = int32Le(bytes, idx - 4)
-        if (len in 8..(128 * 1024) && idx + len <= bytes.size) {
-            val full = String(bytes, idx, len, Charsets.UTF_8)
-            return full.substringAfter('=', "").trim().takeIf { it.isNotBlank() }
+        val bytes = stream.readBytesBounded(512 * 1024)
+        val keys = listOf("SYNCEDLYRICS=", "LYRICS=", "UNSYNCEDLYRICS=")
+        for (k in keys) {
+            val idx = indexOfBytesIgnoreCase(bytes, k.toByteArray(Charsets.US_ASCII))
+            if (idx >= 4) {
+                val len = int32Le(bytes, idx - 4)
+                if (len in 8..(256 * 1024) && idx + len <= bytes.size) {
+                    val full = String(bytes, idx, len, Charsets.UTF_8)
+                    val value = full.substringAfter('=', "").trim()
+                    if (value.isNotBlank()) return value
+                }
+            }
         }
         return null
     }
@@ -347,6 +987,36 @@ object LyricsResolver {
                     .takeIf { it.isNotBlank() }
             }
             pos += subSize
+        }
+        return null
+    }
+
+    private fun parseRiffEmbeddedId3(stream: InputStream): TrackLyrics? {
+        val bytes = stream.readBytesBounded(1024 * 1024)
+        val id3Marker = "id3 ".toByteArray(Charsets.US_ASCII)
+        val id3UpperMarker = "ID3 ".toByteArray(Charsets.US_ASCII)
+        val idx = indexOfBytes(bytes, id3Marker).takeIf { it >= 0 } ?: indexOfBytes(bytes, id3UpperMarker)
+        if (idx < 0 || idx + 8 > bytes.size) return null
+        val chunkSize = int32Le(bytes, idx + 4).coerceAtMost(bytes.size - (idx + 8))
+        if (chunkSize < 10) return null
+        return parseId3v2Lyrics(bytes.inputStream(idx + 8, chunkSize))
+    }
+
+    private fun parseApeTagFallback(stream: InputStream): String? {
+        val bytes = stream.readBytesBounded(512 * 1024)
+        val marker = "APETAGEX".toByteArray(Charsets.US_ASCII)
+        val idx = indexOfBytes(bytes, marker)
+        if (idx < 0) return null
+        val keys = listOf("Lyrics\u0000", "LYRICS\u0000", "Unsynced Lyrics\u0000")
+        for (key in keys) {
+            val kIdx = indexOfBytesIgnoreCase(bytes, key.toByteArray(Charsets.US_ASCII))
+            if (kIdx >= 8) {
+                val valSize = int32Le(bytes, kIdx - 8)
+                val valStart = kIdx + key.length
+                if (valSize in 1..(128 * 1024) && valStart + valSize <= bytes.size) {
+                    return String(bytes, valStart, valSize, Charsets.UTF_8).trim().takeIf { it.isNotBlank() }
+                }
+            }
         }
         return null
     }

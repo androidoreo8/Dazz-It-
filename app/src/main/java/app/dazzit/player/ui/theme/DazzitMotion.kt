@@ -34,10 +34,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import java.util.Locale
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
-val AppleEase: Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-val AppleExitEase: Easing = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+// iOS / CoreAnimation fluid timing curves: quick responsive takeoff, long velvety deceleration, zero hard stop.
+val AppleEase: Easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+val AppleEntranceEase: Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+val AppleExitEase: Easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
 @Immutable
 data class DazzitMotionConfig(
@@ -53,7 +56,7 @@ data class DazzitMotionConfig(
     }
 
     fun <T> tweenSpec(
-        baseMs: Int = 320,
+        baseMs: Int = 340,
         delayMs: Int = 0,
         easing: Easing = AppleEase,
     ): FiniteAnimationSpec<T> {
@@ -66,14 +69,16 @@ data class DazzitMotionConfig(
     }
 
     fun <T> springSpec(
-        dampingRatio: Float = 0.86f,
-        baseStiffness: Float = 380f,
+        dampingRatio: Float = 0.90f,
+        baseStiffness: Float = 360f,
         visibilityThreshold: T? = null,
     ): FiniteAnimationSpec<T> {
         if (!enabled) return snap()
-        val scaledStiffness = (baseStiffness * clampedSpeed * clampedSpeed).coerceIn(120f, 3200f)
+        // Milder power curve keeps slow/fast speed multipliers creamy instead of overly slack or harsh.
+        val speedFactor = clampedSpeed.pow(1.35f)
+        val scaledStiffness = (baseStiffness * speedFactor).coerceIn(135f, 1950f)
         return spring(
-            dampingRatio = dampingRatio,
+            dampingRatio = dampingRatio.coerceIn(0.65f, 1.0f),
             stiffness = scaledStiffness,
             visibilityThreshold = visibilityThreshold,
         )
@@ -81,48 +86,49 @@ data class DazzitMotionConfig(
 
     fun tabEnter(): EnterTransition {
         if (!enabled) return EnterTransition.None
-        return fadeIn(tweenSpec(260)) +
-            scaleIn(tweenSpec(300), initialScale = 0.985f)
+        return fadeIn(tweenSpec(280, easing = AppleEase)) +
+            scaleIn(tweenSpec(340, easing = AppleEase), initialScale = 0.986f)
     }
 
     fun tabExit(): ExitTransition {
         if (!enabled) return ExitTransition.None
-        return fadeOut(tweenSpec(200, easing = AppleExitEase)) +
-            scaleOut(tweenSpec(220, easing = AppleExitEase), targetScale = 0.99f)
+        return fadeOut(tweenSpec(220, easing = AppleExitEase)) +
+            scaleOut(tweenSpec(240, easing = AppleExitEase), targetScale = 0.992f)
     }
 
     fun pushEnter(fromRight: Boolean = true): EnterTransition {
         if (!enabled) return EnterTransition.None
         val factor = if (fromRight) 1 else -1
-        return slideInHorizontally(tweenSpec<IntOffset>(360)) { (it * 0.22f * factor).roundToInt() } +
-            fadeIn(tweenSpec(280))
+        return slideInHorizontally(tweenSpec<IntOffset>(380, easing = AppleEase)) { (it * 0.24f * factor).roundToInt() } +
+            fadeIn(tweenSpec(300, easing = AppleEase))
     }
 
     fun pushExit(toLeft: Boolean = true): ExitTransition {
         if (!enabled) return ExitTransition.None
         val factor = if (toLeft) -1 else 1
-        return slideOutHorizontally(tweenSpec<IntOffset>(300)) { (it * 0.14f * factor).roundToInt() } +
-            fadeOut(tweenSpec(220, easing = AppleExitEase))
+        return slideOutHorizontally(tweenSpec<IntOffset>(320, easing = AppleExitEase)) { (it * 0.14f * factor).roundToInt() } +
+            fadeOut(tweenSpec(240, easing = AppleExitEase))
     }
 
     fun sheetUpEnter(): EnterTransition {
         if (!enabled) return EnterTransition.None
-        return slideInVertically(tweenSpec<IntOffset>(380)) { (it * 0.24f).roundToInt() } +
-            fadeIn(tweenSpec(260))
+        return slideInVertically(tweenSpec<IntOffset>(400, easing = AppleEase)) { (it * 0.26f).roundToInt() } +
+            fadeIn(tweenSpec(280, easing = AppleEase))
     }
 
     fun sheetDownExit(): ExitTransition {
         if (!enabled) return ExitTransition.None
-        return slideOutVertically(tweenSpec<IntOffset>(280, easing = AppleExitEase)) { (it * 0.24f).roundToInt() } +
-            fadeOut(tweenSpec(210, easing = AppleExitEase))
+        return slideOutVertically(tweenSpec<IntOffset>(320, easing = AppleExitEase)) { (it * 0.26f).roundToInt() } +
+            fadeOut(tweenSpec(240, easing = AppleExitEase))
     }
 
-    fun expandVerticalEnter(baseMs: Int = 280): EnterTransition {
+    fun expandVerticalEnter(baseMs: Int = 320): EnterTransition {
         if (!enabled) return EnterTransition.None
-        return expandVertically(tweenSpec<IntSize>(baseMs)) + fadeIn(tweenSpec((baseMs - 40).coerceAtLeast(16)))
+        return expandVertically(tweenSpec<IntSize>(baseMs, easing = AppleEase)) +
+            fadeIn(tweenSpec((baseMs - 40).coerceAtLeast(16), easing = AppleEase))
     }
 
-    fun shrinkVerticalExit(baseMs: Int = 220): ExitTransition {
+    fun shrinkVerticalExit(baseMs: Int = 260): ExitTransition {
         if (!enabled) return ExitTransition.None
         return shrinkVertically(tweenSpec<IntSize>(baseMs, easing = AppleExitEase)) +
             fadeOut(tweenSpec((baseMs - 40).coerceAtLeast(16), easing = AppleExitEase))

@@ -1,0 +1,247 @@
+package app.dazzit.player.data
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Gradient / surface treatment overlaid over album artwork inside Library cards.
+ */
+enum class CardGradientStyle(val title: String) {
+    DEFAULT("Default"),
+    BLUR("Blur"),
+    BLACK("Black"),
+    WHITE("White"),
+    PIXELATED("Pixelated"),
+    FROSTED_GLASS("Frosted Glass"),
+    LIQUID_GLASS("Liquid Glass"),
+    ALBUM_COLOR("Album Color"),
+}
+
+/**
+ * Independent artwork decode resolution per Library UI.
+ */
+enum class ArtResolution(
+    val title: String,
+    val maxDimPx: Int,
+) {
+    FAST("Fast", 140),
+    BALANCED("Balanced", 280),
+    CRISP("Crisp", 480),
+    FULL("Full", 0),
+}
+
+/**
+ * Selectable Player UI layouts.
+ */
+enum class PlayerUiStyle(
+    val title: String,
+    val badge: String,
+) {
+    DEFAULT("Default", "Default"),
+    COVERFLOW("Cover Flow", "Stage"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): PlayerUiStyle {
+            return entries.firstOrNull { it.name == raw } ?: DEFAULT
+        }
+    }
+}
+
+@Serializable
+data class ArcLibraryConfig(
+    val curvature: Float = 1.0f,
+    val offsetXDp: Float = 0f,
+    val offsetYDp: Float = 0f,
+    val horizontalReach: Float = 1.0f,
+    val verticalSpacing: Float = 1.0f,
+    val cardScale: Float = 1.0f,
+    val cardWidthDp: Float = 264f,
+    val cardLengthDp: Float = 126f,
+    val focusScale: Float = 1.08f,
+    val focusDepthDp: Float = 14f,
+    val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
+    val artResolution: ArtResolution = ArtResolution.BALANCED,
+    val showArcPath: Boolean = true,
+    val showGlow: Boolean = true,
+) {
+    fun clamped(): ArcLibraryConfig = copy(
+        curvature = curvature.coerceIn(0.25f, 2.2f),
+        offsetXDp = offsetXDp.coerceIn(-80f, 80f),
+        offsetYDp = offsetYDp.coerceIn(-80f, 80f),
+        horizontalReach = horizontalReach.coerceIn(0.45f, 1.85f),
+        verticalSpacing = verticalSpacing.coerceIn(0.55f, 1.75f),
+        cardScale = cardScale.coerceIn(0.65f, 1.45f),
+        cardWidthDp = cardWidthDp.coerceIn(170f, 360f),
+        cardLengthDp = cardLengthDp.coerceIn(80f, 230f),
+        focusScale = focusScale.coerceIn(0.85f, 1.45f),
+        focusDepthDp = focusDepthDp.coerceIn(0f, 36f),
+    )
+}
+
+@Serializable
+data class CardDeckConfig(
+    val cardWidthDp: Float = 256f,
+    val cardHeightDp: Float = 352f,
+    val stackLayers: Int = 8,
+    val stackSpread: Float = 1.0f,
+    val throwSensitivity: Float = 1.0f,
+    val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
+    val artResolution: ArtResolution = ArtResolution.CRISP,
+    val showGlow: Boolean = true,
+) {
+    fun clamped(): CardDeckConfig = copy(
+        cardWidthDp = cardWidthDp.coerceIn(180f, 330f),
+        cardHeightDp = cardHeightDp.coerceIn(220f, 440f),
+        stackLayers = stackLayers.coerceIn(1, 14),
+        stackSpread = stackSpread.coerceIn(0.4f, 2.0f),
+        throwSensitivity = throwSensitivity.coerceIn(0.5f, 2.0f),
+    )
+}
+
+@Serializable
+data class ClusterConfig(
+    val clusterCount: Int = 37,
+    val nodeSizeDp: Float = 96f,
+    val hexSpacing: Float = 1.0f,
+    val minZoom: Float = 0.55f,
+    val maxZoom: Float = 1.85f,
+    val fisheyeStrength: Float = 1.0f,
+    val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
+    val artResolution: ArtResolution = ArtResolution.BALANCED,
+    val showGlow: Boolean = true,
+) {
+    fun clamped(): ClusterConfig {
+        val safeMin = minZoom.coerceIn(0.30f, 1.0f)
+        val safeMax = maxZoom.coerceIn(maxOf(safeMin + 0.15f, 1.05f), 3.0f)
+        return copy(
+            clusterCount = clusterCount.coerceIn(7, 61),
+            nodeSizeDp = nodeSizeDp.coerceIn(56f, 136f),
+            hexSpacing = hexSpacing.coerceIn(0.65f, 1.55f),
+            minZoom = safeMin,
+            maxZoom = safeMax,
+            fisheyeStrength = fisheyeStrength.coerceIn(0f, 1.8f),
+        )
+    }
+}
+
+@Serializable
+data class DoorFlipConfig(
+    val doorWidthDp: Float = 304f,
+    val doorHeightDp: Float = 412f,
+    val hallwayDepth: Int = 4,
+    val doorWeight: Float = 1.0f,
+    val cameraShake: Boolean = true,
+    val shakeIntensity: Float = 1.0f,
+    val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
+    val artResolution: ArtResolution = ArtResolution.CRISP,
+    val showHallwayLines: Boolean = true,
+) {
+    fun clamped(): DoorFlipConfig = copy(
+        doorWidthDp = doorWidthDp.coerceIn(200f, 350f),
+        doorHeightDp = doorHeightDp.coerceIn(260f, 480f),
+        hallwayDepth = hallwayDepth.coerceIn(2, 7),
+        doorWeight = doorWeight.coerceIn(0.5f, 2.0f),
+        shakeIntensity = shakeIntensity.coerceIn(0.2f, 2.0f),
+    )
+}
+
+/**
+ * Low-latency tactile UI sound presets for Library card navigation.
+ * All built-in presets are authentic recordings (user Deck WAV + CC0 open library assets).
+ */
+enum class UiSoundPreset(
+    val title: String,
+    val badge: String,
+) {
+    DECK_CLICK("Deck Click", "Default"),
+    ROTARY_CLICK("Rotary Click", "Dial"),
+    TACTILE_SWITCH("Tactile Detent", "CC0"),
+    XMB_CRYSTAL("XMB Crystal", "CC0"),
+    SNAP_TOGGLE("Snap Toggle", "CC0"),
+    SOFT_PLUCK("Soft Pluck", "CC0"),
+    CUSTOM("Custom File", "Imported"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): UiSoundPreset {
+            return entries.firstOrNull { it.name == raw } ?: DECK_CLICK
+        }
+    }
+}
+
+/**
+ * Selectable lyrics animation presets for the Now Playing Canvas & synced lyrics stage.
+ */
+enum class LyricsAnimationStyle(
+    val title: String,
+    val badge: String,
+) {
+    APPLE_WORD_GLOW("Apple Flow", "Default"),
+    KARAOKE_WIPE("Karaoke Wipe", "Sync"),
+    TYPEWRITER_PULSE("Beat Pulse", "Sync"),
+    CINETYPE_FLOAT("Cinetype Float", "Motion"),
+    VINYL_SCROLL("Studio Scroll", "Crisp"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): LyricsAnimationStyle {
+            return entries.firstOrNull { it.name == raw } ?: APPLE_WORD_GLOW
+        }
+    }
+}
+
+@Serializable
+data class Wall3DConfig(
+    val trackCount: Int = 36,
+    val rows: Int = 3,
+    val columns: Int = 6,
+    val tileSizeDp: Float = 86f,
+    val tileSpacing: Float = 1.32f,
+    val minZoom: Float = 0.45f,
+    val maxZoom: Float = 2.40f,
+    val restingSkewDeg: Float = 12f,
+    val skewIntensity: Float = 1.15f,
+    val cameraShake: Boolean = false,
+    val shakeIntensity: Float = 0.85f,
+    val showDetailsPanel: Boolean = true,
+    val showFloorReflection: Boolean = true,
+    val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
+    val artResolution: ArtResolution = ArtResolution.BALANCED,
+) {
+    fun clamped(): Wall3DConfig {
+        val safeMin = minZoom.coerceIn(0.25f, 1.0f)
+        val safeMax = maxZoom.coerceIn(maxOf(safeMin + 0.15f, 1.10f), 3.5f)
+        return copy(
+            trackCount = trackCount.coerceIn(6, 144),
+            rows = rows.coerceIn(1, 8),
+            columns = columns.coerceIn(2, 12),
+            tileSizeDp = tileSizeDp.coerceIn(48f, 128f),
+            tileSpacing = tileSpacing.coerceIn(1.04f, 1.85f),
+            minZoom = safeMin,
+            maxZoom = safeMax,
+            restingSkewDeg = restingSkewDeg.coerceIn(0f, 32f),
+            skewIntensity = skewIntensity.coerceIn(0f, 1.8f),
+            shakeIntensity = shakeIntensity.coerceIn(0.2f, 2.0f),
+        )
+    }
+}
+
+@Serializable
+data class CoverFlowConfig(
+    val coverSizeDp: Float = 212f,
+    val sideTiltDeg: Float = 54f,
+    val sideSpacing: Float = 1.0f,
+    val reflectionAlpha: Float = 0.34f,
+    val showReflection: Boolean = true,
+    val showTrackMetadata: Boolean = true,
+    val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
+    val artResolution: ArtResolution = ArtResolution.CRISP,
+    val showGlow: Boolean = true,
+) {
+    fun clamped(): CoverFlowConfig = copy(
+        coverSizeDp = coverSizeDp.coerceIn(120f, 320f),
+        sideTiltDeg = sideTiltDeg.coerceIn(20f, 75f),
+        sideSpacing = sideSpacing.coerceIn(0.65f, 1.55f),
+        reflectionAlpha = reflectionAlpha.coerceIn(0f, 0.70f),
+    )
+}

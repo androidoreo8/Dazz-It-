@@ -73,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -92,11 +93,14 @@ import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchMiniplayerCard
 import app.dazzit.player.ui.components.StitchMiniplayerReopenPill
 import app.dazzit.player.ui.components.StitchPrimaryNavBar
+import app.dazzit.player.ui.components.StitchPrimaryNavRail
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.TrackActionsSheet
 import app.dazzit.player.ui.components.buildCategoryItems
 import app.dazzit.player.ui.components.formatDurationMs
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
+import app.dazzit.player.ui.theme.LocalUiSoundTick
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import kotlin.math.roundToInt
@@ -151,6 +155,9 @@ fun LibraryScreen(
     var showInfoForTrack by remember { mutableStateOf<LibraryTrack?>(null) }
     var lastTappedTrackId by remember { mutableStateOf<String?>(null) }
     var lastTappedTimeMs by remember { mutableLongStateOf(0L) }
+
+    val firstTapInstaPlay = uiState.settings.firstTapInstaPlay
+    val adaptive = LocalDazzitAdaptive.current
 
     val handleTrackTap: (LibraryTrack) -> Unit = { track ->
         val now = SystemClock.elapsedRealtime()
@@ -235,35 +242,52 @@ fun LibraryScreen(
         }
     }
 
-    Box(
+    val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 520.dp)
+    val hPad = adaptive.horizontalPadding
+    val emitUiTick = LocalUiSoundTick.current
+
+    Row(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface),
+            .background(Color.Transparent),
     ) {
-        if (currentTheme == LibraryTheme.DEFAULT && activeDrillDownItem == null) {
-            XmbVerticalGuideArcs(
-                modifier = Modifier.fillMaxSize(),
+        if (adaptive.useNavigationRail) {
+            StitchPrimaryNavRail(
+                activeTab = PrimaryNavTab.LIBRARY,
+                onSelectTab = onNavigateTab,
             )
         }
 
-        Column(
+        Box(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxSize()
-                .widthIn(max = 600.dp)
-                .align(Alignment.Center),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .background(Color.Transparent),
         ) {
-            // Top XMB Library Header (switches cleanly when Drill-Down is open)
-            if (activeDrillDownItem != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 12.dp)
-                        .padding(top = 10.dp, bottom = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+            if (currentTheme == LibraryTheme.DEFAULT && activeDrillDownItem == null) {
+                XmbVerticalGuideArcs(
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = adaptive.stageMaxWidth)
+                    .align(Alignment.Center),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                // Top XMB Library Header (switches cleanly when Drill-Down is open)
+                if (activeDrillDownItem != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = if (adaptive.isTinyScreen) 6.dp else 12.dp)
+                            .padding(top = if (isCompactVertical) 4.dp else 10.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
@@ -334,14 +358,18 @@ fun LibraryScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 20.dp)
-                        .padding(top = 14.dp, bottom = 4.dp),
+                        .padding(horizontal = hPad)
+                        .padding(top = if (isCompactVertical) 6.dp else 14.dp, bottom = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = headerTitle,
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = if (adaptive.isTinyScreen) {
+                            MaterialTheme.typography.titleLarge
+                        } else {
+                            MaterialTheme.typography.headlineMedium
+                        },
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -596,9 +624,11 @@ fun LibraryScreen(
                                         when (currentTheme) {
                                             LibraryTheme.DEFAULT -> DefaultLibraryView(
                                                 style = uiState.settings.defaultLibraryStyle,
+                                                config = uiState.settings.arcConfig,
                                                 scrollMode = scrollMode,
                                                 items = catItems,
                                                 activeIndex = safeIdx,
+                                                firstTapInstaPlay = firstTapInstaPlay,
                                                 onActiveIndexChange = handleSelectionChanged,
                                                 onActivateItem = handleItemActivated,
                                                 onToggleSort = { sortDescending = !sortDescending },
@@ -607,6 +637,7 @@ fun LibraryScreen(
 
                                             LibraryTheme.CARD_DECK -> CardDeckLibraryStage(
                                                 scrollMode = scrollMode,
+                                                config = uiState.settings.cardDeckConfig,
                                                 items = catItems,
                                                 activeIndex = safeIdx,
                                                 onActiveIndexChange = handleSelectionChanged,
@@ -616,8 +647,10 @@ fun LibraryScreen(
 
                                             LibraryTheme.CLUSTER -> ClusterHoneycombStage(
                                                 scrollMode = scrollMode,
+                                                config = uiState.settings.clusterConfig,
                                                 items = catItems,
                                                 activeIndex = safeIdx,
+                                                firstTapInstaPlay = firstTapInstaPlay,
                                                 onActiveIndexChange = handleSelectionChanged,
                                                 onActivateItem = handleItemActivated,
                                                 onHeaderReadout = { headerReadout = it },
@@ -625,8 +658,10 @@ fun LibraryScreen(
 
                                             LibraryTheme.DOOR_FLIP -> DoorFlipLibraryStage(
                                                 scrollMode = scrollMode,
+                                                config = uiState.settings.doorFlipConfig,
                                                 items = catItems,
                                                 activeIndex = safeIdx,
+                                                firstTapInstaPlay = firstTapInstaPlay,
                                                 onActiveIndexChange = handleSelectionChanged,
                                                 onActivateItem = handleItemActivated,
                                                 onHeaderReadout = { headerReadout = it },
@@ -634,13 +669,27 @@ fun LibraryScreen(
 
                                             LibraryTheme.WALL_3D -> Wall3DLibraryStage(
                                                 scrollMode = scrollMode,
+                                                config = uiState.settings.wall3DConfig,
                                                 autoPlayOnSelect = autoPlayOnSelect && categoryState == LibraryCategory.SONGS,
+                                                firstTapInstaPlay = firstTapInstaPlay,
                                                 items = catItems,
                                                 onAutoPlayTrack = onSelectTrack,
                                                 onActivateItem = handleItemActivated,
+                                                onShowTrackInfo = { showInfoForTrack = it },
                                                 onHeaderReadout = { headerReadout = it },
                                                 jumpIndex = safeIdx,
                                                 jumpNonce = wallJumpNonce,
+                                            )
+
+                                            LibraryTheme.COVER_FLOW -> CoverFlowLibraryStage(
+                                                scrollMode = scrollMode,
+                                                config = uiState.settings.coverFlowConfig,
+                                                items = catItems,
+                                                activeIndex = safeIdx,
+                                                firstTapInstaPlay = firstTapInstaPlay,
+                                                onActiveIndexChange = handleSelectionChanged,
+                                                onActivateItem = handleItemActivated,
+                                                onHeaderReadout = { headerReadout = it },
                                             )
                                         }
                                     }
@@ -671,11 +720,14 @@ fun LibraryScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 6.dp, bottom = 16.dp)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
+                    .padding(horizontal = hPad)
+                    .padding(
+                        top = if (isCompactVertical) 4.dp else 6.dp,
+                        bottom = adaptive.footerBottomPadding,
+                    )
                     .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(adaptive.footerSpacing),
             ) {
                 AnimatedVisibility(
                     visible = uiState.isMiniplayerVisible,
@@ -709,19 +761,24 @@ fun LibraryScreen(
 
                 LibraryCategoryTabs(
                     selected = selectedCategory,
+                    compact = isCompactVertical,
                     onSelect = { cat ->
+                        if (cat != selectedCategory) emitUiTick()
                         selectedCategory = cat
                         activeIndex = 0
                         activeDrillDownId = null
                     },
                 )
 
-                StitchPrimaryNavBar(
-                    activeTab = PrimaryNavTab.LIBRARY,
-                    onSelectTab = onNavigateTab,
-                )
+                if (!adaptive.useNavigationRail) {
+                    StitchPrimaryNavBar(
+                        activeTab = PrimaryNavTab.LIBRARY,
+                        onSelectTab = onNavigateTab,
+                    )
+                }
             }
         }
+    }
     }
 
     if (showImportSheet) {
@@ -1044,6 +1101,7 @@ private fun LibraryDrillDownOverlay(
 @Composable
 private fun LibraryCategoryTabs(
     selected: LibraryCategory,
+    compact: Boolean = false,
     onSelect: (LibraryCategory) -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
@@ -1092,7 +1150,7 @@ private fun LibraryCategoryTabs(
                             color = labelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(vertical = 10.dp),
+                            modifier = Modifier.padding(vertical = if (compact) 6.dp else 10.dp),
                         )
                         Box(
                             modifier = Modifier

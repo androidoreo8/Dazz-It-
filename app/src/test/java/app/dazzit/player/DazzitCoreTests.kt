@@ -201,9 +201,14 @@ class DazzitCoreTests {
             app.dazzit.player.data.LibraryTheme.fromStoredName("JRIVER_DPAD"),
         )
         assertEquals(
-            app.dazzit.player.data.DefaultLibraryStyle.LEFT_ARC,
+            app.dazzit.player.data.DefaultLibraryStyle.RIGHT_ARC,
             app.dazzit.player.data.DefaultLibraryStyle.fromStoredName(null),
         )
+        assertEquals(
+            app.dazzit.player.data.DefaultLibraryStyle.RIGHT_ARC,
+            app.dazzit.player.data.DefaultLibraryStyle.entries.first(),
+        )
+        assertEquals("Default", app.dazzit.player.data.DefaultLibraryStyle.RIGHT_ARC.title)
         assertEquals(
             app.dazzit.player.data.DefaultLibraryStyle.POV_HORIZONTAL,
             app.dazzit.player.data.DefaultLibraryStyle.fromStoredName("POV_HORIZONTAL"),
@@ -548,4 +553,302 @@ class DazzitCoreTests {
         assertEquals(androidx.compose.animation.EnterTransition.None, disabled.pushEnter())
         assertEquals(androidx.compose.animation.ExitTransition.None, disabled.sheetDownExit())
     }
+
+    @Test
+    fun libraryUiConfigsDefaultsAndClampingMaintainValidBounds() {
+        val defaults = app.dazzit.player.data.UserSettings()
+        assertEquals(app.dazzit.player.data.DefaultLibraryStyle.RIGHT_ARC, defaults.defaultLibraryStyle)
+        assertEquals(app.dazzit.player.data.PlayerUiStyle.DEFAULT, defaults.playerUiStyle)
+        assertFalse(defaults.firstTapInstaPlay)
+        assertTrue(defaults.performanceTelemetryEnabled)
+        assertEquals(app.dazzit.player.data.ArcLibraryConfig(), defaults.arcConfig)
+        assertEquals(app.dazzit.player.data.Wall3DConfig(), defaults.wall3DConfig)
+        assertEquals(app.dazzit.player.data.CoverFlowConfig(), defaults.coverFlowConfig)
+        assertTrue(defaults.doorFlipConfig.cameraShake)
+        assertFalse(defaults.wall3DConfig.cameraShake)
+        assertTrue(defaults.wall3DConfig.showDetailsPanel)
+        assertTrue(defaults.wall3DConfig.showFloorReflection)
+        assertEquals(3, defaults.wall3DConfig.rows)
+        assertEquals(6, defaults.wall3DConfig.columns)
+        assertEquals(36, defaults.wall3DConfig.trackCount)
+        assertEquals(1.32f, defaults.wall3DConfig.tileSpacing, 0.001f)
+
+        val clampedArc = app.dazzit.player.data.ArcLibraryConfig(
+            curvature = 10f,
+            offsetXDp = -200f,
+            offsetYDp = 200f,
+            horizontalReach = 0.05f,
+            verticalSpacing = 5.0f,
+            cardScale = 0.1f,
+            cardWidthDp = 999f,
+            cardLengthDp = 12f,
+            focusScale = 5.0f,
+            focusDepthDp = -5f,
+        ).clamped()
+        assertEquals(2.2f, clampedArc.curvature, 0.001f)
+        assertEquals(-80f, clampedArc.offsetXDp, 0.001f)
+        assertEquals(80f, clampedArc.offsetYDp, 0.001f)
+        assertEquals(0.45f, clampedArc.horizontalReach, 0.001f)
+        assertEquals(1.75f, clampedArc.verticalSpacing, 0.001f)
+        assertEquals(0.65f, clampedArc.cardScale, 0.001f)
+        assertEquals(360f, clampedArc.cardWidthDp, 0.001f)
+        assertEquals(80f, clampedArc.cardLengthDp, 0.001f)
+        assertEquals(1.45f, clampedArc.focusScale, 0.001f)
+        assertEquals(0f, clampedArc.focusDepthDp, 0.001f)
+
+        val clampedDeck = app.dazzit.player.data.CardDeckConfig(
+            stackLayers = 99,
+            throwSensitivity = 0.01f,
+        ).clamped()
+        assertEquals(14, clampedDeck.stackLayers)
+        assertEquals(0.5f, clampedDeck.throwSensitivity, 0.001f)
+
+        val clampedCluster = app.dazzit.player.data.ClusterConfig(
+            clusterCount = 500,
+            minZoom = 2.0f,
+            maxZoom = 0.5f,
+        ).clamped()
+        assertEquals(61, clampedCluster.clusterCount)
+        assertTrue(clampedCluster.minZoom < clampedCluster.maxZoom)
+        assertEquals(1.0f, clampedCluster.minZoom, 0.001f)
+        assertTrue(clampedCluster.maxZoom >= clampedCluster.minZoom + 0.15f)
+
+        val clampedDoor = app.dazzit.player.data.DoorFlipConfig(
+            hallwayDepth = 12,
+            doorWeight = 9f,
+            shakeIntensity = 0f,
+        ).clamped()
+        assertEquals(7, clampedDoor.hallwayDepth)
+        assertEquals(2.0f, clampedDoor.doorWeight, 0.001f)
+        assertEquals(0.2f, clampedDoor.shakeIntensity, 0.001f)
+
+        val clampedWall = app.dazzit.player.data.Wall3DConfig(
+            trackCount = 999,
+            rows = 99,
+            columns = 1,
+            tileSpacing = 5.0f,
+            minZoom = 3.0f,
+            maxZoom = 0.4f,
+        ).clamped()
+        assertEquals(144, clampedWall.trackCount)
+        assertEquals(8, clampedWall.rows)
+        assertEquals(2, clampedWall.columns)
+        assertEquals(1.85f, clampedWall.tileSpacing, 0.001f)
+        assertTrue(clampedWall.minZoom < clampedWall.maxZoom)
+        assertEquals(1.0f, clampedWall.minZoom, 0.001f)
+        assertTrue(clampedWall.maxZoom >= clampedWall.minZoom + 0.15f)
+
+        val clampedCoverFlow = app.dazzit.player.data.CoverFlowConfig(
+            coverSizeDp = 999f,
+            sideTiltDeg = 5f,
+            sideSpacing = 3.0f,
+            reflectionAlpha = 2.0f,
+        ).clamped()
+        assertEquals(320f, clampedCoverFlow.coverSizeDp, 0.001f)
+        assertEquals(20f, clampedCoverFlow.sideTiltDeg, 0.001f)
+        assertEquals(1.55f, clampedCoverFlow.sideSpacing, 0.001f)
+        assertEquals(0.70f, clampedCoverFlow.reflectionAlpha, 0.001f)
+    }
+
+    @Test
+    fun spatialLayoutsAreFiniteAndProduceUniqueSlots() {
+        val hexCoords = app.dazzit.player.ui.screens.buildHexSpiralCoords(37)
+        assertEquals(37, hexCoords.size)
+        assertEquals(0 to 0, hexCoords.first())
+        assertEquals(37, hexCoords.toSet().size)
+
+        val largeHexCoords = app.dazzit.player.ui.screens.buildHexSpiralCoords(61)
+        assertEquals(61, largeHexCoords.size)
+        assertEquals(61, largeHexCoords.toSet().size)
+        assertTrue(app.dazzit.player.ui.screens.buildHexSpiralCoords(0).isEmpty())
+
+        val (cols, rows) = app.dazzit.player.ui.screens.computeFiniteGridDimensions(totalItems = 25, columns = 8)
+        assertEquals(8, cols)
+        assertEquals(4, rows)
+        assertTrue(cols * rows >= 25)
+
+        val (clampedCols, clampedRows) = app.dazzit.player.ui.screens.computeFiniteGridDimensions(totalItems = 5, columns = 10)
+        assertEquals(5, clampedCols)
+        assertEquals(1, clampedRows)
+
+        val wallGrid = app.dazzit.player.ui.screens.computeWall3DGrid(
+            totalItems = 20,
+            configuredRows = 3,
+            configuredColumns = 6,
+            trackLimit = 36,
+        )
+        assertEquals(18, wallGrid.visibleCount)
+        assertEquals(3, wallGrid.rows)
+        assertEquals(6, wallGrid.columns)
+
+        val sparseWall = app.dazzit.player.ui.screens.computeWall3DGrid(
+            totalItems = 5,
+            configuredRows = 3,
+            configuredColumns = 6,
+            trackLimit = 36,
+        )
+        assertEquals(5, sparseWall.visibleCount)
+        assertEquals(3, sparseWall.rows)
+        assertEquals(2, sparseWall.columns)
+    }
+
+    @Test
+    fun adaptiveScreenClassificationCoversMiniDapLandscapeAndTablets() {
+        assertEquals(
+            app.dazzit.player.ui.theme.DazzitScreenClass.MICRO_COMPACT,
+            app.dazzit.player.ui.theme.classifyScreenSize(
+                androidx.compose.ui.unit.Dp(320f),
+                androidx.compose.ui.unit.Dp(240f),
+            ),
+        )
+        assertEquals(
+            app.dazzit.player.ui.theme.DazzitScreenClass.COMPACT_PORTRAIT,
+            app.dazzit.player.ui.theme.classifyScreenSize(
+                androidx.compose.ui.unit.Dp(390f),
+                androidx.compose.ui.unit.Dp(844f),
+            ),
+        )
+        assertEquals(
+            app.dazzit.player.ui.theme.DazzitScreenClass.COMPACT_LANDSCAPE,
+            app.dazzit.player.ui.theme.classifyScreenSize(
+                androidx.compose.ui.unit.Dp(780f),
+                androidx.compose.ui.unit.Dp(360f),
+            ),
+        )
+        assertEquals(
+            app.dazzit.player.ui.theme.DazzitScreenClass.EXPANDED_TABLET,
+            app.dazzit.player.ui.theme.classifyScreenSize(
+                androidx.compose.ui.unit.Dp(1200f),
+                androidx.compose.ui.unit.Dp(750f),
+            ),
+        )
+    }
+
+    @Test
+    fun performanceTelemetryRanksLaggiestLocationsFirstAndFormatsReport() {
+        val telemetry = app.dazzit.player.data.PerformanceTelemetry
+        telemetry.reset()
+        telemetry.setEnabled(true)
+        telemetry.setScreenProfile("Tablet (1200×750dp)")
+        telemetry.setActiveLocation("Library: 3D Wall")
+        repeat(15) {
+            telemetry.recordFrame(location = "Library: 3D Wall", totalMs = 28.5f, layoutMs = 6.2f, drawMs = 15.1f)
+            telemetry.recordFrame(location = "Library: Cover Flow", totalMs = 9.2f, layoutMs = 1.4f, drawMs = 3.8f)
+        }
+        telemetry.recordOperation("Library Scan", 42.5f)
+        telemetry.refreshMemoryAndEmit()
+
+        val snap = telemetry.snapshot.value
+        assertEquals(2, snap.locations.size)
+        assertEquals("Library: 3D Wall", snap.locations.first().location)
+        assertEquals("Library: Cover Flow", snap.locations.last().location)
+        assertEquals("Library: 3D Wall", snap.worstLocation?.location)
+        assertTrue(snap.operations.any { it.feature == "Library Scan" })
+        val report = telemetry.formatReport(snap)
+        assertTrue(report.contains("Primary Bottleneck: Library: 3D Wall"))
+        assertTrue(report.contains("Tablet (1200×750dp)"))
+        telemetry.reset()
+    }
+
+    @Test
+    fun wall3DSkewDefaultsAndClampingHonorBounds() {
+        val def = app.dazzit.player.data.Wall3DConfig()
+        assertEquals(12f, def.restingSkewDeg, 0.001f)
+        assertEquals(1.15f, def.skewIntensity, 0.001f)
+
+        val clamped = app.dazzit.player.data.Wall3DConfig(
+            restingSkewDeg = 55f,
+            skewIntensity = 4.2f,
+        ).clamped()
+        assertEquals(32f, clamped.restingSkewDeg, 0.001f)
+        assertEquals(1.8f, clamped.skewIntensity, 0.001f)
+    }
+
+    @Test
+    fun lyricsAndUiSoundSettingsDefaultsAndLookupsAreConsistent() {
+        val settings = app.dazzit.player.data.UserSettings()
+        assertTrue(settings.darkTheme)
+        assertTrue(settings.uiSoundsEnabled)
+        assertEquals(app.dazzit.player.data.UiSoundPreset.DECK_CLICK, settings.uiSoundPreset)
+        assertTrue(settings.showBottomLyricsCaption)
+        assertTrue(settings.lyricsCanvasBackdrop)
+        assertTrue(settings.onlineLyricsEnabled)
+        assertEquals(
+            app.dazzit.player.data.LyricsAnimationStyle.APPLE_WORD_GLOW,
+            settings.lyricsAnimationStyle,
+        )
+
+        assertEquals(
+            app.dazzit.player.data.UiSoundPreset.ROTARY_CLICK,
+            app.dazzit.player.data.UiSoundPreset.fromStoredName("ROTARY_CLICK"),
+        )
+        assertEquals(
+            app.dazzit.player.data.UiSoundPreset.DECK_CLICK,
+            app.dazzit.player.data.UiSoundPreset.fromStoredName("UNKNOWN"),
+        )
+        assertEquals(
+            app.dazzit.player.data.LyricsAnimationStyle.CINETYPE_FLOAT,
+            app.dazzit.player.data.LyricsAnimationStyle.fromStoredName("CINETYPE_FLOAT"),
+        )
+    }
+
+    @Test
+    fun lyricsResolverParsesElrcSrtTtmlYrcAndComputesProgress() {
+        val resolver = app.dazzit.player.hardware.LyricsResolver
+
+        // Enhanced LRC (ELRC) word tags + offset
+        val elrc = """
+            [ti:Neon Skyline]
+            [offset:500]
+            [00:10.50]<00:10.50>Silver <00:11.00>lights <00:11.60>glow
+            [00:14.50]Second line
+        """.trimIndent()
+        val parsedElrc = resolver.parseLyricsText(elrc, "ELRC")
+        assertNotNull(parsedElrc)
+        assertTrue(parsedElrc!!.isSynced)
+        assertTrue(parsedElrc.isWordSynced)
+        assertEquals(10_000L, parsedElrc.lines[0].timeMs)
+        assertEquals("Silver lights glow", parsedElrc.lines[0].text)
+        assertEquals(3, parsedElrc.lines[0].words.size)
+        assertEquals(10_000L, parsedElrc.lines[0].words[0].timeMs)
+        assertEquals(10_500L, parsedElrc.lines[0].words[1].timeMs)
+        assertEquals(0, resolver.activeLineIndex(parsedElrc, 10_800L))
+        assertEquals(0.5f, resolver.lineProgressFraction(parsedElrc.lines[0], 14_000L, 12_000L), 0.01f)
+
+        // SRT
+        val srt = """
+            1
+            00:00:02,500 --> 00:00:05,000
+            <i>Opening verse</i>
+        """.trimIndent()
+        val parsedSrt = resolver.parseLyricsText(srt, "SRT")
+        assertNotNull(parsedSrt)
+        assertTrue(parsedSrt!!.isSynced)
+        assertEquals(2_500L, parsedSrt.lines.first().timeMs)
+        assertEquals(5_000L, parsedSrt.lines.first().endMs)
+        assertEquals("Opening verse", parsedSrt.lines.first().text)
+
+        // TTML
+        val ttml = """
+            <tt><body><div>
+              <p begin="0:03.5" end="7.2s">Crystal &amp; rain</p>
+            </div></body></tt>
+        """.trimIndent()
+        val parsedTtml = resolver.parseLyricsText(ttml, "TTML")
+        assertNotNull(parsedTtml)
+        assertTrue(parsedTtml!!.isSynced)
+        assertEquals(3_500L, parsedTtml.lines.first().timeMs)
+        assertEquals(7_200L, parsedTtml.lines.first().endMs)
+        assertEquals("Crystal & rain", parsedTtml.lines.first().text)
+
+        // NetEase YRC
+        val yrc = "[1200,1500](1200,500,0)Hello (1700,800,0)world"
+        val parsedYrc = resolver.parseLyricsText(yrc, "NetEase")
+        assertNotNull(parsedYrc)
+        assertTrue(parsedYrc!!.isSynced)
+        assertTrue(parsedYrc.isWordSynced)
+        assertEquals(2, parsedYrc.lines.first().words.size)
+        assertEquals("Hello world", parsedYrc.lines.first().text)
+    }
 }
+

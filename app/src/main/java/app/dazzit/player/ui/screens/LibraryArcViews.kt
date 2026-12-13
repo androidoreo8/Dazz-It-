@@ -17,9 +17,9 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -60,14 +59,22 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.dazzit.player.data.ArcLibraryConfig
+import app.dazzit.player.data.CardGradientStyle
 import app.dazzit.player.data.DefaultLibraryStyle
 import app.dazzit.player.data.LibraryScrollMode
-import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.LibraryBrowserItem
-import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.LibraryCardArtworkLayer
+import app.dazzit.player.ui.components.cardSubtitleColorForGradient
+import app.dazzit.player.ui.components.cardTitleColorForGradient
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
 import app.dazzit.player.ui.theme.LocalDazzitMotion
+import app.dazzit.player.ui.theme.LocalUiSoundTick
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -82,27 +89,33 @@ import kotlin.math.sin
 
 /**
  * Default Library view dispatcher across the 6 nested arc & first-person cylinder variants.
+ * Right Arc is the Default.
  */
 @Composable
 fun DefaultLibraryView(
     style: DefaultLibraryStyle,
+    config: ArcLibraryConfig,
     scrollMode: LibraryScrollMode,
     items: List<LibraryBrowserItem>,
     activeIndex: Int,
+    firstTapInstaPlay: Boolean = false,
     onActiveIndexChange: (Int) -> Unit,
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onToggleSort: () -> Unit,
     onHeaderReadout: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val safeConfig = config.clamped()
     when (style) {
-        DefaultLibraryStyle.LEFT_ARC,
         DefaultLibraryStyle.RIGHT_ARC,
+        DefaultLibraryStyle.LEFT_ARC,
         -> VerticalArcLibraryStage(
             isRightAnchored = style == DefaultLibraryStyle.RIGHT_ARC,
+            config = safeConfig,
             scrollMode = scrollMode,
             items = items,
             activeIndex = activeIndex,
+            firstTapInstaPlay = firstTapInstaPlay,
             onActiveIndexChange = onActiveIndexChange,
             onActivateItem = onActivateItem,
             onToggleSort = onToggleSort,
@@ -114,9 +127,11 @@ fun DefaultLibraryView(
         DefaultLibraryStyle.BOTTOM_ARC,
         -> HorizontalArcLibraryStage(
             isBottomAnchored = style == DefaultLibraryStyle.BOTTOM_ARC,
+            config = safeConfig,
             scrollMode = scrollMode,
             items = items,
             activeIndex = activeIndex,
+            firstTapInstaPlay = firstTapInstaPlay,
             onActiveIndexChange = onActiveIndexChange,
             onActivateItem = onActivateItem,
             onToggleSort = onToggleSort,
@@ -128,9 +143,11 @@ fun DefaultLibraryView(
         DefaultLibraryStyle.POV_VERTICAL,
         -> PovCylinderLibraryStage(
             isVertical = style == DefaultLibraryStyle.POV_VERTICAL,
+            config = safeConfig,
             scrollMode = scrollMode,
             items = items,
             activeIndex = activeIndex,
+            firstTapInstaPlay = firstTapInstaPlay,
             onActiveIndexChange = onActiveIndexChange,
             onActivateItem = onActivateItem,
             onToggleSort = onToggleSort,
@@ -143,9 +160,11 @@ fun DefaultLibraryView(
 @Composable
 private fun VerticalArcLibraryStage(
     isRightAnchored: Boolean,
+    config: ArcLibraryConfig,
     scrollMode: LibraryScrollMode,
     items: List<LibraryBrowserItem>,
     activeIndex: Int,
+    firstTapInstaPlay: Boolean,
     onActiveIndexChange: (Int) -> Unit,
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onToggleSort: () -> Unit,
@@ -156,17 +175,28 @@ private fun VerticalArcLibraryStage(
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val density = LocalDensity.current
-    val slotStepPx = with(density) { 108.dp.toPx() }
+    val spacingScale = config.verticalSpacing
+    val slotStepPx = with(density) { (108f * spacingScale).dp.toPx() }
     val scope = rememberCoroutineScope()
 
     val scrollAnim = remember(items.size) { Animatable(activeIndex.toFloat()) }
     var isDragging by remember { mutableStateOf(false) }
 
     val motion = LocalDazzitMotion.current
+    val emitUiTick = LocalUiSoundTick.current
     val latestSize by rememberUpdatedState(items.size)
     val latestOnIndex by rememberUpdatedState(onActiveIndexChange)
     val latestScrollMode by rememberUpdatedState(scrollMode)
     val latestMotion by rememberUpdatedState(motion)
+
+    LaunchedEffect(scrollAnim, items.size) {
+        if (items.size > 1) {
+            snapshotFlow { scrollAnim.value.roundToInt() }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { emitUiTick() }
+        }
+    }
 
     LaunchedEffect(activeIndex, items.size) {
         if (!isDragging && items.isNotEmpty()) {
@@ -177,7 +207,7 @@ private fun VerticalArcLibraryStage(
                     scrollAnim.animateTo(
                         targetValue = target,
                         animationSpec = latestMotion.springSpec(
-                            dampingRatio = 0.86f,
+                            dampingRatio = 0.90f,
                             baseStiffness = 280f,
                         ),
                     )
@@ -189,39 +219,53 @@ private fun VerticalArcLibraryStage(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val sx = size.width / 390f
-            val sy = size.height / 760f
-            val p1 = Path().apply {
-                if (!isRightAnchored) {
-                    moveTo(110f * sx, -20f * sy)
-                    cubicTo(245f * sx, 200f * sy, 245f * sx, 560f * sy, 110f * sx, 780f * sy)
-                } else {
-                    moveTo(280f * sx, -20f * sy)
-                    cubicTo(145f * sx, 200f * sy, 145f * sx, 560f * sy, 280f * sx, 780f * sy)
+        if (config.showArcPath) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val sx = size.width / 390f
+                val sy = size.height / 760f
+                val ox = config.offsetXDp.dp.toPx()
+                val oy = config.offsetYDp.dp.toPx()
+                val curveDelta = 135f * config.curvature * config.horizontalReach
+                val anchorX1 = if (!isRightAnchored) 110f else 280f
+                val ctrlX1 = if (!isRightAnchored) anchorX1 + curveDelta else anchorX1 - curveDelta
+                val anchorX2 = if (!isRightAnchored) 85f else 305f
+                val ctrlX2 = if (!isRightAnchored) anchorX2 + curveDelta else anchorX2 - curveDelta
+
+                val p1 = Path().apply {
+                    moveTo(anchorX1 * sx + ox, -20f * sy + oy)
+                    cubicTo(
+                        ctrlX1 * sx + ox,
+                        200f * sy + oy,
+                        ctrlX1 * sx + ox,
+                        560f * sy + oy,
+                        anchorX1 * sx + ox,
+                        780f * sy + oy,
+                    )
                 }
-            }
-            val p2 = Path().apply {
-                if (!isRightAnchored) {
-                    moveTo(85f * sx, -20f * sy)
-                    cubicTo(220f * sx, 200f * sy, 220f * sx, 560f * sy, 85f * sx, 780f * sy)
-                } else {
-                    moveTo(305f * sx, -20f * sy)
-                    cubicTo(170f * sx, 200f * sy, 170f * sx, 560f * sy, 305f * sx, 780f * sy)
+                val p2 = Path().apply {
+                    moveTo(anchorX2 * sx + ox, -20f * sy + oy)
+                    cubicTo(
+                        ctrlX2 * sx + ox,
+                        200f * sy + oy,
+                        ctrlX2 * sx + ox,
+                        560f * sy + oy,
+                        anchorX2 * sx + ox,
+                        780f * sy + oy,
+                    )
                 }
+                drawPath(p1, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.25.dp.toPx()))
+                drawPath(p2, secondaryColor.copy(alpha = 0.24f), style = Stroke(width = 0.75.dp.toPx()))
             }
-            drawPath(p1, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.25.dp.toPx()))
-            drawPath(p2, secondaryColor.copy(alpha = 0.24f), style = Stroke(width = 0.75.dp.toPx()))
         }
 
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
@@ -272,8 +316,8 @@ private fun VerticalArcLibraryStage(
                                             scrollAnim.animateTo(
                                                 targetValue = snappedSlot.toFloat(),
                                                 animationSpec = latestMotion.springSpec(
-                                                    dampingRatio = 0.86f,
-                                                    baseStiffness = 340f,
+                                                    dampingRatio = 0.90f,
+                                                    baseStiffness = 320f,
                                                 ),
                                             )
                                         } else {
@@ -292,8 +336,8 @@ private fun VerticalArcLibraryStage(
                                             scrollAnim.animateTo(
                                                 targetValue = snappedSlot.toFloat(),
                                                 animationSpec = latestMotion.springSpec(
-                                                    dampingRatio = 0.86f,
-                                                    baseStiffness = 340f,
+                                                    dampingRatio = 0.90f,
+                                                    baseStiffness = 320f,
                                                 ),
                                             )
                                         } else {
@@ -309,7 +353,10 @@ private fun VerticalArcLibraryStage(
             ) {
                 val curPos = scrollAnim.value
                 val virtualSlots = rememberVirtualSlots(curPos, items.size)
-                val origin = if (isRightAnchored) TransformOrigin(1f, 0.5f) else TransformOrigin(0.5f, 0.5f)
+                // Mirror TransformOrigin cleanly so Left Arc bends just as dramatically as Right Arc!
+                val origin = if (isRightAnchored) TransformOrigin(1f, 0.5f) else TransformOrigin(0f, 0.5f)
+                val targetCardW = (config.cardWidthDp * config.cardScale).dp.coerceAtMost(maxWidth)
+                val targetCardH = (config.cardLengthDp * config.cardScale).dp
 
                 virtualSlots.forEach { virtualSlot ->
                     key(virtualSlot) {
@@ -325,9 +372,16 @@ private fun VerticalArcLibraryStage(
                             isCenter = isCenterCard,
                             isNear = isNearCard,
                             isVertical = true,
+                            gradientStyle = config.gradientStyle,
+                            artResolutionPx = config.artResolution.maxDimPx,
+                            showGlow = config.showGlow,
+                            focusElevationDp = if (isCenterCard) config.focusDepthDp else 0f,
                             onClick = {
                                 val currentRel = virtualSlot - scrollAnim.value
-                                if (abs(currentRel) < 0.35f) {
+                                if (firstTapInstaPlay || abs(currentRel) < 0.35f) {
+                                    if (abs(currentRel) >= 0.35f) {
+                                        onActiveIndexChange(idx)
+                                    }
                                     onActivateItem(item)
                                 } else {
                                     onActiveIndexChange(idx)
@@ -336,8 +390,8 @@ private fun VerticalArcLibraryStage(
                                             scrollAnim.animateTo(
                                                 targetValue = virtualSlot.toFloat(),
                                                 animationSpec = motion.springSpec(
-                                                    dampingRatio = 0.86f,
-                                                    baseStiffness = 320f,
+                                                    dampingRatio = 0.90f,
+                                                    baseStiffness = 310f,
                                                 ),
                                             )
                                         } else {
@@ -347,23 +401,30 @@ private fun VerticalArcLibraryStage(
                                 }
                             },
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(126.dp)
+                                .size(targetCardW, targetCardH)
                                 .zIndex(10f - absNow)
                                 .graphicsLayer {
                                     val r = virtualSlot - scrollAnim.value
                                     val ar = abs(r)
-                                    val tyDp = sign(r) * (114f * ar - 16f * ar * (ar - 1f).coerceAtLeast(0f))
-                                    val shiftDp = (8.5f * ar * ar) * (if (isRightAnchored) 1f else -1f)
-                                    val scale = (1f - 0.125f * ar).coerceIn(0.64f, 1f)
+                                    val stepBase = 114f * spacingScale
+                                    val tyDp = config.offsetYDp +
+                                        sign(r) * (stepBase * ar - 16f * spacingScale * ar * (ar - 1f).coerceAtLeast(0f))
+                                    val arcCurveShift = (13.5f * config.curvature * config.horizontalReach * ar * ar) *
+                                        (if (isRightAnchored) 1f else -1f)
+                                    val shiftDp = config.offsetXDp + arcCurveShift
+                                    val focusBoost = (1f - min(ar, 1f)) * (config.focusScale - 1f)
+                                    val baseScale = (1f - 0.125f * ar).coerceIn(0.58f, 1f) + focusBoost
                                     val cardAlpha = (1f - 0.28f * ar - 0.08f * ar * ar).coerceIn(0f, 1f)
 
                                     translationY = tyDp.dp.toPx()
                                     translationX = shiftDp.dp.toPx()
-                                    scaleX = scale
-                                    scaleY = scale
+                                    scaleX = baseScale
+                                    scaleY = baseScale
                                     transformOrigin = origin
                                     alpha = cardAlpha
+                                    if (isCenterCard && config.focusDepthDp > 0f) {
+                                        shadowElevation = (config.focusDepthDp * (1f - ar)).coerceAtLeast(0f).dp.toPx()
+                                    }
                                 },
                         )
                     }
@@ -383,9 +444,11 @@ private fun VerticalArcLibraryStage(
 @Composable
 private fun HorizontalArcLibraryStage(
     isBottomAnchored: Boolean,
+    config: ArcLibraryConfig,
     scrollMode: LibraryScrollMode,
     items: List<LibraryBrowserItem>,
     activeIndex: Int,
+    firstTapInstaPlay: Boolean,
     onActiveIndexChange: (Int) -> Unit,
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onToggleSort: () -> Unit,
@@ -396,17 +459,27 @@ private fun HorizontalArcLibraryStage(
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val density = LocalDensity.current
-    val slotStepPx = with(density) { 156.dp.toPx() }
+    val slotStepPx = with(density) { (156f * config.horizontalReach).dp.toPx() }
     val scope = rememberCoroutineScope()
 
     val scrollAnim = remember(items.size) { Animatable(activeIndex.toFloat()) }
     var isDragging by remember { mutableStateOf(false) }
 
     val motion = LocalDazzitMotion.current
+    val emitUiTick = LocalUiSoundTick.current
     val latestSize by rememberUpdatedState(items.size)
     val latestOnIndex by rememberUpdatedState(onActiveIndexChange)
     val latestScrollMode by rememberUpdatedState(scrollMode)
     val latestMotion by rememberUpdatedState(motion)
+
+    LaunchedEffect(scrollAnim, items.size) {
+        if (items.size > 1) {
+            snapshotFlow { scrollAnim.value.roundToInt() }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { emitUiTick() }
+        }
+    }
 
     LaunchedEffect(activeIndex, items.size) {
         if (!isDragging && items.isNotEmpty()) {
@@ -417,7 +490,7 @@ private fun HorizontalArcLibraryStage(
                     scrollAnim.animateTo(
                         targetValue = target,
                         animationSpec = latestMotion.springSpec(
-                            dampingRatio = 0.86f,
+                            dampingRatio = 0.90f,
                             baseStiffness = 280f,
                         ),
                     )
@@ -429,29 +502,62 @@ private fun HorizontalArcLibraryStage(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val sx = size.width / 390f
-            val sy = size.height / 760f
-            val p1 = Path().apply {
-                if (!isBottomAnchored) {
-                    moveTo(-20f * sx, 145f * sy)
-                    cubicTo(115f * sx, 310f * sy, 275f * sx, 310f * sy, 410f * sx, 145f * sy)
-                } else {
-                    moveTo(-20f * sx, 430f * sy)
-                    cubicTo(115f * sx, 265f * sy, 275f * sx, 265f * sy, 410f * sx, 430f * sy)
+        if (config.showArcPath) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val sx = size.width / 390f
+                val sy = size.height / 760f
+                val ox = config.offsetXDp.dp.toPx()
+                val oy = config.offsetYDp.dp.toPx()
+                val bend = 165f * config.curvature
+                val p1 = Path().apply {
+                    if (!isBottomAnchored) {
+                        moveTo(-20f * sx + ox, 145f * sy + oy)
+                        cubicTo(
+                            115f * sx + ox,
+                            (145f + bend) * sy + oy,
+                            275f * sx + ox,
+                            (145f + bend) * sy + oy,
+                            410f * sx + ox,
+                            145f * sy + oy,
+                        )
+                    } else {
+                        moveTo(-20f * sx + ox, 430f * sy + oy)
+                        cubicTo(
+                            115f * sx + ox,
+                            (430f - bend) * sy + oy,
+                            275f * sx + ox,
+                            (430f - bend) * sy + oy,
+                            410f * sx + ox,
+                            430f * sy + oy,
+                        )
+                    }
                 }
-            }
-            val p2 = Path().apply {
-                if (!isBottomAnchored) {
-                    moveTo(-20f * sx, 118f * sy)
-                    cubicTo(115f * sx, 283f * sy, 275f * sx, 283f * sy, 410f * sx, 118f * sy)
-                } else {
-                    moveTo(-20f * sx, 457f * sy)
-                    cubicTo(115f * sx, 292f * sy, 275f * sx, 292f * sy, 410f * sx, 457f * sy)
+                val p2 = Path().apply {
+                    if (!isBottomAnchored) {
+                        moveTo(-20f * sx + ox, 118f * sy + oy)
+                        cubicTo(
+                            115f * sx + ox,
+                            (118f + bend) * sy + oy,
+                            275f * sx + ox,
+                            (118f + bend) * sy + oy,
+                            410f * sx + ox,
+                            118f * sy + oy,
+                        )
+                    } else {
+                        moveTo(-20f * sx + ox, 457f * sy + oy)
+                        cubicTo(
+                            115f * sx + ox,
+                            (457f - bend) * sy + oy,
+                            275f * sx + ox,
+                            (457f - bend) * sy + oy,
+                            410f * sx + ox,
+                            457f * sy + oy,
+                        )
+                    }
                 }
+                drawPath(p1, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.25.dp.toPx()))
+                drawPath(p2, secondaryColor.copy(alpha = 0.24f), style = Stroke(width = 0.75.dp.toPx()))
             }
-            drawPath(p1, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.25.dp.toPx()))
-            drawPath(p2, secondaryColor.copy(alpha = 0.24f), style = Stroke(width = 0.75.dp.toPx()))
         }
 
         Column(
@@ -512,8 +618,8 @@ private fun HorizontalArcLibraryStage(
                                             scrollAnim.animateTo(
                                                 targetValue = snappedSlot.toFloat(),
                                                 animationSpec = latestMotion.springSpec(
-                                                    dampingRatio = 0.86f,
-                                                    baseStiffness = 340f,
+                                                    dampingRatio = 0.90f,
+                                                    baseStiffness = 320f,
                                                 ),
                                             )
                                         } else {
@@ -532,8 +638,8 @@ private fun HorizontalArcLibraryStage(
                                             scrollAnim.animateTo(
                                                 targetValue = snappedSlot.toFloat(),
                                                 animationSpec = latestMotion.springSpec(
-                                                    dampingRatio = 0.86f,
-                                                    baseStiffness = 340f,
+                                                    dampingRatio = 0.90f,
+                                                    baseStiffness = 320f,
                                                 ),
                                             )
                                         } else {
@@ -548,8 +654,8 @@ private fun HorizontalArcLibraryStage(
                 contentAlignment = Alignment.Center,
             ) {
                 val scaleFit = (maxWidth / 400.dp).coerceIn(0.75f, 1.15f)
-                val baseW = (206f * scaleFit).dp
-                val baseH = (272f * scaleFit).dp
+                val baseW = (config.cardWidthDp * 0.78f * config.cardScale * scaleFit).dp
+                val baseH = (config.cardLengthDp * 2.15f * config.cardScale * scaleFit).dp
                 val curPos = scrollAnim.value
                 val virtualSlots = rememberVirtualSlots(curPos, items.size)
                 val origin = if (isBottomAnchored) TransformOrigin(0.5f, 1f) else TransformOrigin(0.5f, 0f)
@@ -568,9 +674,16 @@ private fun HorizontalArcLibraryStage(
                             isCenter = isCenterCard,
                             isNear = isNearCard,
                             isVertical = false,
+                            gradientStyle = config.gradientStyle,
+                            artResolutionPx = config.artResolution.maxDimPx,
+                            showGlow = config.showGlow,
+                            focusElevationDp = if (isCenterCard) config.focusDepthDp else 0f,
                             onClick = {
                                 val currentRel = virtualSlot - scrollAnim.value
-                                if (abs(currentRel) < 0.35f) {
+                                if (firstTapInstaPlay || abs(currentRel) < 0.35f) {
+                                    if (abs(currentRel) >= 0.35f) {
+                                        onActiveIndexChange(idx)
+                                    }
                                     onActivateItem(item)
                                 } else {
                                     onActiveIndexChange(idx)
@@ -579,8 +692,8 @@ private fun HorizontalArcLibraryStage(
                                             scrollAnim.animateTo(
                                                 targetValue = virtualSlot.toFloat(),
                                                 animationSpec = motion.springSpec(
-                                                    dampingRatio = 0.86f,
-                                                    baseStiffness = 320f,
+                                                    dampingRatio = 0.90f,
+                                                    baseStiffness = 310f,
                                                 ),
                                             )
                                         } else {
@@ -595,11 +708,13 @@ private fun HorizontalArcLibraryStage(
                                 .graphicsLayer {
                                     val r = virtualSlot - scrollAnim.value
                                     val ar = abs(r)
-                                    val txDp = r * 158f * scaleFit - sign(r) * 18f * (ar - 1f).coerceAtLeast(0f) * scaleFit
-                                    val arcCurve = 18f * ar + 6f * ar * ar
-                                    val tyDp = if (isBottomAnchored) -10f + arcCurve else 10f - arcCurve
-                                    val rot = r * (if (isBottomAnchored) 5.2f else -5.2f)
-                                    val scale = (1f - 0.16f * ar - 0.02f * ar * ar).coerceIn(0.45f, 1f)
+                                    val txDp = config.offsetXDp +
+                                        (r * 158f * config.horizontalReach - sign(r) * 18f * (ar - 1f).coerceAtLeast(0f)) * scaleFit
+                                    val arcCurve = (18f * ar + 6f * ar * ar) * config.curvature * config.verticalSpacing
+                                    val tyDp = config.offsetYDp + if (isBottomAnchored) -10f + arcCurve else 10f - arcCurve
+                                    val rot = r * (if (isBottomAnchored) 5.2f else -5.2f) * config.curvature
+                                    val focusBoost = (1f - min(ar, 1f)) * (config.focusScale - 1f)
+                                    val scale = (1f - 0.16f * ar - 0.02f * ar * ar).coerceIn(0.45f, 1f) + focusBoost
                                     val cardAlpha = (1f - 0.28f * ar - 0.08f * ar * ar).coerceIn(0f, 1f)
 
                                     translationX = txDp.dp.toPx()
@@ -609,6 +724,9 @@ private fun HorizontalArcLibraryStage(
                                     scaleY = scale
                                     transformOrigin = origin
                                     alpha = cardAlpha
+                                    if (isCenterCard && config.focusDepthDp > 0f) {
+                                        shadowElevation = (config.focusDepthDp * (1f - ar)).coerceAtLeast(0f).dp.toPx()
+                                    }
                                 },
                         )
                     }
@@ -625,25 +743,31 @@ private fun HorizontalArcLibraryStage(
     }
 }
 
+/**
+ * Rewritten POV Azimuth & POV Pitch with constant angular spacing and virtual windowing.
+ * Zero accordion overlap and zero per-frame card recomposition.
+ */
 @Composable
 private fun PovCylinderLibraryStage(
     isVertical: Boolean,
+    config: ArcLibraryConfig,
     scrollMode: LibraryScrollMode,
     items: List<LibraryBrowserItem>,
     activeIndex: Int,
+    firstTapInstaPlay: Boolean,
     onActiveIndexChange: (Int) -> Unit,
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onToggleSort: () -> Unit,
     onHeaderReadout: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val slotCount = maxOf(items.size, 8)
-    val stepDeg = 360f / slotCount
-    var cameraAngle by remember(items.size, isVertical) { mutableFloatStateOf(activeIndex * stepDeg) }
-    var targetAngle by remember(items.size, isVertical) { mutableFloatStateOf(activeIndex * stepDeg) }
+    // Fixed angular spacing per slot (32°..48°) guarantees airy perspective regardless of track count!
+    val spacingBoost = (if (isVertical) config.verticalSpacing else config.horizontalReach).coerceIn(0.55f, 1.85f)
+    val stepDeg = (39f * spacingBoost).coerceIn(24f, 56f)
+    val slotAnim = remember(items.size, isVertical) { Animatable(activeIndex.toFloat()) }
     var isDragging by remember { mutableStateOf(false) }
 
-    // Natural handheld camera shake energy when perspective rotates
+    // Natural smooth handheld camera shake damped exponentially with dt
     var shakeEnergy by remember { mutableFloatStateOf(0f) }
     var shakeTimeSec by remember { mutableFloatStateOf(0f) }
     var shakeX by remember { mutableFloatStateOf(0f) }
@@ -653,59 +777,73 @@ private fun PovCylinderLibraryStage(
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val density = LocalDensity.current
-    val radiusPx = with(density) { (if (isVertical) 290.dp else 345.dp).toPx() }
+    val baseRadiusDp = if (isVertical) 280f else 330f
+    val radiusPx = with(density) { (baseRadiusDp * (0.72f + config.curvature * 0.28f)).dp.toPx() }
     val motion = LocalDazzitMotion.current
+    val emitUiTick = LocalUiSoundTick.current
+    val scope = rememberCoroutineScope()
     val latestItems by rememberUpdatedState(items)
     val latestScrollMode by rememberUpdatedState(scrollMode)
     val latestMotion by rememberUpdatedState(motion)
+    val slotStepPx = with(density) { (if (isVertical) 128f else 150f).dp.toPx() }
+
+    LaunchedEffect(slotAnim, items.size) {
+        if (items.size > 1) {
+            snapshotFlow { slotAnim.value.roundToInt() }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { emitUiTick() }
+        }
+    }
 
     LaunchedEffect(activeIndex, items.size) {
-        if (!isDragging) {
-            val currentNearest = wrapIndex((cameraAngle / stepDeg).roundToInt(), items.size)
-            if (currentNearest != activeIndex) {
-                targetAngle = activeIndex * stepDeg
+        if (!isDragging && items.isNotEmpty()) {
+            val currentWrapped = wrapIndex(slotAnim.value.roundToInt(), items.size)
+            if (currentWrapped != activeIndex) {
+                val target = shortestWrapTarget(slotAnim.value, activeIndex, items.size)
+                if (latestMotion.enabled) {
+                    slotAnim.animateTo(
+                        targetValue = target,
+                        animationSpec = latestMotion.springSpec(
+                            dampingRatio = 0.90f,
+                            baseStiffness = 290f,
+                        ),
+                    )
+                } else {
+                    slotAnim.snapTo(target)
+                }
             }
         }
     }
 
     LaunchedEffect(Unit) {
         var lastNanos = 0L
-        var prevAngle = cameraAngle
+        var prevSlot = slotAnim.value
         while (true) {
             withFrameNanos { nanos ->
                 val dt = if (lastNanos == 0L) 0.016f else ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNanos = nanos
 
                 if (!latestMotion.enabled) {
-                    if (!isDragging) cameraAngle = targetAngle
                     shakeEnergy = 0f
                     shakeX = 0f
                     shakeY = 0f
                     shakeRoll = 0f
-                    prevAngle = cameraAngle
+                    prevSlot = slotAnim.value
                     return@withFrameNanos
                 }
 
-                if (!isDragging) {
-                    val diff = targetAngle - cameraAngle
-                    if (abs(diff) > 0.08f) {
-                        val blend = (0.18f * latestMotion.clampedSpeed).coerceIn(0.08f, 0.55f)
-                        cameraAngle += diff * blend
-                    } else if (diff != 0f) {
-                        cameraAngle = targetAngle
-                    }
-                }
-
-                val angSpeed = abs(cameraAngle - prevAngle) / dt
-                prevAngle = cameraAngle
-                val targetEnergy = (angSpeed / 160f).coerceIn(0f, 1f)
-                shakeEnergy += (targetEnergy - shakeEnergy) * 0.14f
+                val slotSpeed = abs(slotAnim.value - prevSlot) / dt
+                prevSlot = slotAnim.value
+                val targetEnergy = (slotSpeed / 4.2f).coerceIn(0f, 1f)
+                val alpha = 1f - exp(-10f * dt)
+                shakeEnergy += (targetEnergy - shakeEnergy) * alpha
                 if (shakeEnergy > 0.005f) {
                     shakeTimeSec += dt
                     val t = shakeTimeSec
-                    shakeX = (sin(t * 7.1f) * 0.6f + sin(t * 14.3f + 0.9f) * 0.4f) * 3.5f * shakeEnergy
-                    shakeY = (cos(t * 6.3f + 1.4f) * 0.6f + sin(t * 12.1f) * 0.4f) * 3.5f * shakeEnergy
-                    shakeRoll = (sin(t * 5.2f + 0.5f) * 0.65f + cos(t * 10.7f) * 0.35f) * 1.1f * shakeEnergy
+                    shakeX = (sin(t * 7.1f) * 0.6f + sin(t * 14.3f + 0.9f) * 0.4f) * 3.0f * shakeEnergy
+                    shakeY = (cos(t * 6.3f + 1.4f) * 0.6f + sin(t * 12.1f) * 0.4f) * 3.0f * shakeEnergy
+                    shakeRoll = (sin(t * 5.2f + 0.5f) * 0.65f + cos(t * 10.7f) * 0.35f) * 0.95f * shakeEnergy
                 } else {
                     shakeX = 0f
                     shakeY = 0f
@@ -715,7 +853,7 @@ private fun PovCylinderLibraryStage(
         }
     }
 
-    val normDeg = ((cameraAngle.roundToInt() % 360) + 360) % 360
+    val normDeg = ((((slotAnim.value * stepDeg).roundToInt() % 360) + 360) % 360)
     LaunchedEffect(normDeg) {
         onHeaderReadout(String.format("%03d°", normDeg))
     }
@@ -731,222 +869,217 @@ private fun PovCylinderLibraryStage(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .pointerInput(stepDeg) {
-                var startAngle = cameraAngle
-                var totalDrag = 0f
-                val velocityTracker = VelocityTracker()
-                detectDragGestures(
-                    onDragStart = {
-                        isDragging = true
-                        startAngle = cameraAngle
-                        totalDrag = 0f
-                        velocityTracker.resetTracking()
-                    },
-                    onDrag = { change, drag ->
-                        change.consume()
-                        velocityTracker.addPosition(change.uptimeMillis, change.position)
-                        val delta = if (isVertical) drag.y else drag.x
-                        totalDrag += delta
-                        val boosted = if (latestScrollMode == LibraryScrollMode.EXPONENTIAL) {
-                            delta * (1f + (exp(min(abs(delta) / 28f, 1.8f)) - 1f) * 0.55f)
-                        } else {
-                            delta
-                        }
-                        cameraAngle += boosted * 0.28f
-                        if (latestScrollMode == LibraryScrollMode.ONE_STEP) {
-                            cameraAngle = cameraAngle.coerceIn(startAngle - stepDeg * 1.05f, startAngle + stepDeg * 1.05f)
-                        }
-                        targetAngle = cameraAngle
-                    },
-                    onDragEnd = {
-                        isDragging = false
-                        val vel = if (isVertical) velocityTracker.calculateVelocity().y else velocityTracker.calculateVelocity().x
-                        val snapped = when (latestScrollMode) {
-                            LibraryScrollMode.EXPONENTIAL -> {
-                                val expAngle = if (abs(vel) > 120f) {
-                                    sign(vel) * (exp(min(abs(vel) / 480f, 2.2f)) - 1f) * stepDeg * 1.9f
-                                } else 0f
-                                ((cameraAngle + expAngle) / stepDeg).roundToInt() * stepDeg
-                            }
-                            LibraryScrollMode.LINEAR -> {
-                                ((cameraAngle + vel * 0.12f * 0.28f) / stepDeg).roundToInt() * stepDeg
-                            }
-                            LibraryScrollMode.FIXED -> {
-                                (cameraAngle / stepDeg).roundToInt() * stepDeg
-                            }
-                            LibraryScrollMode.ONE_STEP -> {
-                                val baseSlot = (startAngle / stepDeg).roundToInt()
-                                val stepDir = when {
-                                    totalDrag > 22f -> 1
-                                    totalDrag < -22f -> -1
-                                    else -> 0
+                .clipToBounds()
+                .pointerInput(items.size, stepDeg, slotStepPx, isVertical) {
+                    var startSlot = 0
+                    var totalDrag = 0f
+                    val velocityTracker = VelocityTracker()
+                    detectDragGestures(
+                        onDragStart = {
+                            isDragging = true
+                            totalDrag = 0f
+                            velocityTracker.resetTracking()
+                            startSlot = slotAnim.value.roundToInt()
+                            scope.launch { slotAnim.stop() }
+                        },
+                        onDrag = { change, drag ->
+                            change.consume()
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            val delta = if (isVertical) drag.y else drag.x
+                            totalDrag += delta
+                            if (latestItems.size > 1) {
+                                val stepDelta = computeSlotDragStep(delta, slotStepPx, latestScrollMode)
+                                val candidate = slotAnim.value + stepDelta
+                                val clamped = if (latestScrollMode == LibraryScrollMode.ONE_STEP) {
+                                    candidate.coerceIn(startSlot - 1.1f, startSlot + 1.1f)
+                                } else {
+                                    candidate
                                 }
-                                (baseSlot + stepDir) * stepDeg
+                                scope.launch { slotAnim.snapTo(clamped) }
                             }
+                        },
+                        onDragEnd = {
+                            isDragging = false
+                            val list = latestItems
+                            if (list.size > 1) {
+                                val vel = if (isVertical) velocityTracker.calculateVelocity().y else velocityTracker.calculateVelocity().x
+                                val snappedSlot = computeReleaseSlot(
+                                    startSlot = startSlot,
+                                    currentVal = slotAnim.value,
+                                    velocityPx = vel,
+                                    totalDragPx = totalDrag,
+                                    slotStepPx = slotStepPx,
+                                    mode = latestScrollMode,
+                                )
+                                onActiveIndexChange(wrapIndex(snappedSlot, list.size))
+                                scope.launch {
+                                    if (latestMotion.enabled) {
+                                        slotAnim.animateTo(
+                                            targetValue = snappedSlot.toFloat(),
+                                            animationSpec = latestMotion.springSpec(
+                                                dampingRatio = 0.90f,
+                                                baseStiffness = 300f,
+                                            ),
+                                        )
+                                    } else {
+                                        slotAnim.snapTo(snappedSlot.toFloat())
+                                    }
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                            val list = latestItems
+                            if (list.size > 1) {
+                                val snappedSlot = slotAnim.value.roundToInt()
+                                onActiveIndexChange(wrapIndex(snappedSlot, list.size))
+                                scope.launch {
+                                    if (latestMotion.enabled) {
+                                        slotAnim.animateTo(
+                                            targetValue = snappedSlot.toFloat(),
+                                            animationSpec = latestMotion.springSpec(
+                                                dampingRatio = 0.90f,
+                                                baseStiffness = 300f,
+                                            ),
+                                        )
+                                    } else {
+                                        slotAnim.snapTo(snappedSlot.toFloat())
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+                .graphicsLayer {
+                    translationX = shakeX.dp.toPx() + config.offsetXDp.dp.toPx()
+                    translationY = shakeY.dp.toPx() + config.offsetYDp.dp.toPx()
+                    rotationZ = shakeRoll
+                }
+                .testTag(if (isVertical) "default_pov_vertical" else "default_pov_horizontal"),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (config.showArcPath) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val sx = size.width / 390f
+                    val sy = size.height / 760f
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 6.dp.toPx()), 0f)
+                    if (!isVertical) {
+                        val pTop = Path().apply {
+                            moveTo(-30f * sx, 130f * sy)
+                            quadraticTo(195f * sx, 210f * sy, 420f * sx, 130f * sy)
                         }
-                        targetAngle = snapped
-                        val list = latestItems
-                        if (list.isNotEmpty()) {
-                            onActiveIndexChange(wrapIndex((snapped / stepDeg).roundToInt(), list.size))
+                        val pBot = Path().apply {
+                            moveTo(-30f * sx, 560f * sy)
+                            quadraticTo(195f * sx, 480f * sy, 420f * sx, 560f * sy)
                         }
-                    },
-                    onDragCancel = { isDragging = false },
-                )
+                        drawPath(pTop, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                        drawPath(pBot, secondaryColor.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                        drawLine(
+                            color = primaryColor.copy(alpha = 0.45f),
+                            start = Offset(195f * sx, 80f * sy),
+                            end = Offset(195f * sx, 104f * sy),
+                            strokeWidth = 1.5.dp.toPx(),
+                        )
+                    } else {
+                        val pLeft = Path().apply {
+                            moveTo(55f * sx, 40f * sy)
+                            quadraticTo(105f * sx, 380f * sy, 55f * sx, 720f * sy)
+                        }
+                        val pRight = Path().apply {
+                            moveTo(335f * sx, 40f * sy)
+                            quadraticTo(285f * sx, 380f * sy, 335f * sx, 720f * sy)
+                        }
+                        drawPath(pLeft, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                        drawPath(pRight, secondaryColor.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                        drawLine(
+                            color = primaryColor.copy(alpha = 0.45f),
+                            start = Offset(28f * sx, 380f * sy),
+                            end = Offset(48f * sx, 380f * sy),
+                            strokeWidth = 1.5.dp.toPx(),
+                        )
+                    }
+                }
             }
-            .graphicsLayer {
-                translationX = shakeX.dp.toPx()
-                translationY = shakeY.dp.toPx()
-                rotationZ = shakeRoll
-            }
-            .testTag(if (isVertical) "default_pov_vertical" else "default_pov_horizontal"),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val sx = size.width / 390f
-            val sy = size.height / 760f
-            val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 6.dp.toPx()), 0f)
-            if (!isVertical) {
-                val pTop = Path().apply {
-                    moveTo(-30f * sx, 130f * sy)
-                    quadraticTo(195f * sx, 210f * sy, 420f * sx, 130f * sy)
-                }
-                val pBot = Path().apply {
-                    moveTo(-30f * sx, 560f * sy)
-                    quadraticTo(195f * sx, 480f * sy, 420f * sx, 560f * sy)
-                }
-                drawPath(pTop, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
-                drawPath(pBot, secondaryColor.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
-                drawLine(
-                    color = primaryColor.copy(alpha = 0.45f),
-                    start = Offset(195f * sx, 80f * sy),
-                    end = Offset(195f * sx, 104f * sy),
-                    strokeWidth = 1.5.dp.toPx(),
-                )
-            } else {
-                val pLeft = Path().apply {
-                    moveTo(55f * sx, 40f * sy)
-                    quadraticTo(105f * sx, 380f * sy, 55f * sx, 720f * sy)
-                }
-                val pRight = Path().apply {
-                    moveTo(335f * sx, 40f * sy)
-                    quadraticTo(285f * sx, 380f * sy, 335f * sx, 720f * sy)
-                }
-                drawPath(pLeft, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
-                drawPath(pRight, secondaryColor.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
-                drawLine(
-                    color = primaryColor.copy(alpha = 0.45f),
-                    start = Offset(28f * sx, 380f * sy),
-                    end = Offset(48f * sx, 380f * sy),
-                    strokeWidth = 1.5.dp.toPx(),
-                )
-            }
-        }
 
-        val cardW = if (isVertical) 290.dp else 244.dp
-        val cardH = if (isVertical) 220.dp else 332.dp
+            val cardW = ((if (isVertical) config.cardWidthDp * 1.05f else config.cardWidthDp * 0.92f) * config.cardScale).dp
+            val cardH = ((if (isVertical) config.cardLengthDp * 1.72f else config.cardLengthDp * 2.55f) * config.cardScale).dp
+            val curPos = slotAnim.value
+            val virtualSlots = rememberVirtualSlots(curPos, items.size)
 
-        // Keep stable slotIdx keys in ascending order; zIndex controls depth sorting without reordering Compose slots.
-        for (slotIdx in 0 until slotCount) {
-            key(slotIdx) {
-                val relDeg = normalizeDeg(slotIdx * stepDeg - cameraAngle)
-                val absDeg = abs(relDeg)
-                if (absDeg < 110f) {
-                    val item = items[wrapIndex(slotIdx, items.size)]
-                    val rad = relDeg * (PI.toFloat() / 180f)
-                    val tx = if (isVertical) 0f else radiusPx * sin(rad)
-                    val ty = if (isVertical) radiusPx * sin(rad) else 0f
-                    val rotX = if (isVertical) relDeg else 0f
-                    val rotY = if (isVertical) 0f else -relDeg
-                    val depthScale = (0.76f + 0.24f * cos(rad)).coerceIn(0.68f, 1.0f)
-                    val cardAlpha = (1f - (absDeg / 105f) * 0.82f).coerceIn(0.18f, 1f)
-                    val isCentered = absDeg < 18f
+            virtualSlots.forEach { virtualSlot ->
+                key(virtualSlot) {
+                    val idx = wrapIndex(virtualSlot, items.size)
+                    val item = items[idx]
+                    val relNow = virtualSlot - slotAnim.value
+                    val absNow = abs(relNow)
+                    val isCentered = absNow < 0.45f
+                    val isNear = absNow < 1.5f
 
-                    Box(
+                    ArcTrackCard(
+                        item = item,
+                        isCenter = isCentered,
+                        isNear = isNear,
+                        isVertical = false,
+                        gradientStyle = config.gradientStyle,
+                        artResolutionPx = config.artResolution.maxDimPx,
+                        showGlow = config.showGlow,
+                        focusElevationDp = if (isCentered) config.focusDepthDp else 0f,
+                        onClick = {
+                            val currentRel = virtualSlot - slotAnim.value
+                            if (firstTapInstaPlay || abs(currentRel) < 0.35f) {
+                                if (abs(currentRel) >= 0.35f) {
+                                    onActiveIndexChange(idx)
+                                }
+                                onActivateItem(item)
+                            } else {
+                                onActiveIndexChange(idx)
+                                scope.launch {
+                                    if (motion.enabled) {
+                                        slotAnim.animateTo(
+                                            targetValue = virtualSlot.toFloat(),
+                                            animationSpec = motion.springSpec(
+                                                dampingRatio = 0.90f,
+                                                baseStiffness = 300f,
+                                            ),
+                                        )
+                                    } else {
+                                        slotAnim.snapTo(virtualSlot.toFloat())
+                                    }
+                                }
+                            }
+                        },
                         modifier = Modifier
                             .size(cardW, cardH)
-                            .zIndex(100f - absDeg)
+                            .zIndex(100f - absNow * 10f)
                             .graphicsLayer {
+                                val r = virtualSlot - slotAnim.value
+                                val relDeg = (r * stepDeg).coerceIn(-92f, 92f)
+                                val absDeg = abs(relDeg)
+                                val rad = relDeg * (PI.toFloat() / 180f)
+                                val tx = if (isVertical) 0f else radiusPx * sin(rad)
+                                val ty = if (isVertical) radiusPx * sin(rad) else 0f
+                                val rotX = if (isVertical) relDeg * 0.72f else 0f
+                                val rotY = if (isVertical) 0f else -relDeg * 0.72f
+                                val focusBoost = (1f - min(abs(r), 1f)) * (config.focusScale - 1f)
+                                val depthScale = (0.74f + 0.26f * cos(rad)).coerceIn(0.62f, 1.0f) + focusBoost
+                                val cardAlpha = if (absDeg >= 88f) 0f else (1f - (absDeg / 92f) * 0.80f).coerceIn(0f, 1f)
+
                                 translationX = tx
                                 translationY = ty
                                 rotationX = rotX
                                 rotationY = rotY
                                 scaleX = depthScale
                                 scaleY = depthScale
-                                cameraDistance = 12f * density.density
+                                cameraDistance = 13f * density.density
                                 alpha = cardAlpha
-                            }
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .border(
-                                width = if (isCentered) 1.5.dp else 1.dp,
-                                color = if (isCentered) primaryColor else MaterialTheme.colorScheme.outlineVariant,
-                                shape = RoundedCornerShape(16.dp),
-                            )
-                            .clickable {
-                                if (isCentered) {
-                                    onActivateItem(item)
-                                } else {
-                                    targetAngle = cameraAngle + relDeg
-                                    onActiveIndexChange(wrapIndex(slotIdx, items.size))
+                                if (isCentered && config.focusDepthDp > 0f) {
+                                    shadowElevation = (config.focusDepthDp * (1f - abs(r))).coerceAtLeast(0f).dp.toPx()
                                 }
                             }
-                            .testTag("pov_card_${item.id}_$slotIdx"),
-                    ) {
-                        StitchTrackArtwork(
-                            uri = item.primaryTrack.uri,
-                            contentDescription = "${item.title} artwork",
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        0.0f to MaterialTheme.colorScheme.surface.copy(alpha = 0.20f),
-                                        0.5f to MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                                        1.0f to MaterialTheme.colorScheme.surface,
-                                    ),
-                                ),
-                        )
-                        if (isCentered) {
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Text(
-                                    text = item.title,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = item.subtitle,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Row(
-                                    modifier = Modifier.padding(top = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    CodecChip(label = item.codecLabel, isHiRes = item.isHiRes)
-                                    Text(
-                                        text = item.durationLabel,
-                                        style = MonoSmStyle,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                            .testTag("pov_card_${item.id}_$virtualSlot"),
+                    )
                 }
             }
-        }
         }
 
         HorizontalAzRail(
@@ -964,56 +1097,65 @@ private fun ArcTrackCard(
     isCenter: Boolean,
     isNear: Boolean,
     isVertical: Boolean,
+    gradientStyle: CardGradientStyle,
+    artResolutionPx: Int,
+    showGlow: Boolean,
+    focusElevationDp: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = if (isCenter) RoundedCornerShape(12.dp) else RoundedCornerShape(8.dp)
-    val borderColor = if (isCenter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    val shape = if (isCenter) RoundedCornerShape(14.dp) else RoundedCornerShape(10.dp)
+    val primary = MaterialTheme.colorScheme.primary
+    val borderColor = when {
+        isCenter && showGlow -> primary
+        isCenter -> primary.copy(alpha = 0.85f)
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
+    val glowBorderWidth = if (isCenter && showGlow) 1.75.dp else 1.dp
+    val titleColor = cardTitleColorForGradient(gradientStyle)
+    val subtitleColor = cardSubtitleColorForGradient(gradientStyle)
 
     Box(
         modifier = modifier
-            .defaultMinSize(minHeight = if (isVertical) 96.dp else 120.dp)
+            .defaultMinSize(minHeight = if (isVertical) 80.dp else 110.dp)
+            .then(
+                if (isCenter && showGlow && focusElevationDp > 0f) {
+                    Modifier.border(
+                        width = glowBorderWidth,
+                        color = borderColor,
+                        shape = shape,
+                    )
+                } else {
+                    Modifier.border(1.dp, borderColor, shape)
+                },
+            )
             .clip(shape)
-            .border(1.dp, borderColor, shape)
             .clickable(onClick = onClick)
             .testTag("arc_card_${item.id}_${if (isCenter) 0 else if (isNear) 1 else 2}"),
     ) {
-        StitchTrackArtwork(
+        LibraryCardArtworkLayer(
             uri = item.primaryTrack.uri,
+            trackKey = item.id,
             contentDescription = if (isCenter) "${item.title} artwork" else null,
+            gradientStyle = gradientStyle,
+            resolutionPx = artResolutionPx,
+            isHorizontalGradient = isVertical,
+            isFocused = isCenter,
+            shape = shape,
             modifier = Modifier.matchParentSize(),
         )
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    when {
-                        isCenter && isVertical -> Brush.horizontalGradient(
-                            0.0f to MaterialTheme.colorScheme.surface,
-                            0.55f to MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
-                            1.0f to MaterialTheme.colorScheme.surface.copy(alpha = 0.40f),
-                        )
-                        isCenter && !isVertical -> Brush.verticalGradient(
-                            0.0f to MaterialTheme.colorScheme.surface.copy(alpha = 0.20f),
-                            0.55f to MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
-                            1.0f to MaterialTheme.colorScheme.surface,
-                        )
-                        isNear && isVertical -> Brush.horizontalGradient(
-                            0f to MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-                            1f to MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
-                        )
-                        isNear && !isVertical -> Brush.verticalGradient(
-                            0.0f to MaterialTheme.colorScheme.surface.copy(alpha = 0.40f),
-                            0.5f to MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                            1.0f to MaterialTheme.colorScheme.surface,
-                        )
-                        else -> Brush.verticalGradient(
-                            0f to MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
-                            1f to MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
-                        )
-                    },
-                ),
-        )
+
+        if (isCenter && showGlow) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .border(
+                        width = 1.5.dp,
+                        color = primary.copy(alpha = 0.48f),
+                        shape = shape,
+                    ),
+            )
+        }
 
         if (isCenter) {
             Column(
@@ -1025,14 +1167,14 @@ private fun ArcTrackCard(
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = titleColor,
                     maxLines = if (isVertical) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = item.subtitle,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = subtitleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1045,7 +1187,7 @@ private fun ArcTrackCard(
                     Text(
                         text = if (isVertical) "${item.durationLabel} · ${item.bitrateLabel}" else item.durationLabel,
                         style = MonoSmStyle,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = titleColor,
                         maxLines = 1,
                     )
                 }
@@ -1060,14 +1202,14 @@ private fun ArcTrackCard(
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = if (isVertical) "${item.subtitle} · ${item.durationLabel}" else item.subtitle,
                     style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = subtitleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1085,6 +1227,7 @@ private fun VerticalAzRail(
 ) {
     val letters = remember(items) { items.map { it.letter }.distinct().take(16) }
     val activeLetter = items.getOrNull(activeIndex)?.letter
+    val emitUiTick = LocalUiSoundTick.current
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1108,7 +1251,10 @@ private fun VerticalAzRail(
                         .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
                         .clickable {
                             val found = items.indexOfFirst { it.letter == letter }
-                            if (found >= 0) onSelectIndex(found)
+                            if (found >= 0) {
+                                emitUiTick()
+                                onSelectIndex(found)
+                            }
                         }
                         .semantics { contentDescription = "Jump to $letter" }
                         .testTag("az_rail_$letter"),
@@ -1154,6 +1300,7 @@ internal fun HorizontalAzRail(
 ) {
     val letters = remember(items) { items.map { it.letter }.distinct().take(12) }
     val activeLetter = items.getOrNull(activeIndex)?.letter
+    val emitUiTick = LocalUiSoundTick.current
 
     Row(
         modifier = Modifier
@@ -1181,7 +1328,10 @@ internal fun HorizontalAzRail(
                         .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
                         .clickable {
                             val found = items.indexOfFirst { it.letter == letter }
-                            if (found >= 0) onSelectIndex(found)
+                            if (found >= 0) {
+                                emitUiTick()
+                                onSelectIndex(found)
+                            }
                         }
                         .semantics { contentDescription = "Jump to $letter" }
                         .testTag("az_rail_$letter"),
@@ -1315,8 +1465,4 @@ private fun shortestWrapTarget(currentPos: Float, targetIdx: Int, size: Int): Fl
 internal fun wrapIndex(idx: Int, size: Int): Int {
     if (size <= 0) return 0
     return ((idx % size) + size) % size
-}
-
-private fun normalizeDeg(deg: Float): Float {
-    return ((((deg + 180f) % 360f) + 360f) % 360f) - 180f
 }

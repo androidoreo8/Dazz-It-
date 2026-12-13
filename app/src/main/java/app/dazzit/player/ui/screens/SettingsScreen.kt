@@ -40,23 +40,32 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DoorSliding
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.FormatAlignCenter
+import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.LinearScale
+import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material.icons.outlined.SlowMotionVideo
@@ -65,10 +74,14 @@ import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Swipe
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Usb
+import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.VolumeOff
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Waves
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +93,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -99,20 +113,38 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.dazzit.player.data.ArcLibraryConfig
+import app.dazzit.player.data.CardDeckConfig
+import app.dazzit.player.data.ClusterConfig
+import app.dazzit.player.data.CoverFlowConfig
 import app.dazzit.player.data.DefaultLibraryStyle
+import app.dazzit.player.data.DoorFlipConfig
+import app.dazzit.player.data.FeatureOpStats
 import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.data.LibraryScrollMode
+import androidx.compose.ui.graphics.Color
 import app.dazzit.player.data.LibraryTheme
+import app.dazzit.player.data.LocationPerfStats
+import app.dazzit.player.data.LyricsAnimationStyle
 import app.dazzit.player.data.ModeSwipeAction
+import app.dazzit.player.data.PerformanceTelemetry
 import app.dazzit.player.data.PlaySwipeAction
 import app.dazzit.player.data.PlayerNavButtonTarget
+import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.RescanIntervalUnit
 import app.dazzit.player.data.SeekbarStyle
+import app.dazzit.player.data.TelemetrySnapshot
+import app.dazzit.player.data.UiSoundPreset
+import app.dazzit.player.data.Wall3DConfig
 import app.dazzit.player.data.formatFadeSeconds
 import app.dazzit.player.data.formatRescanInterval
 import app.dazzit.player.ui.DazzitUiState
@@ -122,12 +154,15 @@ import app.dazzit.player.ui.components.StitchMiniplayerCard
 import app.dazzit.player.ui.components.StitchMiniplayerReopenPill
 import app.dazzit.player.ui.components.StitchPrimaryNavBar
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
+import app.dazzit.player.ui.components.StitchPrimaryNavRail
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import app.dazzit.player.ui.theme.formatAnimationSpeed
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private enum class SettingsCategory(val label: String) {
@@ -147,6 +182,7 @@ fun SettingsScreen(
     onAddFiles: () -> Unit,
     onSelectLibraryTheme: (LibraryTheme) -> Unit,
     onSelectDefaultLibraryStyle: (DefaultLibraryStyle) -> Unit,
+    onSelectPlayerUiStyle: (PlayerUiStyle) -> Unit = {},
     onSelectSeekbarStyle: (SeekbarStyle) -> Unit,
     onSelectPlaySwipeUp: (PlaySwipeAction) -> Unit,
     onSelectPlaySwipeDown: (PlaySwipeAction) -> Unit,
@@ -168,6 +204,8 @@ fun SettingsScreen(
     onSetHideStatusBar: (Boolean) -> Unit,
     onSetLibraryScrollMode: (LibraryScrollMode) -> Unit,
     onSetAutoPlayOnLibrarySelect: (Boolean) -> Unit,
+    onSetFirstTapInstaPlay: (Boolean) -> Unit = {},
+    onSetPerformanceTelemetryEnabled: (Boolean) -> Unit = {},
     onSetRescanInterval: (Int, RescanIntervalUnit) -> Unit,
     onAddFolder: (LibraryScanDepth) -> Unit,
     onScanLibrary: (LibraryScanDepth) -> Unit,
@@ -177,6 +215,31 @@ fun SettingsScreen(
     onSetSmartDjVoice: (Boolean) -> Unit,
     onSetMergeListeningStats: (Boolean) -> Unit,
     onToggleDarkTheme: (Boolean) -> Unit,
+    onUpdateArcConfig: (ArcLibraryConfig) -> Unit = {},
+    onResetArcConfig: () -> Unit = {},
+    onUpdateCardDeckConfig: (CardDeckConfig) -> Unit = {},
+    onResetCardDeckConfig: () -> Unit = {},
+    onUpdateClusterConfig: (ClusterConfig) -> Unit = {},
+    onResetClusterConfig: () -> Unit = {},
+    onUpdateDoorFlipConfig: (DoorFlipConfig) -> Unit = {},
+    onResetDoorFlipConfig: () -> Unit = {},
+    onUpdateWall3DConfig: (Wall3DConfig) -> Unit = {},
+    onResetWall3DConfig: () -> Unit = {},
+    onUpdateCoverFlowConfig: (CoverFlowConfig) -> Unit = {},
+    onResetCoverFlowConfig: () -> Unit = {},
+    onSetUiSoundsEnabled: (Boolean) -> Unit = {},
+    onSetUiSoundPreset: (UiSoundPreset) -> Unit = {},
+    onSetUiSoundVolume: (Float) -> Unit = {},
+    onSetMuteUiSoundsWhilePlaying: (Boolean) -> Unit = {},
+    onPickCustomUiSound: () -> Unit = {},
+    onSetShowBottomLyricsCaption: (Boolean) -> Unit = {},
+    onSetLyricsCanvasBackdrop: (Boolean) -> Unit = {},
+    onSetOnlineLyricsEnabled: (Boolean) -> Unit = {},
+    onSetLyricsAnimationStyle: (LyricsAnimationStyle) -> Unit = {},
+    onSetLyricsFontScale: (Float) -> Unit = {},
+    onSetLyricsCenterAligned: (Boolean) -> Unit = {},
+    onClearLyricsCache: () -> Unit = {},
+    onShowTransientStatus: (String) -> Unit = {},
     onToggleEq: (Boolean) -> Unit,
     onOpenEq: () -> Unit,
     onOpenProbe: () -> Unit,
@@ -192,92 +255,141 @@ fun SettingsScreen(
     var editingFadeSlot by remember { mutableStateOf<FadeTimerSlot?>(null) }
     var editingRescanInterval by remember { mutableStateOf(false) }
     var showIndexingScanSheet by remember { mutableStateOf(false) }
-    var defaultVariantsExpanded by rememberSaveable {
-        mutableStateOf(uiState.settings.libraryTheme == LibraryTheme.DEFAULT)
+    var expandedTheme by rememberSaveable {
+        mutableStateOf<LibraryTheme?>(uiState.settings.libraryTheme)
     }
     val activeCategory = SettingsCategory.entries[selectedTab.coerceIn(0, SettingsCategory.entries.lastIndex)]
     val settings = uiState.settings
     val motion = LocalDazzitMotion.current
+    val adaptive = LocalDazzitAdaptive.current
+    val telemetry by PerformanceTelemetry.snapshot.collectAsStateWithLifecycle()
+    val clipboardManager = LocalClipboardManager.current
 
-    Box(
+    LaunchedEffect(activeCategory) {
+        if (activeCategory == SettingsCategory.ADVANCED) {
+            PerformanceTelemetry.refreshMemoryAndEmit()
+        }
+    }
+
+    Row(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface),
+            .background(Color.Transparent),
     ) {
-        XmbSilkWaveBackdrop(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(320.dp)
-                .align(Alignment.TopCenter),
-            alpha = 0.25f,
-        )
+        if (adaptive.useNavigationRail) {
+            StitchPrimaryNavRail(
+                activeTab = PrimaryNavTab.SETTINGS,
+                onSelectTab = onNavigateTab,
+            )
+        }
 
-        Column(
+        Box(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxSize()
-                .widthIn(max = 600.dp)
-                .align(Alignment.Center),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .background(Color.Transparent),
         ) {
-            // Minimal Header (no top-right category label)
-            Box(
+            XmbSilkWaveBackdrop(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 16.dp, bottom = 6.dp),
-            ) {
-                Text(
-                    text = "Settings",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+                    .height(320.dp)
+                    .align(Alignment.TopCenter),
+                alpha = 0.14f,
+            )
 
-            AnimatedContent(
-                targetState = activeCategory,
+            Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                transitionSpec = {
-                    if (!motion.enabled) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else {
-                        val forward = targetState.ordinal >= initialState.ordinal
-                        (slideInHorizontally(motion.tweenSpec(280)) {
-                            (it * 0.16f * if (forward) 1 else -1).roundToInt()
-                        } + motion.tabEnter()) togetherWith
-                            (slideOutHorizontally(motion.tweenSpec(210)) {
-                                (it * 0.12f * if (forward) -1 else 1).roundToInt()
-                            } + motion.tabExit())
-                    }
-                },
-                label = "settingsCategoryTransition",
-            ) { category ->
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .fillMaxSize()
+                    .widthIn(max = adaptive.contentMaxWidth)
+                    .align(Alignment.Center),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                // Minimal Header (no top-right category label)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = adaptive.horizontalPadding)
+                        .padding(
+                            top = if (adaptive.isTinyScreen) 8.dp else 16.dp,
+                            bottom = if (adaptive.isTinyScreen) 4.dp else 6.dp,
+                        ),
                 ) {
-                    when (category) {
-                    SettingsCategory.PLAYER_UI -> {
-                        item { SectionHeader("Seekbar") }
-                        SeekbarStyle.entries.forEach { style ->
-                            item(key = "seekbar_${style.name}") {
-                                SelectableOptionCard(
-                                    icon = if (style == SeekbarStyle.CENTERED_WAVE) {
-                                        Icons.Outlined.GraphicEq
-                                    } else {
-                                        Icons.Outlined.LinearScale
-                                    },
-                                    title = style.title,
-                                    badge = if (style == SeekbarStyle.CENTERED_WAVE) style.badge else null,
-                                    selected = settings.seekbarStyle == style,
-                                    tag = "settings_seekbar_style_${style.name.lowercase()}",
-                                    onClick = { onSelectSeekbarStyle(style) },
-                                )
-                            }
+                    Text(
+                        text = "Settings",
+                        style = if (adaptive.isTinyScreen) {
+                            MaterialTheme.typography.titleLarge
+                        } else {
+                            MaterialTheme.typography.headlineMedium
+                        },
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                AnimatedContent(
+                    targetState = activeCategory,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    transitionSpec = {
+                        if (!motion.enabled) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            val forward = targetState.ordinal >= initialState.ordinal
+                            (slideInHorizontally(motion.tweenSpec(280)) {
+                                (it * 0.16f * if (forward) 1 else -1).roundToInt()
+                            } + motion.tabEnter()) togetherWith
+                                (slideOutHorizontally(motion.tweenSpec(210)) {
+                                    (it * 0.12f * if (forward) -1 else 1).roundToInt()
+                                } + motion.tabExit())
                         }
+                    },
+                    label = "settingsCategoryTransition",
+                ) { category ->
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = adaptive.horizontalPadding, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        when (category) {
+                        SettingsCategory.PLAYER_UI -> {
+                            item { SectionHeader("Player Style") }
+                            PlayerUiStyle.entries.forEach { playerStyle ->
+                                item(key = "player_style_${playerStyle.name}") {
+                                    SelectableOptionCard(
+                                        icon = if (playerStyle == PlayerUiStyle.COVERFLOW) {
+                                            Icons.Outlined.ViewCarousel
+                                        } else {
+                                            Icons.Outlined.Album
+                                        },
+                                        title = playerStyle.title,
+                                        badge = playerStyle.badge,
+                                        selected = settings.playerUiStyle == playerStyle,
+                                        tag = "settings_player_ui_style_${playerStyle.name.lowercase()}",
+                                        onClick = { onSelectPlayerUiStyle(playerStyle) },
+                                    )
+                                }
+                            }
+
+                            item {
+                                SectionHeader("Seekbar", modifier = Modifier.padding(top = 6.dp))
+                            }
+                            SeekbarStyle.entries.forEach { style ->
+                                item(key = "seekbar_${style.name}") {
+                                    SelectableOptionCard(
+                                        icon = if (style == SeekbarStyle.CENTERED_WAVE) {
+                                            Icons.Outlined.GraphicEq
+                                        } else {
+                                            Icons.Outlined.LinearScale
+                                        },
+                                        title = style.title,
+                                        badge = if (style == SeekbarStyle.CENTERED_WAVE) style.badge else null,
+                                        selected = settings.seekbarStyle == style,
+                                        tag = "settings_seekbar_style_${style.name.lowercase()}",
+                                        onClick = { onSelectSeekbarStyle(style) },
+                                    )
+                                }
+                            }
 
                         item {
                             SectionHeader("Transport Gestures", modifier = Modifier.padding(top = 6.dp))
@@ -449,6 +561,73 @@ fun SettingsScreen(
                         }
 
                         item {
+                            SectionHeader("Lyrics", modifier = Modifier.padding(top = 6.dp))
+                        }
+                        item {
+                            SettingsSwitchRow(
+                                icon = Icons.Outlined.Subtitles,
+                                title = "Bottom Captions",
+                                checked = settings.showBottomLyricsCaption,
+                                tag = "settings_lyrics_bottom_caption",
+                                onToggle = onSetShowBottomLyricsCaption,
+                            )
+                        }
+                        item {
+                            SettingsSwitchRow(
+                                icon = Icons.Outlined.AutoAwesome,
+                                title = "Canvas Backdrop",
+                                checked = settings.lyricsCanvasBackdrop,
+                                tag = "settings_lyrics_canvas_backdrop",
+                                onToggle = onSetLyricsCanvasBackdrop,
+                            )
+                        }
+                        item {
+                            SettingsSwitchRow(
+                                icon = Icons.Outlined.CloudDownload,
+                                title = "Online Lyrics",
+                                checked = settings.onlineLyricsEnabled,
+                                tag = "settings_lyrics_online",
+                                onToggle = onSetOnlineLyricsEnabled,
+                            )
+                        }
+                        item {
+                            SettingsSwitchRow(
+                                icon = Icons.Outlined.FormatAlignCenter,
+                                title = "Center Align",
+                                checked = settings.lyricsCenterAligned,
+                                tag = "settings_lyrics_center_align",
+                                onToggle = onSetLyricsCenterAligned,
+                            )
+                        }
+                        item {
+                            LyricsFontScaleSliderCard(
+                                fontScale = settings.lyricsFontScale,
+                                onScaleChange = onSetLyricsFontScale,
+                            )
+                        }
+                        LyricsAnimationStyle.entries.forEach { animStyle ->
+                            item(key = "lyrics_anim_${animStyle.name}") {
+                                SelectableOptionCard(
+                                    icon = Icons.Outlined.Lyrics,
+                                    title = animStyle.title,
+                                    badge = animStyle.badge,
+                                    selected = settings.lyricsAnimationStyle == animStyle,
+                                    tag = "settings_lyrics_anim_${animStyle.name.lowercase()}",
+                                    onClick = { onSetLyricsAnimationStyle(animStyle) },
+                                )
+                            }
+                        }
+                        item {
+                            SettingsNavRow(
+                                icon = Icons.Outlined.DeleteOutline,
+                                title = "Clear Lyrics Cache",
+                                value = "Clear",
+                                onClick = onClearLyricsCache,
+                                tag = "settings_clear_lyrics_cache",
+                            )
+                        }
+
+                        item {
                             SectionHeader("Behavior", modifier = Modifier.padding(top = 6.dp))
                         }
                         LibraryScrollMode.entries.forEach { scrollMode ->
@@ -476,6 +655,15 @@ fun SettingsScreen(
                                 checked = settings.autoPlayOnLibrarySelect,
                                 tag = "settings_auto_play_library_toggle",
                                 onToggle = onSetAutoPlayOnLibrarySelect,
+                            )
+                        }
+                        item {
+                            SettingsSwitchRow(
+                                icon = Icons.Outlined.TouchApp,
+                                title = "First-Tap Insta-Play",
+                                checked = settings.firstTapInstaPlay,
+                                tag = "settings_first_tap_insta_play_toggle",
+                                onToggle = onSetFirstTapInstaPlay,
                             )
                         }
 
@@ -551,72 +739,129 @@ fun SettingsScreen(
                                     LibraryTheme.CLUSTER -> Icons.Outlined.GridView
                                     LibraryTheme.DOOR_FLIP -> Icons.Outlined.DoorSliding
                                     LibraryTheme.WALL_3D -> Icons.Outlined.ViewInAr
+                                    LibraryTheme.COVER_FLOW -> Icons.Outlined.ViewCarousel
                                 }
-                                if (theme == LibraryTheme.DEFAULT) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        DefaultDropdownCard(
-                                            icon = icon,
-                                            title = theme.title,
-                                            badge = theme.badge,
-                                            selected = settings.libraryTheme == LibraryTheme.DEFAULT,
-                                            expanded = defaultVariantsExpanded,
-                                            tag = "settings_library_theme_default",
-                                            onClick = {
-                                                if (settings.libraryTheme != LibraryTheme.DEFAULT) {
-                                                    onSelectLibraryTheme(LibraryTheme.DEFAULT)
-                                                    defaultVariantsExpanded = true
-                                                } else {
-                                                    defaultVariantsExpanded = !defaultVariantsExpanded
-                                                }
-                                            },
-                                        )
-
-                                        AnimatedVisibility(
-                                            visible = defaultVariantsExpanded,
-                                            enter = motion.expandVerticalEnter(280),
-                                            exit = motion.shrinkVerticalExit(220),
-                                        ) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(start = 14.dp, top = 2.dp, bottom = 4.dp),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                SectionHeader("Variants")
-                                                DefaultLibraryStyle.entries.forEach { variant ->
-                                                    SelectableOptionCard(
-                                                        icon = Icons.Outlined.GraphicEq,
-                                                        title = variant.title,
-                                                        badge = if (variant == DefaultLibraryStyle.LEFT_ARC) variant.badge else null,
-                                                        selected = settings.defaultLibraryStyle == variant,
-                                                        tag = "settings_default_variant_${variant.name.lowercase()}",
-                                                        onClick = {
-                                                            onSelectLibraryTheme(LibraryTheme.DEFAULT)
-                                                            onSelectDefaultLibraryStyle(variant)
-                                                        },
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    SelectableOptionCard(
-                                        icon = icon,
-                                        title = theme.title,
-                                        badge = null,
-                                        selected = settings.libraryTheme == theme,
-                                        tag = "settings_library_theme_${theme.name.lowercase()}",
-                                        onClick = {
-                                            defaultVariantsExpanded = false
+                                val isSelected = settings.libraryTheme == theme
+                                val isExpanded = expandedTheme == theme
+                                val badge = when (theme) {
+                                    LibraryTheme.DEFAULT -> settings.defaultLibraryStyle.title
+                                    else -> theme.badge
+                                }
+                                ExpandableLibraryThemeCard(
+                                    icon = icon,
+                                    title = theme.title,
+                                    badge = badge,
+                                    selected = isSelected,
+                                    expanded = isExpanded,
+                                    tag = "settings_library_theme_${theme.name.lowercase()}",
+                                    onClick = {
+                                        if (!isSelected) {
                                             onSelectLibraryTheme(theme)
-                                        },
-                                    )
+                                            expandedTheme = theme
+                                        } else {
+                                            expandedTheme = if (isExpanded) null else theme
+                                        }
+                                    },
+                                ) {
+                                    when (theme) {
+                                        LibraryTheme.DEFAULT -> ArcCustomizationPanel(
+                                            selectedVariant = settings.defaultLibraryStyle,
+                                            config = settings.arcConfig,
+                                            onSelectVariant = { variant ->
+                                                onSelectLibraryTheme(LibraryTheme.DEFAULT)
+                                                onSelectDefaultLibraryStyle(variant)
+                                            },
+                                            onUpdateConfig = onUpdateArcConfig,
+                                            onReset = onResetArcConfig,
+                                        )
+                                        LibraryTheme.CARD_DECK -> CardDeckCustomizationPanel(
+                                            config = settings.cardDeckConfig,
+                                            onUpdateConfig = onUpdateCardDeckConfig,
+                                            onReset = onResetCardDeckConfig,
+                                        )
+                                        LibraryTheme.CLUSTER -> ClusterCustomizationPanel(
+                                            config = settings.clusterConfig,
+                                            onUpdateConfig = onUpdateClusterConfig,
+                                            onReset = onResetClusterConfig,
+                                        )
+                                        LibraryTheme.DOOR_FLIP -> DoorFlipCustomizationPanel(
+                                            config = settings.doorFlipConfig,
+                                            onUpdateConfig = onUpdateDoorFlipConfig,
+                                            onReset = onResetDoorFlipConfig,
+                                        )
+                                        LibraryTheme.WALL_3D -> Wall3DCustomizationPanel(
+                                            config = settings.wall3DConfig,
+                                            onUpdateConfig = onUpdateWall3DConfig,
+                                            onReset = onResetWall3DConfig,
+                                        )
+                                        LibraryTheme.COVER_FLOW -> CoverFlowCustomizationPanel(
+                                            config = settings.coverFlowConfig,
+                                            onUpdateConfig = onUpdateCoverFlowConfig,
+                                            onReset = onResetCoverFlowConfig,
+                                        )
+                                    }
                                 }
                             }
                         }
+                        item {
+                            SectionHeader("UI Sounds", modifier = Modifier.padding(top = 6.dp))
+                        }
+                        item {
+                            SettingsSwitchRow(
+                                icon = Icons.Outlined.VolumeUp,
+                                title = "Navigation Sounds",
+                                checked = settings.uiSoundsEnabled,
+                                tag = "settings_ui_sounds_toggle",
+                                onToggle = onSetUiSoundsEnabled,
+                            )
+                        }
+                        UiSoundPreset.entries.forEach { preset ->
+                            item(key = "ui_sound_${preset.name}") {
+                                val badgeText = if (preset == UiSoundPreset.CUSTOM) {
+                                    settings.customUiSoundName ?: preset.badge
+                                } else {
+                                    preset.badge
+                                }
+                                SelectableOptionCard(
+                                    icon = if (preset == UiSoundPreset.CUSTOM) {
+                                        Icons.Outlined.AudioFile
+                                    } else {
+                                        Icons.Outlined.VolumeUp
+                                    },
+                                    title = preset.title,
+                                    badge = badgeText,
+                                    selected = settings.uiSoundPreset == preset,
+                                    tag = "settings_ui_sound_${preset.name.lowercase()}",
+                                    onClick = { onSetUiSoundPreset(preset) },
+                                )
+                            }
+                        }
+                        item {
+                            SettingsNavRow(
+                                icon = Icons.Outlined.FolderOpen,
+                                title = "Import Custom Sound",
+                                value = settings.customUiSoundName ?: "Pick audio",
+                                onClick = onPickCustomUiSound,
+                                tag = "settings_ui_sound_import",
+                            )
+                        }
+                        item {
+                            UiSoundVolumeSliderCard(
+                                enabled = settings.uiSoundsEnabled,
+                                volume = settings.uiSoundVolume,
+                                onVolumeChange = onSetUiSoundVolume,
+                            )
+                        }
+                        item {
+                            SettingsSwitchRow(
+                                icon = Icons.Outlined.VolumeOff,
+                                title = "Mute During Playback",
+                                checked = settings.muteUiSoundsWhilePlaying,
+                                tag = "settings_ui_sounds_mute_playing",
+                                onToggle = onSetMuteUiSoundsWhilePlaying,
+                            )
+                        }
+
                         item {
                             SectionHeader("Indexing", modifier = Modifier.padding(top = 6.dp))
                         }
@@ -704,6 +949,53 @@ fun SettingsScreen(
                                 FidelityStatusPill(status = uiState.outputStatus)
                             }
                         }
+
+                        item {
+                            SectionHeader("Diagnostics", modifier = Modifier.padding(top = 6.dp))
+                        }
+                        item {
+                            SettingsSwitchRow(
+                                icon = Icons.Outlined.Analytics,
+                                title = "Performance Telemetry",
+                                checked = settings.performanceTelemetryEnabled,
+                                tag = "settings_telemetry_toggle",
+                                onToggle = onSetPerformanceTelemetryEnabled,
+                            )
+                        }
+                        item {
+                            DiagnosticsActionRow(
+                                onCopyReport = {
+                                    val report = PerformanceTelemetry.formatReport(telemetry)
+                                    clipboardManager.setText(AnnotatedString(report))
+                                    onShowTransientStatus("Diagnostics copied")
+                                },
+                                onResetStats = {
+                                    PerformanceTelemetry.reset()
+                                    onShowTransientStatus("Diagnostics reset")
+                                },
+                            )
+                        }
+                        item {
+                            DiagnosticsOverviewCard(telemetry = telemetry)
+                        }
+                        if (telemetry.locations.isNotEmpty()) {
+                            item {
+                                SectionHeader("Locations · Laggiest First", modifier = Modifier.padding(top = 4.dp))
+                            }
+                            telemetry.locations.forEach { loc ->
+                                item(key = "diag_loc_${loc.location}") {
+                                    DiagnosticsLocationCard(stat = loc)
+                                }
+                            }
+                        }
+                        if (telemetry.operations.isNotEmpty()) {
+                            item {
+                                SectionHeader("Operations", modifier = Modifier.padding(top = 4.dp))
+                            }
+                            item {
+                                DiagnosticsOperationsCard(ops = telemetry.operations)
+                            }
+                        }
                     }
                 }
             }
@@ -713,11 +1005,11 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 6.dp, bottom = 16.dp)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
+                    .padding(horizontal = adaptive.horizontalPadding)
+                    .padding(top = 6.dp, bottom = adaptive.footerBottomPadding)
                     .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(adaptive.footerSpacing),
             ) {
                 AnimatedVisibility(
                     visible = uiState.isMiniplayerVisible,
@@ -754,12 +1046,15 @@ fun SettingsScreen(
                     onSelect = { selectedTab = it },
                 )
 
-                StitchPrimaryNavBar(
-                    activeTab = PrimaryNavTab.SETTINGS,
-                    onSelectTab = onNavigateTab,
-                )
+                if (!adaptive.useNavigationRail) {
+                    StitchPrimaryNavBar(
+                        activeTab = PrimaryNavTab.SETTINGS,
+                        onSelectTab = onNavigateTab,
+                    )
+                }
             }
         }
+    }
     }
 
     val gestureSlot = editingSlot
@@ -843,7 +1138,7 @@ private fun XmbSettingsCategoryBar(
                 )
                 val indicatorColor by animateColorAsState(
                     targetValue = if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.surface,
+                    else Color.Transparent,
                     animationSpec = motion.tweenSpec(200),
                     label = "settingsCatBarColor",
                 )
@@ -1340,82 +1635,382 @@ private fun PlayerNavTargetRow(
 }
 
 @Composable
-private fun DefaultDropdownCard(
-    icon: ImageVector,
-    title: String,
-    badge: String?,
-    selected: Boolean,
-    expanded: Boolean,
-    tag: String,
-    onClick: () -> Unit,
+private fun DiagnosticsActionRow(
+    onCopyReport: () -> Unit,
+    onResetStats: () -> Unit,
 ) {
-    val motion = LocalDazzitMotion.current
-    val chevronRot by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = motion.springSpec(dampingRatio = 0.85f, baseStiffness = 320f),
-        label = "defaultChevronRotation",
-    )
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest
-        else MaterialTheme.colorScheme.surfaceContainerLow,
-        animationSpec = motion.tweenSpec(200),
-        label = "dropdownCardBg",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-        animationSpec = motion.tweenSpec(200),
-        label = "dropdownCardBorder",
-    )
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 52.dp)
-            .applePressScale(0.985f)
-            .clip(RoundedCornerShape(14.dp))
-            .background(bgColor)
-            .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(14.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-            .testTag(tag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp),
-        )
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .defaultMinSize(minHeight = 48.dp)
+                .applePressScale(0.97f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                .clickable(onClick = onCopyReport)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .testTag("diagnostics_copy_report"),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.Center,
         ) {
+            Icon(
+                imageVector = Icons.Outlined.ContentCopy,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
             Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
+                text = "  Copy Report",
+                style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            if (badge != null) {
+        }
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .defaultMinSize(minHeight = 48.dp)
+                .applePressScale(0.97f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                .clickable(onClick = onResetStats)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .testTag("diagnostics_reset_stats"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.RestartAlt,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "  Reset",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticsOverviewCard(telemetry: TelemetrySnapshot) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(16.dp)
+            .testTag("diagnostics_overview_card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FactLine("Screen Profile", telemetry.screenProfileLabel)
+        FactLine("Active Location", telemetry.currentLocation)
+        FactLine(
+            "Memory Heap",
+            String.format(Locale.US, "%.1f / %.0f MB", telemetry.heapUsedMb, telemetry.heapMaxMb),
+        )
+        FactLine(
+            "Art Cache",
+            "${telemetry.artHitRatePercent}% (${telemetry.artCacheHits} hits / ${telemetry.artCacheMisses} miss)",
+        )
+        FactLine("Total Frames", "${telemetry.totalFramesRecorded}")
+
+        telemetry.worstLocation?.let { worst ->
+            val highlightColor = when {
+                worst.lagginessScore >= 45f -> MaterialTheme.colorScheme.error
+                worst.lagginessScore >= 20f -> MaterialTheme.colorScheme.tertiary
+                else -> MaterialTheme.colorScheme.primary
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(highlightColor.copy(alpha = 0.14f))
+                    .border(1.dp, highlightColor.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Primary Bottleneck",
+                        style = MonoSmStyle,
+                        color = highlightColor,
+                    )
+                    Text(
+                        text = worst.location,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
-                    text = badge.uppercase(),
+                    text = String.format(
+                        Locale.US,
+                        "%.1f ms · %.0f%% jank",
+                        worst.avgFrameMs,
+                        worst.jankPercent,
+                    ),
+                    style = MonoSmStyle,
+                    color = highlightColor,
+                )
+            }
+        } ?: Text(
+            text = "Navigate Library & Player views to record live frame timings.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun DiagnosticsLocationCard(stat: LocationPerfStats) {
+    val statusColor = when {
+        stat.frameCount < 10 -> MaterialTheme.colorScheme.onSurfaceVariant
+        stat.lagginessScore >= 45f -> MaterialTheme.colorScheme.error
+        stat.lagginessScore >= 20f -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.primary
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(
+                width = 1.dp,
+                color = statusColor.copy(alpha = 0.30f),
+                shape = RoundedCornerShape(14.dp),
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("diagnostics_loc_${stat.location.lowercase().replace(' ', '_')}"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stat.location,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = stat.statusLabel.uppercase(),
+                style = MonoSmStyle,
+                color = statusColor,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(statusColor.copy(alpha = 0.14f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = String.format(
+                    Locale.US,
+                    "Avg %.1f ms · Max %.1f ms",
+                    stat.avgFrameMs,
+                    stat.maxFrameMs,
+                ),
+                style = MonoSmStyle,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = String.format(
+                    Locale.US,
+                    "%.0f fps · %.1f%% slow",
+                    stat.estFps,
+                    stat.jankPercent,
+                ),
+                style = MonoSmStyle,
+                color = statusColor,
+            )
+        }
+        Text(
+            text = String.format(
+                Locale.US,
+                "Layout %.2f ms · Draw %.2f ms · %d frames (%d slow / %d jank)",
+                stat.avgLayoutMs,
+                stat.avgDrawMs,
+                stat.frameCount,
+                stat.slowFrames,
+                stat.jankFrames,
+            ),
+            style = MonoSmStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun DiagnosticsOperationsCard(ops: List<FeatureOpStats>) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(16.dp)
+            .testTag("diagnostics_ops_card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ops.forEach { op ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${op.feature} (${op.callCount}×)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = String.format(Locale.US, "%.1f ms avg · %.1f max", op.avgMs, op.maxMs),
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
         }
-        Icon(
-            imageVector = Icons.Outlined.KeyboardArrowDown,
-            contentDescription = if (expanded) "Collapse variants" else "Expand variants",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    }
+}
+
+@Composable
+private fun LyricsFontScaleSliderCard(
+    fontScale: Float,
+    onScaleChange: (Float) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.FormatSize,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = "Lyrics Size",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = String.format(Locale.US, "%.2f×", fontScale.coerceIn(0.80f, 1.45f)),
+                style = MonoSmStyle,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("settings_lyrics_font_scale_value"),
+            )
+        }
+        Slider(
+            value = fontScale.coerceIn(0.80f, 1.45f),
+            onValueChange = { raw ->
+                val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.80f, 1.45f)
+                onScaleChange(snapped)
+            },
+            valueRange = 0.80f..1.45f,
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            ),
             modifier = Modifier
-                .size(22.dp)
-                .rotate(chevronRot),
+                .fillMaxWidth()
+                .testTag("settings_lyrics_font_scale_slider"),
+        )
+    }
+}
+
+@Composable
+private fun UiSoundVolumeSliderCard(
+    enabled: Boolean,
+    volume: Float,
+    onVolumeChange: (Float) -> Unit,
+) {
+    val motion = LocalDazzitMotion.current
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.55f,
+        animationSpec = motion.tweenSpec(200),
+        label = "uiSoundVolAlpha",
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .alpha(contentAlpha),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.VolumeUp,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = "Sound Volume",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "${(volume.coerceIn(0.05f, 1f) * 100f).roundToInt()}%",
+                style = MonoSmStyle,
+                color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("settings_ui_sound_volume_value"),
+            )
+        }
+        Slider(
+            value = volume.coerceIn(0.05f, 1f),
+            onValueChange = { raw ->
+                val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.05f, 1f)
+                onVolumeChange(snapped)
+            },
+            enabled = enabled,
+            valueRange = 0.05f..1f,
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_ui_sound_volume_slider"),
         )
     }
 }

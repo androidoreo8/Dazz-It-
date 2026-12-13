@@ -50,11 +50,18 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import app.dazzit.player.data.AttachFrameMetricsTelemetry
 import app.dazzit.player.data.LibraryScanDepth
+import app.dazzit.player.data.LibraryTheme
+import app.dazzit.player.data.PerformanceTelemetry
+import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.hardware.LibraryScanner
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.components.PrimaryNavTab
+import app.dazzit.player.ui.components.XmbPspGoWallpaper
+import app.dazzit.player.ui.screens.CoverFlowNowPlayingScreen
 import app.dazzit.player.ui.screens.DazzWazzItScreen
 import app.dazzit.player.ui.screens.HomeScreen
 import app.dazzit.player.ui.screens.LibraryScreen
@@ -65,6 +72,7 @@ import app.dazzit.player.ui.screens.XmbNowPlayingScreen
 import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
 import app.dazzit.player.ui.theme.MonoSmStyle
+import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
 import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 
@@ -121,6 +129,14 @@ class MainActivity : ComponentActivity() {
             ) { uri ->
                 if (uri != null) {
                     vm.loadLrcFileForActiveTrack(uri)
+                }
+            }
+
+            val pickCustomUiSound = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument(),
+            ) { uri ->
+                if (uri != null) {
+                    vm.importCustomUiSound(uri)
                 }
             }
 
@@ -239,8 +255,50 @@ class MainActivity : ComponentActivity() {
             DazzitTheme(
                 darkTheme = uiState.settings.darkTheme,
                 motionConfig = motion,
+                onUiSoundTick = vm::playUiNavigationTick,
             ) {
+                AttachFrameMetricsTelemetry(uiState.settings.performanceTelemetryEnabled)
+                val backStackEntry by navController.currentBackStackEntryAsState()
+                val dest = backStackEntry?.destination
+                val xmbPageIndex = when {
+                    dest?.hasRoute<HomeRoute>() == true -> 0f
+                    dest?.hasRoute<LibraryRoute>() == true -> 1f
+                    dest?.hasRoute<SettingsRoute>() == true -> 2f
+                    dest?.hasRoute<NowPlayingRoute>() == true -> 3f
+                    else -> 4f
+                }
+                LaunchedEffect(
+                    backStackEntry?.destination?.id,
+                    uiState.settings.libraryTheme,
+                    uiState.settings.defaultLibraryStyle,
+                    uiState.settings.playerUiStyle,
+                ) {
+                    val activeLocation = when {
+                        dest?.hasRoute<HomeRoute>() == true -> "Screen: Home"
+                        dest?.hasRoute<LibraryRoute>() == true -> if (uiState.settings.libraryTheme == LibraryTheme.DEFAULT) {
+                            "Library: Default (${uiState.settings.defaultLibraryStyle.title})"
+                        } else {
+                            "Library: ${uiState.settings.libraryTheme.title}"
+                        }
+                        dest?.hasRoute<NowPlayingRoute>() == true -> "Player: ${uiState.settings.playerUiStyle.title}"
+                        dest?.hasRoute<SettingsRoute>() == true -> "Screen: Settings"
+                        dest?.hasRoute<EqRoute>() == true -> "Screen: Equalizer"
+                        dest?.hasRoute<ProbeRoute>() == true -> "Screen: USB Probe"
+                        dest?.hasRoute<DazzWazzItRoute>() == true -> "Screen: Dazz Wazz It!"
+                        else -> "Screen: Home"
+                    }
+                    PerformanceTelemetry.setActiveLocation(activeLocation)
+                }
+
+                ProvideDazzitAdaptive {
                 Box(modifier = Modifier.fillMaxSize()) {
+                    XmbPspGoWallpaper(
+                        pageIndex = xmbPageIndex,
+                        darkTheme = uiState.settings.darkTheme,
+                        isPlaying = uiState.isPlaying,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
                     NavHost(
                         navController = navController,
                         startDestination = HomeRoute,
@@ -308,40 +366,77 @@ class MainActivity : ComponentActivity() {
                             popEnterTransition = { motion.tabEnter() },
                             popExitTransition = { motion.sheetDownExit() },
                         ) {
-                            XmbNowPlayingScreen(
-                                uiState = uiState,
-                                onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                onMinimize = {
-                                    vm.showMiniplayer()
-                                    if (!navController.popBackStack()) {
-                                        navigateTopLevel(PrimaryNavTab.HOME)
-                                    }
-                                },
-                                onNavigateHome = { navigateTopLevel(PrimaryNavTab.HOME) },
-                                onNavigateLibrary = { navigateTopLevel(PrimaryNavTab.LIBRARY) },
-                                onNavigateEq = { navController.navigate(EqRoute) },
-                                onNavigateProbe = { navController.navigate(ProbeRoute) },
-                                onNavigateSettings = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
-                                onTogglePlayPause = vm::togglePlayPause,
-                                onSkipNext = vm::skipNext,
-                                onSkipPrevious = vm::skipPrevious,
-                                onStopAndReset = vm::stopAndReset,
-                                onRestartTrack = vm::restartTrack,
-                                onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                onSeekTo = vm::seekTo,
-                                onVolumeChange = vm::setVolume,
-                                onToggleLyrics = vm::toggleLyrics,
-                                onDockIndexChange = vm::setXmbDockIndex,
-                                onPivotSmartDj = vm::pivotSmartDj,
-                                onSelectTrack = vm::selectTrackAndPlay,
-                                onSetSmartDjVoice = vm::setSmartDjVoice,
-                                onSetSmartTransitions = vm::setSmartTransitions,
-                                onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                onPlayFromUpNext = vm::playFromUpNext,
-                                onRemoveFromUpNext = vm::removeFromUpNext,
-                                onMoveUpNext = vm::moveUpNext,
-                                onClearUpNext = vm::clearUpNext,
-                            )
+                            when (uiState.settings.playerUiStyle) {
+                                PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(
+                                    uiState = uiState,
+                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
+                                    onMinimize = {
+                                        vm.showMiniplayer()
+                                        if (!navController.popBackStack()) {
+                                            navigateTopLevel(PrimaryNavTab.HOME)
+                                        }
+                                    },
+                                    onNavigateHome = { navigateTopLevel(PrimaryNavTab.HOME) },
+                                    onNavigateLibrary = { navigateTopLevel(PrimaryNavTab.LIBRARY) },
+                                    onNavigateEq = { navController.navigate(EqRoute) },
+                                    onNavigateProbe = { navController.navigate(ProbeRoute) },
+                                    onNavigateSettings = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
+                                    onTogglePlayPause = vm::togglePlayPause,
+                                    onSkipNext = vm::skipNext,
+                                    onSkipPrevious = vm::skipPrevious,
+                                    onStopAndReset = vm::stopAndReset,
+                                    onRestartTrack = vm::restartTrack,
+                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
+                                    onSeekTo = vm::seekTo,
+                                    onVolumeChange = vm::setVolume,
+                                    onToggleLyrics = vm::toggleLyrics,
+                                    onPivotSmartDj = vm::pivotSmartDj,
+                                    onSelectTrack = vm::selectTrackAndPlay,
+                                    onSetSmartDjVoice = vm::setSmartDjVoice,
+                                    onSetSmartTransitions = vm::setSmartTransitions,
+                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
+                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onPlayFromUpNext = vm::playFromUpNext,
+                                    onRemoveFromUpNext = vm::removeFromUpNext,
+                                    onMoveUpNext = vm::moveUpNext,
+                                    onClearUpNext = vm::clearUpNext,
+                                )
+                                PlayerUiStyle.DEFAULT -> XmbNowPlayingScreen(
+                                    uiState = uiState,
+                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
+                                    onMinimize = {
+                                        vm.showMiniplayer()
+                                        if (!navController.popBackStack()) {
+                                            navigateTopLevel(PrimaryNavTab.HOME)
+                                        }
+                                    },
+                                    onNavigateHome = { navigateTopLevel(PrimaryNavTab.HOME) },
+                                    onNavigateLibrary = { navigateTopLevel(PrimaryNavTab.LIBRARY) },
+                                    onNavigateEq = { navController.navigate(EqRoute) },
+                                    onNavigateProbe = { navController.navigate(ProbeRoute) },
+                                    onNavigateSettings = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
+                                    onTogglePlayPause = vm::togglePlayPause,
+                                    onSkipNext = vm::skipNext,
+                                    onSkipPrevious = vm::skipPrevious,
+                                    onStopAndReset = vm::stopAndReset,
+                                    onRestartTrack = vm::restartTrack,
+                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
+                                    onSeekTo = vm::seekTo,
+                                    onVolumeChange = vm::setVolume,
+                                    onToggleLyrics = vm::toggleLyrics,
+                                    onDockIndexChange = vm::setXmbDockIndex,
+                                    onPivotSmartDj = vm::pivotSmartDj,
+                                    onSelectTrack = vm::selectTrackAndPlay,
+                                    onSetSmartDjVoice = vm::setSmartDjVoice,
+                                    onSetSmartTransitions = vm::setSmartTransitions,
+                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
+                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onPlayFromUpNext = vm::playFromUpNext,
+                                    onRemoveFromUpNext = vm::removeFromUpNext,
+                                    onMoveUpNext = vm::moveUpNext,
+                                    onClearUpNext = vm::clearUpNext,
+                                )
+                            }
                         }
 
                         composable<LibraryRoute> {
@@ -384,6 +479,7 @@ class MainActivity : ComponentActivity() {
                                 onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
                                 onSelectLibraryTheme = vm::setLibraryTheme,
                                 onSelectDefaultLibraryStyle = vm::setDefaultLibraryStyle,
+                                onSelectPlayerUiStyle = vm::setPlayerUiStyle,
                                 onSelectSeekbarStyle = vm::setSeekbarStyle,
                                 onSelectPlaySwipeUp = vm::setPlaySwipeUpAction,
                                 onSelectPlaySwipeDown = vm::setPlaySwipeDownAction,
@@ -405,6 +501,8 @@ class MainActivity : ComponentActivity() {
                                 onSetHideStatusBar = vm::setHideStatusBar,
                                 onSetLibraryScrollMode = vm::setLibraryScrollMode,
                                 onSetAutoPlayOnLibrarySelect = vm::setAutoPlayOnLibrarySelect,
+                                onSetFirstTapInstaPlay = vm::setFirstTapInstaPlay,
+                                onSetPerformanceTelemetryEnabled = vm::setPerformanceTelemetryEnabled,
                                 onSetRescanInterval = vm::setRescanInterval,
                                 onAddFolder = ::launchAddFolder,
                                 onScanLibrary = vm::scanLibrary,
@@ -414,6 +512,31 @@ class MainActivity : ComponentActivity() {
                                 onSetSmartDjVoice = vm::setSmartDjVoice,
                                 onSetMergeListeningStats = vm::setMergeListeningStats,
                                 onToggleDarkTheme = vm::setDarkTheme,
+                                onUpdateArcConfig = vm::setArcConfig,
+                                onResetArcConfig = vm::resetArcConfig,
+                                onUpdateCardDeckConfig = vm::setCardDeckConfig,
+                                onResetCardDeckConfig = vm::resetCardDeckConfig,
+                                onUpdateClusterConfig = vm::setClusterConfig,
+                                onResetClusterConfig = vm::resetClusterConfig,
+                                onUpdateDoorFlipConfig = vm::setDoorFlipConfig,
+                                onResetDoorFlipConfig = vm::resetDoorFlipConfig,
+                                onUpdateWall3DConfig = vm::setWall3DConfig,
+                                onResetWall3DConfig = vm::resetWall3DConfig,
+                                onUpdateCoverFlowConfig = vm::setCoverFlowConfig,
+                                onResetCoverFlowConfig = vm::resetCoverFlowConfig,
+                                onSetUiSoundsEnabled = vm::setUiSoundsEnabled,
+                                onSetUiSoundPreset = vm::setUiSoundPreset,
+                                onSetUiSoundVolume = vm::setUiSoundVolume,
+                                onSetMuteUiSoundsWhilePlaying = vm::setMuteUiSoundsWhilePlaying,
+                                onPickCustomUiSound = { pickCustomUiSound.launch(arrayOf("audio/*")) },
+                                onSetShowBottomLyricsCaption = vm::setShowBottomLyricsCaption,
+                                onSetLyricsCanvasBackdrop = vm::setLyricsCanvasBackdrop,
+                                onSetOnlineLyricsEnabled = vm::setOnlineLyricsEnabled,
+                                onSetLyricsAnimationStyle = vm::setLyricsAnimationStyle,
+                                onSetLyricsFontScale = vm::setLyricsFontScale,
+                                onSetLyricsCenterAligned = vm::setLyricsCenterAligned,
+                                onClearLyricsCache = vm::clearLyricsCache,
+                                onShowTransientStatus = vm::setTransientStatus,
                                 onToggleEq = vm::toggleEqEnabled,
                                 onOpenEq = { navController.navigate(EqRoute) },
                                 onOpenProbe = { navController.navigate(ProbeRoute) },
@@ -523,6 +646,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                }
                 }
             }
         }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -97,11 +98,17 @@ import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.PlaybackMode
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import app.dazzit.player.ui.components.BottomLyricsCaptionStrip
+import app.dazzit.player.ui.components.CanvasLyricsStage
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
@@ -134,6 +141,7 @@ fun XmbNowPlayingScreen(
     onSetSmartDjVoice: (Boolean) -> Unit = {},
     onSetSmartTransitions: (Boolean) -> Unit = {},
     onLoadLrcFile: () -> Unit = {},
+    onRefreshLyrics: () -> Unit = {},
     onPlayFromUpNext: (Int) -> Unit = {},
     onRemoveFromUpNext: (Int) -> Unit = {},
     onMoveUpNext: (Int, Int) -> Unit = { _, _ -> },
@@ -150,6 +158,8 @@ fun XmbNowPlayingScreen(
     var textVisible by remember { mutableStateOf(true) }
 
     val motion = LocalDazzitMotion.current
+    val adaptive = LocalDazzitAdaptive.current
+    val hPad = adaptive.horizontalPadding
 
     LaunchedEffect(activeTrack?.id, uiState.showLyrics) {
         interactionEpoch++
@@ -239,10 +249,12 @@ fun XmbNowPlayingScreen(
     val latestOnToggleLyrics by rememberUpdatedState(onToggleLyrics)
     val latestOnMinimize by rememberUpdatedState(onMinimize)
 
+    val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(Color.Transparent)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -264,19 +276,11 @@ fun XmbNowPlayingScreen(
             )
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 600.dp)
-                .align(Alignment.Center)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            // UPPER/MIDDLE STAGE: Swipe UP opens lyrics, Swipe DOWN shrinks to miniplayer
+        val isSplitLandscape = adaptive.useSplitLandscapeLayout
+        val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 460.dp)
+        val stageContent: @Composable (Modifier) -> Unit = { stageMod ->
             Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                modifier = stageMod
                     .pointerInput(Unit) {
                         var stageDragY = 0f
                         detectVerticalDragGestures(
@@ -422,41 +426,25 @@ fun XmbNowPlayingScreen(
                             }
                         }
                     } else {
-                        // Panel 2: Synced / Plain Lyrics View with tap-to-seek and .lrc picker
-                        val trackLyrics = uiState.activeLyrics
-                        val activeLineIdx = remember(trackLyrics, uiState.positionMs) {
-                            trackLyrics?.let { LyricsResolver.activeLineIndex(it, uiState.positionMs) } ?: -1
-                        }
-                        val lyricsListState = rememberLazyListState()
-
-                        LaunchedEffect(activeLineIdx, trackLyrics) {
-                            if (activeLineIdx >= 0 && trackLyrics != null && activeLineIdx < trackLyrics.lines.size) {
-                                val target = (activeLineIdx - 2).coerceAtLeast(0)
-                                if (motion.enabled) {
-                                    lyricsListState.animateScrollToItem(target)
-                                } else {
-                                    lyricsListState.scrollToItem(target)
-                                }
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .statusBarsPadding()
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .graphicsLayer { alpha = topButtonsAlpha },
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                        CanvasLyricsStage(
+                            track = activeTrack,
+                            lyrics = uiState.activeLyrics,
+                            positionMs = uiState.positionMs,
+                            isLoading = uiState.isLoadingLyrics,
+                            isPlaying = uiState.isPlaying,
+                            controlsVisible = controlsVisible,
+                            canvasBackdropEnabled = settings.lyricsCanvasBackdrop,
+                            animationStyle = settings.lyricsAnimationStyle,
+                            fontScale = settings.lyricsFontScale,
+                            centerAligned = settings.lyricsCenterAligned,
+                            onSeekTo = onSeekTo,
+                            onLoadLrcFile = onLoadLrcFile,
+                            onRefreshLyrics = onRefreshLyrics,
+                            headerLeading = {
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
+                                        .applePressScale(0.90f)
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
                                         .clickable(onClick = onMinimize)
@@ -469,262 +457,120 @@ fun XmbNowPlayingScreen(
                                         tint = MaterialTheme.colorScheme.onSurface,
                                     )
                                 }
-
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    if (trackLyrics != null) {
-                                        Text(
-                                            text = trackLyrics.sourceLabel,
-                                            style = MonoSmStyle,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = onLoadLrcFile,
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
-                                            .testTag("lyrics_load_lrc_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.UploadFile,
-                                            contentDescription = "Load .lrc lyrics file",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                    FidelityStatusPill(
-                                        status = uiState.outputStatus,
-                                        onClick = { showInfoSheet = true },
-                                    )
-                                }
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .padding(vertical = 12.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerLow),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                when {
-                                    uiState.isLoadingLyrics -> {
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(28.dp),
-                                                color = MaterialTheme.colorScheme.primary,
-                                            )
-                                            Text(
-                                                text = "Loading lyrics...",
-                                                style = MonoSmStyle,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-
-                                    trackLyrics == null || trackLyrics.lines.isEmpty() -> {
-                                        Column(
-                                            modifier = Modifier.padding(24.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            Text(
-                                                text = activeTrack?.title ?: "No Track",
-                                                style = MaterialTheme.typography.titleLarge,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                textAlign = TextAlign.Center,
-                                            )
-                                            Text(
-                                                text = if (activeTrack?.isReferenceTone == true) {
-                                                    "1 kHz Reference Signal"
-                                                } else {
-                                                    "No lyrics found"
-                                                },
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                textAlign = TextAlign.Center,
-                                            )
-                                            if (activeTrack != null && !activeTrack.isReferenceTone) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .defaultMinSize(minHeight = 48.dp)
-                                                        .clip(RoundedCornerShape(999.dp))
-                                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
-                                                        .clickable(onClick = onLoadLrcFile)
-                                                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                                                        .testTag("lyrics_empty_load_lrc"),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.UploadFile,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(18.dp),
-                                                    )
-                                                    Text(
-                                                        text = "Load .lrc",
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    else -> {
-                                        LazyColumn(
-                                            state = lyricsListState,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .testTag("lyrics_list"),
-                                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 28.dp),
-                                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                        ) {
-                                            itemsIndexed(trackLyrics.lines) { idx, line ->
-                                                val isActive = idx == activeLineIdx
-                                                val isPast = activeLineIdx >= 0 && idx < activeLineIdx
-                                                val canSeek = line.timeMs != null
-                                                val lineColor by animateColorAsState(
-                                                    targetValue = when {
-                                                        isActive -> MaterialTheme.colorScheme.primary
-                                                        isPast -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                                                        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                                                    },
-                                                    animationSpec = motion.tweenSpec(240),
-                                                    label = "lyricColor_$idx",
-                                                )
-                                                val lineBg by animateColorAsState(
-                                                    targetValue = if (isActive) {
-                                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
-                                                    } else {
-                                                        Color.Transparent
-                                                    },
-                                                    animationSpec = motion.tweenSpec(240),
-                                                    label = "lyricBg_$idx",
-                                                )
-                                                Text(
-                                                    text = line.text,
-                                                    style = if (isActive) {
-                                                        MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
-                                                    } else {
-                                                        MaterialTheme.typography.titleMedium
-                                                    },
-                                                    color = lineColor,
-                                                    textAlign = TextAlign.Center,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .defaultMinSize(minHeight = 40.dp)
-                                                        .clip(RoundedCornerShape(10.dp))
-                                                        .background(lineBg)
-                                                        .clickable(enabled = canSeek) {
-                                                            line.timeMs?.let(onSeekTo)
-                                                        }
-                                                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                                                        .testTag("lyric_line_$idx"),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Track Identity (fades with Text Fade)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer { alpha = textAlpha }
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (uiState.smartDjActive) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
-                            .clickable { showSmartDjSheet = true }
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                            .testTag("player_smart_dj_pill"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.AutoAwesome,
-                            contentDescription = "Open Smart DJ",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = "Smart DJ · ${uiState.smartDjChapterTitle ?: "Live"}",
-                            style = MonoSmStyle,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                AnimatedContent(
-                    targetState = activeTrack?.id,
-                    transitionSpec = {
-                        if (!motion.enabled) {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        } else {
-                            (fadeIn(motion.tweenSpec(260)) + slideInVertically(motion.tweenSpec(260)) { it / 5 }) togetherWith
-                                (fadeOut(motion.tweenSpec(180)) + slideOutVertically(motion.tweenSpec(180)) { -it / 5 })
-                        }
-                    },
-                    label = "trackTitleTransition",
-                ) { _ ->
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = activeTrack?.title ?: "No Track",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-                        Text(
-                            text = activeTrack?.let { "${it.artist} — ${it.album}" } ?: "",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
+                            },
+                            headerTrailing = {
+                                FidelityStatusPill(
+                                    status = uiState.outputStatus,
+                                    onClick = { showInfoSheet = true },
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (isImmersiveLyricsFullscreen) Modifier else Modifier.statusBarsPadding()),
                         )
                     }
                 }
             }
+        }
 
-            // LOWER STACK: Swiping XMB Dock -> Seekbar -> Bottom Transport Row
+        val controlsColumnBlock: @Composable (Modifier) -> Unit = { ctrlMod ->
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 6.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = ctrlMod,
+                verticalArrangement = if (isSplitLandscape) Arrangement.Center else Arrangement.Bottom,
             ) {
+                // Track Identity (fades with Text Fade)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = textAlpha }
+                        .padding(horizontal = hPad, vertical = if (isCompactVertical) 2.dp else 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactVertical) 2.dp else 4.dp),
+                ) {
+                    if (uiState.smartDjActive) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                                .clickable { showSmartDjSheet = true }
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                .testTag("player_smart_dj_pill"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = "Open Smart DJ",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = "Smart DJ · ${uiState.smartDjChapterTitle ?: "Live"}",
+                                style = MonoSmStyle,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    AnimatedContent(
+                        targetState = activeTrack?.id,
+                        transitionSpec = {
+                            if (!motion.enabled) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                (fadeIn(motion.tweenSpec(260)) + slideInVertically(motion.tweenSpec(260)) { it / 5 }) togetherWith
+                                    (fadeOut(motion.tweenSpec(180)) + slideOutVertically(motion.tweenSpec(180)) { -it / 5 })
+                            }
+                        },
+                        label = "trackTitleTransition",
+                    ) { _ ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = activeTrack?.title ?: "No Track",
+                                style = if (isCompactVertical) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = activeTrack?.let { "${it.artist} — ${it.album}" } ?: "",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+
+                // LOWER STACK: Swiping XMB Dock -> Seekbar -> Bottom Transport Row
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = hPad)
+                        .padding(
+                            top = if (isCompactVertical) 4.dp else 6.dp,
+                            bottom = if (isCompactVertical) 8.dp else 20.dp,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactVertical) 6.dp else 10.dp),
+                ) {
+                // Bottom caption strip (ON by default when artwork stage is showing)
+                BottomLyricsCaptionStrip(
+                    lyrics = uiState.activeLyrics,
+                    positionMs = uiState.positionMs,
+                    isLoading = uiState.isLoadingLyrics,
+                    visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
+                    onOpenFullLyrics = onToggleLyrics,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+
                 // Smooth exponential-momentum detached action dock (zero subtext underneath)
                 Column(
                     modifier = Modifier
@@ -791,12 +637,13 @@ fun XmbNowPlayingScreen(
                     val hasRoomForCenter = maxWidth >= 316.dp
                     val navAlign = if (hasRoomForCenter) Alignment.Center else Alignment.CenterStart
 
+                    val navBtnSize = adaptive.transportButtonSize
                     // Center (or Start on narrow widths): Home or Library Nav Button
                     Box(
                         modifier = Modifier
                             .align(navAlign)
                             .zIndex(2f)
-                            .size(56.dp)
+                            .size(navBtnSize)
                             .applePressScale(0.90f)
                             .clip(CircleShape)
                             .clickable {
@@ -824,14 +671,14 @@ fun XmbNowPlayingScreen(
                             },
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             strokeWidthDp = 1.8f,
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(if (adaptive.isTinyScreen) 24.dp else 30.dp),
                         )
                     }
 
                     // Right: Mode Flick & Play/Pause Flick
                     Row(
                         modifier = Modifier.align(Alignment.CenterEnd),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (adaptive.isTinyScreen) 8.dp else 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         var modeDragX by remember { mutableFloatStateOf(0f) }
@@ -846,7 +693,7 @@ fun XmbNowPlayingScreen(
                         }
                         Box(
                             modifier = Modifier
-                                .size(56.dp)
+                                .size(navBtnSize)
                                 .applePressScale(0.90f)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -919,7 +766,7 @@ fun XmbNowPlayingScreen(
                         var playDragY by remember { mutableFloatStateOf(0f) }
                         Box(
                             modifier = Modifier
-                                .size(56.dp)
+                                .size(adaptive.playButtonSize)
                                 .applePressScale(0.90f)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary)
@@ -981,11 +828,63 @@ fun XmbNowPlayingScreen(
                                     imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                     contentDescription = if (playing) "Pause" else "Play",
                                     tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(28.dp),
+                                    modifier = Modifier.size(if (adaptive.isTinyScreen) 24.dp else 28.dp),
                                 )
                             }
                         }
                     }
+                }
+            }
+        }
+        }
+
+        if (isSplitLandscape) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = adaptive.stageMaxWidth)
+                    .align(Alignment.Center)
+                    .navigationBarsPadding(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                stageContent(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+                AnimatedVisibility(
+                    visible = !isImmersiveLyricsFullscreen,
+                    enter = fadeIn(motion.tweenSpec(280)) + expandVertically(motion.tweenSpec(300)),
+                    exit = fadeOut(motion.tweenSpec(240)) + shrinkVertically(motion.tweenSpec(280)),
+                ) {
+                    controlsColumnBlock(
+                        Modifier
+                            .weight(1.05f)
+                            .fillMaxHeight()
+                            .statusBarsPadding(),
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = adaptive.contentMaxWidth)
+                    .align(Alignment.Center)
+                    .then(if (isImmersiveLyricsFullscreen) Modifier else Modifier.navigationBarsPadding()),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                stageContent(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                )
+                AnimatedVisibility(
+                    visible = !isImmersiveLyricsFullscreen,
+                    enter = fadeIn(motion.tweenSpec(280)) + expandVertically(motion.tweenSpec(300)),
+                    exit = fadeOut(motion.tweenSpec(240)) + shrinkVertically(motion.tweenSpec(280)),
+                ) {
+                    controlsColumnBlock(Modifier.fillMaxWidth())
                 }
             }
         }
