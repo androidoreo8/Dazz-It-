@@ -159,12 +159,13 @@ internal class MusicLibrary(
 
     fun actions(song: Song, query: String?=null) {
         AlertDialog.Builder(host).setTitle(song.file)
-            .setItems(arrayOf("Play · Android", "Play · TP65 at DAC gain", "Add to saved queue", "Edit tags & cover", "Remove from library")) { _, i ->
+            .setItems(arrayOf("Play · Android", "Play · TP65 at DAC gain", "Add to saved queue", "Edit tags & cover", "Lyrics", "Remove from library")) { _, i ->
                 when (i) {
                     0, 1 -> play(listOf(song.uri), i == 1)
                     2 -> queue.add(listOf(song.uri))
                     3 -> host.editor.open(song.uri)
-                    4 -> SavedQueue.io.execute {
+                    4 -> host.lyrics.menu(song.uri)
+                    5 -> SavedQueue.io.execute {
                         if (prefs.edit().remove(song.uri.toString()).commit()) {
                             if (!queue.contains(song.uri)) runCatching {
                                 resolver.releasePersistableUriPermission(song.uri, SavedQueue.READ)

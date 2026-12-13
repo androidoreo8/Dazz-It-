@@ -38,3 +38,7 @@ Check rotation, background and notification controls, queue boundaries, paused s
 ## Library additions
 
 The Index action now opens the import menu. Keep folder and device scan separate from queue editing. The system picker owns file and tree grants. Device scan asks for audio-only access on demand. Keep library.actions(song) reachable for tags and artwork. In-app edits are local. Export copy applies the current form to a disposable file through tagCopy before copying to a new document. Search and artwork fetch are optional explicit requests to MusicBrainz and Cover Art Archive. Keep provider names visible.
+
+## Lyrics and fallback search
+
+Pass the host Lyrics object through StitchShell. Use lyrics.menu(uri) for lookup or import and LyricPanel(lyrics,uri,modifier) for the live display. Saved text is scoped to the document URI. Positive timing adjustments delay highlighting. Use Rust parseLrc for line timing and the playback cursor for position. Online catalogs run only on search. Keep names, per-provider failures and offline save confirmation visible. Use the TagEditor for multi-catalog metadata and artwork.

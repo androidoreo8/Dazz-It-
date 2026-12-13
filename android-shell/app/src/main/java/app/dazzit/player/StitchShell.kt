@@ -415,7 +415,7 @@ private fun SettingsNavRow(
 }
 
 @Composable
-internal fun StitchShell(library:MusicLibrary,initialUsb:Boolean,onUsb:(Boolean)->Unit,status:String,history:String,actions:Map<String,()->Unit>,tuning:Boolean,eqOn:Boolean,switchEq:(Boolean)->Unit,toggle:()->Unit) {
+internal fun StitchShell(library:MusicLibrary,lyrics:Lyrics,initialUsb:Boolean,onUsb:(Boolean)->Unit,status:String,history:String,actions:Map<String,()->Unit>,tuning:Boolean,eqOn:Boolean,switchEq:(Boolean)->Unit,toggle:()->Unit) {
     val screenContext=androidx.compose.ui.platform.LocalContext.current
     val prefs=screenContext.getSharedPreferences("design",0)
     var layout by remember { mutableStateOf(DefaultLibraryStyle.entries.find { it.name==prefs.getString("orbit","") } ?: DefaultLibraryStyle.LEFT_ARC) }
@@ -514,7 +514,13 @@ internal fun StitchShell(library:MusicLibrary,initialUsb:Boolean,onUsb:(Boolean)
                     val wide = maxWidth > maxHeight
                     val side = if(wide) maxHeight * .68f else minOf(maxWidth * .86f, maxHeight * .5f)
                     XmbSilkWaveBackdrop(Modifier.fillMaxSize())
+                    var words by rememberSaveable { mutableStateOf(false) }
                     @Composable fun art() {
+                        val track=Playback.uri
+                        if(words && track!=null) {
+                            key(track) { LyricPanel(lyrics,track,Modifier.size(side)) }
+                            return
+                        }
                         StitchTrackArtwork(tracks.singleOrNull(),title,Modifier.size(side)
                             .clip(RoundedCornerShape(22.dp)).pointerInput(Unit) {
                                 var drag=0f
@@ -528,6 +534,7 @@ internal fun StitchShell(library:MusicLibrary,initialUsb:Boolean,onUsb:(Boolean)
                         Text(current?.detail ?: status,style=MonoSmStyle,color=colors.onSurfaceVariant,maxLines=2)
                         Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,
                             horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                            TextButton(onClick={words=!words}) {Text(if(words) "Artwork" else "Lyrics")}
                             eq()
                             TextButton(onClick=action("Parametric")) {Text("Equalizer")}
                             TextButton(onClick=action("Sound effects")) {Text("Effects")}

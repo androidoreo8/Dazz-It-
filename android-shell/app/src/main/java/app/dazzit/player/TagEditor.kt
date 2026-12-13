@@ -56,35 +56,6 @@ internal class TagEditor(private val host:MainActivity) {
         c.setRequestProperty("User-Agent","Dazz-It/0.1 (https://github.com/androidoreo8/Dazz-It-)")
         return try { limited(c.inputStream) } finally { c.disconnect() }
     }
-    private data class Match(val title:String,val artist:String,val album:String,val release:String)
-    private fun lookup(title:String,artist:String,select:(Match)->Unit) {
-        note("Searching MusicBrainz…")
-        web.execute {
-            try {
-                fun clean(s:String)=s.replace(Regex("[^\\p{L}\\p{N} ]")," ").trim()
-                val query="recording:\""+clean(title)+"\""+if(artist.isBlank()) "" else " AND artist:\""+clean(artist)+"\""
-                val raw=get("https://musicbrainz.org/ws/2/recording/?fmt=json&limit=8&query="+Uri.encode(query))
-                val rows=JSONObject(String(raw,Charsets.UTF_8)).getJSONArray("recordings")
-                val hits=mutableListOf<Match>()
-                for(i in 0 until rows.length()) {
-                    val row=rows.getJSONObject(i)
-                    val who=row.optJSONArray("artist-credit")?.optJSONObject(0)?.optString("name").orEmpty()
-                    val releases=row.optJSONArray("releases")
-                    for(j in 0 until minOf(4,releases?.length() ?: 0)) {
-                        val r=releases!!.getJSONObject(j)
-                        hits.add(Match(row.getString("title"),who,r.getString("title"),r.getString("id")))
-                    }
-                }
-                host.runOnUiThread {
-                    if(host.isDestroyed || host.isFinishing) return@runOnUiThread
-                    if(hits.isEmpty()) note("No matching releases")
-                    else AlertDialog.Builder(host).setTitle("MusicBrainz · choose release")
-                        .setItems(hits.map {"${it.title} · ${it.artist}\n${it.album}"}.toTypedArray()) {_,i->select(hits[i])}.show()
-                }
-            } catch(_:Exception) {note("MusicBrainz unavailable. Try again later.")}
-            finally {Thread.sleep(1100)}
-        }
-    }
     fun open(uri:Uri) {
         val row=JSONObject(prefs.getString(uri.toString(),"{}") ?: "{}")
         val file=row.optString("file","Audio")
@@ -119,19 +90,24 @@ internal class TagEditor(private val host:MainActivity) {
                 type="image/*";addCategory(Intent.CATEGORY_OPENABLE)
             },79)
         }
-        var release=""
-        val cover=button("Load cover · Cover Art Archive") {
-            if(release.matches(Regex("[a-fA-F0-9-]{36}"))) {
-                val id=release
-                web.execute {runCatching { display(get("https://coverartarchive.org/release/$id/front-500")) }
-                    .onFailure {note("No cover available for this release")} }
+        var artUrl=""
+        val cover=button("Load cover") {
+            val url=artUrl
+            if(url.isNotEmpty()) web.execute {
+                runCatching { display(get(url)) }.onFailure {note("No cover available for this release")}
             }
         }
         cover.isEnabled=false
-        button("Search MusicBrainz by title & artist") {
-            lookup(title.text.toString(),artist.text.toString()) {hit->
+        button("Search all catalogs") {
+            Catalogs.search(host,title.text.toString().trim(),artist.text.toString().trim(),false) {source,hit->
                 title.setText(hit.title);artist.setText(hit.artist);album.setText(hit.album)
-                release=hit.release;cover.isEnabled=true
+                artUrl=hit.art
+                cover.isEnabled=artUrl.isNotBlank()
+                cover.text=when {
+                    !cover.isEnabled -> "No artwork link"
+                    source=="MusicBrainz" -> "Load cover · Cover Art Archive"
+                    else -> "Load cover · $source"
+                }
             }
         }
         fun edit()=TagEdit(title.text.toString().trim(),artist.text.toString().trim(),album.text.toString().trim(),image)

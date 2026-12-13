@@ -1,5 +1,9 @@
 # Status
 
+## Catalog fallback and lyrics · Android verification pending
+
+Search all catalogs sends title and artist to MusicBrainz, Deezer and iTunes in parallel. Cover links come from Cover Art Archive or Deezer when available. Lyrics search uses LRCLIB, Karalyr and lyrics.ovh. Select one version to save offline. Read embedded text or import LRC / TXT. Now Playing → Lyrics shows line-level sync, per-track adjustment and tap to seek. No word highlighting. Test provider failures, nested library tracks, timing, pause and A432. Online provider availability and content rights vary.
+
 ## Library intake and tags · pending Android verification
 
 Library + supports multiple files during playback, recursive persisted folder grants, folder refresh and optional MediaStore audio scanning. Scans are additive. Queue capacity remains 32. Track options → Edit tags & cover saves local overrides or exports a new audio file through Lofty 0.26.0 (MIT/Apache-2.0). MusicBrainz search sends title and artist only on tap. Cover Art Archive fetches a selected release thumbnail on request. No artwork is bundled from these services. Test provider grants after restart, lookup, export and large folders. Timeline animation is separate from seek reopening.

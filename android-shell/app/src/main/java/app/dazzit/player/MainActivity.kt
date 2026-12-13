@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
     private val library by lazy { MusicLibrary(this, saved, ::append, ::route) { uri -> play(listOf(uri), preferUsb && usbProbe.ready()) } }
 
     private val imports by lazy {LibraryImport(this,library)}
+    internal val lyrics by lazy {Lyrics(this)}
     internal val editor by lazy {TagEditor(this)}
     private var preferUsb = false
 
@@ -126,7 +127,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) usbProbe.requestAtLaunch()
         preferUsb = savedInstanceState?.getBoolean("usb") == true
         setContent {
-            StitchShell(library,preferUsb,{ enabled -> preferUsb=enabled; if(enabled) usbProbe.requestAtLaunch() },statusLine.value,log.value,actions,Playback.tuning,equalizer.isOn,equalizer::switchEq) {
+            StitchShell(library,lyrics,preferUsb,{ enabled -> preferUsb=enabled; if(enabled) usbProbe.requestAtLaunch() },statusLine.value,log.value,actions,Playback.tuning,equalizer.isOn,equalizer::switchEq) {
                 if(active!=null) append("Stop before changing tuning.")
                 else { Playback.tuning=!Playback.tuning; renderPlayback() }
             }
@@ -141,6 +142,7 @@ class MainActivity : ComponentActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if(requestCode==77 && resultCode==RESULT_OK) {data?.data?.let(imports::folder);return}
+        if(requestCode==81) { lyrics.result(if(resultCode==RESULT_OK) data?.data else null);return }
         if(requestCode==79 || requestCode==80) {
             editor.result(requestCode,if(resultCode==RESULT_OK) data?.data else null)
             return
