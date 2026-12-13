@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
             }
             button("Pause / resume") { Playback.pause(!Playback.paused) }
             button("Stop music") { active?.stop() }
+            button("Sound effects") { SoundEffects.show(this,player,::append) }
             button("Parametric EQ") { equalizer.open() }
             button("Import EQ · APO / Poweramp-style PEQ .txt") {
                 if (active != null) append("Stop playback before opening a preset.")

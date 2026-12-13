@@ -10,3 +10,5 @@ pub mod measurement;
 pub mod tuning;
 
 pub mod autoeq;
+
+mod texture;

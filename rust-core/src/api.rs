@@ -662,6 +662,13 @@ impl Player {
         Self::recompute(&mut inner);
     }
 
+    /// Independent of the EQ switch. Both amounts are percentages.
+    pub fn set_texture(&self, vinyl: bool, tone: u8, grain: u8) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.eq.texture(vinyl, tone, grain);
+        Self::recompute(&mut inner);
+    }
+
     /// Turn the parametric EQ on (Some) or off (None). While it changes the
     /// audio, the label can never be BitPerfect.
     pub fn set_stereo_eq(&self, left: PeqPreset, right: PeqPreset) {

@@ -193,6 +193,7 @@ fun StitchShell(status:String, history:String, actions: Map<String,()->Unit>, tu
                             tile("Direct TP65","Direct USB","TP65 · select files · −36 dB ceiling")
                             tile("Android mixer","Android mixer","Select local audio files")
                             tile("Parametric","Equalizer","Graphic · Parametric · AutoEQ")
+                            tile("Sound effects","Sound effects","Tube · Vinyl")
                             Text(history.trim().takeLast(420),style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                         }
                         PrimaryNavTab.LIBRARY -> {
@@ -205,6 +206,7 @@ fun StitchShell(status:String, history:String, actions: Map<String,()->Unit>, tu
                         PrimaryNavTab.SETTINGS -> {
                             Text("Sound",style=MaterialTheme.typography.headlineLarge)
                             tile("Parametric","Equalizer","Graphic · Parametric · AutoEQ")
+                            tile("Sound effects","Sound effects","Tube · Vinyl")
                             Row(verticalAlignment=Alignment.CenterVertically) {
                                 Text("A=432 Hz · 54/55 speed",Modifier.weight(1f))
                                 Switch(checked=tuning,onCheckedChange={toggle()})

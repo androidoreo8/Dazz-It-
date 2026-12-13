@@ -14,6 +14,9 @@ Local draft: saved graph colors, shuffle and reset. Result defaults to orange. G
 
 Graph Scale aligns measured, target and predicted curves independently at the selected Hz and dB. Defaults to 1 kHz at 0 dB. Display falls back to 1 kHz when the anchor is outside measured coverage. Disable alignment for the preamp-inclusive preview. Drag the left axis to change dB per division. No change to the Rust gain guard, fit or output.
 
+## Sound effects
+Separate live PCM controls, off by default. Tube uses asymmetric soft saturation with adjustable drive and hiss. Vinyl softens treble and adds adjustable surface noise and sporadic ticks. The EQ switch is independent. Both effects use the Rust processing path, shared transition ramp and Processing status. No historical hardware emulation claim. Select Off to bypass.
+
 ## Dazz-It EQ · AutoEQ and graphic EQ
 Graph above model and target selectors. Auto EQ previews a linked 10-band 20–8000 Hz fit. Gear opens stereo and custom limits. Apply commits edits. Tap band count to resize. Selected channel menu filters unavailable files. Built-in Dazz Da Target! uses the original AIME Target 2026 data by Always In My Ears. Owner confirmed audible EQ and bypass on Catalog. EQ switch restores the last applied parametric pair or graphic preset during this process. Graphic EQ uses 1–64 fixed logarithmic bands with ±12 dB sliders and the existing guard. Apply commits edits. Switching editors discards uncommitted edits. Presets are in memory. The USB ceiling remains −36 dB.
 

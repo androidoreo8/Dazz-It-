@@ -3,9 +3,10 @@ use super::peq::{changes_audio, recommended_preamp_db, PeqProcessor};
 use crate::api::PeqPreset;
 use std::sync::{Arc, Mutex};
 
+use super::texture::{Settings, Texture};
 type Pair = (PeqPreset, PeqPreset);
 #[derive(Clone, Default)]
-pub struct Controls(Arc<Mutex<(u64, Option<Pair>)>>);
+pub struct Controls(Arc<Mutex<(u64, Option<Pair>, Settings)>>);
 impl Controls {
     pub fn set(&self, preset: Option<PeqPreset>) {
         self.replace(preset.filter(changes_audio).map(|p| (p.clone(), p)));
@@ -20,8 +21,32 @@ impl Controls {
             state.1 = preset;
         }
     }
+    pub fn texture(&self, vinyl: bool, tone: u8, grain: u8) {
+        let mut state = self.0.lock().unwrap();
+        let next = Settings { vinyl, tone, grain };
+        if next != state.2 {
+            state.2 = next;
+            state.0 = state.0.wrapping_add(1);
+        }
+    }
     pub fn enabled(&self) -> bool {
-        self.0.lock().unwrap().1.is_some()
+        let state = self.0.lock().unwrap();
+        state.1.is_some() || state.2.enabled()
+    }
+}
+
+struct Processor {
+    eq: Option<PeqProcessor>,
+    texture: Option<Texture>,
+}
+impl Processor {
+    fn process_interleaved(&mut self, data: &mut [f32]) {
+        if let Some(eq) = &mut self.eq {
+            eq.process_interleaved(data);
+        }
+        if let Some(t) = &mut self.texture {
+            t.process(data);
+        }
     }
 }
 
@@ -30,8 +55,8 @@ pub struct Chain {
     controls: Controls,
     generation: u64,
     rate: u32,
-    current: Option<PeqProcessor>,
-    previous: Option<PeqProcessor>,
+    current: Option<Processor>,
+    previous: Option<Processor>,
     ramp: usize,
     remaining: usize,
     rng: u32,
@@ -63,9 +88,10 @@ impl Chain {
         }
         self.generation = state.0;
         let preset = state.1.clone();
+        let settings = state.2;
         drop(state);
         self.previous = self.current.take();
-        self.current = preset.map(|(mut l, mut r)| {
+        let eq = preset.map(|(mut l, mut r)| {
             let guard = l
                 .preamp_db
                 .min(r.preamp_db)
@@ -75,6 +101,14 @@ impl Chain {
             r.preamp_db = guard;
             PeqProcessor::stereo(&l, &r, self.rate)
         });
+        let texture = settings
+            .enabled()
+            .then(|| Texture::new(settings, self.rate));
+        self.current = if eq.is_some() || texture.is_some() {
+            Some(Processor { eq, texture })
+        } else {
+            None
+        };
         self.remaining = self.ramp;
     }
 
@@ -134,7 +168,11 @@ impl Chain {
         let n = if tuned { data.len() } else { processed };
         let scale = (1u64 << (bits - 1)) as f64;
         for (sample, value) in data[..n].iter_mut().zip(floats) {
-            let noise = if bits == 16 || bits == 24 {
+            let noise = if (bits == 16 || bits == 24)
+                && !(value == 0.
+                    && *sample == 0
+                    && self.current.as_ref().is_some_and(|p| p.texture.is_some()))
+            {
                 self.uniform() - self.uniform()
             } else {
                 0.
@@ -192,6 +230,28 @@ mod tests {
             let lsb = 1 << (32 - bits);
             assert!(a.contains(&lsb) && a.contains(&-lsb));
             assert!(a.iter().all(|&s| s.abs() <= lsb && s % lsb == 0));
+        }
+    }
+    #[test]
+    fn texture_is_independent_and_silent_at_rest() {
+        for vinyl in [false, true] {
+            let c = Controls::default();
+            c.texture(vinyl, 100, 100);
+            c.set(None);
+            assert!(c.enabled());
+            let mut fx = Chain::new(&c, 48000);
+            let mut signal = [0.5, -0.5].repeat(4800);
+            fx.float(&mut signal);
+            assert!(signal.iter().all(|x| x.is_finite() && x.abs() <= 1.));
+            assert!(signal.iter().any(|x| x.abs() != 0.5));
+            let mut silence = [0i32; 2048];
+            fx.integer(&mut silence, 16);
+            assert!(silence.iter().all(|x| *x == 0));
+            c.texture(false, 0, 0);
+            assert!(!c.enabled());
+            let mut raw = [987654321; 2048];
+            fx.integer(&mut raw, 32);
+            assert!(raw[960..].iter().all(|x| *x == 987654321));
         }
     }
     #[test]
