@@ -83,6 +83,11 @@ internal fun DefaultLibraryView(
     modifier: Modifier = Modifier,
 ) {
     when (style) {
+        DefaultLibraryStyle.DECK -> CardDeckLibraryStage(items,activeIndex,onActiveIndexChange,onPlayTrack,onHeaderReadout,modifier)
+        DefaultLibraryStyle.CLUSTER -> ClusterHoneycombStage(items,activeIndex,onActiveIndexChange,onPlayTrack,onHeaderReadout,modifier)
+        DefaultLibraryStyle.DOOR -> DoorFlipLibraryStage(items,activeIndex,onActiveIndexChange,onPlayTrack,onHeaderReadout,modifier)
+        DefaultLibraryStyle.WALL -> Wall3DLibraryStage(items,onPlayTrack,onHeaderReadout,modifier)
+        DefaultLibraryStyle.LIST -> JRiverDpadLibraryStage(items,Playback.tracks.singleOrNull()?.toString(),onPlayTrack,onHeaderReadout,modifier)
         DefaultLibraryStyle.LEFT_ARC,
         DefaultLibraryStyle.RIGHT_ARC,
         -> VerticalArcLibraryStage(
@@ -953,7 +958,8 @@ private fun normalizeDeg(deg: Float): Float {
 
 internal enum class DefaultLibraryStyle(val label:String) {
     LEFT_ARC("Left orbit"), RIGHT_ARC("Right orbit"), TOP_ARC("Top orbit"),
-    BOTTOM_ARC("Bottom orbit"), POV_HORIZONTAL("POV orbit"), POV_VERTICAL("POV vertical")
+    BOTTOM_ARC("Bottom orbit"), POV_HORIZONTAL("POV orbit"), POV_VERTICAL("POV vertical"),
+    DECK("Card deck"), CLUSTER("Cluster"), DOOR("Door flip"), WALL("3D wall"), LIST("List")
 }
 
 internal class LibraryBrowserItem(val primaryTrack: MusicLibrary.Song) {

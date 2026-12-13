@@ -1,5 +1,9 @@
 # Status
 
+## Combined Stitch UI — pending tablet testing
+
+Ported Card Deck, Cluster, Door Flip, 3D Wall and list from the same 7a1545f UI build. Swipe the Home hero after playing indexed tracks. Recent and most played start with single-track Playing events above zero. File info and progress use actual metadata and Rust position callbacks. The progress bar is read-only. Settings groups output, sound, library, player and credits. Full-screen studio hosts the existing graph and editable Android controls. Picker, detail and confirmation dialogs remain native. No simulated recommendations, lyrics or seek controls.
+
 ## Stitch update — pending hardware verification
 
 Ported the six arc and POV layouts, wave backdrop and bundled fonts from UI build 49057936335 (7a1545f). Font licenses are in Credits. Tap a card to play, use ⋮ for actions. Settings → Direct TP65 uses the current DAC gain for this session. Lower hardware volume first. Launch requests permission without claiming the interface. Android remains the default. Music no longer writes a fixed ceiling. Reject increases across format setup. Tone diagnostics retain their own levels. Check track replacement, USB release, artwork and rotation on device.

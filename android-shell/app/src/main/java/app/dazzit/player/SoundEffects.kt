@@ -1,7 +1,6 @@
 package app.dazzit.player
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.widget.*
 import uniffi.dazzit_core.Player
 
@@ -65,9 +64,10 @@ internal object SoundEffects {
             if(index in labels.indices) { mode=index;send() }
         }
         render()
-        AlertDialog.Builder(host).setTitle("Sound effects").setView(panel)
-            .setPositiveButton("Done",null).setOnDismissListener {
+        StudioScreen(host,"Sound effects",ScrollView(host).apply {addView(panel)},"Done") { it.dismiss() }.apply {
+            setOnDismissListener {
                 report("Sound effects · ${labels[mode]} · tone ${tones[mode]}% · grain ${grains[mode]}%")
-            }.show()
+            }
+        }.show()
     }
 }

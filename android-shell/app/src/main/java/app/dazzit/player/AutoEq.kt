@@ -71,28 +71,24 @@ internal class AutoEq(private val host: Activity) {
         val boost=field("Maximum boost · 0–40 dB","5")
         val strength=field("Correction · 1–100%","100")
         val status=note("48 kHz · limits per band")
-        val dialog=AlertDialog.Builder(host).setTitle("AutoEQ settings")
-            .setView(ScrollView(host).apply {addView(box)})
-            .setNegativeButton("Back",null).setPositiveButton("Fit",null).show()
         fun EditText.number()=text.toString().replace(',','.').toFloatOrNull() ?: Float.NaN
-        val fit=dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-        fit.setOnClickListener {
+        val screen=StudioScreen(host,"AutoEQ",ScrollView(host).apply {addView(box)},"Fit") fit@{ dialog ->
             val l=if(split.isChecked) left?:source else source
             val r=if(split.isChecked) right else null
             if(split.isChecked && (AutoEq.left==null || r==null || l==r)) {
                 status.text="Pin two distinct L and R measurements first"
-                return@setOnClickListener
+                return@fit
             }
             val goal=target?.db ?: List(121){0f}
             val opt=FitOptions(advanced.isChecked,shelves.isChecked,bands.text.toString().toUIntOrNull()?:0u,
                 low.number(),high.number(),q1.number(),q2.number(),cut.number(),boost.number(),strength.number()/100f)
-            fit.isEnabled=false
+            dialog.ready=false
             status.text="Fitting…"
             Thread {
                 val result=runCatching { fitEqualizer(l.db,goal,opt) to r?.let { fitEqualizer(it.db,goal,opt) } }
                 host.runOnUiThread {
                     if(host.isDestroyed || !dialog.isShowing) return@runOnUiThread
-                    fit.isEnabled=true
+                    dialog.ready=true
                     result.onFailure {status.text=it.message ?: "Check ranges and target"}
                         .onSuccess { (a,b) ->
                             fun summary(v:FitResult)="%.2f → %.2f dB RMS · %d bands".format(v.beforeDb,v.afterDb,v.preset.bands.size)
@@ -104,5 +100,6 @@ internal class AutoEq(private val host: Activity) {
                 }
             }.start()
         }
+        screen.show()
     }
 }

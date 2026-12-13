@@ -424,19 +424,18 @@ class Equalizer(private val ctx: MainActivity, private val player: Player, priva
             sliders[selected].progress=pos;adjust(selected,pos)
         }
         render()
-        val dialog=AlertDialog.Builder(ctx).setTitle("Graphic EQ").setView(panel)
-            .setPositiveButton("Apply") { _,_->
+        val dialog=StudioScreen(ctx,"Graphic EQ",panel,"Apply","Reset",{
+            edit=graphicEq(List(edit.bands.size){0f});render()
+        }) { screen ->
                 graphicPreset=edit
                 drafts[edit.bands.size]=edit.bands.map {it.gainDb}
                 graphicBanks.putAll(drafts)
                 graphicMode=true
                 switchEq(true)
-            }.setNegativeButton("Cancel",null).setNeutralButton("Reset",null).show()
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-            edit=graphicEq(List(edit.bands.size){0f});render()
+                screen.dismiss()
         }
+        dialog.show()
         mode.setOnClickListener { dialog.dismiss();show() }
-        dialog.window?.setLayout(-1,(ctx.resources.displayMetrics.heightPixels*0.92).toInt())
     }
 
     fun imported(text: String,name:String="Imported") {
@@ -478,7 +477,7 @@ class Equalizer(private val ctx: MainActivity, private val player: Player, priva
         }
         val info=caption("")
         val table=LinearLayout(ctx).apply { orientation=LinearLayout.VERTICAL }
-        lateinit var dialog:AlertDialog
+        lateinit var dialog:StudioScreen
         lateinit var rebuild:()->Unit
         lateinit var draw:()->Unit
         fun preview(l:PeqPreset,r:PeqPreset?,source:Measurements.Curve) {
@@ -663,17 +662,17 @@ class Equalizer(private val ctx: MainActivity, private val player: Player, priva
             footer.cell(field(edit.preampDb,-40f..40f) {edit=edit.copy(preampDb=it);draw()})
         }
         rebuild()
-        dialog=AlertDialog.Builder(ctx)
-            .setView(panel)
-            .setPositiveButton("Apply") { _,_ ->
+        dialog=StudioScreen(ctx,"PEQ",panel,"Apply","Bypass",{
+            switchEq(false)
+            dialog.dismiss()
+        }) { screen ->
                 preset=if(right) alternate?:edit else edit
                 savedRight=if(right) edit else alternate
                 graphicMode=false
                 switchEq(true)
                 report("EQ applied · ${edit.name} · ${edit.bands.size} bands")
-            }.setNegativeButton("Cancel",null)
-            .setNeutralButton("Bypass") { _,_->switchEq(false) }
-            .show()
-        dialog.window?.setLayout(-1,(ctx.resources.displayMetrics.heightPixels*0.92).toInt())
+                screen.dismiss()
+        }
+        dialog.show()
     }
 }

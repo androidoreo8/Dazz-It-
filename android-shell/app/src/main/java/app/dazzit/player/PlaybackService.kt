@@ -1,6 +1,8 @@
 package app.dazzit.player
 
 import android.app.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.content.*
 import android.media.*
 import android.media.session.MediaSession
@@ -16,6 +18,11 @@ internal object Playback : PlaybackObserver {
     var listener: (() -> Unit)? = null
     val player = Player().also { it.setObserver(this) }
     var active: LocalSession? = null
+    var elapsed by androidx.compose.runtime.mutableLongStateOf(0L)
+        private set
+    var duration by androidx.compose.runtime.mutableLongStateOf(0L)
+        private set
+    private var counted = false
     var tuning = false
     var paused = false
     var direct = false
@@ -43,6 +50,9 @@ internal object Playback : PlaybackObserver {
     fun takeReplacement() = replacement.also { replacement = null }
 
     fun start(context: Context, uris: List<Uri>, usb: Boolean) {
+        elapsed = 0
+        duration = 0
+        counted = false
         tracks = uris.toList()
         direct = usb
         active = if (tuning) LocalSession.tunedSession() else LocalSession()
@@ -89,6 +99,18 @@ internal object Playback : PlaybackObserver {
     }
 
     override fun onStateChanged(state: PlaybackState) {
+        if (state is PlaybackState.Playing) main.post {
+            elapsed = state.positionMs.toLong()
+            duration = state.durationMs.toLong()
+            val uri = tracks.singleOrNull()
+            val prefs = service?.getSharedPreferences("plays", Context.MODE_PRIVATE)
+            if (!counted && uri != null && prefs != null && elapsed > 0) {
+                counted = true
+                val key = uri.toString()
+                prefs.edit().putLong(key, System.currentTimeMillis())
+                    .putInt("count:$key",prefs.getInt("count:$key",0)+1).apply()
+            }
+        }
         append("Rust says state: ${describe(state)}")
     }
     override fun onOutputStatusChanged(status: OutputStatus) {
