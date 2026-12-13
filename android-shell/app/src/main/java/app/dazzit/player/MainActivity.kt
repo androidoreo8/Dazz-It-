@@ -36,6 +36,10 @@ class MainActivity : ComponentActivity() {
 
     private val imports by lazy {LibraryImport(this,library)}
     internal val lyrics by lazy {Lyrics(this)}
+    internal val sources by lazy { Byos(this) }
+    internal fun playSource(source:Byos.Source,index:Int) {
+        play(listOf(sources.item(source,index)),preferUsb && usbProbe.ready())
+    }
     internal val editor by lazy {TagEditor(this)}
     private var preferUsb = false
 

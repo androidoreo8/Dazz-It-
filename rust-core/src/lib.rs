@@ -2,6 +2,7 @@
 //! Rust and Kotlin. Everything else is internal.
 
 pub mod api;
+mod byos;
 pub mod dsp;
 pub mod engine;
 pub mod fidelity;

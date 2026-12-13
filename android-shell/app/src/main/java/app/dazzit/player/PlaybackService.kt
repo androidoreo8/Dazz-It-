@@ -268,7 +268,7 @@ class PlaybackService : Service() {
                 try {
                     runTracks(tracks, direct, token)
                 } catch (e: Exception) {
-                    Playback.append("Playback failed: ${e.message}")
+                    Playback.append(if(tracks.any {it.scheme=="byos"}) "Source playback failed. Check the link, range support and audio format." else "Playback failed: ${e.message}")
                 } finally {
                     Playback.main.post { finishPlayback(token) }
                 }
@@ -282,7 +282,11 @@ class PlaybackService : Service() {
     private fun runTracks(tracks: List<Uri>, direct: Boolean, token: LocalSession) {
         val docs = mutableListOf<ParcelFileDescriptor>()
         try {
-            for (uri in tracks) docs.add(contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open document"))
+            for (uri in tracks) {
+                val fd=if(uri.scheme=="byos") Byos(this).open(this,uri)
+                    else contentResolver.openFileDescriptor(uri,"r") ?: error("Cannot open document")
+                docs.add(fd)
+            }
             val files = docs.map { it.fd }
             if (token.isTuned()) Playback.append("A=432 Hz · speed 54/55 · Processing")
             Playback.append("Queue · ${files.size} tracks · ${route()}")

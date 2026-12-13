@@ -42,3 +42,7 @@ The Index action now opens the import menu. Keep folder and device scan separate
 ## Lyrics and fallback search
 
 Pass the host Lyrics object through StitchShell. Use lyrics.menu(uri) for lookup or import and LyricPanel(lyrics,uri,modifier) for the live display. Saved text is scoped to the document URI. Positive timing adjustments delay highlighting. Use Rust parseLrc for line timing and the playback cursor for position. Online catalogs run only on search. Keep names, per-provider failures and offline save confirmation visible. Use the TagEditor for multi-catalog metadata and artwork.
+
+## BYOS v1 · source management
+
+Expose an Add-ons screen in Gemini's UI. Use MainActivity.sources from a lifecycle coroutine. Never execute remote code. On URL entry call sources.preview(link), show preview.source.origin, catalog.name, catalog.tracks.size and distinct media hosts, then call sources.install(preview) only after the user accepts. Call sources.list() to reload. Refresh via preview(source.origin) and confirmation. Remove via sources.remove(source.id). Handle exceptions without echoing raw URLs. Display source.catalog.tracks with title, artist and album. Call MainActivity.playSource(source,index) on the main thread for playback. The existing route preference, DSP, pause and seek controls apply. One selected track per session for now. See [BYOS](BYOS.md).

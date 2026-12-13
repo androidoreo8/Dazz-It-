@@ -1,5 +1,9 @@
 # Status
 
+## BYOS v1 · backend handoff
+
+P9 is now Bring Your Own Source. See [source spec](docs/BYOS.md) and [Gemini contract](docs/GEMINI-UI.md). P2 exposes catalog preview, installation, refresh, list, removal and single-track playback via Android proxy descriptors. No built-in sources. Pending Gemini UI, network playback on hardware, buffering and provider-specific work.
+
 ## Catalog fallback and lyrics · Android verification pending
 
 Search all catalogs sends title and artist to MusicBrainz, Deezer and iTunes in parallel. Cover links come from Cover Art Archive or Deezer when available. Lyrics search uses LRCLIB, Karalyr and lyrics.ovh. Select one version to save offline. Read embedded text or import LRC / TXT. Now Playing → Lyrics shows line-level sync, per-track adjustment and tap to seek. No word highlighting. Test provider failures, nested library tracks, timing, pause and A432. Online provider availability and content rights vary.

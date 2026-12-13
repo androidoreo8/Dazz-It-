@@ -69,7 +69,7 @@ Graphic EQ uses 1–64 fixed-frequency bands and a separate in-memory preset. Pl
 - **System audio capture:** dropped permanently.
 - **YouTube Music:** metadata and stream extraction are separate (section 8). Lossy, never bit-perfect.
 - **Library UIs:** three themes, one data layer: Gemini Compose screens from main (primary UI, retaining the planned Flick library features), Apple Watch-style grid (quick-launcher overlay), JRiver-style (D-pad focus for DAPs).
-- **Telegram FLAC download:** last (P9). In-app Telegram session, user-configured bot, file-receive handler. Bring your own bot; none shipped or endorsed.
+- **Bring Your Own Source (BYOS):** users add a GitHub repository, manifest or readable HTTPS playlist for additional streaming sources. No default provider. Add-ons are data, never executable code. See [the add-on contract](docs/BYOS.md).
 - **Exclusive vs. mixing:** exclusive is default (one source at a time). Mixing is explicit opt-in and drops the label to `Processing`.
 - **Modules:** P0 uses a single Gradle module (`app`). It is split into `player-ui`, `media` and `transport` modules when P2 begins.
 
@@ -172,7 +172,7 @@ Each phase produces something runnable. Fidelity is proven before UI work.
 - **P6, streaming sender.** **Exit:** two devices, bit-perfect end to end over USB and Wi-Fi.
 - **P7, extra themes** (Watch grid, JRiver D-pad), theme choice in DataStore.
 - **P8, polish and hardening:** versioned user-controlled backup and restore of local target .txt files, settings, preferences, playlists and graphic EQ and PEQ presets (including left/right and preamp). Validate before restore and provide file relinking on new devices. Also include optional lightweight mode (off by default, reduce UI refresh and release unused catalogs without changing DSP, output or playback quality), gapless verification across codecs, underrun counter, permission audit, multi-ABI CI.
-- **P9, Telegram FLAC download** (BYOB).
+- **P9, BYOS (Bring Your Own Source).** P2 provides the source slot, GitHub/HTTPS catalog import and streaming bridge. P9 hardens provider discovery, authorized authentication, catalog updates, buffering and source management. **Exit:** an owner-approved source streams through the Rust engine with honest output status and no embedded service credentials.
 - **P10, future:** fourth theme, remote receiver controls.
 
 ## 10. Bit-perfect verification checklist

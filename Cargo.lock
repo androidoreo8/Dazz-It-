@@ -284,6 +284,8 @@ dependencies = [
  "lofty",
  "oboe",
  "rtrb",
+ "serde",
+ "serde_json",
  "symphonia",
  "thiserror",
  "uniffi",

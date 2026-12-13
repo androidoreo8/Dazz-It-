@@ -944,3 +944,27 @@ pub struct LyricLine {
 pub fn parse_lrc(text: String) -> Vec<LyricLine> {
     crate::library::parse_lrc(&text)
 }
+
+#[derive(Debug, serde::Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
+pub struct SourceTrack {
+    pub title: String,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub album: String,
+    pub url: String,
+}
+
+#[derive(Debug, serde::Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
+pub struct SourceCatalog {
+    pub version: u32,
+    pub name: String,
+    pub tracks: Vec<SourceTrack>,
+}
+
+#[uniffi::export]
+pub fn parse_source_catalog(text: String) -> Result<SourceCatalog, PlayerError> {
+    crate::byos::parse(&text).map_err(|msg| PlayerError::Network { msg: msg.into() })
+}
