@@ -12,6 +12,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.DazzitCorePlayer
+import app.dazzit.player.core.DsdOutputMode
 import app.dazzit.player.core.FilterKind
 import app.dazzit.player.core.GaplessPolicy
 import app.dazzit.player.core.LocalCodec
@@ -574,6 +575,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         corePlayer.loadSource(source, track.format)
 
         val stateSnapshot = _uiState.value
+        val dsdMode = stateSnapshot.settings.dsdOutputMode
+        val isDsdSource = track.codec.isDsd() && track.format.bitDepth == 1
+        val decimatingRequested = isDsdSource && dsdMode == DsdOutputMode.PCM_DECIMATE
+        corePlayer.setDsdDecimating(decimatingRequested)
+        val hardwareTargetFormat = hardwareTargetFormatFor(track, stateSnapshot.settings)
         val dspChangesAudio = DspChainComposer.changesAudio(
             peqEnabled = stateSnapshot.eqEnabled,
             peqPreset = stateSnapshot.eqPreset,
@@ -582,17 +588,18 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         val allowTierA = stateSnapshot.settings.tierABitPerfectEnabled &&
             track.codec.isLossless() &&
             !dspChangesAudio &&
+            !decimatingRequested &&
             stateSnapshot.volume >= 0.995f
 
         if (prevWasPlayingReal && plan == TrackTransitionPlan.RENEGOTIATE_FORMAT) {
-            corePlayer.beginFormatRenegotiation(track.format)
+            corePlayer.beginFormatRenegotiation(hardwareTargetFormat)
             _uiState.update {
                 it.copy(
                     activeTrack = track,
                     durationMs = track.durationMs,
                     positionMs = 0L,
                     isPlaying = false,
-                    playbackState = PlaybackState.RenegotiatingHardware(track.format),
+                    playbackState = PlaybackState.RenegotiatingHardware(hardwareTargetFormat),
                     transientStatus = "Locking ${track.format.formatted()}...",
                     isMiniplayerVisible = true,
                 )
@@ -608,6 +615,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                         usbProbe.prepareConnectedDacForFormat(
                             wantFormat = track.format,
                             lockClockWithTakeover = stateSnapshot.usbTakeoverEnabled,
+                            isDsd = isDsdSource,
+                            dsdMode = dsdMode,
                         )
                     }
                 } else null
@@ -626,11 +635,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 val tierA = if (allowTierA) {
                     withTimeoutOrNull(RenegotiationStateMachine.RENEGOTIATION_TIMEOUT_MS) {
                         withContext(Dispatchers.IO) {
-                            audioProbe.negotiateTierABitPerfect(track.format, allowBitPerfect = true)
+                            audioProbe.negotiateTierABitPerfect(hardwareTargetFormat, allowBitPerfect = true)
                         }
                     }
                 } else null
-                val fallbackFacts = audioProbe.observeActiveOutputFacts(track.format)
+                val fallbackFacts = audioProbe.observeActiveOutputFacts(hardwareTargetFormat)
                 val observedFacts = if (tierA != null) {
                     corePlayer.completeHardwareLock(tierA.facts)
                     tierA.facts
@@ -657,6 +666,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             val tierBPrep = usbProbe.prepareConnectedDacForFormat(
                 wantFormat = track.format,
                 lockClockWithTakeover = stateSnapshot.usbTakeoverEnabled,
+                isDsd = isDsdSource,
+                dsdMode = dsdMode,
             )
             if (tierBPrep != null) {
                 _uiState.update { st ->
@@ -672,12 +683,29 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         val tierA = if (!track.isReferenceTone) {
-            audioProbe.negotiateTierABitPerfect(track.format, allowTierA)
+            audioProbe.negotiateTierABitPerfect(hardwareTargetFormat, allowTierA)
         } else null
-        val observedFacts = tierA?.facts ?: audioProbe.observeActiveOutputFacts(track.format)
+        val observedFacts = tierA?.facts ?: audioProbe.observeActiveOutputFacts(hardwareTargetFormat)
         corePlayer.reportOutputFacts(observedFacts)
         resolveLyricsForTrack(track)
         startPreparedTrack(track = track, tierA = tierA, observedFacts = observedFacts)
+    }
+
+    private fun hardwareTargetFormatFor(track: LibraryTrack, settings: UserSettings): AudioFormat {
+        if (!track.codec.isDsd() || track.format.bitDepth != 1) return track.format
+        return if (settings.dsdOutputMode == DsdOutputMode.PCM_DECIMATE) {
+            AudioFormat(
+                sampleRate = if (track.format.sampleRate % 44_100 == 0) 88_200 else 96_000,
+                bitDepth = 24,
+                channels = track.format.channels,
+            )
+        } else {
+            AudioFormat(
+                sampleRate = (track.format.sampleRate / 16).coerceAtLeast(176_400),
+                bitDepth = 24,
+                channels = track.format.channels,
+            )
+        }
     }
 
     private fun startPreparedTrack(
@@ -746,16 +774,44 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             localEngine.playUri(
                 uri = track.uri,
                 trackId = track.id,
+                sourceCodec = track.codec,
                 sourceFormat = track.format,
+                dsdOutputMode = _uiState.value.settings.dsdOutputMode,
                 fadeInMs = fadeIn,
                 tierABitPerfectEncoding = tierA?.androidEncoding,
                 tierASampleRate = tierA?.negotiatedFormat?.sampleRate ?: 0,
                 tierAChannels = tierA?.negotiatedFormat?.channels ?: 0,
                 gaplessBridge = gaplessBridge,
-                onTierChanged = { isBitPerfect, encoding, _, _ ->
-                    val currentActive = _uiState.value.activeTrack ?: track
+                onDsdPathSelected = { decimating, transportFmt ->
+                    corePlayer.setDsdDecimating(decimating)
                     val freshFacts = audioProbe.observeActiveOutputFacts(
-                        activeFormat = currentActive.format,
+                        activeFormat = transportFmt,
+                        hardwareVolumeBypassed = !decimating && tierA != null,
+                        tierAActiveEncoding = if (!decimating) tierA?.androidEncoding else null,
+                    )
+                    corePlayer.reportOutputFacts(freshFacts)
+                    _uiState.update { st ->
+                        st.copy(
+                            outputFacts = freshFacts,
+                            outputStatus = corePlayer.currentStatus(),
+                        )
+                    }
+                    mainHandler.post { syncMediaSession(force = true) }
+                },
+                onTierChanged = { isBitPerfect, encoding, sampleRate, channels ->
+                    val currentActive = _uiState.value.activeTrack ?: track
+                    val reportedFmt = if (currentActive.codec.isDsd() && sampleRate > 0 && channels > 0) {
+                        val bits = when (encoding) {
+                            android.media.AudioFormat.ENCODING_PCM_16BIT -> 16
+                            android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24
+                            else -> 32
+                        }
+                        AudioFormat(sampleRate = sampleRate, bitDepth = bits, channels = channels)
+                    } else {
+                        currentActive.format
+                    }
+                    val freshFacts = audioProbe.observeActiveOutputFacts(
+                        activeFormat = reportedFmt,
                         hardwareVolumeBypassed = isBitPerfect,
                         tierAActiveEncoding = if (isBitPerfect) encoding else null,
                     )
@@ -1856,6 +1912,15 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { settingsRepo.setTierBUsbExclusiveEnabled(enabled) }
     }
 
+    fun setDsdOutputMode(mode: DsdOutputMode) {
+        _uiState.update { it.copy(settings = it.settings.copy(dsdOutputMode = mode)) }
+        viewModelScope.launch { settingsRepo.setDsdOutputMode(mode) }
+        val active = _uiState.value.activeTrack
+        if (active != null && active.codec.isDsd() && _uiState.value.isPlaying) {
+            selectTrackAndPlay(active, recordInHistory = false)
+        }
+    }
+
     fun pinCurrentEqToActiveDevice() {
         val st = _uiState.value
         val deviceKey = st.activeOutputDeviceType.name
@@ -1887,7 +1952,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         val info = audioProbe.activeOutputDeviceInfo()
         val prevType = lastAppliedDeviceType
         lastAppliedDeviceType = info.deviceType
-        val activeFmt = _uiState.value.activeTrack?.format
+        val activeFmt = _uiState.value.activeTrack?.let { hardwareTargetFormatFor(it, _uiState.value.settings) }
         val freshFacts = audioProbe.observeActiveOutputFacts(activeFmt)
         if (_uiState.value.activeTrack != null) {
             corePlayer.reportOutputFacts(freshFacts)

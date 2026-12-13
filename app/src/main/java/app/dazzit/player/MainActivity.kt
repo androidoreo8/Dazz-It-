@@ -563,6 +563,7 @@ class MainActivity : ComponentActivity() {
                                 onToggleEq = vm::toggleEqEnabled,
                                 onSetTierABitPerfectEnabled = vm::setTierABitPerfectEnabled,
                                 onSetTierBUsbExclusiveEnabled = vm::setTierBUsbExclusiveEnabled,
+                                onSetDsdOutputMode = vm::setDsdOutputMode,
                                 onOpenEq = { navController.navigate(EqRoute) },
                                 onOpenProbe = { navController.navigate(ProbeRoute) },
                                 onTogglePlayPause = vm::togglePlayPause,

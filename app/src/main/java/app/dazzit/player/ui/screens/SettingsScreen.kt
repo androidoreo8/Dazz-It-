@@ -146,6 +146,7 @@ import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.data.TelemetrySnapshot
 import app.dazzit.player.data.UiSoundPreset
 import app.dazzit.player.data.Wall3DConfig
+import app.dazzit.player.core.DsdOutputMode
 import app.dazzit.player.data.formatFadeSeconds
 import app.dazzit.player.data.formatRescanInterval
 import app.dazzit.player.ui.DazzitUiState
@@ -244,6 +245,7 @@ fun SettingsScreen(
     onToggleEq: (Boolean) -> Unit,
     onSetTierABitPerfectEnabled: (Boolean) -> Unit = {},
     onSetTierBUsbExclusiveEnabled: (Boolean) -> Unit = {},
+    onSetDsdOutputMode: (DsdOutputMode) -> Unit = {},
     onOpenEq: () -> Unit,
     onOpenProbe: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -731,6 +733,22 @@ fun SettingsScreen(
                                 onClick = onOpenProbe,
                                 tag = "settings_open_probe",
                             )
+                        }
+                        item {
+                            SectionHeader("DSD / DoP Playback", modifier = Modifier.padding(top = 6.dp))
+                        }
+                        DsdOutputMode.entries.forEach { mode ->
+                            item(key = "dsd_mode_${mode.name}") {
+                                SelectableOptionCard(
+                                    icon = Icons.Outlined.GraphicEq,
+                                    title = mode.title,
+                                    subtitle = mode.subtitle,
+                                    badge = mode.badge,
+                                    selected = settings.dsdOutputMode == mode,
+                                    tag = "settings_dsd_mode_${mode.name.lowercase()}",
+                                    onClick = { onSetDsdOutputMode(mode) },
+                                )
+                            }
                         }
                         item {
                             Column(
@@ -1374,6 +1392,7 @@ private fun SelectableOptionCard(
     badge: String?,
     selected: Boolean,
     tag: String,
+    subtitle: String? = null,
     onClick: () -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
@@ -1419,21 +1438,32 @@ private fun SelectableOptionCard(
             tint = iconTint,
             modifier = Modifier.size(22.dp),
         )
-        Row(
+        Column(
             modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            if (badge != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
-                    text = badge.uppercase(),
-                    style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.primary,
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (badge != null) {
+                    Text(
+                        text = badge.uppercase(),
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

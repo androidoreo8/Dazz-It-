@@ -173,7 +173,8 @@ object LibraryScanner {
                 prev.copy(sourceTag = cand.sourceTag)
             } else {
                 if (prev == null) addedCount++
-                if (depth == LibraryScanDepth.FULL || !cand.sourceTag.startsWith("mediastore:")) {
+                val fastCodec = LocalCodec.fromMimeOrExtension(cand.mimeType, cand.displayName)
+                if (depth == LibraryScanDepth.FULL || !cand.sourceTag.startsWith("mediastore:") || fastCodec.isDsd()) {
                     val info = localEngine.inspectUri(cand.uri)
                     val track = LibraryTrack(
                         id = id,

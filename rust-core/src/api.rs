@@ -22,12 +22,14 @@ pub struct AudioFormat {
     pub channels: u8,
 }
 
-/// Which codec a local file uses. Only `Flac`, `Wav` and `Alac` are lossless.
+/// Which codec a local file uses. `Flac`, `Wav`, `Alac`, `Dsf`, and `Dff` are lossless.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum LocalCodec {
     Flac,
     Wav,
     Alac,
+    Dsf,
+    Dff,
     Mp3,
     Aac,
     Ogg,
@@ -36,8 +38,27 @@ pub enum LocalCodec {
 
 impl LocalCodec {
     pub fn is_lossless(self) -> bool {
-        matches!(self, LocalCodec::Flac | LocalCodec::Wav | LocalCodec::Alac)
+        matches!(
+            self,
+            LocalCodec::Flac
+                | LocalCodec::Wav
+                | LocalCodec::Alac
+                | LocalCodec::Dsf
+                | LocalCodec::Dff
+        )
     }
+
+    pub fn is_dsd(self) -> bool {
+        matches!(self, LocalCodec::Dsf | LocalCodec::Dff)
+    }
+}
+
+/// Preferred transport strategy for 1-bit DSD playback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum DsdOutputMode {
+    AutoDop,
+    NativeRaw,
+    PcmDecimated,
 }
 
 /// Where the audio comes from.
@@ -618,6 +639,7 @@ struct Inner {
     facts: Option<OutputFacts>,
     last_status: Option<OutputStatus>,
     eq: Option<PeqPreset>,
+    dsd_decimating: bool,
 }
 
 #[derive(uniffi::Object)]
@@ -662,10 +684,18 @@ impl Player {
         Self::recompute(&mut inner);
     }
 
+    /// Mark software DSD-to-PCM decimation active (forces Processing).
+    pub fn set_dsd_decimating(&self, active: bool) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.dsd_decimating = active;
+        Self::recompute(&mut inner);
+    }
+
     pub fn clear_source(&self) {
         let mut inner = self.inner.lock().unwrap();
         inner.source = None;
         inner.source_format = None;
+        inner.dsd_decimating = false;
         Self::recompute(&mut inner);
     }
 
@@ -693,10 +723,11 @@ impl Player {
 impl Player {
     /// True if any of OUR software is altering the samples.
     fn dsp_active(inner: &Inner) -> bool {
-        inner
-            .eq
-            .as_ref()
-            .is_some_and(crate::dsp::peq::changes_audio)
+        inner.dsd_decimating
+            || inner
+                .eq
+                .as_ref()
+                .is_some_and(crate::dsp::peq::changes_audio)
     }
 
     fn recompute(inner: &mut Inner) {
@@ -823,5 +854,37 @@ mod tests {
             parse_peq_text("n".into(), "garbage".into()),
             Err(PlayerError::InvalidPreset { .. })
         ));
+    }
+
+    #[test]
+    fn dsd_decimating_demotes_bit_perfect_to_processing() {
+        let p = Player::new();
+        let dsd_src = AudioFormat {
+            sample_rate: 2_822_400,
+            bit_depth: 1,
+            channels: 2,
+        };
+        let dop_actual = AudioFormat {
+            sample_rate: 176_400,
+            bit_depth: 24,
+            channels: 2,
+        };
+        p.load_source(
+            TrackSource::LocalFile {
+                path: "sacd.dsf".into(),
+                codec: LocalCodec::Dsf,
+            },
+            dsd_src,
+        );
+        let mut facts = good_facts();
+        facts.actual_format = Some(dop_actual);
+        p.report_output_facts(facts);
+        assert_eq!(p.current_status(), OutputStatus::BitPerfect);
+
+        p.set_dsd_decimating(true);
+        assert_eq!(p.current_status(), OutputStatus::Processing);
+
+        p.set_dsd_decimating(false);
+        assert_eq!(p.current_status(), OutputStatus::BitPerfect);
     }
 }

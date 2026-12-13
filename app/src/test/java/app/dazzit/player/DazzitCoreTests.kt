@@ -1234,5 +1234,192 @@ class DazzitCoreTests {
         core.reportStreamStats(48, 2)
         assertEquals(listOf(48 to 2), received)
     }
+
+    @Test
+    fun dsdContainerParserHandlesDsfWithId3AndDffAndRejectsDst() {
+        fun le32(v: Int): ByteArray = byteArrayOf(
+            (v and 0xFF).toByte(),
+            ((v ushr 8) and 0xFF).toByte(),
+            ((v ushr 16) and 0xFF).toByte(),
+            ((v ushr 24) and 0xFF).toByte(),
+        )
+
+        fun le64(v: Long): ByteArray = ByteArray(8) { i -> ((v ushr (8 * i)) and 0xFFL).toByte() }
+        fun be32(v: Int): ByteArray = byteArrayOf(
+            ((v ushr 24) and 0xFF).toByte(),
+            ((v ushr 16) and 0xFF).toByte(),
+            ((v ushr 8) and 0xFF).toByte(),
+            (v and 0xFF).toByte(),
+        )
+
+        fun be64(v: Long): ByteArray = ByteArray(8) { i -> ((v ushr (8 * (7 - i))) and 0xFFL).toByte() }
+
+        // Build synthetic DSF: 28B 'DSD ' + 52B 'fmt ' + (12B + 16B) 'data' + ID3v2.3 tag
+        val titleBody = byteArrayOf(0x03) + "Moonlight DSD".toByteArray(Charsets.UTF_8)
+        val tit2Frame = "TIT2".toByteArray(Charsets.US_ASCII) + be32(titleBody.size) + byteArrayOf(0, 0) + titleBody
+        val id3Len = tit2Frame.size
+        val id3Tag = "ID3".toByteArray(Charsets.US_ASCII) + byteArrayOf(
+            3, 0, 0,
+            ((id3Len ushr 21) and 0x7F).toByte(),
+            ((id3Len ushr 14) and 0x7F).toByte(),
+            ((id3Len ushr 7) and 0x7F).toByte(),
+            (id3Len and 0x7F).toByte(),
+        ) + tit2Frame
+
+        val dsfDataOffset = 28L + 52L
+        val dsfPayloadSize = 8L
+        val id3Offset = dsfDataOffset + 12L + dsfPayloadSize
+
+        val dsfBytes = "DSD ".toByteArray(Charsets.US_ASCII) +
+            le64(28L) +
+            le64(id3Offset + id3Tag.size) +
+            le64(id3Offset) +
+            "fmt ".toByteArray(Charsets.US_ASCII) +
+            le64(52L) +
+            le32(1) + // format version
+            le32(0) + // DSD raw format id
+            le32(2) + // stereo
+            le32(2) + // channels
+            le32(2_822_400) + // DSD64
+            le32(1) + // 1-bit LSB first
+            le64(2_822_400L * 2L) + // 2 seconds
+            le32(4) + // blockSizePerChannel = 4 bytes
+            le32(0) + // reserved
+            "data".toByteArray(Charsets.US_ASCII) +
+            le64(12L + dsfPayloadSize) +
+            byteArrayOf(
+                0x80.toByte(), 0x55, 0xAA.toByte(), 0x01, // Ch0 block (4B)
+                0x0F, 0xF0.toByte(), 0x12, 0x34,         // Ch1 block (4B)
+            ) + id3Tag
+
+        val parsedDsf = app.dazzit.player.core.dsd.DsdContainerParser.inspectStream {
+            java.io.ByteArrayInputStream(dsfBytes)
+        }
+        assertNotNull(parsedDsf)
+        assertEquals(LocalCodec.DSF, parsedDsf!!.codec)
+        assertEquals(2_822_400, parsedDsf.sampleRateHz)
+        assertEquals(176_400, parsedDsf.dopPcmSampleRateHz)
+        assertEquals(2, parsedDsf.channels)
+        assertEquals(2_000L, parsedDsf.durationMs)
+        assertEquals("Moonlight DSD", parsedDsf.title)
+        assertTrue(parsedDsf.lsbFirst)
+
+        // Build synthetic DFF (DSDIFF) with PROP/SND + DIIN/DITI + DSD
+        val fsChunk = "FS  ".toByteArray(Charsets.US_ASCII) + be64(4L) + be32(5_644_800) // DSD128
+        val chnlChunk = "CHNL".toByteArray(Charsets.US_ASCII) + be64(6L) + byteArrayOf(0, 2) + "SLFTSRGT".substring(0, 4).toByteArray(Charsets.US_ASCII)
+        val cmprChunk = "CMPR".toByteArray(Charsets.US_ASCII) + be64(4L) + "DSD ".toByteArray(Charsets.US_ASCII)
+        val sndBody = "SND ".toByteArray(Charsets.US_ASCII) + fsChunk + chnlChunk + cmprChunk
+        val propChunk = "PROP".toByteArray(Charsets.US_ASCII) + be64(sndBody.size.toLong()) + sndBody
+        val ditiBytes = "Blue Note DSD".toByteArray(Charsets.UTF_8)
+        val ditiSub = "DITI".toByteArray(Charsets.US_ASCII) +
+            be64((4 + ditiBytes.size).toLong()) +
+            be32(ditiBytes.size) + ditiBytes +
+            if (ditiBytes.size % 2 == 1) byteArrayOf(0) else byteArrayOf()
+        val diinChunk = "DIIN".toByteArray(Charsets.US_ASCII) + be64(ditiSub.size.toLong()) + ditiSub
+        val dsdPayload = ByteArray(16) { 0x55 } // byte-interleaved 8 frames stereo
+        val dsdChunk = "DSD ".toByteArray(Charsets.US_ASCII) + be64(dsdPayload.size.toLong()) + dsdPayload
+        val formBody = "DSD ".toByteArray(Charsets.US_ASCII) + propChunk + diinChunk + dsdChunk
+        val dffBytes = "FRM8".toByteArray(Charsets.US_ASCII) + be64(formBody.size.toLong()) + formBody
+
+        val parsedDff = app.dazzit.player.core.dsd.DsdContainerParser.parseFromHeaderBytes(dffBytes)
+        assertNotNull(parsedDff)
+        assertEquals(LocalCodec.DFF, parsedDff!!.codec)
+        assertEquals(5_644_800, parsedDff.sampleRateHz)
+        assertEquals(352_800, parsedDff.dopPcmSampleRateHz)
+        assertEquals(2, parsedDff.channels)
+        assertEquals("Blue Note DSD", parsedDff.title)
+        assertFalse(parsedDff.lsbFirst)
+
+        // DST-compressed DFF must be rejected cleanly
+        val dstDffBytes = String(dffBytes, Charsets.ISO_8859_1)
+            .replace("CMPR\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0004DSD ", "CMPR\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0004DST ")
+            .toByteArray(Charsets.ISO_8859_1)
+        assertNull(app.dazzit.player.core.dsd.DsdContainerParser.parseFromHeaderBytes(dstDffBytes))
+    }
+
+    @Test
+    fun dopPackerBlockReaderAndDecimatorProduceBitExactDopAndCleanPcm() {
+        // Bit reversal LUT checks: DSF LSB-first byte 0x80 -> MSB-first 0x01; 0xB1 (10110001) -> 0x8D (10001101)
+        assertEquals(0x01, app.dazzit.player.core.dsd.DopPacker.BIT_REVERSE_LUT[0x80].toInt() and 0xFF)
+        assertEquals(0x8D, app.dazzit.player.core.dsd.DopPacker.BIT_REVERSE_LUT[0xB1].toInt() and 0xFF)
+
+        val ch0 = byteArrayOf(0x12, 0x34, 0x56, 0x78)
+        val ch1 = byteArrayOf(0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte(), 0xDD.toByte())
+        val packed = app.dazzit.player.core.dsd.DopPacker.packMsbChannelsToDopI32(
+            channelBytesMsb = arrayOf(ch0, ch1),
+            bytesPerChannel = 4,
+            startOddMarker = false,
+        )
+        assertEquals(2, packed.dopFrames)
+        assertFalse(packed.nextOddMarker)
+        assertEquals(4, packed.samplesMsbI32.size)
+        // Frame 0: marker 0x05; Frame 1: marker 0xFA
+        assertEquals(0x05123400, packed.samplesMsbI32[0])
+        assertEquals(0x05AABB00, packed.samplesMsbI32[1])
+        assertEquals(0xFA567800.toInt(), packed.samplesMsbI32[2])
+        assertEquals(0xFACCDD00.toInt(), packed.samplesMsbI32[3])
+
+        val out24 = ByteArray(4 * 3)
+        val written = app.dazzit.player.core.dsd.DopPacker.writeDopI32AsPacked24Le(packed.samplesMsbI32, 4, out24)
+        assertEquals(12, written)
+        // Little-endian 24-bit of 0x051234: [0x34, 0x12, 0x05]
+        assertEquals(listOf(0x34.toByte(), 0x12.toByte(), 0x05.toByte()), out24.take(3))
+        // Frame 1 Ch0 marker byte (offset 6 + 2) must be 0xFA
+        assertEquals(0xFA.toByte(), out24[8])
+
+        // Decimator on DSD silence pattern (0x55 = alternating 01010101 bits) must yield near-zero DC & bounded output
+        val decimator = app.dazzit.player.core.dsd.DsdToPcmDecimator(dsdSampleRateHz = 2_822_400, channels = 2)
+        assertEquals(88_200, decimator.outputSampleRateHz)
+        val dsdSilenceCh = ByteArray(256) { 0x55 }
+        val pcmOut = decimator.decimateToInterleavedFloat(arrayOf(dsdSilenceCh, dsdSilenceCh.copyOf()), 256)
+        assertTrue(pcmOut.isNotEmpty())
+        var maxAbs = 0f
+        for (sample in pcmOut) {
+            assertTrue("Decimated sample out of range: $sample", sample in -0.55f..0.55f)
+            maxAbs = maxOf(maxAbs, abs(sample))
+        }
+        assertTrue("Expected near-zero DC on 0x55 DSD silence, maxAbs=$maxAbs", maxAbs < 0.05f)
+    }
+
+    @Test
+    fun dsdFidelityRulesSettingsAndFormattingMatchTruthModel() {
+        val dsd64Fmt = AudioFormat(sampleRate = 2_822_400, bitDepth = 1, channels = 2)
+        assertEquals("DSD64 · 1-bit / 2ch", dsd64Fmt.formatted())
+        assertEquals("DSD128 · 1-bit / 2ch", AudioFormat(5_644_800, 1, 2).formatted())
+        assertEquals("DSD256 · 1-bit / 2ch", AudioFormat(11_289_600, 1, 2).formatted())
+
+        val defaults = app.dazzit.player.data.UserSettings()
+        assertEquals(app.dazzit.player.core.DsdOutputMode.AUTO_DOP, defaults.dsdOutputMode)
+        assertEquals(LocalCodec.DSF, LocalCodec.fromMimeOrExtension(null, "master.dsf"))
+        assertEquals(LocalCodec.DFF, LocalCodec.fromMimeOrExtension(null, "master.dff"))
+        assertTrue(LocalCodec.DSF.isLossless())
+        assertTrue(LocalCodec.DSF.isDsd())
+        assertTrue(LocalCodec.DFF.isDsd())
+
+        val dsfSource = TrackSource.LocalFile("/music/test.dsf", LocalCodec.DSF)
+        val dop24Facts = goodFacts().copy(actualFormat = AudioFormat(176_400, 24, 2))
+        val dop32Facts = goodFacts().copy(actualFormat = AudioFormat(176_400, 32, 2))
+        val dop16Facts = goodFacts().copy(actualFormat = AudioFormat(176_400, 16, 2))
+        val decimFacts = goodFacts().copy(actualFormat = AudioFormat(88_200, 24, 2))
+
+        // DoP (24/32-bit at rate/16) or native DSD on verified Tier A/B = BIT_PERFECT
+        assertEquals(OutputStatus.BIT_PERFECT, FidelityEngine.compute(dsfSource, dsd64Fmt, dop24Facts, false))
+        assertEquals(OutputStatus.BIT_PERFECT, FidelityEngine.compute(dsfSource, dsd64Fmt, dop32Facts, false))
+        assertEquals(OutputStatus.BIT_PERFECT, FidelityEngine.compute(dsfSource, dsd64Fmt, goodFacts().copy(actualFormat = dsd64Fmt), false))
+        // 16-bit DoP or PCM decimation = PROCESSING
+        assertEquals(OutputStatus.PROCESSING, FidelityEngine.compute(dsfSource, dsd64Fmt, dop16Facts, false))
+        assertEquals(OutputStatus.PROCESSING, FidelityEngine.compute(dsfSource, dsd64Fmt, decimFacts, false))
+
+        // DazzitCorePlayer must drop to PROCESSING when setDsdDecimating(true) is set
+        val core = DazzitCorePlayer()
+        core.loadSource(dsfSource, dsd64Fmt)
+        core.reportOutputFacts(dop24Facts)
+        assertEquals(OutputStatus.BIT_PERFECT, core.currentStatus())
+        core.setDsdDecimating(true)
+        assertEquals(OutputStatus.PROCESSING, core.currentStatus())
+        core.setDsdDecimating(false)
+        assertEquals(OutputStatus.BIT_PERFECT, core.currentStatus())
+    }
 }
+
 

@@ -264,6 +264,28 @@ fun ProbeScreen(
                                     style = MonoSmStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                val rawDsdAlt = app.dazzit.player.core.usb.UsbFormat.selectDsdAlt(dacInfo, 2)
+                                val dopReady = 176_400 in uiState.usbSupportedRatesHz ||
+                                    app.dazzit.player.core.usb.UsbFormat.selectPcmAlt(dacInfo, 24, 2) != null
+                                val dsdCapLabel = buildString {
+                                    if (rawDsdAlt != null) {
+                                        append("Native DSD: alt ${rawDsdAlt.altSetting} (${rawDsdAlt.subslotBytes}B)")
+                                    } else {
+                                        append("Native DSD: none")
+                                    }
+                                    append(" · ")
+                                    append(if (dopReady) "DoP Ready (176.4k+)" else "DoP Unavailable")
+                                }
+                                Text(
+                                    text = dsdCapLabel,
+                                    style = MonoSmStyle,
+                                    color = if (rawDsdAlt != null || dopReady) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.testTag("probe_usb_dsd_capabilities"),
+                                )
                             }
 
                             if (uiState.usbLockedRateHz != null || uiState.usbSelectedAltSummary != null || uiState.streamBufferMs > 0 || uiState.streamUnderruns > 0) {

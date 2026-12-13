@@ -40,15 +40,17 @@
 - UAC2 Feature Unit hardware volume & mute control (`Uac2Control.kt`), USB hot-plug monitor & Probe UI controls (`UsbProbe.kt`, `ProbeScreen.kt`, `DazzitViewModel.kt`), and live USB PCM ring-buffer planner & session (`UsbPcmStreamPlanner.kt`, `UsbPcmStreamSession.kt`).
 - True same-format gapless preload/continuity (`LocalAudioEngine.kt`, `GaplessPolicy.kt`) and hardware format renegotiation state machine with 2000 ms timeout guard (`DazzitCorePlayer.kt`, `DazzitViewModel.kt`).
 - Live stream buffer depth & `AudioTrack` underrun telemetry (`LocalAudioEngine.kt` -> `DazzitCorePlayer.reportStreamStats` -> `ProbeScreen`, `SettingsScreen`, `NowPlayingComponents`) plus Tier B USB DAC clock/alt-setting prep & supported rate chips (`UsbProbe.prepareConnectedDacForFormat`, `SettingsRepository`).
+- **P3.5 DSD Playback:** Clean-room Sony DSF & Philips DSDIFF container/ID3/DIIN parsers (`DsdContainerParser.kt`), DoP v1.1 0x05/0xFA alternating marker packer + DSF bit-reversal LUT + two-stage FIR low-pass DSD-to-PCM decimator (`DopPacker.kt`), `FidelityEngine` & `DazzitCorePlayer` DoP/native/decimation truth rules, DSD output mode settings (`AUTO_DOP`, `NATIVE_RAW`, `PCM_DECIMATE`), USB DAC Native DSD/DoP probe badges, and `LibraryScanner` DSD metadata inspection.
 
 ## Written but NOT yet verified
-- Live on-device UAC2 Feature Unit `controlTransfer` / `usbdevfs` isochronous playback, Tier B PCM ring-buffer streaming over physical USB-OTG, and multi-track hardware gapless timing require physical audio hardware (cannot be exercised in the build container).
-- Follow-up: verify CI build of `rust-core` (`scripts/check.sh`) and regenerate UniFFI bindings (`scripts/gen-bindings.sh`) so Android binds `start_usb_pcm_stream` and tests hardware volume + live Tone/PCM on physical USB DAC hardware.
+- `rust-core` P3.5 additions (`dsd.rs`, DoP/DSD rules in `api.rs` & `fidelity.rs`) and prior `usbdevfs` / UAC2 updates (`usb/control.rs`, `usb/usbfs.rs`) have not run `cargo test` / `cargo clippy` here because the container lacks a Rust/NDK toolchain; run `./scripts/check.sh` in CI or locally.
+- Live on-device UAC2 Feature Unit `controlTransfer` / `usbdevfs` isochronous playback, Tier B PCM & DoP / Native Raw DSD streaming over physical USB-OTG (EPZ TP65), physical `.dsf`/`.dff` file playback, and multi-track hardware gapless timing require physical audio hardware (cannot be exercised in the build container).
+- Follow-up: verify CI build of `rust-core` (`scripts/check.sh`) and regenerate UniFFI bindings (`scripts/gen-bindings.sh`) so Android binds `start_usb_pcm_stream` and tests hardware volume + live Tone/PCM/DSD on physical USB DAC hardware.
 
 ## Next steps
 1. Run `./scripts/check.sh` locally or inspect GitHub Actions CI for `rust-core` clippy + unit tests + JNI bindings.
-2. Connect the EPZ TP65 and verify hot-plug detection, supported sample rate chips, "Read HW Vol", hardware gain slider, live stream buffer/underrun telemetry, and Takeover mode in Hardware & DAC Probe.
-3. Run `scripts/gen-bindings.sh` + `scripts/build-rust.sh` to bundle `libdazzit_core.so` for live `usbdevfs` PCM playback on device.
+2. Connect the EPZ TP65 and verify hot-plug detection, supported sample rate chips, "Read HW Vol", hardware gain slider, live stream buffer/underrun telemetry, Takeover mode, and `.dsf`/`.dff` DoP playback in Hardware & DAC Probe.
+3. Run `scripts/gen-bindings.sh` + `scripts/build-rust.sh` to bundle `libdazzit_core.so` for live `usbdevfs` PCM/DSD playback on device.
 
 ## Expected for now
 Rust shows **Processing** or **Idle**. That is correct until Tier B exists.

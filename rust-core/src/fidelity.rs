@@ -55,11 +55,32 @@ pub fn compute(
         MixerBehavior::Default | MixerBehavior::Unspecified => return OutputStatus::Processing,
     }
 
-    // 5. The format the DAC runs at must equal the source format.
+    // 5. The format the DAC runs at must equal the source format (or carry exact DoP for 1-bit DSD).
     match (source_format, facts.actual_format.as_ref()) {
-        (Some(src), Some(actual)) if src == actual => OutputStatus::BitPerfect,
+        (Some(src), Some(actual)) if formats_match_for_source(source, src, actual) => {
+            OutputStatus::BitPerfect
+        }
         _ => OutputStatus::Processing,
     }
+}
+
+fn formats_match_for_source(
+    source: &TrackSource,
+    src: &AudioFormat,
+    actual: &AudioFormat,
+) -> bool {
+    if src == actual {
+        return true;
+    }
+    if let TrackSource::LocalFile { codec, .. } = source {
+        if codec.is_dsd() && src.bit_depth == 1 && src.sample_rate.is_multiple_of(16) {
+            let expected_dop_rate = src.sample_rate / 16;
+            return actual.channels == src.channels
+                && actual.sample_rate == expected_dop_rate
+                && (actual.bit_depth == 24 || actual.bit_depth == 32);
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -262,5 +283,77 @@ mod tests {
             compute(Some(&flac()), Some(&fmt()), Some(&f), false),
             OutputStatus::Processing
         );
+    }
+
+    #[test]
+    fn untouched_dsd_via_dop_or_native_is_bit_perfect_but_decimation_is_processing() {
+        let dsd64_src = AudioFormat {
+            sample_rate: 2_822_400,
+            bit_depth: 1,
+            channels: 2,
+        };
+        let dsd128_src = AudioFormat {
+            sample_rate: 5_644_800,
+            bit_depth: 1,
+            channels: 2,
+        };
+        for codec in [LocalCodec::Dsf, LocalCodec::Dff] {
+            let track = TrackSource::LocalFile {
+                path: "/music/test.dsf".into(),
+                codec,
+            };
+
+            // Native raw DSD on verified Tier B USB DAC -> BitPerfect
+            let mut native_facts = good_facts();
+            native_facts.mixer_behavior_granted = MixerBehavior::ExclusiveDirect;
+            native_facts.actual_format = Some(dsd64_src);
+            assert_eq!(
+                compute(Some(&track), Some(&dsd64_src), Some(&native_facts), false),
+                OutputStatus::BitPerfect
+            );
+
+            // DSD64 via DoP (176.4 kHz / 24-bit) on Tier A or B -> BitPerfect
+            let mut dop64_facts = good_facts();
+            dop64_facts.actual_format = Some(AudioFormat {
+                sample_rate: 176_400,
+                bit_depth: 24,
+                channels: 2,
+            });
+            assert_eq!(
+                compute(Some(&track), Some(&dsd64_src), Some(&dop64_facts), false),
+                OutputStatus::BitPerfect
+            );
+
+            // DSD128 via DoP inside 32-bit zero-padded USB slot (352.8 kHz / 32-bit) -> BitPerfect
+            let mut dop128_facts = good_facts();
+            dop128_facts.mixer_behavior_granted = MixerBehavior::ExclusiveDirect;
+            dop128_facts.actual_format = Some(AudioFormat {
+                sample_rate: 352_800,
+                bit_depth: 32,
+                channels: 2,
+            });
+            assert_eq!(
+                compute(Some(&track), Some(&dsd128_src), Some(&dop128_facts), false),
+                OutputStatus::BitPerfect
+            );
+
+            // DSD truncated to 16-bit PCM drops DoP marker byte -> Processing
+            let mut truncated_dop = dop64_facts.clone();
+            truncated_dop.actual_format = Some(AudioFormat {
+                sample_rate: 176_400,
+                bit_depth: 16,
+                channels: 2,
+            });
+            assert_eq!(
+                compute(Some(&track), Some(&dsd64_src), Some(&truncated_dop), false),
+                OutputStatus::Processing
+            );
+
+            // Software DSD-to-PCM decimation or EQ active -> Processing
+            assert_eq!(
+                compute(Some(&track), Some(&dsd64_src), Some(&dop64_facts), true),
+                OutputStatus::Processing
+            );
+        }
     }
 }

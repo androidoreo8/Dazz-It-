@@ -16,6 +16,7 @@ class DazzitCorePlayer {
     private var lastStatus: OutputStatus? = null
     private var eq: PeqPreset? = null
     private var ditherActive: Boolean = false
+    private var dsdDecimatingActive: Boolean = false
 
     fun helloFromCore(): String = "Dazz It! Engine v1.0.0"
 
@@ -150,10 +151,20 @@ class DazzitCorePlayer {
         }
     }
 
+    fun setDsdDecimating(active: Boolean) {
+        synchronized(lock) {
+            if (this.dsdDecimatingActive != active) {
+                this.dsdDecimatingActive = active
+                recomputeLocked()
+            }
+        }
+    }
+
     fun clearSource() {
         synchronized(lock) {
             this.source = null
             this.sourceFormat = null
+            this.dsdDecimatingActive = false
             this.playbackState = PlaybackState.Stopped
             recomputeLocked()
         }
@@ -183,7 +194,7 @@ class DazzitCorePlayer {
     }
 
     private fun dspActiveLocked(): Boolean =
-        ditherActive || (eq?.let { PeqEngine.changesAudio(it) } == true)
+        ditherActive || dsdDecimatingActive || (eq?.let { PeqEngine.changesAudio(it) } == true)
 
     private fun recomputeLocked() {
         val status = FidelityEngine.compute(

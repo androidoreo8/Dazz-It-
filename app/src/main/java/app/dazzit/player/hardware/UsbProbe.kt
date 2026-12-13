@@ -231,18 +231,22 @@ class UsbProbe(
         onRatesDiscovered?.invoke(rates)
         sb.appendLine("  Supported rates: ${rates.joinToString()}")
         val pcm24 = UsbFormat.selectPcmAlt(info, 24, 2)
-        sb.appendLine("  Selected alt for 24-bit/2ch: alt ${pcm24?.altSetting} (${pcm24?.subslotBytes}-byte slots)")
+        val rawDsd = UsbFormat.selectDsdAlt(info, 2)
+        sb.appendLine("  Selected alt for PCM 24-bit/2ch & DoP: alt ${pcm24?.altSetting} (${pcm24?.subslotBytes}-byte slots)")
+        sb.appendLine("  Selected alt for Native Raw DSD/2ch: ${rawDsd?.let { "alt ${it.altSetting} (${it.subslotBytes}-byte slots)" } ?: "none"}")
         return info to sb.toString()
     }
 
     /**
      * Queries connected USB DAC descriptors, supported sample rates, and optimal UAC2 alternate
-     * setting for [wantFormat]. When [lockClockWithTakeover] is true and USB permission is granted,
-     * programs SET_CUR + GET_CUR on the DAC clock source to verify rate lock.
+     * setting for [wantFormat]. For 1-bit DSD sources, selects either native raw-DSD (alt setting
+     * when [dsdMode] == NATIVE_RAW and supported) or 24-bit DoP (`rate / 16`, e.g. 176.4/352.8 kHz).
      */
     fun prepareConnectedDacForFormat(
         wantFormat: app.dazzit.player.core.AudioFormat,
         lockClockWithTakeover: Boolean,
+        isDsd: Boolean = false,
+        dsdMode: app.dazzit.player.core.DsdOutputMode = app.dazzit.player.core.DsdOutputMode.AUTO_DOP,
     ): UsbRateLockResult? {
         val dev = usb.deviceList.values.firstOrNull { isAudio(it) } ?: return null
         if (!usb.hasPermission(dev)) return null
@@ -251,11 +255,31 @@ class UsbProbe(
         var claimed: UsbInterface? = null
         return try {
             val info = UsbDescriptors.parse(conn.rawDescriptors)
-            val alt = UsbFormat.selectPcmAlt(info, wantFormat.bitDepth, wantFormat.channels)
+            val dsdRawAlt = if (isDsd && dsdMode == app.dazzit.player.core.DsdOutputMode.NATIVE_RAW) {
+                UsbFormat.selectDsdAlt(info, wantFormat.channels)
+            } else null
+            val effectiveTargetRate = when {
+                isDsd && dsdMode == app.dazzit.player.core.DsdOutputMode.PCM_DECIMATE ->
+                    if (wantFormat.sampleRate % 44_100 == 0) 88_200 else 96_000
+                isDsd && dsdRawAlt != null -> (wantFormat.sampleRate / 32).coerceAtLeast(88_200)
+                isDsd -> (wantFormat.sampleRate / 16).coerceAtLeast(176_400)
+                else -> wantFormat.sampleRate
+            }
+            val alt = dsdRawAlt ?: UsbFormat.selectPcmAlt(
+                info = info,
+                sourceBits = if (isDsd && dsdMode != app.dazzit.player.core.DsdOutputMode.PCM_DECIMATE) 24 else wantFormat.bitDepth,
+                channels = wantFormat.channels,
+            )
             var supportedRates = emptyList<Int>()
             var lockedRate: Int? = null
             var clockVerified = false
-            val sb = StringBuilder("Tier B DAC prepare ($name):\n")
+            val modeLabel = when {
+                dsdRawAlt != null -> "Native DSD"
+                isDsd && dsdMode != app.dazzit.player.core.DsdOutputMode.PCM_DECIMATE -> "DoP v1.1"
+                isDsd -> "PCM Decimated"
+                else -> "PCM"
+            }
+            val sb = StringBuilder("Tier B DAC prepare [$modeLabel] ($name):\n")
 
             if (lockClockWithTakeover) {
                 val ctrlIface = (0 until dev.interfaceCount).map { dev.getInterface(it) }
@@ -278,22 +302,22 @@ class UsbProbe(
             }
 
             if (lockClockWithTakeover && info.clockRateWritable &&
-                (supportedRates.isEmpty() || wantFormat.sampleRate in supportedRates)
+                (supportedRates.isEmpty() || effectiveTargetRate in supportedRates)
             ) {
-                val (req, payload) = Uac2Control.setRateRequest(info, wantFormat.sampleRate)
+                val (req, payload) = Uac2Control.setRateRequest(info, effectiveTargetRate)
                 val setCode = transferOut(conn, req, payload)
                 val cur = transfer(conn, Uac2Control.getCurrentRateRequest(info))
                 if (cur.code >= 4) {
                     lockedRate = Uac2Control.parseCurrentRate(cur.data)
-                    clockVerified = (setCode >= 4 && lockedRate == wantFormat.sampleRate)
+                    clockVerified = (setCode >= 4 && lockedRate == effectiveTargetRate)
                 }
-                sb.appendLine("  Clock SET_CUR ${wantFormat.sampleRate} Hz -> readback=$lockedRate Hz (verified=$clockVerified)")
+                sb.appendLine("  Clock SET_CUR $effectiveTargetRate Hz -> readback=$lockedRate Hz (verified=$clockVerified)")
             } else {
                 val cur = transfer(conn, Uac2Control.getCurrentRateRequest(info))
                 if (cur.code >= 4) {
                     lockedRate = Uac2Control.parseCurrentRate(cur.data)
                 }
-                sb.appendLine("  Selected alt=${alt?.altSetting ?: "-"} (${alt?.subslotBytes ?: 0}B slots), current clock=${lockedRate ?: "-"} Hz")
+                sb.appendLine("  Selected alt=${alt?.altSetting ?: "-"} (${alt?.subslotBytes ?: 0}B slots), target=$effectiveTargetRate Hz, current clock=${lockedRate ?: "-"} Hz")
             }
 
             UsbRateLockResult(

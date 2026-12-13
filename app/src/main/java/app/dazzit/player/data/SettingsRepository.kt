@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.dazzit.player.core.DsdOutputMode
 import app.dazzit.player.core.dsp.DitherMode
 import app.dazzit.player.core.dsp.DspToneAndGraphicState
 import kotlinx.coroutines.flow.Flow
@@ -363,6 +364,7 @@ data class UserSettings(
     val deviceEqBindings: Map<String, DeviceEqBinding> = emptyMap(),
     val tierABitPerfectEnabled: Boolean = true,
     val tierBUsbExclusiveEnabled: Boolean = true,
+    val dsdOutputMode: DsdOutputMode = DsdOutputMode.AUTO_DOP,
     val graphicEqEnabled: Boolean = false,
     val graphicEqBandsDb: List<Float> = DspToneAndGraphicState.DEFAULT_GRAPHIC_GAINS,
     val toneEnabled: Boolean = false,
@@ -442,6 +444,7 @@ class SettingsRepository(private val context: Context) {
         val DEVICE_EQ_BINDINGS_JSON = stringPreferencesKey("device_eq_bindings_json")
         val TIER_A_BIT_PERFECT_ENABLED = booleanPreferencesKey("tier_a_bit_perfect_enabled")
         val TIER_B_USB_EXCLUSIVE_ENABLED = booleanPreferencesKey("tier_b_usb_exclusive_enabled")
+        val DSD_OUTPUT_MODE = stringPreferencesKey("dsd_output_mode")
         val GRAPHIC_EQ_ENABLED = booleanPreferencesKey("graphic_eq_enabled")
         val GRAPHIC_EQ_BANDS_JSON = stringPreferencesKey("graphic_eq_bands_json")
         val TONE_ENABLED = booleanPreferencesKey("tone_enabled")
@@ -523,6 +526,7 @@ class SettingsRepository(private val context: Context) {
             deviceEqBindings = decodeOrDefault(prefs[Keys.DEVICE_EQ_BINDINGS_JSON]) { emptyMap<String, DeviceEqBinding>() },
             tierABitPerfectEnabled = prefs[Keys.TIER_A_BIT_PERFECT_ENABLED] ?: true,
             tierBUsbExclusiveEnabled = prefs[Keys.TIER_B_USB_EXCLUSIVE_ENABLED] ?: true,
+            dsdOutputMode = DsdOutputMode.fromStoredName(prefs[Keys.DSD_OUTPUT_MODE]),
             graphicEqEnabled = prefs[Keys.GRAPHIC_EQ_ENABLED] ?: false,
             graphicEqBandsDb = decodeOrDefault(prefs[Keys.GRAPHIC_EQ_BANDS_JSON]) { DspToneAndGraphicState.DEFAULT_GRAPHIC_GAINS }
                 .let { list ->
@@ -790,6 +794,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setTierBUsbExclusiveEnabled(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.TIER_B_USB_EXCLUSIVE_ENABLED] = enabled }
+    }
+
+    suspend fun setDsdOutputMode(mode: DsdOutputMode) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.DSD_OUTPUT_MODE] = mode.name }
     }
 
     suspend fun setGraphicEqEnabled(enabled: Boolean) {

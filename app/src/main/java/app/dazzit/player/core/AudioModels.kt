@@ -5,31 +5,48 @@ data class AudioFormat(
     val bitDepth: Int,
     val channels: Int,
 ) {
-    fun formatted(): String =
-        if (sampleRate % 1000 == 0) {
-            "${sampleRate / 1000} kHz / $bitDepth-bit / ${channels}ch"
-        } else {
+    fun formatted(): String = when {
+        bitDepth == 1 && sampleRate >= 2_822_400 -> {
+            val mult = when (sampleRate) {
+                2_822_400 -> "DSD64"
+                5_644_800 -> "DSD128"
+                11_289_600 -> "DSD256"
+                22_579_200 -> "DSD512"
+                else -> String.format(java.util.Locale.US, "%.2f MHz DSD", sampleRate / 1_000_000.0)
+            }
+            "$mult · 1-bit / ${channels}ch"
+        }
+        sampleRate % 1000 == 0 -> "${sampleRate / 1000} kHz / $bitDepth-bit / ${channels}ch"
+        else -> {
             val khz = sampleRate / 1000.0
             String.format(java.util.Locale.US, "%.1f kHz / %d-bit / %dch", khz, bitDepth, channels)
         }
+    }
 }
 
 enum class LocalCodec {
     FLAC,
     WAV,
     ALAC,
+    DSF,
+    DFF,
     MP3,
     AAC,
     OGG,
     OPUS;
 
-    fun isLossless(): Boolean = this == FLAC || this == WAV || this == ALAC
+    fun isLossless(): Boolean =
+        this == FLAC || this == WAV || this == ALAC || this == DSF || this == DFF
+
+    fun isDsd(): Boolean = this == DSF || this == DFF
 
     companion object {
         fun fromMimeOrExtension(mimeType: String?, fileName: String?): LocalCodec {
             val mime = mimeType?.lowercase().orEmpty()
             val name = fileName?.lowercase().orEmpty()
             return when {
+                mime.contains("dsf") || name.endsWith(".dsf") -> DSF
+                mime.contains("dsdiff") || mime.contains("dff") || name.endsWith(".dff") -> DFF
                 mime.contains("flac") || name.endsWith(".flac") -> FLAC
                 mime.contains("wav") || mime.contains("x-wav") || name.endsWith(".wav") -> WAV
                 mime.contains("alac") || name.endsWith(".alac") -> ALAC
@@ -39,6 +56,34 @@ enum class LocalCodec {
                 else -> MP3
             }
         }
+    }
+}
+
+enum class DsdOutputMode(
+    val title: String,
+    val subtitle: String,
+    val badge: String?,
+) {
+    AUTO_DOP(
+        title = "Auto (DoP v1.1)",
+        subtitle = "Bit-exact DoP 0x05/0xFA over Tier A/B DACs; decimates to PCM on speakers/BT",
+        badge = "Default",
+    ),
+    NATIVE_RAW(
+        title = "Native Raw DSD",
+        subtitle = "Prefer raw-DSD USB alt-setting when DAC supports it, else DoP",
+        badge = "Direct",
+    ),
+    PCM_DECIMATE(
+        title = "PCM Decimation",
+        subtitle = "Software 1-bit low-pass decimation to 88.2 kHz PCM (enables EQ; Processing)",
+        badge = "DSP",
+    ),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): DsdOutputMode =
+            entries.firstOrNull { it.name == raw } ?: AUTO_DOP
     }
 }
 

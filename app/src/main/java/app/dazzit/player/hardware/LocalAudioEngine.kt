@@ -13,15 +13,21 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.DsdOutputMode
 import app.dazzit.player.core.GaplessPolicy
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.PeqPreset
+import app.dazzit.player.core.dsd.DopPacker
+import app.dazzit.player.core.dsd.DsdContainerParser
+import app.dazzit.player.core.dsd.DsdFrameBlockReader
+import app.dazzit.player.core.dsd.DsdToPcmDecimator
 import app.dazzit.player.core.dsp.DitherMode
 import app.dazzit.player.core.dsp.PcmDither
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PeqProcessor
 import app.dazzit.player.core.dsp.TpdfDitherState
 import app.dazzit.player.core.usb.UsbDirectStreamSink
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -97,6 +103,24 @@ class LocalAudioEngine(
         var channels = 2
         var bitDepth = 16
 
+        if (codec.isDsd()) {
+            val dsd = runCatching {
+                DsdContainerParser.inspectStream { context.contentResolver.openInputStream(uri) }
+            }.getOrNull()
+            if (dsd != null) {
+                return LoadedTrackInfo(
+                    uri = uri,
+                    title = dsd.title?.takeIf { it.isNotBlank() } ?: title,
+                    artist = dsd.artist?.takeIf { it.isNotBlank() } ?: artist,
+                    album = dsd.album?.takeIf { it.isNotBlank() } ?: album,
+                    codec = dsd.codec,
+                    format = dsd.toAudioFormat(),
+                    durationMs = dsd.durationMs,
+                    bitrateKbps = dsd.bitrateKbps,
+                )
+            }
+        }
+
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(context, uri, null)
@@ -133,7 +157,7 @@ class LocalAudioEngine(
             extractor.release()
         }
 
-        return LoadedTrackInfo(
+        val finalInfo = LoadedTrackInfo(
             uri = uri,
             title = title,
             artist = artist,
@@ -143,6 +167,24 @@ class LocalAudioEngine(
             durationMs = durationMs,
             bitrateKbps = bitrateKbps,
         )
+        // Fallback header inspection if extension was hidden behind a SAF document provider URI
+        if (durationMs <= 0L && bitDepth == 16 && sampleRate == 44100) {
+            val probeDsd = runCatching {
+                DsdContainerParser.inspectStream { context.contentResolver.openInputStream(uri) }
+            }.getOrNull()
+            if (probeDsd != null) {
+                return finalInfo.copy(
+                    title = probeDsd.title?.takeIf { it.isNotBlank() } ?: title,
+                    artist = probeDsd.artist?.takeIf { it.isNotBlank() } ?: artist,
+                    album = probeDsd.album?.takeIf { it.isNotBlank() } ?: album,
+                    codec = probeDsd.codec,
+                    format = probeDsd.toAudioFormat(),
+                    durationMs = probeDsd.durationMs,
+                    bitrateKbps = probeDsd.bitrateKbps,
+                )
+            }
+        }
+        return finalInfo
     }
 
     fun setEqPreset(preset: PeqPreset?) {
@@ -237,7 +279,9 @@ class LocalAudioEngine(
     fun playUri(
         uri: Uri,
         trackId: String = uri.toString(),
+        sourceCodec: LocalCodec = LocalCodec.FLAC,
         sourceFormat: AudioFormat = AudioFormat(44_100, 16, 2),
+        dsdOutputMode: DsdOutputMode = DsdOutputMode.AUTO_DOP,
         fadeInMs: Long = 0L,
         tierABitPerfectEncoding: Int? = null,
         tierASampleRate: Int = 0,
@@ -245,6 +289,7 @@ class LocalAudioEngine(
         usbDirectSink: UsbDirectStreamSink? = null,
         gaplessBridge: GaplessQueueBridge? = null,
         onTierChanged: (isBitPerfect: Boolean, androidEncoding: Int, sampleRate: Int, channels: Int) -> Unit = { _, _, _, _ -> },
+        onDsdPathSelected: (decimatingToPcm: Boolean, transportFormat: AudioFormat) -> Unit = { _, _ -> },
         onStreamStats: (bufferMs: Int, underruns: Int) -> Unit = { _, _ -> },
         onPosition: (positionMs: Long, durationMs: Long) -> Unit,
         onCompleted: () -> Unit,
@@ -257,6 +302,24 @@ class LocalAudioEngine(
 
         playbackThread = Thread {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+            if (sourceCodec.isDsd() || sourceFormat.bitDepth == 1) {
+                playDsdStream(
+                    uri = uri,
+                    dsdOutputMode = dsdOutputMode,
+                    fadeInMs = fadeInMs,
+                    tierABitPerfectEncoding = tierABitPerfectEncoding,
+                    tierASampleRate = tierASampleRate,
+                    tierAChannels = tierAChannels,
+                    usbDirectSink = usbDirectSink,
+                    onTierChanged = onTierChanged,
+                    onDsdPathSelected = onDsdPathSelected,
+                    onStreamStats = onStreamStats,
+                    onPosition = onPosition,
+                    onCompleted = onCompleted,
+                    onError = onError,
+                )
+                return@Thread
+            }
             var activeExtractor: MediaExtractor? = null
             var activeCodec: MediaCodec? = null
             var preloaded: PreloadedSource? = null
@@ -664,6 +727,293 @@ class LocalAudioEngine(
                 }
             }
         }.apply { start() }
+    }
+
+    private fun playDsdStream(
+        uri: Uri,
+        dsdOutputMode: DsdOutputMode,
+        fadeInMs: Long,
+        tierABitPerfectEncoding: Int?,
+        tierASampleRate: Int,
+        tierAChannels: Int,
+        usbDirectSink: UsbDirectStreamSink?,
+        onTierChanged: (isBitPerfect: Boolean, androidEncoding: Int, sampleRate: Int, channels: Int) -> Unit,
+        onDsdPathSelected: (decimatingToPcm: Boolean, transportFormat: AudioFormat) -> Unit,
+        onStreamStats: (bufferMs: Int, underruns: Int) -> Unit,
+        onPosition: (positionMs: Long, durationMs: Long) -> Unit,
+        onCompleted: () -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        var stream: java.io.InputStream? = null
+        var track: AudioTrack? = null
+        try {
+            val dsd = DsdContainerParser.inspectStream { context.contentResolver.openInputStream(uri) }
+            if (dsd == null) {
+                onError("Unsupported or corrupted DSF/DFF DSD stream (DST compression is not supported).")
+                return
+            }
+            stream = context.contentResolver.openInputStream(uri)
+            if (stream == null) {
+                onError("Could not open DSD stream.")
+                return
+            }
+            var reader = DsdFrameBlockReader(dsd, stream)
+            val dopRate = dsd.dopPcmSampleRateHz
+            val channels = dsd.channels.coerceAtLeast(1)
+            val decimator = DsdToPcmDecimator(dsd.sampleRateHz, channels)
+            var lastEqRef: PeqPreset? = eqPresetRef.get()
+            var peqProcessor: PeqProcessor? = lastEqRef?.takeIf { PeqEngine.changesAudio(it) }
+                ?.let { PeqProcessor(it, decimator.outputSampleRateHz, channels) }
+            var ditherStates = PcmDither.buildChannelStates(channels)
+            var outByteBuf = ByteArray(0)
+            var dopOddMarker = false
+            var lastPosReport = -1L
+            var lastStatsReport = 0L
+            var activeModeIsDop: Boolean? = null
+            var currentSmoothedGain = if (fadeInMs > 0L) 0.05f else volumeRef.get() * duckGainTargetRef.get()
+            var playedDecimFrames = 0L
+
+            fun buildTrack(sr: Int, enc: Int): AudioTrack {
+                val chMask = if (channels == 1) AndroidFormat.CHANNEL_OUT_MONO else AndroidFormat.CHANNEL_OUT_STEREO
+                val minBuf = AudioTrack.getMinBufferSize(sr, chMask, enc).coerceAtLeast(8192)
+                val created = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AndroidFormat.Builder()
+                            .setSampleRate(sr)
+                            .setChannelMask(chMask)
+                            .setEncoding(enc)
+                            .build()
+                    )
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(minBuf * 2)
+                    .build()
+                val usbOut = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    .firstOrNull {
+                        it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE ||
+                            it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+                    }
+                if (usbOut != null) {
+                    created.preferredDevice = usbOut
+                }
+                created.play()
+                return created
+            }
+
+            fun dopPathAvailableNow(): Pair<Boolean, Int> {
+                if (dsdOutputMode == DsdOutputMode.PCM_DECIMATE) return false to 0
+                if (PcmDither.isAudiblyChanging(ditherModeRef.get())) return false to 0
+                if (eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } == true) return false to 0
+                val usbOk = usbDirectSink != null &&
+                    usbDirectSink.isNativeTransportActive &&
+                    usbDirectSink.clockLockedRateHz == dopRate
+                if (usbOk) return true to AndroidFormat.ENCODING_PCM_32BIT
+                val tierAEnc = tierABitPerfectEncoding
+                val tierAValid = tierAEnc != null &&
+                    (tierAEnc == AndroidFormat.ENCODING_PCM_24BIT_PACKED || tierAEnc == AndroidFormat.ENCODING_PCM_32BIT) &&
+                    tierASampleRate == dopRate &&
+                    tierAChannels == channels &&
+                    volumeRef.get() >= 0.995f &&
+                    duckGainTargetRef.get() >= 0.995f &&
+                    fadeInMs <= 0L
+                return if (tierAValid) true to tierAEnc!! else false to 0
+            }
+
+            while (!stopRequested.get()) {
+                if (isPausedFlag.get()) {
+                    Thread.sleep(40)
+                    continue
+                }
+
+                val seekTo = seekRequestMs.getAndSet(null)
+                if (seekTo != null) {
+                    runCatching { stream?.close() }
+                    stream = context.contentResolver.openInputStream(uri)
+                    if (stream == null) break
+                    reader = DsdFrameBlockReader(dsd, stream)
+                    reader.seekToMs(seekTo)
+                    decimator.reset()
+                    dopOddMarker = false
+                    lastPosReport = -1L
+                }
+
+                val (chBytes, bytesPerCh) = reader.readNextMsbBlock() ?: break
+                val (canUseDop, dopEnc) = dopPathAvailableNow()
+
+                if (canUseDop) {
+                    val dopPacked = DopPacker.packMsbChannelsToDopI32(chBytes, bytesPerCh, dopOddMarker)
+                    dopOddMarker = dopPacked.nextOddMarker
+                    val dopSampleCount = dopPacked.samplesMsbI32.size
+
+                    val usbSink = usbDirectSink?.takeIf {
+                        it.isNativeTransportActive && it.clockLockedRateHz == dopRate
+                    }
+                    if (activeModeIsDop != true) {
+                        activeModeIsDop = true
+                        val transportFmt = AudioFormat(
+                            sampleRate = dopRate,
+                            bitDepth = if (dopEnc == AndroidFormat.ENCODING_PCM_32BIT) 32 else 24,
+                            channels = channels,
+                        )
+                        onDsdPathSelected(false, transportFmt)
+                        onTierChanged(true, dopEnc, dopRate, channels)
+                    }
+                    if (usbSink != null) {
+                        val needed = dopSampleCount * 4
+                        if (outByteBuf.size < needed) outByteBuf = ByteArray(needed)
+                        val written = DopPacker.writeDopI32As32Le(dopPacked.samplesMsbI32, dopSampleCount, outByteBuf)
+                        val bb = ByteBuffer.wrap(outByteBuf, 0, written).order(ByteOrder.LITTLE_ENDIAN)
+                        usbSink.writeDecodedPcm(bb, written, AndroidFormat.ENCODING_PCM_32BIT)
+                    } else {
+                        val outTrack = track?.takeIf {
+                            it.sampleRate == dopRate && it.audioFormat == dopEnc && it.channelCount == channels
+                        } ?: run {
+                            track?.stop()
+                            track?.release()
+                            buildTrack(dopRate, dopEnc).also { track = it }
+                        }
+                        if (dopEnc == AndroidFormat.ENCODING_PCM_24BIT_PACKED) {
+                            val needed = dopSampleCount * 3
+                            if (outByteBuf.size < needed) outByteBuf = ByteArray(needed)
+                            val written = DopPacker.writeDopI32AsPacked24Le(dopPacked.samplesMsbI32, dopSampleCount, outByteBuf)
+                            outTrack.write(outByteBuf, 0, written, AudioTrack.WRITE_BLOCKING)
+                        } else {
+                            val needed = dopSampleCount * 4
+                            if (outByteBuf.size < needed) outByteBuf = ByteArray(needed)
+                            val written = DopPacker.writeDopI32As32Le(dopPacked.samplesMsbI32, dopSampleCount, outByteBuf)
+                            outTrack.write(outByteBuf, 0, written, AudioTrack.WRITE_BLOCKING)
+                        }
+                    }
+                } else {
+                    val floatSamples = decimator.decimateToInterleavedFloat(chBytes, bytesPerCh)
+                    if (floatSamples.isEmpty()) continue
+                    val outRate = decimator.outputSampleRateHz
+                    val currentEq = eqPresetRef.get()
+                    if (currentEq !== lastEqRef) {
+                        lastEqRef = currentEq
+                        peqProcessor = currentEq?.takeIf { PeqEngine.changesAudio(it) }
+                            ?.let { PeqProcessor(it, outRate, channels) }
+                    }
+                    peqProcessor?.processInterleaved(floatSamples)
+
+                    val fadeInFrames = ((fadeInMs / 1000.0) * outRate).toLong().coerceAtLeast(1L)
+                    val fadeInEnv = if (fadeInMs > 0L && playedDecimFrames < fadeInFrames) {
+                        (playedDecimFrames.toFloat() / fadeInFrames.toFloat()).coerceIn(0.05f, 1f)
+                    } else 1f
+                    val targetGain = volumeRef.get() * duckGainTargetRef.get() * fadeInEnv
+                    if (currentSmoothedGain < 0.999f || targetGain < 0.999f) {
+                        for (i in floatSamples.indices) {
+                            currentSmoothedGain += (targetGain - currentSmoothedGain) * 0.0025f
+                            floatSamples[i] *= currentSmoothedGain
+                        }
+                    }
+                    playedDecimFrames += (floatSamples.size / channels)
+
+                    val targetBits = PcmDither.resolveTargetBitDepth(
+                        mode = ditherModeRef.get(),
+                        sourceBitDepth = 24,
+                        dspActive = true,
+                    )
+                    val outEnc = when {
+                        targetBits == 16 -> AndroidFormat.ENCODING_PCM_16BIT
+                        targetBits == 24 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                            AudioTrack.getMinBufferSize(
+                                outRate,
+                                if (channels == 1) AndroidFormat.CHANNEL_OUT_MONO else AndroidFormat.CHANNEL_OUT_STEREO,
+                                AndroidFormat.ENCODING_PCM_24BIT_PACKED,
+                            ) > 0 -> AndroidFormat.ENCODING_PCM_24BIT_PACKED
+                        else -> AndroidFormat.ENCODING_PCM_FLOAT
+                    }
+                    if (activeModeIsDop != false) {
+                        activeModeIsDop = false
+                        val bitDepthOut = when (outEnc) {
+                            AndroidFormat.ENCODING_PCM_16BIT -> 16
+                            AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 24
+                            else -> 32
+                        }
+                        onDsdPathSelected(true, AudioFormat(outRate, bitDepthOut, channels))
+                        onTierChanged(false, outEnc, outRate, channels)
+                    }
+                    val outTrack = track?.takeIf {
+                        it.sampleRate == outRate && it.audioFormat == outEnc && it.channelCount == channels
+                    } ?: run {
+                        track?.stop()
+                        track?.release()
+                        buildTrack(outRate, outEnc).also { track = it }
+                    }
+                    when (outEnc) {
+                        AndroidFormat.ENCODING_PCM_16BIT -> {
+                            val needed = floatSamples.size * 2
+                            if (outByteBuf.size < needed) outByteBuf = ByteArray(needed)
+                            val written = PcmDither.floatToPcm16LeWithTpdf(
+                                samples = floatSamples,
+                                sampleCount = floatSamples.size,
+                                channels = channels,
+                                channelStates = ditherStates,
+                                outBytes = outByteBuf,
+                            )
+                            outTrack.write(outByteBuf, 0, written, AudioTrack.WRITE_BLOCKING)
+                        }
+                        AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
+                            val needed = floatSamples.size * 3
+                            if (outByteBuf.size < needed) outByteBuf = ByteArray(needed)
+                            val written = PcmDither.floatToPcm24PackedLeWithTpdf(
+                                samples = floatSamples,
+                                sampleCount = floatSamples.size,
+                                channels = channels,
+                                channelStates = ditherStates,
+                                outBytes = outByteBuf,
+                            )
+                            outTrack.write(outByteBuf, 0, written, AudioTrack.WRITE_BLOCKING)
+                        }
+                        else -> {
+                            outTrack.write(floatSamples, 0, floatSamples.size, AudioTrack.WRITE_BLOCKING)
+                        }
+                    }
+                }
+
+                val posMs = reader.currentPositionMs
+                if (posMs - lastPosReport >= 200L || posMs < lastPosReport) {
+                    lastPosReport = posMs
+                    onPosition(posMs, dsd.durationMs)
+                }
+                if (posMs - lastStatsReport >= 800L || posMs < lastStatsReport) {
+                    lastStatsReport = posMs
+                    val activeUsb = usbDirectSink?.takeIf { it.isNativeTransportActive }
+                    if (activeUsb != null) {
+                        val health = activeUsb.health()
+                        onStreamStats(health.bufferMs, health.underruns)
+                    } else {
+                        track?.let { t ->
+                            val bufMs = ((t.bufferSizeInFrames.toLong() * 1000L) /
+                                t.sampleRate.coerceAtLeast(1)).toInt()
+                            onStreamStats(bufMs, t.underrunCount)
+                        }
+                    }
+                }
+            }
+            usbDirectSink?.markEndOfStream()
+            if (!stopRequested.get()) {
+                onCompleted()
+            }
+        } catch (e: Exception) {
+            if (!stopRequested.get()) {
+                onError(e.message ?: "DSD playback error")
+            }
+        } finally {
+            isPlayingFlag.set(false)
+            usbDirectSink?.closeQuietly()
+            runCatching { stream?.close() }
+            runCatching {
+                track?.stop()
+                track?.release()
+            }
+        }
     }
 
     private fun toFloatSamples(buf: java.nio.ByteBuffer, byteCount: Int, encoding: Int): FloatArray {

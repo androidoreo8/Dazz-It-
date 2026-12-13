@@ -47,11 +47,28 @@ object FidelityEngine {
             MixerBehavior.DEFAULT, MixerBehavior.UNSPECIFIED -> return OutputStatus.PROCESSING
         }
 
-        // 5. The format the DAC runs at must equal the source format.
-        return if (sourceFormat != null && facts.actualFormat != null && sourceFormat == facts.actualFormat) {
+        // 5. The format the DAC runs at must equal the source format (or carry exact DoP for 1-bit DSD).
+        return if (sourceFormat != null && facts.actualFormat != null &&
+            formatsMatchForSource(source, sourceFormat, facts.actualFormat)
+        ) {
             OutputStatus.BIT_PERFECT
         } else {
             OutputStatus.PROCESSING
         }
+    }
+
+    private fun formatsMatchForSource(
+        source: TrackSource,
+        src: AudioFormat,
+        actual: AudioFormat,
+    ): Boolean {
+        if (src == actual) return true
+        if (source is TrackSource.LocalFile && source.codec.isDsd() && src.bitDepth == 1 && src.sampleRate % 16 == 0) {
+            val expectedDopRate = src.sampleRate / 16
+            return actual.channels == src.channels &&
+                actual.sampleRate == expectedDopRate &&
+                (actual.bitDepth == 24 || actual.bitDepth == 32)
+        }
+        return false
     }
 }
