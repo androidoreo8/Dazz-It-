@@ -9,7 +9,7 @@ import java.util.UUID
 
 /** Android's document picker grants one read. Saving copies only the target text. */
 internal class TargetFiles(private val host: MainActivity) {
-    private val names=host.getSharedPreferences("target_names",0)
+    private val names by lazy { host.getSharedPreferences("target_names",0) }
     private var changed: (() -> Unit)?=null
     private fun notifyUser(message:String) = Toast.makeText(host,message,Toast.LENGTH_LONG).show()
     private fun use(name:String, db:List<Float>) {
