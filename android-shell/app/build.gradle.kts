@@ -24,8 +24,8 @@ android {
     }
     // Optional side-by-side hardware test build. Leave the normal ID unchanged.
     if (providers.gradleProperty("dazzitLab").isPresent) {
-        buildTypes.getByName("debug").applicationIdSuffix = ".compose"
-        defaultConfig.manifestPlaceholders["displayName"] = "Dazz-It Compose"
+        buildTypes.getByName("debug").applicationIdSuffix = ".search"
+        defaultConfig.manifestPlaceholders["displayName"] = "Dazz-It Search"
     } else {
         defaultConfig.manifestPlaceholders["displayName"] = "@string/app_name"
     }

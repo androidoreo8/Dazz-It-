@@ -86,12 +86,146 @@ internal class Measurements(private val host: Activity) {
         dialog.window?.setLayout(-1,(host.resources.displayMetrics.heightPixels*0.8).toInt())
     }
 
+    private val extras = host.getSharedPreferences("reviewer_sources", Activity.MODE_PRIVATE)
+    private val cache = java.io.File(host.cacheDir, "squig-catalogs")
+
+    private fun custom(raw:String): Database {
+        val value=raw.trim().removePrefix("https://").substringBefore('?').substringBefore('#').trimEnd('/')
+        val domain=value.substringBefore('/').lowercase().let { if ('.' in it) it else "$it.squig.link" }
+        require(domain.matches(Regex("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.]squig[.]link"))) {
+            "Use a reviewer name or reviewer.squig.link URL"
+        }
+        val folder=value.substringAfter('/',"").removeSuffix("phone_book.json").trimEnd('/').let {
+            if (it=="data") "" else it.removeSuffix("/data")
+        }
+        require(folder.isEmpty() || folder.matches(Regex("[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*"))) { "Invalid catalog folder" }
+        val base=if(folder.isEmpty()) domain else "$domain/$folder"
+        return Database(base, "https://$base/data/")
+    }
+
+    private fun addSource(changed:()->Unit) {
+        val input=EditText(host).apply { hint="reviewer.squig.link or reviewer"; setSingleLine() }
+        AlertDialog.Builder(host).setTitle("Add unlisted reviewer").setView(input)
+            .setMessage("Paste a Squiglink URL, including its folder if needed. Verified sources join global search on this device.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Check") { _,_ ->
+                val raw=input.text.toString()
+                load({
+                    val db=custom(raw)
+                    val entries=models(db)
+                    check(entries.isNotEmpty()) { "No compatible models found" }
+                    db to entries
+                }) { (db,entries) ->
+                    extras.edit().putBoolean(db.name,true).apply()
+                    catalogs[db]=entries
+                    find(changed)
+                }
+            }.show()
+    }
+
+    private fun sources():List<Database> {
+        val pinned=listOf(Database("Dart · IEMs","https://dart.squig.link/data/"))+
+            extras.all.keys.mapNotNull { runCatching { custom(it) }.getOrNull() }
+        return (pinned+catalogs.keys).distinctBy { it.path }
+    }
+
+    // Only cache public catalog metadata. Curves are fetched on explicit selection.
+    private fun book(db:Database):JSONArray {
+        val key=android.util.Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256")
+            .digest(db.path.toByteArray()),android.util.Base64.NO_WRAP or android.util.Base64.URL_SAFE)
+        val file=java.io.File(cache,key)
+        fun cached()=runCatching {
+            java.util.zip.GZIPInputStream(file.inputStream()).bufferedReader().use { JSONArray(it.readText()) }
+        }.getOrNull()
+        if(file.isFile && System.currentTimeMillis()-file.lastModified() in 0L..86400000L) cached()?.let {return it}
+        val text=get(db.path+"phone_book.json")
+        val data=JSONArray(text)
+        runCatching {
+            cache.mkdirs()
+            val tmp=java.io.File.createTempFile("cat",".tmp",cache)
+            try {
+                java.util.zip.GZIPOutputStream(tmp.outputStream()).bufferedWriter().use { it.write(text) }
+                tmp.renameTo(file)
+            } finally { tmp.delete() }
+        }
+        return data
+    }
+
+    private fun global(changed:()->Unit) {
+        val query=EditText(host).apply { hint="Brand or model · KZ Sheen"; setSingleLine() }
+        val status=TextView(host).apply {
+            text="First search downloads public catalogs, including Dart. Wi-Fi recommended. Results appear as each source finishes."
+            setTextColor(0xffd7e8f5.toInt())
+        }
+        val submit=Button(host).apply {text="Search all reviewers"}
+        val panel=LinearLayout(host).apply {orientation=LinearLayout.VERTICAL;setPadding(32,10,32,10)}
+        val rows=ArrayAdapter<String>(host,android.R.layout.simple_list_item_1,mutableListOf<String>())
+        val list=ListView(host).apply {adapter=rows}
+        panel.addView(query);panel.addView(submit);panel.addView(status)
+        panel.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+        val dialog=AlertDialog.Builder(host).setTitle("Global measurements").setView(panel)
+            .setNegativeButton("Close",null).create()
+        val hits=mutableListOf<Model>()
+        var workers: java.util.concurrent.ExecutorService?=null
+        dialog.setOnDismissListener { workers?.shutdownNow() }
+        list.setOnItemClickListener { _,_,pos,_ ->
+            val hit=hits[pos]
+            dialog.dismiss()
+            select(hit,changed)
+        }
+        submit.setOnClickListener {
+            val terms=query.text.toString().trim().lowercase().split(Regex("\\s+")).filter {it.isNotEmpty()}
+            if(terms.sumOf {it.length}<2) {status.text="Enter at least two characters";return@setOnClickListener}
+            workers?.shutdownNow()
+            val pool=java.util.concurrent.Executors.newFixedThreadPool(4)
+            workers=pool
+            hits.clear();rows.clear()
+            status.text="Looking up reviewers…"
+            val known=sources()
+            val loaded=catalogs.values.flatten().groupBy { it.db.path }
+            val manager=host.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            manager.hideSoftInputFromWindow(query.windowToken,0)
+            var checked=0
+            var failed=0
+            pool.execute {
+                val index=runCatching {directory()}
+                val all=(known+index.getOrDefault(emptyList())).distinctBy {it.path}
+                host.runOnUiThread {
+                    if(!dialog.isShowing || pool!==workers || host.isDestroyed) {pool.shutdownNow();return@runOnUiThread}
+                    for (db in all) pool.execute {
+                        val result=runCatching {
+                            (loaded[db.path] ?: models(db)).filter { item ->
+                                val label="${item.name} ${item.file} ${item.db.name}".lowercase()
+                                terms.all { label.contains(it) }
+                            }
+                        }
+                        host.runOnUiThread update@{
+                            if(!dialog.isShowing || pool!==workers || host.isDestroyed) return@update
+                            checked++
+                            if(result.isFailure) failed++
+                            val entries=result.getOrDefault(emptyList())
+                            hits.addAll(entries)
+                            if(entries.isNotEmpty()) rows.addAll(entries.map { "${it.name} · ${it.file}\n${it.db.name}" })
+                            status.text="${hits.size} matches · $checked/${all.size} checked · $failed unavailable"+
+                                (if(index.isFailure) " · directory offline" else "")+
+                                (if(checked==all.size && hits.isEmpty()) " · Try fewer words or add a reviewer URL." else "")
+                        }
+                    }
+                    pool.shutdown()
+                }
+            }
+        }
+        dialog.show()
+        dialog.window?.setLayout(-1,(host.resources.displayMetrics.heightPixels*0.86).toInt())
+    }
+
     fun browse(changed:()->Unit) {
-        val options = listOf("Load reviewer · Squiglink", "Search loaded catalogs (${catalogs.size})", "Clear measurement", "Release catalogs")
+        val options = listOf("Global search · all reviewers", "Add reviewer URL", "Load reviewer · Squiglink", "Search loaded catalogs (${catalogs.size})", "Clear measurement", "Release catalogs")
         AlertDialog.Builder(host).setTitle("Measurement source")
             .setItems(options.toTypedArray()) { _, i ->
                 when(i) {
-                    0 -> load(::directory) { sites ->
+                    0 -> global(changed)
+                    1 -> addSource(changed)
+                    2 -> load({ (sources()+directory()).distinctBy { it.path } }) { sites ->
                         choose("Reviewer", sites, { it.name }) { db ->
                             load({ models(db) }) { entries ->
                                 catalogs[db] = entries
@@ -99,9 +233,12 @@ internal class Measurements(private val host: Activity) {
                             }
                         }
                     }
-                    1 -> find(changed)
-                    2 -> { current = null; changed() }
-                    3 -> catalogs.clear()
+                    3 -> find(changed)
+                    4 -> { current = null; changed() }
+                    5 -> {
+                        catalogs.clear()
+                        Thread { cache.listFiles()?.filter {it.isFile}?.forEach {it.delete()} }.start()
+                    }
                 }
             }.show()
     }
@@ -113,6 +250,7 @@ internal class Measurements(private val host: Activity) {
             val user = site.optString("username")
             if (!user.matches(Regex("[a-zA-Z0-9-]+"))) continue
             val origin = when(site.optString("urlType")) {
+                "labFolder" -> "https://squig.link/lab/$user"
                 "root" -> "https://squig.link"
                 "subdomain" -> "https://$user.squig.link"
                 else -> continue
@@ -129,7 +267,7 @@ internal class Measurements(private val host: Activity) {
     }
 
     private fun models(db: Database): List<Model> = buildList {
-        val brands = JSONArray(get(db.path + "phone_book.json"))
+        val brands = book(db)
         for (i in 0 until brands.length()) {
             val brand = brands.optJSONObject(i) ?: continue
             val phones = brand.optJSONArray("phones") ?: continue
@@ -150,7 +288,10 @@ internal class Measurements(private val host: Activity) {
             Toast.makeText(host,"Load a reviewer first",Toast.LENGTH_SHORT).show()
             return
         }
-        choose("Measurements",catalogs.values.flatten(), { "${it.name} · ${it.file}\n${it.db.name}" }) { item ->
+        choose("Measurements",catalogs.values.flatten(), { "${it.name} · ${it.file}\n${it.db.name}" }) { item -> select(item,changed) }
+    }
+
+    private fun select(item:Model,changed:()->Unit) {
             val channels = arrayOf("L","R","L1","R1","Single file")
             AlertDialog.Builder(host).setTitle(item.file).setItems(channels) { _, i ->
                 val suffix = if (i == channels.lastIndex) "" else " " + channels[i]
@@ -159,6 +300,5 @@ internal class Measurements(private val host: Activity) {
                     changed()
                 }
             }.show()
-        }
     }
 }
