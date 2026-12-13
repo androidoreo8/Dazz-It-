@@ -145,6 +145,9 @@ class LocalAudioEngine(private val context: Context, audioManager: AudioManager)
                     }
                 }
             }
+            if (epoch == generation && result.isFailure && next.direct != null) {
+                Log.w("DazzRust", "Direct USB failed: ${result.exceptionOrNull()?.message}")
+            }
             main.post {
                 if(epoch==generation) {
                     main.removeCallbacks(poll)

@@ -35,7 +35,8 @@ class PlaybackBridgeTest {
 
     @Test fun protectedPreampUsesLouderChannel() {
         val p = PeqEngine.parseText("Stereo", "Channel: L\n$band\nChannel: R\n" + band.replace("-6", "6"))
-        assertEquals(-6f, PeqEngine.recommendedPreampDb(p, 48000), .05f)
+        assertEquals(-6f, PeqEngine.guarded(p, 48000).preampDb, .05f)
+        assertEquals(-9f, PeqEngine.guarded(p.copy(preampDb = -9f), 48000).preampDb, 0f)
     }
 
     @Test fun limitAndInvalidInputs() {

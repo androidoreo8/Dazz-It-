@@ -210,7 +210,7 @@ internal class AndroidCodecEngine(
                 var pcmEncoding = AndroidFormat.ENCODING_PCM_16BIT
                 var lastEqRef: PeqPreset? = eqPresetRef.get()
                 var peqProcessor: PeqProcessor? = lastEqRef?.takeIf { PeqEngine.changesAudio(it) }
-                    ?.let { PeqProcessor(it, sampleRate, channels) }
+                    ?.let { PeqProcessor(PeqEngine.guarded(it, sampleRate), sampleRate, channels) }
 
                 fun ensureAudioTrack(sr: Int, ch: Int, enc: Int): AudioTrack {
                     track?.let {
@@ -296,7 +296,7 @@ internal class AndroidCodecEngine(
                                 outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
                             } else AndroidFormat.ENCODING_PCM_16BIT
                             peqProcessor = eqPresetRef.get()?.takeIf { PeqEngine.changesAudio(it) }
-                                ?.let { PeqProcessor(it, sampleRate, channels) }
+                                ?.let { PeqProcessor(PeqEngine.guarded(it, sampleRate), sampleRate, channels) }
                         }
 
                         outIdx >= 0 -> {
@@ -312,7 +312,7 @@ internal class AndroidCodecEngine(
                                 if (currentEq !== lastEqRef) {
                                     lastEqRef = currentEq
                                     peqProcessor = currentEq?.takeIf { PeqEngine.changesAudio(it) }
-                                        ?.let { PeqProcessor(it, sampleRate, channels) }
+                                        ?.let { PeqProcessor(PeqEngine.guarded(it, sampleRate), sampleRate, channels) }
                                 }
                                 peqProcessor?.processInterleaved(floatSamples)
 

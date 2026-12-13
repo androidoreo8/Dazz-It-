@@ -219,6 +219,9 @@ object PeqEngine {
         return total.toFloat()
     }
 
+    fun guarded(preset: PeqPreset, sampleRate: Int): PeqPreset =
+        preset.copy(preampDb = min(preset.preampDb, recommendedPreampDb(preset, sampleRate)))
+
     private fun forChannel(preset: PeqPreset, side: EqChannel) =
         preset.copy(bands = AdvancedDsp.channel(preset, side).map { it.copy(channel = EqChannel.ALL) })
 
@@ -305,7 +308,7 @@ class PeqProcessor(
     }
     private val states: Array<Array<BiquadState>> =
         Array(channelCount) { i -> Array(filters[i].size) { BiquadState() } }
-    private val preamp: Float = 10.0f.pow(min(preset.preampDb, PeqEngine.recommendedPreampDb(preset, sampleRate)) / 20.0f)
+    private val preamp: Float = 10.0f.pow(preset.preampDb / 20.0f)
 
     fun processInterleaved(samples: FloatArray, sampleCount: Int = samples.size) {
         val usable = sampleCount - (sampleCount % channelCount)
