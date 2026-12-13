@@ -11,7 +11,7 @@
 First slice: explicitly add documents to an ordered queue, move/remove tracks and replay via mixer or TP65 after relaunch. Only user-selected documents get persistent read grants. Test variant Dazz-It Queue installs separately. Previously foreground-only. Module split, ViewModels, and full Gemini screen migration remain ahead. P1 queue build 0a12eda passed 115 Rust tests and Android CI. TP65 format matrix passed. Physical bit accuracy remains outstanding. Do not promote the fidelity label.
 
 ## Target files
-Build d1d8d6c passed CI but failed on launch due to early preferences access. Superseded by lazy preference initialization.
+Build d1d8d6c passed CI but failed on launch due to early preferences access. Superseded by lazy preference initialization in Dazz-It Catalog. CI debug signatures rotate so the new test app installs alongside Search.
 Settings → AutoEQ targets, or Local targets in AutoEQ. Import ascending Hz and dB columns spanning 1 kHz. Use once or Save & use for a private text copy, available after restart. Choose a saved curve to reactivate it. Device-to-device backup and restore is on the P8 roadmap.
 
 ## Global reviewer search
