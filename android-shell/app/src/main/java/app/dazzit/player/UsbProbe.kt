@@ -122,7 +122,7 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
             // Ask Android to schedule this thread like an audio thread.
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
             val msg = try {
-                usbPlayTestTone(conn.fileDescriptor, raw, rate.toUInt(), bits.toUByte(), 3u, useFeedback)
+                usbPlayTestTone(conn.fileDescriptor, raw, rate.toUInt(), bits.toUByte(), 3u, useFeedback, uniffi.dazzit_core.ToneMode.HARDWARE)
             } catch (e: Exception) {
                 "Test tone failed: ${e.message}"
             }

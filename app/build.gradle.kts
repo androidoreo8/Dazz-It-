@@ -28,7 +28,7 @@ android {
     }
 
     sourceSets.getByName("main") {
-        java.srcDir("../android-shell/app/src/generated/kotlin")
+        kotlin.srcDir("../android-shell/app/src/generated/kotlin")
         jniLibs.srcDir("../android-shell/app/src/main/jniLibs")
     }
     defaultConfig.ndk.abiFilters.add("arm64-v8a")
