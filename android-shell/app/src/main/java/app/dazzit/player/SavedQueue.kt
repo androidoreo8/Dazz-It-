@@ -40,6 +40,11 @@ internal class SavedQueue(private val host: Activity, private val report: (Strin
         if (!host.isFinishing && !host.isDestroyed) action()
     }
 
+    private fun notice(text:String) {
+        report(text)
+        android.widget.Toast.makeText(host,text,android.widget.Toast.LENGTH_LONG).show()
+    }
+
     fun add(uris: List<Uri>) {
         io.execute {
             val rows = read()
@@ -48,7 +53,7 @@ internal class SavedQueue(private val host: Activity, private val report: (Strin
                 if (rows.size >= 32) break
                 if (rows.any { it.uri == uri }) continue
                 try {
-                    resolver.takePersistableUriPermission(uri, READ)
+                    if(!MusicLibrary.contains(host,uri)) resolver.takePersistableUriPermission(uri, READ)
                 } catch (_: SecurityException) {
                     continue
                 }
@@ -59,7 +64,7 @@ internal class SavedQueue(private val host: Activity, private val report: (Strin
                 rows.add(Entry(uri, name))
             }
             if (!save(rows)) return@execute ui { report("Queue save failed.") }
-            ui { report("Added ${rows.size-before} of ${uris.size} · ${rows.size}/32 saved. Duplicates, overflow and temporary access skipped.") }
+            ui { notice("Added ${rows.size-before} of ${uris.size} · ${rows.size}/32 saved. Duplicates, overflow and temporary access skipped.") }
         }
     }
 
@@ -68,7 +73,7 @@ internal class SavedQueue(private val host: Activity, private val report: (Strin
             val rows = read()
             ui {
                 if (rows.isEmpty()) {
-                    report("Queue empty · use Add music to queue.")
+                    notice("Queue empty · use Add music to queue.")
                 } else {
                     AlertDialog.Builder(host).setTitle("Queue · tap a track to edit")
                         .setItems(rows.mapIndexed { i, r -> "${i+1}   ${r.name}" }.toTypedArray()) { _, i ->

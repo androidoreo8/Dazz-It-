@@ -11,7 +11,7 @@ import org.json.JSONObject
 import uniffi.dazzit_core.inspectMusic
 
 internal class MusicLibrary(
-    private val host: Activity,
+    private val host: MainActivity,
     private val queue: SavedQueue,
     private val report: (String) -> Unit,
     private val play: (List<Uri>, Boolean) -> Unit,
@@ -33,14 +33,25 @@ internal class MusicLibrary(
     }
 
     // Serialized with queue edits so removing either reference preserves the other's grant.
-    fun index(input: List<Uri>) {
+    fun index(input: List<Uri>, inherited:Boolean=false) {
         report("Reading metadata for ${input.size} files…")
         SavedQueue.io.execute {
             var count = 0
             val edit = prefs.edit()
+            fun identity(uri:Uri):String {
+                val media=if(android.os.Build.VERSION.SDK_INT>=29) runCatching {
+                    android.provider.MediaStore.getMediaUri(host,uri)
+                }.getOrNull() else null
+                return media?.toString() ?: runCatching {
+                    uri.authority+":"+android.provider.DocumentsContract.getDocumentId(uri)
+                }.getOrDefault(uri.toString())
+            }
+            val known=prefs.all.keys.associateBy {identity(Uri.parse(it))}.toMutableMap()
             for (uri in input.distinct()) {
+                val id=identity(uri)
+                if(known[id]!=null && known[id]!=uri.toString()) continue
                 try {
-                    resolver.takePersistableUriPermission(uri, SavedQueue.READ)
+                    if(!inherited) resolver.takePersistableUriPermission(uri, SavedQueue.READ)
                 } catch (_: SecurityException) {
                     continue
                 }
@@ -51,6 +62,7 @@ internal class MusicLibrary(
                 val tags = runCatching {
                     resolver.openFileDescriptor(uri, "r")?.use { inspectMusic(it.fd) }
                 }.getOrNull()
+                if(inherited && tags==null) continue
                 val details = if (tags == null) "Metadata unavailable" else buildList {
                     if (tags.artist.isNotBlank()) add(tags.artist)
                     if (tags.album.isNotBlank()) add(tags.album)
@@ -60,14 +72,21 @@ internal class MusicLibrary(
                     if (s > 0) add("%d:%02d".format(s / 60, s % 60))
                 }.joinToString(" · ")
                 val title = tags?.title?.takeIf { it.isNotBlank() } ?: file
-                edit.putString(uri.toString(), JSONObject().put("title", title)
-                    .put("detail", details).put("file", file).toString())
+                val key=uri.toString()
+                val row=JSONObject(prefs.getString(key,"{}") ?: "{}")
+                val tech=details.split(" · ").takeLastWhile { it.endsWith(" Hz") || it.endsWith(" bit") || ':' in it }.joinToString(" · ")
+                row.put("tech",tech).put("file",file)
+                if(!row.optBoolean("edited")) row.put("title",title).put("artist",tags?.artist.orEmpty())
+                    .put("album",tags?.album.orEmpty()).put("detail",details)
+                edit.putString(key,row.toString())
+                known[id]=key
                 count++
             }
             val ok = edit.commit()
             ui {
-                if (ok) report("Indexed $count of ${input.size} · ${prefs.all.size} in library")
-                else report("Library save failed.")
+                val msg=if(ok) "Indexed $count of ${input.size} · ${prefs.all.size} in library" else "Library save failed."
+                Toast.makeText(host,msg,Toast.LENGTH_LONG).show()
+                report(msg)
             }
         }
     }
@@ -135,11 +154,12 @@ internal class MusicLibrary(
 
     fun actions(song: Song, query: String?=null) {
         AlertDialog.Builder(host).setTitle(song.file)
-            .setItems(arrayOf("Play · Android", "Play · TP65 at DAC gain", "Add to saved queue", "Remove from library")) { _, i ->
+            .setItems(arrayOf("Play · Android", "Play · TP65 at DAC gain", "Add to saved queue", "Edit tags & cover", "Remove from library")) { _, i ->
                 when (i) {
                     0, 1 -> play(listOf(song.uri), i == 1)
                     2 -> queue.add(listOf(song.uri))
-                    3 -> SavedQueue.io.execute {
+                    3 -> host.editor.open(song.uri)
+                    4 -> SavedQueue.io.execute {
                         if (prefs.edit().remove(song.uri.toString()).commit()) {
                             if (!queue.contains(song.uri)) runCatching {
                                 resolver.releasePersistableUriPermission(song.uri, SavedQueue.READ)

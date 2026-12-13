@@ -34,6 +34,8 @@ class MainActivity : ComponentActivity() {
 
     private val library by lazy { MusicLibrary(this, saved, ::append, ::route) { uri -> play(listOf(uri), preferUsb && usbProbe.ready()) } }
 
+    private val imports by lazy {LibraryImport(this,library)}
+    internal val editor by lazy {TagEditor(this)}
     private var preferUsb = false
 
     private fun route(tracks: List<android.net.Uri>, direct: Boolean) {
@@ -51,26 +53,17 @@ class MainActivity : ComponentActivity() {
         val actions=linkedMapOf<String,()->Unit>()
         fun button(label:String, action:()->Unit) { actions[label]=action }
         button("Music library · search and play") { library.show() }
-            button("Index music files") {
-                if (UsbProbe.busy.get()) append("Stop playback before indexing music.")
-                else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "audio/*"
-                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                }, 75)
-            }
+            button("Index music files") { imports.menu() }
             button("Saved queue · edit or play") { saved.show(::route) }
             button("Add music to queue") {
-                if (UsbProbe.busy.get()) append("Stop playback before adding music.")
-                else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "audio/*"
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                 }, 74)
             }
             button("Android mixer · choose tracks") {
-                if (UsbProbe.busy.get()) append("Stop playback or wait for USB release.")
-                else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "audio/*"
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
@@ -147,6 +140,11 @@ class MainActivity : ComponentActivity() {
     @Deprecated("Framework document picker result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if(requestCode==77 && resultCode==RESULT_OK) {data?.data?.let(imports::folder);return}
+        if(requestCode==79 || requestCode==80) {
+            editor.result(requestCode,if(resultCode==RESULT_OK) data?.data else null)
+            return
+        }
         if ((requestCode == 73 || requestCode == 76) && resultCode == RESULT_OK) {
             val uri = data?.data ?: return
             Thread {
@@ -185,12 +183,20 @@ class MainActivity : ComponentActivity() {
         val uris = if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
                    else listOfNotNull(data?.data)
         if (requestCode == 75) return library.index(uris)
-        if (requestCode == 74) saved.add(uris) else play(uris, requestCode == 72)
+        if (requestCode == 74) saved.add(uris) else route(uris, requestCode == 72)
     }
 
     private fun play(uris: List<android.net.Uri>, direct: Boolean) {
         if (uris.size !in 1..32) return append("Select 1–32 tracks.")
         Playback.select(this, uris, direct)
+    }
+
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray) {
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults)
+        if(requestCode==78) {
+            if(grantResults.firstOrNull()==0) imports.device()
+            else Toast.makeText(this,"Audio permission denied. Choose files or a folder instead.",Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

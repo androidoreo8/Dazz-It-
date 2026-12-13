@@ -1,5 +1,9 @@
 # Status
 
+## Library intake and tags · pending Android verification
+
+Library + supports multiple files during playback, recursive persisted folder grants, folder refresh and optional MediaStore audio scanning. Scans are additive. Queue capacity remains 32. Track options → Edit tags & cover saves local overrides or exports a new audio file through Lofty 0.26.0 (MIT/Apache-2.0). MusicBrainz search sends title and artist only on tap. Cover Art Archive fetches a selected release thumbnail on request. No artwork is bundled from these services. Test provider grants after restart, lookup, export and large folders. Timeline animation is separate from seek reopening.
+
 ## P2 consolidated backend · device verification pending
 
 See [Gemini UI contract](docs/GEMINI-UI.md). Supersedes the read-only timeline below. Rust publishes a per-track cursor for both sinks. Paused restarts begin silent. Seek reopens the queue suffix, trims decoder preroll and preserves pause. MediaSession and Now Playing expose previous, next and seek. Verify seeking on both routes, media buttons, queue changes across formats, Android handback and background playback before merging. Stable signing and daily-driver acceptance remain open.

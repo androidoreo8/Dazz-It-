@@ -34,3 +34,7 @@ Use eqOn and switchEq(Boolean) for live bypass. Use action("Parametric")(), acti
 ## Acceptance
 
 Check rotation, background and notification controls, queue boundaries, paused scrub, stop during replacement and denied USB access. Verify Android sound returns after direct output. Preserve the diagnostics and credits entry points. Do not mark hardware verified from CI alone.
+
+## Library additions
+
+The Index action now opens the import menu. Keep folder and device scan separate from queue editing. The system picker owns file and tree grants. Device scan asks for audio-only access on demand. Keep library.actions(song) reachable for tags and artwork. In-app edits are local. Export copy applies the current form to a disposable file through tagCopy before copying to a new document. Search and artwork fetch are optional explicit requests to MusicBrainz and Cover Art Archive. Keep provider names visible.

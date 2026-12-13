@@ -430,10 +430,15 @@ internal fun StitchShell(library:MusicLibrary,initialUsb:Boolean,onUsb:(Boolean)
     var songs by remember { mutableStateOf(emptyList<MusicLibrary.Song>()) }
     DisposableEffect(library) {
         fun reload()=library.loadSongs { songs=it }
-        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,_->reload() }
+        val handler=android.os.Handler(android.os.Looper.getMainLooper())
+        val refresh=Runnable {reload()}
+        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,_->
+            handler.removeCallbacks(refresh)
+            handler.postDelayed(refresh,100)
+        }
         library.observe(listener)
         reload()
-        onDispose { library.forget(listener) }
+        onDispose { handler.removeCallbacks(refresh);library.forget(listener) }
     }
     fun action(prefix:String)=actions.entries.first { it.key.startsWith(prefix) }.value
     val active=Playback.active!=null
@@ -527,6 +532,7 @@ internal fun StitchShell(library:MusicLibrary,initialUsb:Boolean,onUsb:(Boolean)
                             TextButton(onClick=action("Parametric")) {Text("Equalizer")}
                             TextButton(onClick=action("Sound effects")) {Text("Effects")}
                             TextButton(onClick=action("Saved queue")) {Text("Queue")}
+                            if(current!=null) TextButton(onClick={library.actions(current)}) { Text("Track options") }
                         }
                         Timeline()
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
@@ -570,8 +576,8 @@ internal fun StitchShell(library:MusicLibrary,initialUsb:Boolean,onUsb:(Boolean)
                             val song=featured.getOrNull(page-1)
                             SeamlessHeroCard("Dazz-It",if(song==null) "Hi-Fi" else "Replay",song?.title ?: title,
                                 song?.detail ?: if(active) status else "Local music · ${songs.size} tracks",
-                                if(song!=null) "Play" else if(active) "Playing" else "Open files",Icons.Default.PlayArrow,"home_play",
-                                { if(song!=null) library.playNow(song) else if(active) expanded=true else if(useUsb) action("Direct TP65")() else action("Android mixer")() },
+                                if(song!=null) "Play" else if(active) "Playing" else "Add music",Icons.Default.PlayArrow,"home_play",
+                                { if(song!=null) library.playNow(song) else if(active) expanded=true else action("Index")() },
                                 "Library",null,"home_library",{tab=PrimaryNavTab.LIBRARY},song?.uri ?: current?.uri)
                         }
                         if(featured.isNotEmpty()) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center) {
@@ -730,6 +736,7 @@ internal fun StitchShell(library:MusicLibrary,initialUsb:Boolean,onUsb:(Boolean)
     }
 }
 
+internal val coverRevision=mutableLongStateOf(0L)
 private val covers = object: android.util.LruCache<String,android.graphics.Bitmap>(16*1024*1024) {
     override fun sizeOf(key:String, value:android.graphics.Bitmap) = value.allocationByteCount
 }
@@ -738,22 +745,27 @@ private val artworkWorkers = kotlinx.coroutines.sync.Semaphore(2)
 @Composable
 internal fun StitchTrackArtwork(uri:android.net.Uri?, contentDescription:String?, modifier:Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
-    val bitmap by produceState<android.graphics.Bitmap?>(null,uri) {
+    val version=coverRevision.longValue
+    val bitmap by produceState<android.graphics.Bitmap?>(null,uri,version) {
         value = null
         if(uri == null) return@produceState
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             artworkWorkers.withPermit {
-                covers.get(uri.toString()) ?: runCatching {
+                val key="$version:$uri"
+                covers.get(key) ?: runCatching {
+                    val local=TagEditor.art(context,uri)
+                    val data=if(local.exists()) local.readBytes() else {
                     val reader = android.media.MediaMetadataRetriever()
-                    val data = try {
+                    try {
                         reader.setDataSource(context,uri)
                         reader.embeddedPicture
                     } finally { reader.release() } ?: return@runCatching null
+                    }
                     val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
                     android.graphics.BitmapFactory.decodeByteArray(data,0,data.size,options)
                     while(maxOf(options.outWidth,options.outHeight)/options.inSampleSize > 800) options.inSampleSize *= 2
                     options.inJustDecodeBounds=false
-                    android.graphics.BitmapFactory.decodeByteArray(data,0,data.size,options)?.also { covers.put(uri.toString(),it) }
+                    android.graphics.BitmapFactory.decodeByteArray(data,0,data.size,options)?.also { covers.put(key,it) }
                 }.getOrNull()
             }
         }
@@ -814,14 +826,18 @@ private fun Timeline(compact:Boolean=false) {
     val pos=Playback.elapsed
     val total=Playback.duration
     val fraction=if(total>0) (pos.toFloat()/total).coerceIn(0f,1f) else 0f
-    val progress by androidx.compose.animation.core.animateFloatAsState(fraction,label="Playback progress")
+    val progress=remember(Playback.active,Playback.index) { androidx.compose.animation.core.Animatable(fraction) }
+    LaunchedEffect(fraction,Playback.paused,progress) {
+        if(Playback.paused || kotlin.math.abs(fraction-progress.value)>.04f) progress.snapTo(fraction)
+        else progress.animateTo(fraction,androidx.compose.animation.core.tween(200,easing=androidx.compose.animation.core.LinearEasing))
+    }
     fun time(ms:Long)="%d:%02d".format(ms/60000,ms/1000%60)
     Column {
         var drag by remember(Playback.active,Playback.index,total){mutableStateOf<Float?>(null)}
-        if(!compact && total>0) Slider(value=drag ?: fraction,onValueChange={drag=it},onValueChangeFinished={
+        if(!compact && total>0) Slider(value=drag ?: progress.value,onValueChange={drag=it},onValueChangeFinished={
             drag?.let { Playback.seek((it.toDouble()*total).toLong()) }
             drag=null
-        }) else LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth().height(if(compact) 2.dp else 5.dp))
+        }) else LinearProgressIndicator(progress={progress.value},modifier=Modifier.fillMaxWidth().height(if(compact) 2.dp else 5.dp))
         if(!compact) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
             Text(time(drag?.let{(it*total).toLong()} ?: pos),style=MonoSmStyle)
             Text(if(total>0) time(total) else "—",style=MonoSmStyle)
