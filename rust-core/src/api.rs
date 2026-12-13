@@ -566,6 +566,14 @@ impl LocalSession {
             ..Self::default()
         }
     }
+    /// Shared transport for the app's mixer and USB routes. Tuning changes the timeline.
+    #[uniffi::constructor]
+    pub fn playback_session(offset_ms: u64, gain: f32, fade_ms: u32, tuned: bool) -> Self {
+        Self {
+            tuned,
+            ..Self::mixer_session(offset_ms, gain, fade_ms)
+        }
+    }
     pub fn set_mixer_gain(&self, gain: f32) {
         if let Some(target) = &self.mixer_gain {
             let gain = if gain.is_finite() {
@@ -590,7 +598,7 @@ impl LocalSession {
 
 #[derive(Default)]
 struct Inner {
-    tuned: bool,
+    session_processing: bool,
     observer: Option<Arc<dyn PlaybackObserver>>,
     source: Option<TrackSource>,
     source_format: Option<AudioFormat>,
@@ -658,7 +666,7 @@ impl Player {
                     {
                         let mut inner = self.inner.lock().unwrap();
                         inner.facts = None;
-                        inner.tuned = session.tuned;
+                        inner.session_processing = session.tuned || session.mixer_gain.is_some();
                         inner.source = Some(TrackSource::LocalFile {
                             path: "USB document".into(),
                             codec,
@@ -712,7 +720,7 @@ impl Player {
                 }
                 let mut inner = self.inner.lock().unwrap();
                 inner.facts = None;
-                inner.tuned = session.tuned;
+                inner.session_processing = session.tuned || session.mixer_gain.is_some();
                 inner.source = Some(TrackSource::LocalFile {
                     path: "Android document".into(),
                     codec,
@@ -766,7 +774,7 @@ impl Player {
 
     pub fn clear_source(&self) {
         let mut inner = self.inner.lock().unwrap();
-        inner.tuned = false;
+        inner.session_processing = false;
         inner.source = None;
         inner.source_format = None;
         Self::recompute(&mut inner);
@@ -796,7 +804,7 @@ impl Player {
 impl Player {
     /// True if any of OUR software is altering the samples.
     fn dsp_active(inner: &Inner) -> bool {
-        inner.tuned || inner.eq.enabled()
+        inner.session_processing || inner.eq.enabled()
     }
 
     fn recompute(inner: &mut Inner) {

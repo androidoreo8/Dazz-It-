@@ -2,7 +2,7 @@
 
 ## P2 · Original Gemini application
 
-Baseline b4910cf. Root app is the primary target. See [interface ownership](docs/GEMINI-UI.md). Local playback adapter selects the Rust mixer for supported lossless documents and preserves the existing Android decoder fallback. USB music playback is still on the separate lab branch. Do not infer verified fidelity from the route. Device verification pending.
+Baseline b4910cf. Root app is the primary target. See [interface ownership](docs/GEMINI-UI.md). Local playback adapter selects the Rust mixer for supported lossless documents and preserves the existing Android decoder fallback. TP65 direct USB is now opt-in through BP: Highest. Native session gain, ducking, fades, independent stereo PEQ, graphic presets, A=432 and tube/vinyl textures use the root app bridge. See docs/GEMINI-UI.md for import syntax and the offline AutoEQ API. No direct bit-perfect claim. Per-track DAC handoff and audible DSP behavior need device testing.
 
 ## Historical engineering lab notes · PR #14
 

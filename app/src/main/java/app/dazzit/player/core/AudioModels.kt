@@ -124,18 +124,28 @@ enum class FilterKind(val code: String, val displayName: String) {
     BAND_PASS("BP", "Band Pass"),
 }
 
+enum class EqChannel { ALL, L, R }
+enum class TextureMode { OFF, TUBE, VINYL }
+
+data class Texture(val mode: TextureMode = TextureMode.OFF, val tone: Int = 0, val grain: Int = 0) {
+    init { require(tone in 0..100 && grain in 0..100) }
+}
+
 data class PeqBand(
     val enabled: Boolean,
     val kind: FilterKind,
     val freqHz: Float,
     val gainDb: Float,
     val q: Float,
+    val channel: EqChannel = EqChannel.ALL,
 )
 
 data class PeqPreset(
     val name: String,
     val preampDb: Float,
     val bands: List<PeqBand>,
+    val texture: Texture = Texture(),
+    val tuned432: Boolean = false,
 )
 
 enum class UsbSyncType {

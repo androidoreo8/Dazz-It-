@@ -42,7 +42,7 @@ class AudioProbe(private val am: AudioManager) {
         var verification = Verification.ASSUMED
         var actualFmt = activeFormat
 
-        if (bitPerfectSupported && target != null && isUsb(target)) {
+        if (DirectUsb.selected == null && bitPerfectSupported && target != null && isUsb(target)) {
             val preferred = am.getPreferredMixerAttributes(musicAttrs, target)
             if (preferred != null &&
                 preferred.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
@@ -102,6 +102,13 @@ class AudioProbe(private val am: AudioManager) {
     }
 
     fun tryBitPerfect(wantRate: Int?): Result {
+        if (wantRate == null) {
+            val message = runCatching { DirectUsb.request() }.getOrElse {
+                return Result("Could not request TP65: ${it.message}", null)
+            }
+            if (message != null) return Result(message, null)
+        }
+        if (DirectUsb.selected != null) return Result("Clear the direct request first.", null)
         if (!bitPerfectSupported) return Result("Needs Android 14 (API 34) or newer.", null)
         val dev = usbAudioDevice() ?: return Result("No USB audio output detected.", null)
 
@@ -154,6 +161,10 @@ class AudioProbe(private val am: AudioManager) {
     }
 
     fun clear(): String {
+        if (DirectUsb.selected != null) {
+            DirectUsb.clear()
+            return "Direct TP65 cleared. Android output on next play."
+        }
         if (!bitPerfectSupported) return "Needs Android 14 (API 34) or newer."
         val dev = usbAudioDevice() ?: return "No USB audio output detected."
         val ok = am.clearPreferredMixerAttributes(musicAttrs, dev)

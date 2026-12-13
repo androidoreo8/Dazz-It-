@@ -6,7 +6,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import app.dazzit.player.core.LocalCodec
+import app.dazzit.player.core.dsp.AdvancedDsp
 import app.dazzit.player.core.PeqPreset
 import uniffi.dazzit_core.LocalSession
 import uniffi.dazzit_core.Player
@@ -14,6 +14,7 @@ import java.util.concurrent.Executors
 
 /** The original ViewModel owns queue, transitions, UI state and callbacks. */
 class LocalAudioEngine(private val context: Context, audioManager: AudioManager) {
+    init { DirectUsb.attach(context) }
     private val android = AndroidCodecEngine(context, audioManager)
     private val main = Handler(Looper.getMainLooper())
     private val native by lazy {
@@ -32,7 +33,7 @@ class LocalAudioEngine(private val context: Context, audioManager: AudioManager)
         }
     }
     private data class Track(
-        val uri:Uri, val progress:(Long,Long)->Unit,
+        val uri:Uri, val direct: DirectUsb.Request?, val progress:(Long,Long)->Unit,
         val done:()->Unit, val error:(String)->Unit
     )
     private var track:Track?=null
@@ -40,24 +41,26 @@ class LocalAudioEngine(private val context: Context, audioManager: AudioManager)
     private var paused=false
     private var volume=0.68f
     private var duck=1f
-    private var generation=0L
+    @Volatile private var generation=0L
     private var preset:PeqPreset?=null
     private val gain get()=volume*duck
 
     fun inspectUri(uri:Uri):LoadedTrackInfo = android.inspectUri(uri)
 
-    private fun applyPreset() {
-        native.setEq(preset?.let { eq ->
-            uniffi.dazzit_core.PeqPreset(eq.name,eq.preampDb,eq.bands.map { band ->
-                uniffi.dazzit_core.PeqBand(band.enabled,uniffi.dazzit_core.FilterKind.valueOf(band.kind.name),
-                    band.freqHz,band.gainDb,band.q)
-            })
-        })
-    }
-    fun setEqPreset(preset:PeqPreset?) {
-        this.preset=preset
+    private fun applyPreset() = AdvancedDsp.apply(native, preset)
+
+    fun setEqPreset(preset: PeqPreset?) {
+        this.preset = preset
         android.setEqPreset(preset)
-        if(token!=null) applyPreset()
+        val active = track ?: return
+        val session = token ?: return
+        val tuned = preset?.tuned432 == true
+        if (session.isTuned() == tuned) {
+            applyPreset()
+        } else {
+            val position = session.cursor().positionMs.toLong()
+            start(active, if (tuned) position * 55 / 54 else position * 54 / 55, 10)
+        }
     }
     fun setVolume(volume01:Float) {
         volume=volume01.coerceIn(0f,1f)
@@ -95,7 +98,7 @@ class LocalAudioEngine(private val context: Context, audioManager: AudioManager)
     fun playUri(uri:Uri, fadeInMs:Long=0L, onPosition:(Long,Long)->Unit,
                 onCompleted:()->Unit, onError:(String)->Unit) {
         stop()
-        val next=Track(uri,onPosition,onCompleted,onError)
+        val next=Track(uri,DirectUsb.selected,onPosition,onCompleted,onError)
         start(next,0,fadeInMs)
     }
 
@@ -112,22 +115,33 @@ class LocalAudioEngine(private val context: Context, audioManager: AudioManager)
         main.removeCallbacks(poll)
         token?.stop()
         val epoch=++generation
-        val session=LocalSession.mixerSession(offset.toULong(),gain,fade.coerceIn(0L,10000L).toUInt())
+        val session=LocalSession.playbackSession(offset.toULong(), gain, fade.coerceIn(0L,10000L).toUInt(), preset?.tuned432 == true)
         token=session
         track=next
         session.setPaused(paused)
         applyPreset()
         main.post(poll)
         worker.execute {
+            if (epoch != generation) {
+                main.post { session.close() }
+                return@execute
+            }
             var fallback=false
             val result=runCatching {
                 checkNotNull(context.contentResolver.openFileDescriptor(next.uri,"r")).use { fd ->
                     fallback=offset==0L && !uniffi.dazzit_core.supportsLocalDocument(fd.fd)
                 }
-                if(!fallback) {
+                check(!fallback || next.direct == null) { "Direct TP65 requires stereo PCM WAV, FLAC or ALAC. Clear the request for Android playback." }
+                if(!fallback && epoch == generation) {
                     checkNotNull(context.contentResolver.openFileDescriptor(next.uri,"r")).use { fd ->
-                        Log.d("DazzRust","Starting Rust mixer session")
-                        native.playLocal(listOf(fd.fd),session)
+                        if (next.direct != null) {
+                            DirectUsb.play(context, next.direct) { usbFd, raw ->
+                                native.playDirect(listOf(fd.fd), usbFd, raw, session)
+                            }
+                        } else {
+                            Log.d("DazzRust","Starting Rust mixer session")
+                            native.playLocal(listOf(fd.fd),session)
+                        }
                     }
                 }
             }

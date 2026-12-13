@@ -19,6 +19,7 @@ struct Music<'a> {
     played: u64,
     missing: u64,
     ramp: u32,
+    gain: Option<crate::local::MixerGain>,
     fading: Option<u32>,
     ended: bool,
 }
@@ -69,6 +70,9 @@ impl StereoSource for Music<'_> {
                         pair = pair.map(|v| {
                             (i64::from(v) * i64::from(*left) / i64::from(self.ramp)) as i32
                         });
+                    }
+                    if let Some(gain) = &mut self.gain {
+                        pair = gain.direct(pair);
                     }
                     return Some(pair);
                 }
@@ -185,6 +189,7 @@ fn play_group(
         played: 0,
         missing: 0,
         ramp: rate * 12 / 1000,
+        gain: crate::local::MixerGain::new(rate, session),
         fading: None,
         ended: false,
     };
@@ -210,6 +215,30 @@ fn play_group(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn direct_session_live_gain_and_exact_unity() {
+        let session = LocalSession::playback_session(123, 1., 0, true);
+        assert!(session.tuned);
+        assert_eq!(session.offset, 123);
+        let mut gain = crate::local::MixerGain::new(1000, &session).unwrap();
+        let pair = [i32::MAX, i32::MIN + 1];
+        assert_eq!(gain.direct(pair), pair);
+        session.set_mixer_gain(0.5);
+        for _ in 0..11 {
+            gain.direct(pair);
+        }
+        assert_eq!(gain.direct([1024, -512]), [512, -256]);
+        session.set_mixer_gain(0.);
+        for _ in 0..11 {
+            gain.direct(pair);
+        }
+        assert_eq!(gain.direct(pair), [0, 0]);
+        let fade = LocalSession::playback_session(0, 1., 10, false);
+        let mut gain = crate::local::MixerGain::new(1000, &fade).unwrap();
+        assert_eq!(gain.direct(pair), [0, 0]);
+        assert!(crate::local::MixerGain::new(1000, &LocalSession::new()).is_none());
+    }
+
     #[test]
     fn invalid_document_never_claims_output() {
         assert!(play(
@@ -237,6 +266,7 @@ mod tests {
             played: 0,
             missing: 0,
             ramp: 3,
+            gain: None,
             fading: None,
             ended: false,
         };
@@ -267,6 +297,7 @@ mod tests {
             played: 0,
             missing: 0,
             ramp: 2,
+            gain: None,
             fading: None,
             ended: false,
         };
@@ -304,6 +335,7 @@ mod tests {
             played: 0,
             missing: 0,
             ramp: 3,
+            gain: None,
             fading: None,
             ended: false,
         };

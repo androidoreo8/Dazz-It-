@@ -51,7 +51,7 @@ impl<S: symphonia::core::sample::Sample + symphonia::core::conv::ConvertibleSamp
             _ => {
                 return Err(error(
                     "Choose FLAC, PCM WAV or ALAC (.m4a). AAC is unsupported.",
-                ))
+                ));
             }
         };
         let sample_rate = p
@@ -410,15 +410,31 @@ impl MixerGain {
             step: 1.0 / (rate / 100).max(1) as f32,
         })
     }
+    fn advance(&mut self, goal: f32) -> f32 {
+        self.current += (goal - self.current).clamp(-self.step, self.step);
+        if self.played < self.fade {
+            let gain = self.current * self.played as f32 / self.fade as f32;
+            self.played += 1;
+            gain
+        } else {
+            self.current
+        }
+    }
+
+    #[cfg(any(target_os = "android", all(test, target_os = "linux")))]
+    pub fn direct(&mut self, pair: [i32; 2]) -> [i32; 2] {
+        let goal = f32::from_bits(self.target.load(std::sync::atomic::Ordering::Acquire));
+        let gain = self.advance(goal);
+        if gain == 1.0 {
+            return pair;
+        }
+        pair.map(|v| (f64::from(v) * f64::from(gain)).round() as i32)
+    }
+
     pub fn apply(&mut self, frames: &mut [Frame]) {
         let goal = f32::from_bits(self.target.load(std::sync::atomic::Ordering::Acquire));
         for (left, right) in frames {
-            self.current += (goal - self.current).clamp(-self.step, self.step);
-            let mut gain = self.current;
-            if self.played < self.fade {
-                gain *= self.played as f32 / self.fade as f32;
-                self.played += 1;
-            }
+            let gain = self.advance(goal);
             *left *= gain;
             *right *= gain;
         }

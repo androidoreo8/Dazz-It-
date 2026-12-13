@@ -1,6 +1,9 @@
 package app.dazzit.player.core.dsp
 
 import app.dazzit.player.core.DazzitException
+import app.dazzit.player.core.EqChannel
+import app.dazzit.player.core.Texture
+import app.dazzit.player.core.TextureMode
 import app.dazzit.player.core.FilterKind
 import app.dazzit.player.core.PeqBand
 import app.dazzit.player.core.PeqPreset
@@ -15,7 +18,7 @@ import kotlin.math.sqrt
  * and frequency response curve calculation.
  */
 object PeqEngine {
-    const val MAX_BANDS: Int = 32
+    const val MAX_BANDS: Int = 64
     private const val MAX_ABS_GAIN_DB: Float = 40.0f
     private val DEFAULT_Q: Float = (1.0 / sqrt(2.0)).toFloat()
 
@@ -42,12 +45,45 @@ object PeqEngine {
 
     fun parseText(name: String, text: String): PeqPreset {
         var preampDb = 0.0f
+        var channel = EqChannel.ALL
+        var texture = Texture()
+        var tuned = false
         val bands = mutableListOf<PeqBand>()
         val whitespaceRegex = Regex("\\s+")
 
         text.lines().forEachIndexed { idx, raw ->
             val line = raw.trim().trimStart('\uFEFF')
             val lineno = idx + 1
+            if (line.startsWith("# DazzIt:", ignoreCase = true)) {
+                val args = line.substringAfter(':').trim().uppercase(Locale.US).split(whitespaceRegex)
+                fun percent(i: Int) = args.getOrNull(i)?.toIntOrNull()?.takeIf { it in 0..100 }
+                    ?: err("line $lineno: use 0–100 for tone and grain")
+                when {
+                    args == listOf("432") -> tuned = true
+                    args.size == 3 && args.first() in listOf("TUBE", "VINYL") ->
+                        texture = Texture(TextureMode.valueOf(args.first()), percent(1), percent(2))
+                    args.first() == "GRAPHIC" -> {
+                        if (args.size !in 2..65 || bands.isNotEmpty() || channel != EqChannel.ALL)
+                            err("line $lineno: use 1–64 graphic gains before filters")
+                        val gains = args.drop(1).map { value ->
+                            value.toFloatOrNull()?.takeIf { it in -12f..12f }
+                                ?: err("line $lineno: graphic gain outside ±12 dB")
+                        }
+                        bands.addAll(AdvancedDsp.graphic(gains).bands)
+                    }
+                    else -> err("line $lineno: unknown DazzIt setting")
+                }
+                return@forEachIndexed
+            }
+            if (line.startsWith("Channel:", ignoreCase = true)) {
+                channel = when (line.substringAfter(':').trim().uppercase(Locale.US)) {
+                    "L" -> EqChannel.L
+                    "R" -> EqChannel.R
+                    "ALL", "L R" -> EqChannel.ALL
+                    else -> err("line $lineno: use L, R or ALL")
+                }
+                return@forEachIndexed
+            }
             if (line.isEmpty() || line.startsWith("#")) return@forEachIndexed
             val lower = line.lowercase(Locale.US)
 
@@ -99,20 +135,30 @@ object PeqEngine {
                         freqHz = freqHz,
                         gainDb = gainDb,
                         q = q,
+                        channel = channel,
                     )
                 )
             }
         }
 
-        if (bands.isEmpty()) {
+        if (bands.isEmpty() && !tuned && texture.mode == TextureMode.OFF) {
             err("no filters found")
         }
-        return PeqPreset(name = name, preampDb = preampDb, bands = bands)
+        return PeqPreset(name.replace(Regex("(?i)\\.txt$"), ""), preampDb, bands, texture, tuned)
     }
 
     fun toText(preset: PeqPreset): String = buildString {
         append(String.format(Locale.US, "Preamp: %.1f dB\n", preset.preampDb))
+        if (preset.tuned432) appendLine("# DazzIt: 432")
+        with(preset.texture) {
+            if (mode != TextureMode.OFF) appendLine("# DazzIt: $mode $tone $grain")
+        }
+        var channel = EqChannel.ALL
         preset.bands.forEachIndexed { index, b ->
+            if (b.channel != channel) {
+                channel = b.channel
+                appendLine("Channel: $channel")
+            }
             val freqStr = if (b.freqHz % 1.0f == 0.0f) {
                 b.freqHz.toInt().toString()
             } else {
@@ -134,7 +180,7 @@ object PeqEngine {
     }
 
     fun changesAudio(preset: PeqPreset): Boolean {
-        if (preset.preampDb != 0.0f) return true
+        if (preset.tuned432 || preset.texture.mode != TextureMode.OFF || preset.preampDb != 0.0f) return true
         return preset.bands.any { b ->
             b.enabled && (
                 b.gainDb != 0.0f ||
@@ -159,6 +205,12 @@ object PeqEngine {
             .toList()
 
     fun responseDb(preset: PeqPreset, sampleRate: Int, freqHz: Float): Float {
+        if (preset.bands.any { it.channel != EqChannel.ALL }) {
+            // One graph trace: show the larger response at each frequency.
+            return listOf(EqChannel.L, EqChannel.R).maxOf { side ->
+                responseDb(forChannel(preset, side), sampleRate, freqHz)
+            }
+        }
         val fs = sampleRate.toDouble()
         var total = preset.preampDb.toDouble()
         for (f in designed(preset, fs)) {
@@ -167,7 +219,15 @@ object PeqEngine {
         return total.toFloat()
     }
 
+    private fun forChannel(preset: PeqPreset, side: EqChannel) =
+        preset.copy(bands = AdvancedDsp.channel(preset, side).map { it.copy(channel = EqChannel.ALL) })
+
     fun recommendedPreampDb(preset: PeqPreset, sampleRate: Int): Float {
+        if (preset.bands.any { it.channel != EqChannel.ALL }) {
+            return listOf(EqChannel.L, EqChannel.R).minOf { side ->
+                recommendedPreampDb(forChannel(preset, side), sampleRate)
+            }
+        }
         val fs = sampleRate.toDouble()
         val filters = designed(preset, fs)
         val top = min(fs * 0.5, 20_000.0)
@@ -224,7 +284,14 @@ class PeqProcessor(
     sampleRate: Int,
     channels: Int,
 ) {
-    private val filters: List<Biquad> = preset.bands
+    private val channelCount: Int = channels.coerceAtLeast(1)
+    private val filters = Array(channelCount) { index ->
+        val side = when (index) {
+            0 -> EqChannel.L
+            1 -> EqChannel.R
+            else -> EqChannel.ALL
+        }
+        AdvancedDsp.channel(preset, side)
         .filter { it.enabled }
         .mapNotNull { b ->
             Biquad.design(
@@ -235,10 +302,10 @@ class PeqProcessor(
                 q = b.q.toDouble(),
             )
         }
-    private val channelCount: Int = channels.coerceAtLeast(1)
+    }
     private val states: Array<Array<BiquadState>> =
-        Array(channelCount) { Array(filters.size) { BiquadState() } }
-    private val preamp: Float = 10.0f.pow(preset.preampDb / 20.0f)
+        Array(channelCount) { i -> Array(filters[i].size) { BiquadState() } }
+    private val preamp: Float = 10.0f.pow(min(preset.preampDb, PeqEngine.recommendedPreampDb(preset, sampleRate)) / 20.0f)
 
     fun processInterleaved(samples: FloatArray, sampleCount: Int = samples.size) {
         val usable = sampleCount - (sampleCount % channelCount)
@@ -247,8 +314,8 @@ class PeqProcessor(
             for (ch in 0 until channelCount) {
                 var x = samples[i + ch] * preamp
                 val chStates = states[ch]
-                for (fIdx in filters.indices) {
-                    x = chStates[fIdx].process(filters[fIdx], x)
+                for (fIdx in filters[ch].indices) {
+                    x = chStates[fIdx].process(filters[ch][fIdx], x)
                 }
                 samples[i + ch] = x
             }
