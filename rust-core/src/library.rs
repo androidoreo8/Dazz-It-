@@ -12,6 +12,14 @@ pub(crate) fn read(input: impl Read + Seek) -> Option<TrackTags> {
     let tag = file.primary_tag().or_else(|| file.first_tag());
     let props = file.properties();
     Some(TrackTags {
+        lyrics: tag
+            .and_then(|t| {
+                t.get_string(ItemKey::Lyrics)
+                    .or_else(|| t.get_string(ItemKey::UnsyncLyrics))
+            })
+            .filter(|s| s.len() <= 524288)
+            .unwrap_or_default()
+            .to_owned(),
         title: tag.and_then(|t| t.title()).unwrap_or_default().into_owned(),
         artist: tag
             .and_then(|t| t.artist())
@@ -64,6 +72,74 @@ pub(crate) fn write_copy(path: &str, edit: crate::api::TagEdit) -> Result<(), St
     Ok(())
 }
 
+fn stamp(s: &str) -> Option<u64> {
+    let (m, s) = s.split_once(':')?;
+    let (s, f) = s.split_once('.').unwrap_or((s, ""));
+    let m = m.parse::<u64>().ok()?;
+    let s = s.parse::<u64>().ok()?;
+    if m > 9999 || s >= 60 || f.len() > 3 || !f.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some((60 * m + s) * 1000 + f.parse::<u64>().unwrap_or_default() * 10u64.pow(3 - f.len() as u32))
+}
+pub(crate) fn parse_lrc(raw: &str) -> Vec<crate::api::LyricLine> {
+    let mut lines = Vec::new();
+    let mut offset = 0i64;
+    for line in raw.trim_start_matches('\u{feff}').lines().take(10000) {
+        let mut rest = line.trim();
+        let mut times = Vec::new();
+        while let Some((key, tail)) = rest.strip_prefix('[').and_then(|v| v.split_once(']')) {
+            if let Some(value) = key.strip_prefix("offset:") {
+                offset = value.trim().parse().unwrap_or(0);
+            } else if let Some(ms) = stamp(key).filter(|_| times.len() < 32) {
+                times.push(ms);
+            } else {
+                break;
+            }
+            rest = tail;
+        }
+        if times.is_empty() {
+            continue;
+        }
+        let mut text = String::new();
+        while let Some((before, after)) = rest.split_once('<') {
+            text.push_str(before);
+            if let Some((_, tail)) = after.split_once('>').filter(|(v, _)| stamp(v).is_some()) {
+                rest = tail;
+            } else {
+                text.push('<');
+                rest = after;
+            }
+        }
+        text.push_str(rest);
+        for ms in times {
+            if lines.len() >= 10000 {
+                break;
+            }
+            lines.push(crate::api::LyricLine {
+                ms,
+                text: text.trim().chars().take(2048).collect(),
+            });
+        }
+    }
+    lines.sort_by_key(|v| v.ms);
+    for line in &mut lines {
+        line.ms = line.ms.saturating_add_signed(offset.saturating_neg());
+    }
+    lines
+}
+#[test]
+fn lrc_timing() {
+    let rows = parse_lrc(
+        "[ar:Test]\n[00:04.123][00:01.2]<00:01.20>Line\n[00:65]bad\n[offset:+100]\n[00:00.01]Start",
+    );
+    assert_eq!(
+        rows.iter().map(|v| v.ms).collect::<Vec<_>>(),
+        [0, 1100, 4023]
+    );
+    assert_eq!(rows[1].text, "Line");
+    assert!(parse_lrc("plain text").is_empty());
+}
 #[cfg(test)]
 mod tests {
     use super::*;

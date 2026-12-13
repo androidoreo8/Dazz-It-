@@ -891,6 +891,7 @@ mod tests {
 
 #[derive(uniffi::Record)]
 pub struct TrackTags {
+    pub lyrics: String,
     pub title: String,
     pub artist: String,
     pub album: String,
@@ -932,4 +933,14 @@ pub struct TagEdit {
 #[uniffi::export]
 pub fn tag_copy(path: String, edit: TagEdit) -> Result<(), PlayerError> {
     crate::library::write_copy(&path, edit).map_err(|msg| PlayerError::Io { msg })
+}
+
+#[derive(uniffi::Record, Debug, PartialEq)]
+pub struct LyricLine {
+    pub ms: u64,
+    pub text: String,
+}
+#[uniffi::export]
+pub fn parse_lrc(text: String) -> Vec<LyricLine> {
+    crate::library::parse_lrc(&text)
 }
