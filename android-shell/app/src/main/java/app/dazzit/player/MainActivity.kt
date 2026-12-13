@@ -191,7 +191,7 @@ class MainActivity : ComponentActivity() {
         Playback.select(this, uris, direct)
     }
 
-    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray) {
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<String>,grantResults:IntArray) {
         super.onRequestPermissionsResult(requestCode,permissions,grantResults)
         if(requestCode==78) {
             if(grantResults.firstOrNull()==0) imports.device()

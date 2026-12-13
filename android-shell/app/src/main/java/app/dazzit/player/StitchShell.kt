@@ -834,7 +834,10 @@ private fun Timeline(compact:Boolean=false) {
     fun time(ms:Long)="%d:%02d".format(ms/60000,ms/1000%60)
     Column {
         var drag by remember(Playback.active,Playback.index,total){mutableStateOf<Float?>(null)}
-        if(!compact && total>0) Slider(value=drag ?: progress.value,onValueChange={drag=it},onValueChangeFinished={
+        var released by remember(Playback.active,Playback.index,total){mutableStateOf<Float?>(null)}
+        LaunchedEffect(pos,progress) { if(released!=null && kotlin.math.abs(fraction-released!!)>0.001f) released=null }
+        if(!compact && total>0) Slider(value=drag ?: released ?: progress.value,onValueChange={drag=it},onValueChangeFinished={
+            released=drag
             drag?.let { Playback.seek((it.toDouble()*total).toLong()) }
             drag=null
         }) else LinearProgressIndicator(progress={progress.value},modifier=Modifier.fillMaxWidth().height(if(compact) 2.dp else 5.dp))

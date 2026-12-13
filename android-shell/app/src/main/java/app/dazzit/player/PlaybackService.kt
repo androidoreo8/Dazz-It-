@@ -33,7 +33,7 @@ internal object Playback : PlaybackObserver {
     private var label = "IDLE"
 
     data class Request(val queue:List<Uri>,val usb:Boolean,val index:Int=0,val offset:Long=0,
-        val hold:Boolean=false,val recorded:Boolean=false)
+        val hold:Boolean=false,val recorded:Boolean=false,val knownDuration:Long=0)
     private var replacement: Request? = null
     private var first = 0
     var index by androidx.compose.runtime.mutableIntStateOf(0)
@@ -48,13 +48,15 @@ internal object Playback : PlaybackObserver {
     }
 
     fun seek(ms:Long) {
-        if(duration>0 && replacement==null) move(index,ms.coerceIn(0,duration-1))
+        if(duration>0 && (replacement==null || replacement?.knownDuration!=0L)) move(index,ms.coerceIn(0,duration-1))
     }
 
     private fun move(target:Int,ms:Long) {
         val token=active ?: return
         if(replacement?.queue?.let {it!=tracks}==true) return
-        replacement=Request(tracks,direct,target,ms,paused,target==index && counted)
+        val same=target==index
+        replacement=Request(tracks,direct,target,ms,paused,same && counted,if(same) duration else 0)
+        if(same) elapsed=ms
         token.stop()
     }
 
@@ -78,7 +80,7 @@ internal object Playback : PlaybackObserver {
 
     fun prepare(request:Request) {
         elapsed=request.offset
-        duration=0
+        duration=request.knownDuration
         counted=request.recorded
         tracks=request.queue
         first=request.index
@@ -136,7 +138,9 @@ internal object Playback : PlaybackObserver {
     }
 
     fun sample(token:LocalSession):Boolean {
+            if(replacement!=null) return false
             val cursor=token.cursor()
+            if(cursor.durationMs==0uL && duration>0 && cursor.index==0u) return false
             val next=first+cursor.index.toInt()
             if(next !in tracks.indices) return false
             val changed=index!=next || duration!=cursor.durationMs.toLong()

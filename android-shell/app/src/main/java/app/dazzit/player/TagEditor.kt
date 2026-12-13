@@ -138,6 +138,18 @@ internal class TagEditor(private val host:MainActivity) {
         dialog.show()
         val local=art(host,uri)
         if(local.exists()) task {display(local.readBytes())}
+        else task {
+            val reader=android.media.MediaMetadataRetriever()
+            val embedded=try {
+                reader.setDataSource(host,uri)
+                reader.embeddedPicture
+            } catch(_:Exception) {null} finally {reader.release()}
+            if(embedded!=null && embedded.size<=8*1024*1024) {
+                val options=BitmapFactory.Options().apply { inSampleSize=8 }
+                val bmp=BitmapFactory.decodeByteArray(embedded,0,embedded.size,options)
+                host.runOnUiThread {if(dialog.isShowing && image==null && bmp!=null) preview.setImageBitmap(bmp)}
+            }
+        }
         dialog.getButton(-1).setOnClickListener {
             val tags=edit()
             if(tags.title.isBlank()) {title.error="Enter a title";return@setOnClickListener}

@@ -39,6 +39,7 @@ internal class MusicLibrary(
             var count = 0
             val edit = prefs.edit()
             fun identity(uri:Uri):String {
+                if(uri.authority=="media") return uri.toString()
                 val media=if(android.os.Build.VERSION.SDK_INT>=29) runCatching {
                     android.provider.MediaStore.getMediaUri(host,uri)
                 }.getOrNull() else null
@@ -46,7 +47,11 @@ internal class MusicLibrary(
                     uri.authority+":"+android.provider.DocumentsContract.getDocumentId(uri)
                 }.getOrDefault(uri.toString())
             }
-            val known=prefs.all.keys.associateBy {identity(Uri.parse(it))}.toMutableMap()
+            val known=mutableMapOf<String,String>()
+            for((key,value) in prefs.all) {
+                val id=JSONObject(value as String).optString("identity").ifEmpty {identity(Uri.parse(key))}
+                known[id]=key
+            }
             for (uri in input.distinct()) {
                 val id=identity(uri)
                 if(known[id]!=null && known[id]!=uri.toString()) continue
@@ -75,7 +80,7 @@ internal class MusicLibrary(
                 val key=uri.toString()
                 val row=JSONObject(prefs.getString(key,"{}") ?: "{}")
                 val tech=details.split(" · ").takeLastWhile { it.endsWith(" Hz") || it.endsWith(" bit") || ':' in it }.joinToString(" · ")
-                row.put("tech",tech).put("file",file)
+                row.put("identity",id).put("tech",tech).put("file",file)
                 if(!row.optBoolean("edited")) row.put("title",title).put("artist",tags?.artist.orEmpty())
                     .put("album",tags?.album.orEmpty()).put("detail",details)
                 edit.putString(key,row.toString())
