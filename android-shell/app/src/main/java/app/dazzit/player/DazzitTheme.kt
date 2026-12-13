@@ -1,0 +1,260 @@
+package app.dazzit.player
+// Adapted from the main Compose theme at 8b81f2e.
+
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+
+// --- Stitch XMB Audio Design Tokens ---
+val DarkPrimary = Color(0xFF69D6DF)
+val DarkOnPrimary = Color(0xFF00363A)
+val DarkPrimaryContainer = Color(0xFF239FA8)
+val DarkOnPrimaryContainer = Color(0xFF002123)
+val DarkSecondary = Color(0xFFBFC4F0)
+val DarkOnSecondary = Color(0xFF292E51)
+val DarkSecondaryContainer = Color(0xFF3F4469)
+val DarkOnSecondaryContainer = Color(0xFFAEB2DE)
+val DarkTertiary = Color(0xFFFFBA36)
+val DarkOnTertiary = Color(0xFF432C00)
+val DarkTertiaryContainer = Color(0xFFBF8600)
+val DarkOnTertiaryContainer = Color(0xFF2A1A00)
+val DarkError = Color(0xFFFFB4AB)
+val DarkOnError = Color(0xFF690005)
+val DarkErrorContainer = Color(0xFF93000A)
+val DarkOnErrorContainer = Color(0xFFFFDAD6)
+val DarkSurface = Color(0xFF0F1415)
+val DarkSurfaceContainerLowest = Color(0xFF0A0F10)
+val DarkSurfaceContainerLow = Color(0xFF171C1D)
+val DarkSurfaceContainer = Color(0xFF1B2121)
+val DarkSurfaceContainerHigh = Color(0xFF262B2B)
+val DarkSurfaceContainerHighest = Color(0xFF303636)
+val DarkOnSurface = Color(0xFFDFE3E3)
+val DarkOnSurfaceVariant = Color(0xFFBCC9CA)
+val DarkOutline = Color(0xFF879394)
+val DarkOutlineVariant = Color(0xFF3D494A)
+
+val LightPrimary = Color(0xFF00666C)
+val LightOnPrimary = Color(0xFFFFFFFF)
+val LightPrimaryContainer = Color(0xFF008189)
+val LightOnPrimaryContainer = Color(0xFFF4FEFF)
+val LightSecondary = Color(0xFF575C82)
+val LightOnSecondary = Color(0xFFFFFFFF)
+val LightSecondaryContainer = Color(0xFFCDD1FE)
+val LightOnSecondaryContainer = Color(0xFF54597F)
+val LightTertiary = Color(0xFF7B5500)
+val LightOnTertiary = Color(0xFFFFFFFF)
+val LightTertiaryContainer = Color(0xFF9B6C00)
+val LightOnTertiaryContainer = Color(0xFFFFFBFF)
+val LightError = Color(0xFFBA1A1A)
+val LightOnError = Color(0xFFFFFFFF)
+val LightErrorContainer = Color(0xFFFFDAD6)
+val LightOnErrorContainer = Color(0xFF93000A)
+val LightSurface = Color(0xFFF6FAFA)
+val LightSurfaceContainerLowest = Color(0xFFFFFFFF)
+val LightSurfaceContainerLow = Color(0xFFF0F4F4)
+val LightSurfaceContainer = Color(0xFFEAEFEF)
+val LightSurfaceContainerHigh = Color(0xFFE4E9E9)
+val LightSurfaceContainerHighest = Color(0xFFDFE3E3)
+val LightOnSurface = Color(0xFF171C1D)
+val LightOnSurfaceVariant = Color(0xFF3D494A)
+val LightOutline = Color(0xFF6D797A)
+val LightOutlineVariant = Color(0xFFBCC9CA)
+
+private val DazzitDarkColors: ColorScheme = darkColorScheme(
+    primary = DarkPrimary,
+    onPrimary = DarkOnPrimary,
+    primaryContainer = DarkPrimaryContainer,
+    onPrimaryContainer = DarkOnPrimaryContainer,
+    secondary = DarkSecondary,
+    onSecondary = DarkOnSecondary,
+    secondaryContainer = DarkSecondaryContainer,
+    onSecondaryContainer = DarkOnSecondaryContainer,
+    tertiary = DarkTertiary,
+    onTertiary = DarkOnTertiary,
+    tertiaryContainer = DarkTertiaryContainer,
+    onTertiaryContainer = DarkOnTertiaryContainer,
+    error = DarkError,
+    onError = DarkOnError,
+    errorContainer = DarkErrorContainer,
+    onErrorContainer = DarkOnErrorContainer,
+    background = DarkSurface,
+    onBackground = DarkOnSurface,
+    surface = DarkSurface,
+    onSurface = DarkOnSurface,
+    surfaceVariant = DarkSurfaceContainerHigh,
+    onSurfaceVariant = DarkOnSurfaceVariant,
+    surfaceContainerLowest = DarkSurfaceContainerLowest,
+    surfaceContainerLow = DarkSurfaceContainerLow,
+    surfaceContainer = DarkSurfaceContainer,
+    surfaceContainerHigh = DarkSurfaceContainerHigh,
+    surfaceContainerHighest = DarkSurfaceContainerHighest,
+    outline = DarkOutline,
+    outlineVariant = DarkOutlineVariant,
+)
+
+private val DazzitLightColors: ColorScheme = lightColorScheme(
+    primary = LightPrimary,
+    onPrimary = LightOnPrimary,
+    primaryContainer = LightPrimaryContainer,
+    onPrimaryContainer = LightOnPrimaryContainer,
+    secondary = LightSecondary,
+    onSecondary = LightOnSecondary,
+    secondaryContainer = LightSecondaryContainer,
+    onSecondaryContainer = LightOnSecondaryContainer,
+    tertiary = LightTertiary,
+    onTertiary = LightOnTertiary,
+    tertiaryContainer = LightTertiaryContainer,
+    onTertiaryContainer = LightOnTertiaryContainer,
+    error = LightError,
+    onError = LightOnError,
+    errorContainer = LightErrorContainer,
+    onErrorContainer = LightOnErrorContainer,
+    background = LightSurface,
+    onBackground = LightOnSurface,
+    surface = LightSurface,
+    onSurface = LightOnSurface,
+    surfaceVariant = LightSurfaceContainerHigh,
+    onSurfaceVariant = LightOnSurfaceVariant,
+    surfaceContainerLowest = LightSurfaceContainerLowest,
+    surfaceContainerLow = LightSurfaceContainerLow,
+    surfaceContainer = LightSurfaceContainer,
+    surfaceContainerHigh = LightSurfaceContainerHigh,
+    surfaceContainerHighest = LightSurfaceContainerHighest,
+    outline = LightOutline,
+    outlineVariant = LightOutlineVariant,
+)
+
+val SuseFontFamily = FontFamily(
+    Font(R.font.suse, FontWeight.Normal),
+    Font(R.font.suse, FontWeight.SemiBold),
+    Font(R.font.suse, FontWeight.Bold),
+)
+
+val UbuntuSansFontFamily = FontFamily(
+    Font(R.font.ubuntu_sans, FontWeight.Normal),
+    Font(R.font.ubuntu_sans, FontWeight.Medium),
+    Font(R.font.ubuntu_sans, FontWeight.Bold),
+)
+
+val SourceCodeProFontFamily = FontFamily(
+    Font(R.font.source_code_pro, FontWeight.Normal),
+    Font(R.font.source_code_pro, FontWeight.Medium),
+    Font(R.font.source_code_pro, FontWeight.SemiBold),
+)
+
+val DazzitTypography = Typography(
+    displayLarge = TextStyle(
+        fontFamily = SuseFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 40.sp,
+        lineHeight = 48.sp,
+        letterSpacing = (-0.5).sp,
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = SuseFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.25).sp,
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = SuseFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.2).sp,
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = SuseFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.1).sp,
+    ),
+    titleMedium = TextStyle(
+        fontFamily = UbuntuSansFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.sp,
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = UbuntuSansFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.sp,
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = UbuntuSansFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp,
+    ),
+    labelLarge = TextStyle(
+        fontFamily = UbuntuSansFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        letterSpacing = 0.2.sp,
+    ),
+    labelSmall = TextStyle(
+        fontFamily = UbuntuSansFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.4.sp,
+    ),
+)
+
+val MonoMdStyle = TextStyle(
+    fontFamily = SourceCodeProFontFamily,
+    fontWeight = FontWeight.Medium,
+    fontSize = 12.sp,
+    lineHeight = 16.sp,
+    letterSpacing = 0.3.sp,
+    fontFeatureSettings = "tnum",
+)
+
+val MonoSmStyle = TextStyle(
+    fontFamily = SourceCodeProFontFamily,
+    fontWeight = FontWeight.Medium,
+    fontSize = 10.sp,
+    lineHeight = 14.sp,
+    letterSpacing = 0.5.sp,
+    fontFeatureSettings = "tnum",
+)
+
+val DazzitShapes = Shapes(
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+)
+
+@Composable
+fun DazzitTheme(
+    darkTheme: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    MaterialTheme(
+        colorScheme = if (darkTheme) DazzitDarkColors else DazzitLightColors,
+        typography = DazzitTypography,
+        shapes = DazzitShapes,
+        content = content,
+    )
+}

@@ -11,6 +11,7 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.Build
+import uniffi.dazzit_core.ToneMode
 import uniffi.dazzit_core.UsbSyncType
 import uniffi.dazzit_core.UsbControlRequest
 import uniffi.dazzit_core.UsbDacInfo
@@ -33,11 +34,18 @@ import uniffi.dazzit_core.usbPlayTestTone
  */
 class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit) {
 
+    companion object {
+        internal val busy = java.util.concurrent.atomic.AtomicBoolean()
+    }
+    private var pending: String? = null
+    private var pickDirect: (() -> Unit)? = null
+    private var toneMode = ToneMode.HARDWARE
     private val usb = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
     private val action = "app.dazzit.player.USB_PERMISSION"
     private var registered = false
     private var takeover = false
     private var toneRate: Int? = null
+    private var toneSeconds = 3
     private var toneBits = 24
     private var toneFeedback = true
 
@@ -46,7 +54,13 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
             if (i.action != action) return
             val dev = deviceFrom(i)
             val granted = i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-            if (dev != null && granted) act(dev) else onReport("USB permission was denied.")
+            val expected = pending ?: return
+            pending = null
+            val pick = pickDirect
+            pickDirect = null
+            if (dev != null && dev.deviceName == expected && granted && usb.hasPermission(dev)) {
+                if (pick != null) pick() else act(dev)
+            } else onReport("USB permission was denied.")
         }
     }
 
@@ -59,7 +73,10 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
         (0 until d.interfaceCount).any { d.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_AUDIO }
 
     /** takeover = false: look only. takeover = true: also detach Android's audio driver and ask the clock. */
-    fun start(takeover: Boolean = false, toneRate: Int? = null, toneBits: Int = 24, useFeedback: Boolean = true) {
+    fun start(takeover: Boolean = false, toneRate: Int? = null, toneBits: Int = 24, useFeedback: Boolean = true, mode: ToneMode = ToneMode.HARDWARE, seconds: Int = 3, direct: (() -> Unit)? = null) {
+        if (pending != null || busy.get()) return onReport("USB operation already in progress.")
+        toneSeconds = seconds
+        toneMode = mode
         this.takeover = takeover
         this.toneRate = toneRate
         this.toneBits = toneBits
@@ -70,66 +87,98 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
             else ctx.registerReceiver(receiver, filter)
             registered = true
         }
-        val dev = usb.deviceList.values.firstOrNull { isAudio(it) }
+        val dev = if (direct != null) tp65() else usb.deviceList.values.firstOrNull { isAudio(it) }
         if (dev == null) {
+            if (direct != null) return onReport("Connect exactly one TP65 for direct playback.")
             onReport("No USB audio device found. Plug in the DAC and try again.\nUSB devices seen: ${usb.deviceList.keys}")
             return
         }
         if (usb.hasPermission(dev)) {
-            act(dev)
+            if (direct != null) direct() else act(dev)
         } else {
             val pi = PendingIntent.getBroadcast(
                 ctx, 0, Intent(action).setPackage(ctx.packageName), PendingIntent.FLAG_MUTABLE,
             )
+            pickDirect = direct
+            pending = dev.deviceName
             usb.requestPermission(dev, pi)
             onReport("Asking Android for permission to read ${dev.deviceName}. Tap Allow.")
         }
     }
 
     private fun act(dev: UsbDevice) {
+        if (!busy.compareAndSet(false, true)) return onReport("USB operation already in progress.")
         val rate = toneRate
-        if (rate != null) runTone(dev, rate, toneBits, toneFeedback) else onReport(dump(dev, takeover))
+        val seconds = toneSeconds
+        val bits = toneBits
+        val feedback = toneFeedback
+        val mode = toneMode
+        val claim = takeover
+        Thread {
+            try {
+                if (rate == null) onReport(dump(dev, claim))
+                else runTone(dev, rate, bits, feedback, mode, seconds)
+            } catch (e: Exception) {
+                onReport("USB operation failed: ${e.message}")
+            } finally {
+                busy.set(false)
+            }
+        }.start()
     }
 
-    /**
-     * Take over the DAC and play a quiet 3 second test tone straight to it.
-     * Kotlin claims the interfaces (this silences Android's audio to the DAC);
-     * Rust then drives the DAC through the file descriptor.
-     */
-    private fun runTone(d: UsbDevice, rate: Int, bits: Int, useFeedback: Boolean) {
-        val conn = usb.openDevice(d)
-        if (conn == null) {
-            onReport("Could not open the DAC.")
-            return
+    private fun runTone(d: UsbDevice, rate: Int, bits: Int, feedback: Boolean, mode: ToneMode, seconds: Int) {
+        withDac(d) { fd, raw ->
+            onReport("USB tone: $rate Hz, $bits-bit, mode: $mode")
+            if (mode == ToneMode.PAIRED) onReport("Two tones. After tone 2, listen for a click at 0, 2, 4, 6 or 8 seconds.")
+            onReport(usbPlayTestTone(fd, raw, rate.toUInt(), bits.toUByte(), seconds.toUByte(), feedback, mode))
+            if (mode == ToneMode.PAIRED) android.os.SystemClock.sleep(2000L)
         }
-        val raw = conn.rawDescriptors
-        val info = try {
-            parseUsbDescriptors(raw)
-        } catch (e: Exception) {
-            conn.close()
-            onReport("Could not understand this DAC: ${e.message}")
-            return
-        }
-        val wanted = (setOf(info.audioControlInterface.toInt()) + info.altSettings.map { it.interfaceNumber.toInt() })
+    }
+
+    fun requestAtLaunch() {
+        val device = tp65() ?: return
+        if (!usb.hasPermission(device) && !busy.get()) start(direct = {
+            onReport("TP65 permission granted.")
+        })
+    }
+
+    fun ready() = tp65()?.let { usb.hasPermission(it) } == true
+
+    private fun tp65() = usb.deviceList.values.singleOrNull {
+        it.vendorId == 0x3302 && it.productId == 0x4325 && isAudio(it)
+    }
+
+    fun directFile(block: (Int, ByteArray) -> Unit) {
+        val d = tp65() ?: return onReport("TP65 disconnected.")
+        if (!usb.hasPermission(d)) return onReport("USB permission expired. Choose Direct again.")
+        withDac(d, block)
+    }
+
+    private fun withDac(d: UsbDevice, block: (Int, ByteArray) -> Unit) {
+        val conn = usb.openDevice(d) ?: return onReport("Could not open the DAC.")
         val claimed = mutableListOf<UsbInterface>()
-        for (id in wanted) {
-            val iface = (0 until d.interfaceCount).map { d.getInterface(it) }.firstOrNull { it.id == id }
-            if (iface != null && conn.claimInterface(iface, true)) claimed.add(iface)
-            else onReport("Could not take over interface $id.")
-        }
-        onReport("Playing a quiet 1 kHz tone: ${rate} Hz, ${bits}-bit, 3 seconds. Android audio to the DAC is paused.")
-        Thread {
-            // Ask Android to schedule this thread like an audio thread.
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
-            val msg = try {
-                usbPlayTestTone(conn.fileDescriptor, raw, rate.toUInt(), bits.toUByte(), 3u, useFeedback)
-            } catch (e: Exception) {
-                "Test tone failed: ${e.message}"
+        try {
+            val raw = conn.rawDescriptors
+            val info = parseUsbDescriptors(raw)
+            val wanted = setOf(info.audioControlInterface.toInt()) + info.altSettings.map { it.interfaceNumber.toInt() }
+            for (id in wanted) {
+                val iface = (0 until d.interfaceCount).map { d.getInterface(it) }.firstOrNull { it.id == id }
+                if (iface == null || !conn.claimInterface(iface, true)) {
+                    return onReport("Could not claim interface $id. Playback cancelled.")
+                }
+                claimed.add(iface)
             }
-            claimed.forEach { conn.releaseInterface(it) }
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
+            block(conn.fileDescriptor, raw)
+        } finally {
+            for (iface in claimed.asReversed()) {
+                if (!runCatching { conn.releaseInterface(iface) }.getOrDefault(false)) {
+                    onReport("Release failed for interface ${iface.id}. Reconnect the DAC.")
+                }
+            }
             conn.close()
-            onReport(msg + "\nGave the DAC back to Android.")
-        }.start()
+            onReport("USB connection closed. Check Android playback.")
+        }
     }
 
     fun stop() {

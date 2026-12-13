@@ -1,0 +1,36 @@
+# Gemini UI contract · P2
+
+Start from codex/p2-backend until its consolidated PR lands. After merge use main. Build android-shell with ./gradlew assembleDebug -PdazzitLab=true after scripts/build-rust.sh debug and scripts/gen-bindings.sh from the repository root. The CI workflow is android.yml. The root app and dazz-it-ui-apk.yml are design references with a separate engine.
+
+## Ownership
+
+Work in android-shell/app/src/main/java/app/dazzit/player. Start with StitchShell.kt, DazzitTheme.kt, LibraryArcViews.kt, LibrarySpatialViews.kt and StudioScreen.kt. Keep the package and existing MainActivity wiring. Do not start a second player, register another observer, edit generated bindings or access USB directly. Rust owns decode, DSP, fidelity and source time. Kotlin PlaybackService owns the active LocalSession, descriptors, audio focus, wake lock and MediaSession.
+
+## Transport v1
+
+Use the internal Playback object in PlaybackService.kt from the main thread. Compose receives status and history through StitchShell. Read state on recomposition. Keep Playback.listener and setObserver owned by the host. Never parse history to infer state.
+
+| UI | Kotlin call or value | Behavior |
+|---|---|---|
+| Library card | library.playNow(song) | Immediate single track. Uses the selected route when available. |
+| More | library.actions(song) | Explicit options only. |
+| Queue | action("Saved queue")() | Opens the existing queue and route picker. Up to 32 documents. |
+| Active item | Playback.uri, Playback.index, Playback.tracks | Nullable Uri, zero-based index, ordered queue. Duplicate URIs are valid. |
+| Play or pause | Playback.pause(false) or Playback.pause(true) | Only when Playback.active != null. Read Playback.paused. |
+| Previous and next | Playback.skip(-1), Playback.skip(1) | Previous at zero restarts. Disable Next unless Playback.canNext. |
+| Scrub | Playback.seek(ms) | Long milliseconds within current item. Commit once on release. Disable for duration zero. |
+| Time | Playback.elapsed and Playback.duration | Long ms, sampled about every 200 ms. No wall-clock extrapolation in UI. |
+| Stop | Playback.stop() | Cancels pending replacement. Wait for active to clear. |
+| Output | status parameter | Display verbatim. No inferred fidelity labels. |
+
+Each seek or skip cancels the current worker and reopens the requested queue suffix after cleanup. Preserve pause. A brief transition is expected. No promise of gapless scrubbing. Sequential same-format queue playback retains the existing shared stream. The DAC clock counts audio submitted, not measured analog latency. Unknown lengths cannot provide reliable boundaries within a group.
+
+## Library and sound
+
+Use library.loadSongs { songs -> ... } and observe/forget as in StitchShell. Song exposes uri, title, detail and file. Use action("Index")() for the Android picker. History belongs to the player. Do not increment counts from taps.
+
+Use eqOn and switchEq(Boolean) for live bypass. Use action("Parametric")(), action("Sound effects")(), action("Import EQ")(), action("Import measurement")() and action("Local targets")() for the existing editors. Keep the protective preamp, visible measurement attribution, stereo filters and DSP bypass. The tuning toggle changes speed and pitch together. Use the host toggle while stopped. Direct output uses existing hardware gain. Keep the gain warning and explicit opt-in separate from launch permission.
+
+## Acceptance
+
+Check rotation, background and notification controls, queue boundaries, paused scrub, stop during replacement and denied USB access. Verify Android sound returns after direct output. Preserve the diagnostics and credits entry points. Do not mark hardware verified from CI alone.

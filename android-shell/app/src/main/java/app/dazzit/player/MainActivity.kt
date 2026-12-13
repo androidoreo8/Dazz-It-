@@ -1,110 +1,211 @@
 package app.dazzit.player
 
-import android.app.Activity
+import uniffi.dazzit_core.ToneMode
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableStateOf
+import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.media.AudioManager
 import android.os.Bundle
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import uniffi.dazzit_core.AudioFormat
 import uniffi.dazzit_core.LocalCodec
-import uniffi.dazzit_core.OutputStatus
-import uniffi.dazzit_core.PlaybackObserver
-import uniffi.dazzit_core.PlaybackState
-import uniffi.dazzit_core.Player
 import uniffi.dazzit_core.TrackSource
 import uniffi.dazzit_core.helloFromRust
 
-/**
- * Debug screen (P1a: hardware probe).
- *  - "Ping Rust": proves Kotlin <-> Rust still works.
- *  - "Scan outputs": lists audio outputs and what the system offers.
- *  - "Bit-perfect ...": asks Android for bit-perfect mode on the USB DAC,
- *    then reports the facts to Rust, which decides the label.
- *  - "USB: read DAC descriptors": looks at the DAC's USB audio descriptors (read-only).
- *  - "Copy report": copies everything on screen so you can paste it to your assistant.
- */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
 
-    private lateinit var log: TextView
-    private val player = Player()
+    private val statusLine = mutableStateOf("")
+    private val log = mutableStateOf("")
+    private val player = Playback.player
+    internal val targetFiles=TargetFiles(this)
+    private val equalizer by lazy { Equalizer(this, player) { append(it) } }
+    private val active get() = Playback.active
     private lateinit var probe: AudioProbe
     private lateinit var usbProbe: UsbProbe
 
-    private val observer = object : PlaybackObserver {
-        // Rust calls these from its own thread, so hop to the UI thread.
-        override fun onStateChanged(state: PlaybackState) = append("Rust says state: ${describe(state)}")
-        override fun onTrackEnded() = append("Rust says: track ended")
-        override fun onOutputStatusChanged(status: OutputStatus) = append("Rust says label: $status")
-        override fun onStreamStats(bufferMs: UInt, underruns: UInt) =
-            append("Rust says stats: buffer=${bufferMs}ms underruns=$underruns")
-        override fun onError(message: String) = append("Rust ERROR: $message")
+    private val renderPlayback: () -> Unit = {
+        statusLine.value = Playback.status()
+        log.value = Playback.history.toString()
     }
 
-    private fun describe(s: PlaybackState): String = when (s) {
-        is PlaybackState.Stopped -> "Stopped"
-        is PlaybackState.Buffering -> "Buffering"
-        is PlaybackState.RenegotiatingHardware ->
-            "Renegotiating to ${s.targetFormat.sampleRate} Hz / ${s.targetFormat.bitDepth} bit"
-        is PlaybackState.Playing -> "Playing ${s.positionMs}/${s.durationMs} ms"
-        is PlaybackState.Paused -> "Paused at ${s.positionMs} ms"
+    private val library by lazy { MusicLibrary(this, saved, ::append, ::route) { uri -> play(listOf(uri), preferUsb && usbProbe.ready()) } }
+
+    private var preferUsb = false
+
+    private fun route(tracks: List<android.net.Uri>, direct: Boolean) {
+        if (direct && !usbProbe.ready()) usbProbe.start(direct = { play(tracks, true) })
+        else play(tracks, direct)
     }
+
+    private val saved by lazy { SavedQueue(this, ::append) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         probe = AudioProbe(getSystemService(Context.AUDIO_SERVICE) as AudioManager)
         usbProbe = UsbProbe(this) { append(it) }
 
-        log = TextView(this).apply {
-            textSize = 13f
-            setTextIsSelectable(true)
-            typeface = android.graphics.Typeface.MONOSPACE
+        val actions=linkedMapOf<String,()->Unit>()
+        fun button(label:String, action:()->Unit) { actions[label]=action }
+        button("Music library · search and play") { library.show() }
+            button("Index music files") {
+                if (UsbProbe.busy.get()) append("Stop playback before indexing music.")
+                else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "audio/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }, 75)
+            }
+            button("Saved queue · edit or play") { saved.show(::route) }
+            button("Add music to queue") {
+                if (UsbProbe.busy.get()) append("Stop playback before adding music.")
+                else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "audio/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }, 74)
+            }
+            button("Android mixer · choose tracks") {
+                if (UsbProbe.busy.get()) append("Stop playback or wait for USB release.")
+                else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "audio/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }, 71)
+            }
+            button("Direct TP65 · choose tracks · current DAC gain") {
+                usbProbe.start(direct = {
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "audio/*"
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    }, 72)
+                })
+            }
+            button("Pause / resume") { Playback.pause(!Playback.paused) }
+            button("Stop music") { Playback.stop() }
+            button("Sound effects") { SoundEffects.show(this,player,::append) }
+            button("Parametric EQ") { equalizer.open() }
+            button("Import EQ · APO / Poweramp-style PEQ .txt") {
+                if (active != null) append("Stop playback before opening a preset.")
+                else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "text/*"
+                }, 73)
+            }
+            button("Local targets") { targetFiles.show { } }
+            button("Import measurement · REW text / CSV") {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }, 76)
+            }
+            button("Credits & licenses") {
+                val notices = assets.open("audio-notices.txt").bufferedReader().use { it.readText() }
+                android.app.AlertDialog.Builder(this@MainActivity).setTitle("Credits & licenses")
+                    .setMessage("Measurement directory · Squiglink (squig.link)\nMeasurements credited to the selected reviewer on the graph.\n\n"+notices)
+                    .setPositiveButton("Close",null).show()
+            }
+            button("Copy report") { copyReport() }
+            button("Ping Rust") { if (active == null) player.emitTestEvents() }
+            button("Scan outputs") { append(probe.scan()) }
+            button("Bit-perfect: highest rate") { tryBp(null) }
+            button("Bit-perfect: 44.1 kHz") { tryBp(44100) }
+            button("Bit-perfect: 96 kHz") { tryBp(96000) }
+            button("USB: read DAC descriptors (safe)") { usbProbe.start(false) }
+            button("USB: take over DAC, read rates (pauses its audio)") { usbProbe.start(true) }
+            button("Pair · 96/24 · locate end click") { usbProbe.start(false, 96000, 24, mode = ToneMode.PAIRED) }
+            button("Pair · 44.1/16 · locate end click") { usbProbe.start(false, 44100, 16, mode = ToneMode.PAIRED) }
+            button("Long · 96/24 · 32 ms · 10 s") { usbProbe.start(false, 96000, 24, mode = ToneMode.DEEP_QUEUE, seconds = 10) }
+            button("Long · 96/24 · 12 ms · 10 s") { usbProbe.start(false, 96000, 24, seconds = 10) }
+            button("Long · 44.1/16 · 12 ms · 10 s") { usbProbe.start(false, 44100, 16, seconds = 10) }
+            button("A · 96/24 · 12 ms") { usbProbe.start(false, 96000, 24) }
+            button("B · 96/24 · 32 ms") { usbProbe.start(false, 96000, 24, mode = ToneMode.DEEP_QUEUE) }
+            button("C · 96/24 · 12 ms · feedback OFF") { usbProbe.start(false, 96000, 24, false) }
+            button("D · 44.1/16 · 12 ms") { usbProbe.start(false, 44100, 16) }
+            button("44.1/16 · 32 ms") { usbProbe.start(false, 44100, 16, mode = ToneMode.DEEP_QUEUE) }
+            button("Gain control · quieter source") { usbProbe.start(false, 96000, 24, mode = ToneMode.QUIET_SOURCE) }
+            button("Gain control · rewrite current") { usbProbe.start(false, 96000, 24, mode = ToneMode.REWRITE_CURRENT) }
+            button("Clear bit-perfect request") { append(probe.clear()) }
+        if (savedInstanceState == null) usbProbe.requestAtLaunch()
+        preferUsb = savedInstanceState?.getBoolean("usb") == true
+        setContent {
+            StitchShell(library,preferUsb,{ enabled -> preferUsb=enabled; if(enabled) usbProbe.requestAtLaunch() },statusLine.value,log.value,actions,Playback.tuning,equalizer.isOn,equalizer::switchEq) {
+                if(active!=null) append("Stop before changing tuning.")
+                else { Playback.tuning=!Playback.tuning; renderPlayback() }
+            }
         }
 
-        fun button(label: String, action: () -> Unit) = Button(this).apply {
-            text = label
-            isAllCaps = false
-            setOnClickListener { action() }
-        }
-
-        val buttons = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(button("Ping Rust") { player.emitTestEvents() })
-            addView(button("Scan outputs") { append(probe.scan()) })
-            addView(button("Bit-perfect: highest rate") { tryBp(null) })
-            addView(button("Bit-perfect: 44.1 kHz") { tryBp(44100) })
-            addView(button("Bit-perfect: 96 kHz") { tryBp(96000) })
-            addView(button("USB: read DAC descriptors (safe)") { usbProbe.start(false) })
-            addView(button("USB: take over DAC, read rates (pauses its audio)") { usbProbe.start(true) })
-            addView(button("USB test tone: 44.1 kHz / 16-bit (quiet, lower volume first)") { usbProbe.start(false, 44100, 16) })
-            addView(button("USB test tone: 96 kHz / 24-bit (quiet, lower volume first)") { usbProbe.start(false, 96000, 24) })
-            addView(button("USB test tone: 96 kHz / 24-bit, feedback OFF (diagnostic)") { usbProbe.start(false, 96000, 24, false) })
-            addView(button("Clear bit-perfect request") { append(probe.clear()) })
-            addView(button("Copy report") { copyReport() })
-        }
-
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(32, 64, 32, 32)
-            addView(buttons)
-            addView(ScrollView(this@MainActivity).apply { addView(log) })
-        })
-
-        player.setObserver(observer)
+        Playback.listener = renderPlayback
+        renderPlayback()
         append(helloFromRust())
     }
 
+    @Deprecated("Framework document picker result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if ((requestCode == 73 || requestCode == 76) && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            Thread {
+                runCatching {
+                    val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use {
+                        val buf = CharArray(if (requestCode == 76) 2000001 else 65537)
+                        var n = 0
+                        while (n < buf.size) {
+                            val got = it.read(buf, n, buf.size-n)
+                            if (got < 0) break
+                            n += got
+                        }
+                        require(n < buf.size) { "Text file exceeds import limit" }
+                        String(buf, 0, n)
+                    } ?: error("Cannot read preset")
+                    val displayName=(runCatching {
+                        contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)
+                            ?.use { if(it.moveToFirst()) it.getString(0) else null }
+                    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Imported").eqDisplayName()
+                    val curve = if (requestCode == 76) uniffi.dazzit_core.measurementCurve(text) else null
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) runCatching {
+                            if (curve != null) {
+                                Measurements.current = Measurements.Curve("Local file",displayName,curve)
+                                equalizer.show()
+                            } else equalizer.imported(text,displayName)
+                        }
+                            .onFailure { append("EQ import failed: ${it.message}") }
+                    }
+                }.onFailure { append("EQ import failed: ${it.message}") }
+            }.start()
+            return
+        }
+        if ((requestCode !in 71..72 && requestCode !in 74..75) || resultCode != RESULT_OK) return
+        val clip = data?.clipData
+        val uris = if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+                   else listOfNotNull(data?.data)
+        if (requestCode == 75) return library.index(uris)
+        if (requestCode == 74) saved.add(uris) else play(uris, requestCode == 72)
+    }
+
+    private fun play(uris: List<android.net.Uri>, direct: Boolean) {
+        if (uris.size !in 1..32) return append("Select 1–32 tracks.")
+        Playback.select(this, uris, direct)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("usb", preferUsb)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onDestroy() {
+        if (Playback.listener === renderPlayback) Playback.listener = null
         usbProbe.stop()
         super.onDestroy()
     }
 
     private fun tryBp(rate: Int?) {
+        if (active != null) return append("Stop local playback first.")
         val result = probe.tryBitPerfect(rate)
         append(result.report)
         val facts = result.facts ?: return
@@ -118,9 +219,9 @@ class MainActivity : Activity() {
 
     private fun copyReport() {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("Dazzit report", log.text))
+        cm.setPrimaryClip(ClipData.newPlainText("Dazzit report", log.value))
         Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
     }
 
-    private fun append(line: String) = runOnUiThread { log.append(line + "\n\n") }
+    private fun append(line: String) = Playback.append(line)
 }

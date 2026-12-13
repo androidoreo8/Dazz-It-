@@ -9,3 +9,11 @@ pub mod usb;
 
 // Generates the glue code UniFFI needs. Must be in the crate root.
 uniffi::setup_scaffolding!();
+
+#[cfg(any(target_os = "android", test))]
+mod local;
+#[cfg(target_os = "android")]
+mod output;
+
+#[cfg(any(unix, test))]
+mod library;

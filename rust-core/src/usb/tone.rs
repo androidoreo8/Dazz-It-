@@ -13,6 +13,7 @@ pub struct ToneGen {
     silence: u64,
     tone: u64,
     tail: u64,
+    repeat_offset: u64,
     fade: u64,
     pos: u64,
     amp: f64,
@@ -28,14 +29,29 @@ impl ToneGen {
             silence,
             tone: rate as u64 * tone_seconds as u64,
             tail: silence,
+            repeat_offset: 0,
             fade: rate as u64 / 10,
             pos: 0,
             amp: 10f64.powf(TONE_DBFS / 20.0),
         }
     }
 
+    /// Diagnostic only. Change the synthesized signal before quantization.
+    pub fn quieter(mut self) -> Self {
+        self.amp = 10f64.powf((TONE_DBFS - 6.0) / 20.0);
+        self
+    }
+
+    /// Repeat the identical faded signal without stopping the USB stream.
+    /// Two seconds of digital silence separate the bursts and follow the last.
+    pub fn paired(mut self) -> Self {
+        self.tail = u64::from(self.rate) * 2;
+        self.repeat_offset = self.tone + self.tail;
+        self
+    }
+
     pub fn total_frames(&self) -> u64 {
-        self.silence + self.tone + self.tail
+        self.silence + self.tone + self.tail + self.repeat_offset
     }
 
     pub fn remaining(&self) -> u64 {
@@ -47,7 +63,11 @@ impl ToneGen {
         if self.pos >= self.total_frames() {
             return None;
         }
-        let p = self.pos;
+        let p = if self.pos >= self.silence + self.repeat_offset {
+            self.pos - self.repeat_offset
+        } else {
+            self.pos
+        };
         self.pos += 1;
         if p < self.silence || p >= self.silence + self.tone {
             return Some(0);
@@ -71,6 +91,32 @@ mod tests {
     fn collect(rate: u32, bits: u8, secs: u32) -> Vec<i32> {
         let mut g = ToneGen::new(rate, bits, secs);
         std::iter::from_fn(|| g.next_frame()).collect()
+    }
+
+    #[test]
+    fn paired_bursts_are_identical_with_continuous_silent_intervals() {
+        for (rate, bits) in [(44100, 16), (96000, 24)] {
+            let mut g = ToneGen::new(rate, bits, 3).paired();
+            let samples: Vec<_> = std::iter::from_fn(|| g.next_frame()).collect();
+            let n = rate as usize;
+            assert_eq!(samples.len(), n * 10 + n / 10);
+            let s = &samples[n / 10..];
+            assert!(s[..3 * n].iter().any(|v| *v != 0));
+            assert_eq!(&s[..3 * n], &s[5 * n..8 * n]);
+            assert!(s[3 * n..5 * n].iter().chain(&s[8 * n..]).all(|v| *v == 0));
+        }
+    }
+
+    #[test]
+    fn quieter_source_matches_six_db_without_changing_duration() {
+        let mut g = ToneGen::new(96000, 24, 3).quieter();
+        let peak = std::iter::from_fn(|| g.next_frame())
+            .map(|s| unjustify(s, 24).abs())
+            .max()
+            .unwrap();
+        assert_eq!(g.total_frames(), 307200);
+        let db = 20.0 * (peak as f64 / 8388607.0).log10();
+        assert!((db + 36.0).abs() < 0.001);
     }
 
     #[test]
