@@ -62,7 +62,7 @@ jobs:
       - name: Assemble Dazz It! UI Debug APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug :app:testDebugUnitTest
+          ./gradlew :app:assembleDebug :app:testDebugUnitTest -PdazzitBridgeTest=${{ github.head_ref == 'codex/gemini-rust-bridge' }}
           unzip -l app/build/outputs/apk/debug/app-debug.apk | grep libdazzit_core.so
 
       - uses: actions/upload-artifact@v4

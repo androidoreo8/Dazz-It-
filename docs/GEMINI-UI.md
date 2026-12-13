@@ -26,3 +26,5 @@ Use VINYL instead of TUBE for vinyl. Values are tone and grain from 0–100. A s
 1–64 gains at ±12 dB, expanded to editable filters. Combined presets allow 64 filters total. The shared preamp guards the louder side. The graph shows the larger channel response per frequency. A=432 changes pitch and speed together. Switching tuning reopens the current track at the equivalent source time. EQ bypass clears the entire preset. Texture and tuning require a Rust-supported file. Android codec fallback handles conventional EQ and independent L/R filters.
 
 Gemini can call AdvancedDsp.fit(leftText, rightTextOrNull, targetText, options) off the main thread, then selectEqPreset(result). Fitting uses local text and the Rust optimizer. No online source picker or new controls were added. BYOS Android adapters and the lab background service remain separate.
+
+The PR #15 CI test variant uses application ID com.aistudio.dazzit.kxmpzq.bridge to coexist with the original app. Rebuild locally using -PdazzitBridgeTest=true with the same debug key to update it. Default builds keep their original ID.

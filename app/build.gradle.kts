@@ -42,6 +42,10 @@ android {
             )
         }
         debug {
+            // Keep bridge hardware tests independent of the original app's data/signature.
+            if (providers.gradleProperty("dazzitBridgeTest").orNull == "true") {
+                applicationIdSuffix = ".bridge"
+            }
             signingConfig = signingConfigs.getByName("debug")
         }
     }
