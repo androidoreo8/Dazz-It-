@@ -1,20 +1,21 @@
 package app.dazzit.player.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,15 +49,21 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DoorSliding
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.LinearScale
+import androidx.compose.material.icons.outlined.ManageSearch
+import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.ShowChart
+import androidx.compose.material.icons.outlined.SlowMotionVideo
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.Subtitles
-import androidx.compose.material.icons.outlined.TableRows
+import androidx.compose.material.icons.outlined.Swipe
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Usb
@@ -67,6 +74,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -79,8 +88,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -94,21 +105,30 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.DefaultLibraryStyle
+import app.dazzit.player.data.LibraryScanDepth
+import app.dazzit.player.data.LibraryScrollMode
 import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.ModeSwipeAction
 import app.dazzit.player.data.PlaySwipeAction
 import app.dazzit.player.data.PlayerNavButtonTarget
+import app.dazzit.player.data.RescanIntervalUnit
 import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.data.formatFadeSeconds
+import app.dazzit.player.data.formatRescanInterval
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchMiniplayerCard
+import app.dazzit.player.ui.components.StitchMiniplayerReopenPill
 import app.dazzit.player.ui.components.StitchPrimaryNavBar
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
+import app.dazzit.player.ui.theme.applePressScale
+import app.dazzit.player.ui.theme.formatAnimationSpeed
+import kotlin.math.roundToInt
 
 private enum class SettingsCategory(val label: String) {
     PLAYER_UI("Player UI"),
@@ -143,6 +163,16 @@ fun SettingsScreen(
     onSetShowRemainingTime: (Boolean) -> Unit,
     onSetShowArtworkWaveOverlay: (Boolean) -> Unit,
     onSetPlayerNavButtonTarget: (PlayerNavButtonTarget) -> Unit,
+    onSetAnimationsEnabled: (Boolean) -> Unit,
+    onSetAnimationSpeed: (Float) -> Unit,
+    onSetHideStatusBar: (Boolean) -> Unit,
+    onSetLibraryScrollMode: (LibraryScrollMode) -> Unit,
+    onSetAutoPlayOnLibrarySelect: (Boolean) -> Unit,
+    onSetRescanInterval: (Int, RescanIntervalUnit) -> Unit,
+    onAddFolder: (LibraryScanDepth) -> Unit,
+    onScanLibrary: (LibraryScanDepth) -> Unit,
+    onScanAllStorage: (LibraryScanDepth) -> Unit,
+    onRemoveFolder: (String) -> Unit,
     onSetSmartTransitions: (Boolean) -> Unit,
     onSetSmartDjVoice: (Boolean) -> Unit,
     onSetMergeListeningStats: (Boolean) -> Unit,
@@ -155,16 +185,19 @@ fun SettingsScreen(
     onSkipPrevious: () -> Unit,
     onShufflePlay: () -> Unit,
     onDismissMiniplayer: () -> Unit = {},
+    onRestoreMiniplayer: () -> Unit = {},
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var editingSlot by remember { mutableStateOf<GestureSlot?>(null) }
     var editingFadeSlot by remember { mutableStateOf<FadeTimerSlot?>(null) }
+    var editingRescanInterval by remember { mutableStateOf(false) }
+    var showIndexingScanSheet by remember { mutableStateOf(false) }
     var defaultVariantsExpanded by rememberSaveable {
         mutableStateOf(uiState.settings.libraryTheme == LibraryTheme.DEFAULT)
     }
     val activeCategory = SettingsCategory.entries[selectedTab.coerceIn(0, SettingsCategory.entries.lastIndex)]
     val settings = uiState.settings
-    val appleEase = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
+    val motion = LocalDazzitMotion.current
 
     Box(
         modifier = Modifier
@@ -201,14 +234,32 @@ fun SettingsScreen(
                 )
             }
 
-            LazyColumn(
+            AnimatedContent(
+                targetState = activeCategory,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                when (activeCategory) {
+                transitionSpec = {
+                    if (!motion.enabled) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        val forward = targetState.ordinal >= initialState.ordinal
+                        (slideInHorizontally(motion.tweenSpec(280)) {
+                            (it * 0.16f * if (forward) 1 else -1).roundToInt()
+                        } + motion.tabEnter()) togetherWith
+                            (slideOutHorizontally(motion.tweenSpec(210)) {
+                                (it * 0.12f * if (forward) -1 else 1).roundToInt()
+                            } + motion.tabExit())
+                    }
+                },
+                label = "settingsCategoryTransition",
+            ) { category ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    when (category) {
                     SettingsCategory.PLAYER_UI -> {
                         item { SectionHeader("Seekbar") }
                         SeekbarStyle.entries.forEach { style ->
@@ -345,6 +396,35 @@ fun SettingsScreen(
                         }
                         item {
                             SettingsSwitchRow(
+                                icon = Icons.Outlined.SlowMotionVideo,
+                                title = "Animations",
+                                checked = settings.animationsEnabled,
+                                tag = "settings_animations_toggle",
+                                onToggle = onSetAnimationsEnabled,
+                            )
+                        }
+                        item {
+                            AnimationSpeedSliderCard(
+                                enabled = settings.animationsEnabled,
+                                speed = settings.animationSpeed,
+                                onSpeedChange = onSetAnimationSpeed,
+                            )
+                        }
+                        item {
+                            SettingsSwitchRow(
+                                icon = Icons.Outlined.Fullscreen,
+                                title = "Hide Status Bar",
+                                checked = settings.hideStatusBar,
+                                tag = "settings_hide_status_bar_toggle",
+                                onToggle = onSetHideStatusBar,
+                            )
+                        }
+
+                        item {
+                            SectionHeader("Player UI", modifier = Modifier.padding(top = 6.dp))
+                        }
+                        item {
+                            SettingsSwitchRow(
                                 icon = Icons.Outlined.Schedule,
                                 title = "Remaining Time",
                                 checked = settings.showRemainingTime,
@@ -365,6 +445,37 @@ fun SettingsScreen(
                             PlayerNavTargetRow(
                                 selected = settings.playerNavButtonTarget,
                                 onSelect = onSetPlayerNavButtonTarget,
+                            )
+                        }
+
+                        item {
+                            SectionHeader("Behavior", modifier = Modifier.padding(top = 6.dp))
+                        }
+                        LibraryScrollMode.entries.forEach { scrollMode ->
+                            item(key = "scroll_mode_${scrollMode.name}") {
+                                val icon = when (scrollMode) {
+                                    LibraryScrollMode.EXPONENTIAL -> Icons.Outlined.ShowChart
+                                    LibraryScrollMode.FIXED -> Icons.Outlined.Swipe
+                                    LibraryScrollMode.ONE_STEP -> Icons.Outlined.Apps
+                                    LibraryScrollMode.LINEAR -> Icons.Outlined.LinearScale
+                                }
+                                SelectableOptionCard(
+                                    icon = icon,
+                                    title = scrollMode.title,
+                                    badge = scrollMode.badge,
+                                    selected = settings.libraryScrollMode == scrollMode,
+                                    tag = "settings_scroll_mode_${scrollMode.name.lowercase()}",
+                                    onClick = { onSetLibraryScrollMode(scrollMode) },
+                                )
+                            }
+                        }
+                        item {
+                            SettingsSwitchRow(
+                                icon = Icons.Outlined.PlayCircleOutline,
+                                title = "Auto-Play Selection",
+                                checked = settings.autoPlayOnLibrarySelect,
+                                tag = "settings_auto_play_library_toggle",
+                                onToggle = onSetAutoPlayOnLibrarySelect,
                             )
                         }
 
@@ -394,11 +505,12 @@ fun SettingsScreen(
                     SettingsCategory.AUDIO_DAC -> {
                         item { SectionHeader("Audio & DAC") }
                         item {
+                            val realCount = uiState.queue.count { !it.isReferenceTone }
                             SettingsNavRow(
-                                icon = Icons.Outlined.FolderOpen,
-                                title = "Open Audio Files",
-                                value = "${uiState.queue.size}",
-                                onClick = onAddFiles,
+                                icon = Icons.Outlined.ManageSearch,
+                                title = "Add and Scan",
+                                value = if (uiState.isScanningLibrary) "Scanning..." else "$realCount tracks",
+                                onClick = { showIndexingScanSheet = true },
                                 tag = "settings_open_files",
                             )
                         }
@@ -439,7 +551,6 @@ fun SettingsScreen(
                                     LibraryTheme.CLUSTER -> Icons.Outlined.GridView
                                     LibraryTheme.DOOR_FLIP -> Icons.Outlined.DoorSliding
                                     LibraryTheme.WALL_3D -> Icons.Outlined.ViewInAr
-                                    LibraryTheme.JRIVER_DPAD -> Icons.Outlined.TableRows
                                 }
                                 if (theme == LibraryTheme.DEFAULT) {
                                     Column(
@@ -465,12 +576,8 @@ fun SettingsScreen(
 
                                         AnimatedVisibility(
                                             visible = defaultVariantsExpanded,
-                                            enter = expandVertically(
-                                                tween(280, easing = appleEase),
-                                            ) + fadeIn(tween(240, easing = appleEase)),
-                                            exit = shrinkVertically(
-                                                tween(220, easing = appleEase),
-                                            ) + fadeOut(tween(180, easing = appleEase)),
+                                            enter = motion.expandVerticalEnter(280),
+                                            exit = motion.shrinkVerticalExit(220),
                                         ) {
                                             Column(
                                                 modifier = Modifier
@@ -509,6 +616,31 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                        }
+                        item {
+                            SectionHeader("Indexing", modifier = Modifier.padding(top = 6.dp))
+                        }
+                        item {
+                            SettingsNavRow(
+                                icon = Icons.Outlined.Schedule,
+                                title = "Auto-Rescan",
+                                value = formatRescanInterval(
+                                    settings.rescanIntervalValue,
+                                    settings.rescanIntervalUnit,
+                                ),
+                                onClick = { editingRescanInterval = true },
+                                tag = "settings_rescan_interval",
+                            )
+                        }
+                        item {
+                            val realCount = uiState.queue.count { !it.isReferenceTone }
+                            SettingsNavRow(
+                                icon = Icons.Outlined.ManageSearch,
+                                title = "Add and Scan",
+                                value = if (uiState.isScanningLibrary) "Scanning..." else "$realCount tracks",
+                                onClick = { showIndexingScanSheet = true },
+                                tag = "settings_rescan_now",
+                            )
                         }
                     }
 
@@ -575,6 +707,7 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
 
             // Lower Stack: Miniplayer -> 5-icon XMB Category Tabs -> Primary Page Nav
             Column(
@@ -588,9 +721,8 @@ fun SettingsScreen(
             ) {
                 AnimatedVisibility(
                     visible = uiState.isMiniplayerVisible,
-                    enter = expandVertically(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                    exit = shrinkVertically(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) +
-                        slideOutVertically { -it / 2 } + fadeOut(),
+                    enter = motion.expandVerticalEnter(280),
+                    exit = motion.shrinkVerticalExit(220),
                 ) {
                     StitchMiniplayerCard(
                         track = uiState.activeTrack ?: uiState.queue.firstOrNull(),
@@ -601,6 +733,19 @@ fun SettingsScreen(
                         onShufflePlay = onShufflePlay,
                         onTogglePlayPause = onTogglePlayPause,
                         onDismissMiniplayer = onDismissMiniplayer,
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = !uiState.isMiniplayerVisible,
+                    enter = motion.expandVerticalEnter(260),
+                    exit = motion.shrinkVerticalExit(200),
+                ) {
+                    StitchMiniplayerReopenPill(
+                        track = uiState.activeTrack ?: uiState.queue.firstOrNull(),
+                        isPlaying = uiState.isPlaying,
+                        onRestoreMiniplayer = onRestoreMiniplayer,
+                        onOpenNowPlaying = onOpenNowPlaying,
                     )
                 }
 
@@ -650,6 +795,30 @@ fun SettingsScreen(
             onDismiss = { editingFadeSlot = null },
         )
     }
+
+    if (editingRescanInterval) {
+        RescanIntervalSheet(
+            currentValue = settings.rescanIntervalValue,
+            currentUnit = settings.rescanIntervalUnit,
+            onSelectInterval = onSetRescanInterval,
+            onDismiss = { editingRescanInterval = false },
+        )
+    }
+
+    if (showIndexingScanSheet) {
+        LibraryImportSheet(
+            folders = uiState.libraryFolders,
+            includeAllStorage = uiState.includeAllStorageInIndex,
+            trackCount = uiState.queue.count { !it.isReferenceTone },
+            lastScanEpochMs = uiState.lastScanEpochMs,
+            onAddFiles = onAddFiles,
+            onAddFolder = onAddFolder,
+            onScanLibrary = onScanLibrary,
+            onScanAllStorage = onScanAllStorage,
+            onRemoveFolder = onRemoveFolder,
+            onDismiss = { showIndexingScanSheet = false },
+        )
+    }
 }
 
 @Composable
@@ -657,6 +826,7 @@ private fun XmbSettingsCategoryBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
 ) {
+    val motion = LocalDazzitMotion.current
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -664,12 +834,34 @@ private fun XmbSettingsCategoryBar(
         ) {
             SettingsCategory.entries.forEachIndexed { idx, cat ->
                 val selected = idx == selectedIndex
-                val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                val interactionSource = remember { MutableInteractionSource() }
+                val tint by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = motion.tweenSpec(200),
+                    label = "settingsCatTint",
+                )
+                val indicatorColor by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surface,
+                    animationSpec = motion.tweenSpec(200),
+                    label = "settingsCatBarColor",
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.07f else 1.0f,
+                    animationSpec = motion.springSpec(dampingRatio = 0.78f, baseStiffness = 460f),
+                    label = "settingsCatScale",
+                )
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
-                        .clickable(role = Role.Tab) { onSelect(idx) }
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = if (selected) null else LocalIndication.current,
+                            role = Role.Tab,
+                            onClick = { if (!selected) onSelect(idx) },
+                        )
                         .semantics { contentDescription = cat.label }
                         .padding(vertical = 8.dp)
                         .testTag("settings_cat_$idx"),
@@ -679,7 +871,11 @@ private fun XmbSettingsCategoryBar(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Canvas(modifier = Modifier.size(24.dp)) {
+                        Canvas(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .scale(iconScale),
+                        ) {
                             val sx = size.width / 24f
                             val sy = size.height / 24f
                             val stroke = Stroke(
@@ -697,16 +893,45 @@ private fun XmbSettingsCategoryBar(
                                     drawCircle(tint, radius = 2f * sx, center = Offset(18f * sx, 10f * sy))
                                 }
                                 1 -> {
-                                    val arc = androidx.compose.ui.graphics.Path().apply {
-                                        moveTo(4f * sx, 14f * sy)
-                                        lineTo(4f * sx, 12f * sy)
-                                        cubicTo(4f * sx, 7.6f * sy, 7.6f * sx, 4f * sy, 12f * sx, 4f * sy)
-                                        cubicTo(16.4f * sx, 4f * sy, 20f * sx, 7.6f * sy, 20f * sx, 12f * sy)
-                                        lineTo(20f * sx, 14f * sy)
+                                    // USB Dongle DAC icon (USB-C connector -> flex cable -> DAC body + output jack)
+                                    drawRoundRect(
+                                        tint,
+                                        Offset(1.4f * sx, 10.6f * sy),
+                                        Size(1.5f * sx, 2.8f * sy),
+                                        CornerRadius(0.6f * sx),
+                                        style = stroke,
+                                    )
+                                    drawRoundRect(
+                                        tint,
+                                        Offset(2.9f * sx, 9.2f * sy),
+                                        Size(3.9f * sx, 5.6f * sy),
+                                        CornerRadius(1.2f * sx),
+                                        style = stroke,
+                                    )
+                                    val cable = androidx.compose.ui.graphics.Path().apply {
+                                        moveTo(6.8f * sx, 12f * sy)
+                                        cubicTo(8.3f * sx, 10.4f * sy, 9.7f * sx, 13.6f * sy, 11.2f * sx, 12f * sy)
                                     }
-                                    drawPath(arc, tint, style = stroke)
-                                    drawRoundRect(tint, Offset(3f * sx, 13f * sy), Size(3.5f * sx, 6f * sy), CornerRadius(1.5f * sx), style = stroke)
-                                    drawRoundRect(tint, Offset(17.5f * sx, 13f * sy), Size(3.5f * sx, 6f * sy), CornerRadius(1.5f * sx), style = stroke)
+                                    drawPath(cable, tint, style = stroke)
+                                    drawRoundRect(
+                                        tint,
+                                        Offset(11.2f * sx, 7.6f * sy),
+                                        Size(8.8f * sx, 8.8f * sy),
+                                        CornerRadius(2.0f * sx),
+                                        style = stroke,
+                                    )
+                                    drawCircle(
+                                        tint,
+                                        radius = 1.15f * sx,
+                                        center = Offset(15.6f * sx, 12f * sy),
+                                    )
+                                    drawRoundRect(
+                                        tint,
+                                        Offset(20.0f * sx, 9.9f * sy),
+                                        Size(2.3f * sx, 4.2f * sy),
+                                        CornerRadius(0.9f * sx),
+                                        style = stroke,
+                                    )
                                 }
                                 2 -> {
                                     // Stacked books / bookshelf icon for Library Interface
@@ -717,8 +942,17 @@ private fun XmbSettingsCategoryBar(
                                     drawLine(tint, Offset(9f * sx, 11.9f * sy), Offset(16f * sx, 11.9f * sy), strokeWidth = stroke.width * 0.7f, cap = StrokeCap.Round)
                                 }
                                 3 -> {
-                                    drawCircle(tint, radius = 9f * sx, center = Offset(12f * sx, 12f * sy), style = stroke)
-                                    drawCircle(tint, radius = 2.5f * sx, center = Offset(12f * sx, 12f * sy), style = stroke)
+                                    // Headphones icon swapped onto DSP/PEQ category
+                                    val arc = androidx.compose.ui.graphics.Path().apply {
+                                        moveTo(4f * sx, 14f * sy)
+                                        lineTo(4f * sx, 12f * sy)
+                                        cubicTo(4f * sx, 7.6f * sy, 7.6f * sx, 4f * sy, 12f * sx, 4f * sy)
+                                        cubicTo(16.4f * sx, 4f * sy, 20f * sx, 7.6f * sy, 20f * sx, 12f * sy)
+                                        lineTo(20f * sx, 14f * sy)
+                                    }
+                                    drawPath(arc, tint, style = stroke)
+                                    drawRoundRect(tint, Offset(3f * sx, 13f * sy), Size(3.5f * sx, 6f * sy), CornerRadius(1.5f * sx), style = stroke)
+                                    drawRoundRect(tint, Offset(17.5f * sx, 13f * sy), Size(3.5f * sx, 6f * sy), CornerRadius(1.5f * sx), style = stroke)
                                 }
                                 else -> {
                                     drawCircle(tint, radius = 9f * sx, center = Offset(12f * sx, 12f * sy), style = stroke)
@@ -732,10 +966,7 @@ private fun XmbSettingsCategoryBar(
                                 .width(20.dp)
                                 .height(2.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surface
-                                )
+                                .background(indicatorColor),
                         )
                     }
                 }
@@ -745,7 +976,73 @@ private fun XmbSettingsCategoryBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(MaterialTheme.colorScheme.outlineVariant)
+                .background(MaterialTheme.colorScheme.outlineVariant),
+        )
+    }
+}
+
+@Composable
+private fun AnimationSpeedSliderCard(
+    enabled: Boolean,
+    speed: Float,
+    onSpeedChange: (Float) -> Unit,
+) {
+    val motion = LocalDazzitMotion.current
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.55f,
+        animationSpec = motion.tweenSpec(200),
+        label = "animSpeedCardAlpha",
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .animateContentSize(animationSpec = motion.springSpec(dampingRatio = 0.86f, baseStiffness = 380f))
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .alpha(contentAlpha),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Speed,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = "Animation Speed",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = formatAnimationSpeed(enabled, speed),
+                style = MonoSmStyle,
+                color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("settings_animation_speed_value"),
+            )
+        }
+        Slider(
+            value = speed.coerceIn(0.4f, 2.0f),
+            onValueChange = { raw ->
+                val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.4f, 2.0f)
+                onSpeedChange(snapped)
+            },
+            enabled = enabled,
+            valueRange = 0.4f..2.0f,
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_animation_speed_slider"),
         )
     }
 }
@@ -759,19 +1056,35 @@ private fun SelectableOptionCard(
     tag: String,
     onClick: () -> Unit,
 ) {
+    val motion = LocalDazzitMotion.current
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+        animationSpec = motion.tweenSpec(200),
+        label = "selectableCardBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        animationSpec = motion.tweenSpec(200),
+        label = "selectableCardBorder",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = motion.tweenSpec(200),
+        label = "selectableCardTint",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
+            .applePressScale(0.985f)
             .clip(RoundedCornerShape(14.dp))
-            .background(
-                if (selected) MaterialTheme.colorScheme.surfaceContainerHighest
-                else MaterialTheme.colorScheme.surfaceContainerLow
-            )
+            .background(bgColor)
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                color = borderColor,
                 shape = RoundedCornerShape(14.dp),
             )
             .clickable(onClick = onClick)
@@ -783,7 +1096,7 @@ private fun SelectableOptionCard(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = iconTint,
             modifier = Modifier.size(22.dp),
         )
         Row(
@@ -819,18 +1132,28 @@ private fun FadeTargetChip(
     tag: String,
     onToggle: () -> Unit,
 ) {
+    val motion = LocalDazzitMotion.current
+    val bgColor by animateColorAsState(
+        targetValue = if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+        animationSpec = motion.tweenSpec(180),
+        label = "fadeChipBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (checked) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        animationSpec = motion.tweenSpec(180),
+        label = "fadeChipBorder",
+    )
     Row(
         modifier = Modifier
             .defaultMinSize(minHeight = 42.dp)
+            .applePressScale(0.95f)
             .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                else MaterialTheme.colorScheme.surfaceContainerLow
-            )
+            .background(bgColor)
             .border(
                 width = 1.dp,
-                color = if (checked) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                color = borderColor,
                 shape = RoundedCornerShape(12.dp),
             )
             .clickable(onClick = onToggle)
@@ -867,6 +1190,7 @@ private fun SettingsSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
+            .applePressScale(0.985f)
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable { onToggle(!checked) }
@@ -916,6 +1240,7 @@ private fun SettingsNavRow(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
+            .applePressScale(0.985f)
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(onClick = onClick)
@@ -949,6 +1274,7 @@ private fun PlayerNavTargetRow(
     selected: PlayerNavButtonTarget,
     onSelect: (PlayerNavButtonTarget) -> Unit,
 ) {
+    val motion = LocalDazzitMotion.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -965,7 +1291,7 @@ private fun PlayerNavTargetRow(
             modifier = Modifier.size(22.dp),
         )
         Text(
-            text = "Bottom Nav",
+            text = "Center Player Button",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
@@ -973,18 +1299,27 @@ private fun PlayerNavTargetRow(
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             PlayerNavButtonTarget.entries.forEach { target ->
                 val isSelected = target == selected
+                val bgColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    else MaterialTheme.colorScheme.surfaceContainer,
+                    animationSpec = motion.tweenSpec(180),
+                    label = "playerNavChipBg",
+                )
+                val borderColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    animationSpec = motion.tweenSpec(180),
+                    label = "playerNavChipBorder",
+                )
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minHeight = 36.dp)
+                        .applePressScale(0.95f)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                            else MaterialTheme.colorScheme.surfaceContainer,
-                        )
+                        .background(bgColor)
                         .border(
                             width = 1.dp,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            color = borderColor,
                             shape = RoundedCornerShape(10.dp),
                         )
                         .clickable { onSelect(target) }
@@ -1014,24 +1349,34 @@ private fun DefaultDropdownCard(
     tag: String,
     onClick: () -> Unit,
 ) {
+    val motion = LocalDazzitMotion.current
     val chevronRot by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = motion.springSpec(dampingRatio = 0.85f, baseStiffness = 320f),
         label = "defaultChevronRotation",
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+        animationSpec = motion.tweenSpec(200),
+        label = "dropdownCardBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        animationSpec = motion.tweenSpec(200),
+        label = "dropdownCardBorder",
     )
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
+            .applePressScale(0.985f)
             .clip(RoundedCornerShape(14.dp))
-            .background(
-                if (selected) MaterialTheme.colorScheme.surfaceContainerHighest
-                else MaterialTheme.colorScheme.surfaceContainerLow,
-            )
+            .background(bgColor)
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                color = borderColor,
                 shape = RoundedCornerShape(14.dp),
             )
             .clickable(onClick = onClick)

@@ -1,0 +1,135 @@
+package app.dazzit.player.data
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.LocalCodec
+import app.dazzit.player.ui.LibraryTrack
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+
+@Serializable
+data class LibraryFolderEntry(
+    val uriString: String,
+    val displayName: String,
+)
+
+@Serializable
+data class PersistedLibraryTrack(
+    val id: String,
+    val uriString: String? = null,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val codecName: String,
+    val sampleRate: Int,
+    val bitDepth: Int,
+    val channels: Int,
+    val durationMs: Long,
+    val bitrateKbps: Int,
+    val isReferenceTone: Boolean = false,
+    val sourceTag: String = "manual",
+    val lastModifiedMs: Long = 0L,
+) {
+    fun toLibraryTrack(): LibraryTrack {
+        val codec = LocalCodec.entries.firstOrNull { it.name == codecName } ?: LocalCodec.FLAC
+        return LibraryTrack(
+            id = id,
+            title = title,
+            artist = artist,
+            album = album,
+            codec = codec,
+            format = AudioFormat(sampleRate = sampleRate, bitDepth = bitDepth, channels = channels),
+            durationMs = durationMs,
+            bitrateKbps = bitrateKbps,
+            uri = uriString?.let { Uri.parse(it) },
+            isReferenceTone = isReferenceTone,
+        )
+    }
+
+    companion object {
+        fun fromLibraryTrack(
+            track: LibraryTrack,
+            sourceTag: String = "manual",
+            lastModifiedMs: Long = 0L,
+        ): PersistedLibraryTrack {
+            return PersistedLibraryTrack(
+                id = track.id,
+                uriString = track.uri?.toString(),
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                codecName = track.codec.name,
+                sampleRate = track.format.sampleRate,
+                bitDepth = track.format.bitDepth,
+                channels = track.format.channels,
+                durationMs = track.durationMs,
+                bitrateKbps = track.bitrateKbps,
+                isReferenceTone = track.isReferenceTone,
+                sourceTag = sourceTag,
+                lastModifiedMs = lastModifiedMs,
+            )
+        }
+    }
+}
+
+@Serializable
+data class LibraryIndexState(
+    val folderEntries: List<LibraryFolderEntry> = emptyList(),
+    val includeAllStorage: Boolean = false,
+    val lastScanEpochMs: Long = 0L,
+    val tracks: List<PersistedLibraryTrack> = emptyList(),
+)
+
+class LibraryIndexRepository(private val context: Context) {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val indexFile: File
+        get() = File(context.filesDir, "library_index.json")
+
+    suspend fun load(): LibraryIndexState = withContext(Dispatchers.IO) {
+        val file = indexFile
+        if (!file.exists()) return@withContext LibraryIndexState()
+        return@withContext try {
+            json.decodeFromString<LibraryIndexState>(file.readText())
+        } catch (_: Exception) {
+            LibraryIndexState()
+        }
+    }
+
+    suspend fun save(state: LibraryIndexState) = withContext(Dispatchers.IO) {
+        try {
+            val tmp = File(context.filesDir, "library_index.json.tmp")
+            tmp.writeText(json.encodeToString(state))
+            if (!tmp.renameTo(indexFile)) {
+                indexFile.writeText(json.encodeToString(state))
+                tmp.delete()
+            }
+        } catch (_: Exception) {
+        }
+    }
+}
+
+fun folderLabelFromTreeUri(uri: Uri): String {
+    return try {
+        val docId = DocumentsContract.getTreeDocumentId(uri)
+        val afterColon = docId.substringAfter(':', docId).trim('/')
+        if (afterColon.isBlank()) {
+            val volume = docId.substringBefore(':', "Storage")
+            if (volume.equals("primary", ignoreCase = true)) "Internal Storage" else volume
+        } else {
+            afterColon
+        }
+    } catch (_: Exception) {
+        uri.lastPathSegment?.substringAfterLast('/') ?: "Selected Folder"
+    }
+}

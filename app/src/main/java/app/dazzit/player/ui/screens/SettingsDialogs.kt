@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,7 +21,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.ManageSearch
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.SdStorage
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -38,15 +48,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.data.LibraryFolderEntry
+import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.data.ModeSwipeAction
 import app.dazzit.player.data.PlaySwipeAction
+import app.dazzit.player.data.RescanIntervalUnit
 import app.dazzit.player.data.formatFadeSeconds
+import app.dazzit.player.data.formatRescanInterval
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 enum class GestureSlot {
     PLAY_UP,
@@ -313,6 +332,464 @@ private fun GestureOptionRow(
             selected = selected,
             onClick = onSelect,
             colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun LibraryImportSheet(
+    folders: List<LibraryFolderEntry>,
+    includeAllStorage: Boolean,
+    trackCount: Int,
+    lastScanEpochMs: Long,
+    onAddFiles: () -> Unit,
+    onAddFolder: (LibraryScanDepth) -> Unit,
+    onScanLibrary: (LibraryScanDepth) -> Unit,
+    onScanAllStorage: (LibraryScanDepth) -> Unit,
+    onRemoveFolder: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedDepth by remember { mutableStateOf(LibraryScanDepth.QUICK) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Add and Scan",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "$trackCount TRACKS",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                LibraryScanDepth.entries.forEach { depth ->
+                    val isSelected = selectedDepth == depth
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.surfaceContainerHighest
+                                else MaterialTheme.colorScheme.surfaceContainer
+                            )
+                            .border(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(14.dp),
+                            )
+                            .clickable { selectedDepth = depth }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("scan_depth_${depth.name.lowercase()}"),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (depth == LibraryScanDepth.QUICK) {
+                                    Icons.Outlined.Bolt
+                                } else {
+                                    Icons.Outlined.ManageSearch
+                                },
+                                contentDescription = null,
+                                tint = if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = depth.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Text(
+                            text = depth.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            ImportActionRow(
+                icon = Icons.Outlined.AudioFile,
+                title = "Add Files",
+                tag = "import_action_add_files",
+                onClick = {
+                    onDismiss()
+                    onAddFiles()
+                },
+            )
+
+            ImportActionRow(
+                icon = Icons.Outlined.CreateNewFolder,
+                title = "Add Folder",
+                tag = "import_action_add_folder",
+                onClick = {
+                    onDismiss()
+                    onAddFolder(selectedDepth)
+                },
+            )
+
+            val sourceBadge = when {
+                folders.isNotEmpty() && includeAllStorage -> "${folders.size} + Storage"
+                folders.isNotEmpty() -> "${folders.size} folder${if (folders.size == 1) "" else "s"}"
+                includeAllStorage -> "Storage"
+                else -> null
+            }
+
+            ImportActionRow(
+                icon = Icons.Outlined.Refresh,
+                title = "Scan Library",
+                trailing = sourceBadge,
+                tag = "import_action_scan_library",
+                onClick = {
+                    onDismiss()
+                    onScanLibrary(selectedDepth)
+                },
+            )
+
+            ImportActionRow(
+                icon = Icons.Outlined.SdStorage,
+                title = "Scan All Storage",
+                tag = "import_action_scan_all_storage",
+                onClick = {
+                    onDismiss()
+                    onScanAllStorage(selectedDepth)
+                },
+            )
+
+            if (folders.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    folders.forEach { folder ->
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                    RoundedCornerShape(999.dp),
+                                )
+                                .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Folder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = folder.displayName,
+                                style = MonoSmStyle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Remove ${folder.displayName}",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onRemoveFolder(folder.uriString) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (lastScanEpochMs > 0L) {
+                val formatted = remember(lastScanEpochMs) {
+                    SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(lastScanEpochMs))
+                }
+                Text(
+                    text = "Indexed $formatted",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportActionRow(
+    icon: ImageVector,
+    title: String,
+    trailing: String? = null,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(14.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp),
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        if (trailing != null) {
+            Text(
+                text = trailing,
+                style = MonoSmStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun RescanIntervalSheet(
+    currentValue: Int,
+    currentUnit: RescanIntervalUnit,
+    onSelectInterval: (Int, RescanIntervalUnit) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var valueText by remember(currentValue) { mutableStateOf(currentValue.toString()) }
+    var selectedUnit by remember(currentUnit) { mutableStateOf(currentUnit) }
+    val parsedValue = valueText.toIntOrNull()?.coerceIn(0, 365) ?: currentValue
+
+    val presets = listOf(
+        Triple(0, RescanIntervalUnit.DAYS, "Manual (Off)"),
+        Triple(1, RescanIntervalUnit.HOURS, "1h"),
+        Triple(6, RescanIntervalUnit.HOURS, "6h"),
+        Triple(12, RescanIntervalUnit.HOURS, "12h"),
+        Triple(1, RescanIntervalUnit.DAYS, "1d (Default)"),
+        Triple(3, RescanIntervalUnit.DAYS, "3d"),
+        Triple(1, RescanIntervalUnit.WEEKS, "1w"),
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Auto-Rescan Library",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = formatRescanInterval(parsedValue, selectedUnit),
+                    style = MonoMdStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                presets.forEach { (pVal, pUnit, label) ->
+                    val selected = parsedValue == pVal && (pVal == 0 || selectedUnit == pUnit)
+                    Text(
+                        text = label,
+                        style = MonoSmStyle,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceContainerHigh
+                            )
+                            .clickable {
+                                valueText = pVal.toString()
+                                selectedUnit = pUnit
+                                onSelectInterval(pVal, pUnit)
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .testTag("rescan_preset_${pVal}_${pUnit.name.lowercase()}"),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RescanIntervalUnit.entries.forEach { unit ->
+                    val selected = selectedUnit == unit
+                    BoxButtonChip(
+                        label = unit.title,
+                        selected = selected,
+                        tag = "rescan_unit_${unit.name.lowercase()}",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            selectedUnit = unit
+                            onSelectInterval(parsedValue, unit)
+                        },
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                IconButton(
+                    onClick = {
+                        val next = (parsedValue - 1).coerceAtLeast(0)
+                        valueText = next.toString()
+                        onSelectInterval(next, selectedUnit)
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .testTag("rescan_dec"),
+                ) {
+                    Icon(Icons.Outlined.Remove, contentDescription = "Decrease interval")
+                }
+
+                OutlinedTextField(
+                    value = valueText,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { it.isDigit() }.take(3)
+                        valueText = digits
+                        digits.toIntOrNull()?.let { onSelectInterval(it.coerceIn(0, 365), selectedUnit) }
+                    },
+                    singleLine = true,
+                    label = { Text("${selectedUnit.title} (0 = Manual)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("rescan_input"),
+                )
+
+                IconButton(
+                    onClick = {
+                        val next = (parsedValue + 1).coerceAtMost(365)
+                        valueText = next.toString()
+                        onSelectInterval(next, selectedUnit)
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .testTag("rescan_inc"),
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = "Increase interval")
+                }
+            }
+
+            Button(
+                onClick = {
+                    val finalVal = valueText.toIntOrNull()?.coerceIn(0, 365) ?: 0
+                    onSelectInterval(finalVal, selectedUnit)
+                    onDismiss()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("rescan_done"),
+            ) {
+                Text("Done")
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxButtonChip(
+    label: String,
+    selected: Boolean,
+    tag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                else MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(12.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp)
+            .testTag(tag),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

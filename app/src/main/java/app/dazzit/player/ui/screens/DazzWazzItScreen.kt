@@ -1,10 +1,6 @@
 package app.dazzit.player.ui.screens
 
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,6 +63,7 @@ import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.SuseFontFamily
@@ -84,7 +81,7 @@ fun DazzWazzItScreen(
     val slideCount = 4
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { slideCount })
     val scope = rememberCoroutineScope()
-    val appleEase = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
+    val motion = LocalDazzitMotion.current
     val activeTrack = uiState.activeTrack ?: uiState.queue.firstOrNull()
 
     Box(
@@ -142,7 +139,7 @@ fun DazzWazzItScreen(
                                 idx == pagerState.currentPage -> 1f
                                 else -> 0.25f
                             },
-                            animationSpec = tween(260, easing = appleEase),
+                            animationSpec = motion.tweenSpec(260),
                             label = "storyBar_$idx",
                         )
                         Box(
@@ -152,7 +149,10 @@ fun DazzWazzItScreen(
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                                 .clickable {
-                                    scope.launch { pagerState.animateScrollToPage(idx) }
+                                    scope.launch {
+                                        if (motion.enabled) pagerState.animateScrollToPage(idx)
+                                        else pagerState.scrollToPage(idx)
+                                    }
                                 },
                         ) {
                             Box(
@@ -235,9 +235,9 @@ fun DazzWazzItScreen(
                 flingBehavior = PagerDefaults.flingBehavior(
                     state = pagerState,
                     snapPositionalThreshold = 0.25f,
-                    snapAnimationSpec = spring(
+                    snapAnimationSpec = motion.springSpec(
                         dampingRatio = 0.88f,
-                        stiffness = Spring.StiffnessMediumLow,
+                        baseStiffness = 380f,
                     ),
                 ),
                 modifier = Modifier
@@ -249,7 +249,12 @@ fun DazzWazzItScreen(
                     0 -> OverviewStoryCard(
                         summary = summary,
                         mergedEnabled = uiState.settings.mergeListeningStats,
-                        onNextSlide = { scope.launch { pagerState.animateScrollToPage(1) } },
+                        onNextSlide = {
+                            scope.launch {
+                                if (motion.enabled) pagerState.animateScrollToPage(1)
+                                else pagerState.scrollToPage(1)
+                            }
+                        },
                         onAddFiles = onAddFiles,
                     )
                     1 -> TopArtistsStoryCard(summary = summary)

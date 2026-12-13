@@ -1,22 +1,28 @@
 package app.dazzit.player.ui.screens
 
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,16 +31,35 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,33 +81,74 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.components.LibraryCategory
+import app.dazzit.player.ui.components.PlaylistNameDialog
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchMiniplayerCard
+import app.dazzit.player.ui.components.StitchMiniplayerReopenPill
 import app.dazzit.player.ui.components.StitchPrimaryNavBar
+import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.TrackActionsSheet
 import app.dazzit.player.ui.components.buildCategoryItems
+import app.dazzit.player.ui.components.formatDurationMs
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
+import app.dazzit.player.ui.theme.applePressScale
+import kotlin.math.roundToInt
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     uiState: DazzitUiState,
     onOpenNowPlaying: () -> Unit,
     onNavigateTab: (PrimaryNavTab) -> Unit,
     onAddFiles: () -> Unit,
+    onAddFolder: (LibraryScanDepth) -> Unit,
+    onScanLibrary: (LibraryScanDepth) -> Unit,
+    onScanAllStorage: (LibraryScanDepth) -> Unit,
+    onRemoveFolder: (String) -> Unit,
     onSelectTrack: (LibraryTrack) -> Unit,
+    onPlayTrackList: (List<LibraryTrack>, Int, Boolean) -> Unit = { list, idx, _ ->
+        list.getOrNull(idx)?.let(onSelectTrack)
+    },
+    onPlayNext: (LibraryTrack) -> Unit = {},
+    onEnqueueTrack: (LibraryTrack) -> Unit = {},
+    onRemoveTrackFromLibrary: (LibraryTrack) -> Unit = {},
+    onCreatePlaylist: (String, List<LibraryTrack>) -> Unit = { _, _ -> },
+    onRenamePlaylist: (String, String) -> Unit = { _, _ -> },
+    onDeletePlaylist: (String) -> Unit = {},
+    onAddTrackToPlaylist: (String, LibraryTrack) -> Unit = { _, _ -> },
+    onRemoveTrackFromPlaylist: (String, String) -> Unit = { _, _ -> },
+    onMoveTrackInPlaylist: (String, Int, Int) -> Unit = { _, _, _ -> },
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
     onShufflePlay: () -> Unit,
     onDismissMiniplayer: () -> Unit = {},
+    onRestoreMiniplayer: () -> Unit = {},
+    onNavigateEq: () -> Unit = {},
+    onNavigateProbe: () -> Unit = {},
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf(LibraryCategory.SONGS) }
     var sortDescending by rememberSaveable { mutableStateOf(false) }
     var activeIndex by rememberSaveable { mutableIntStateOf(0) }
+    var wallJumpNonce by remember { mutableIntStateOf(0) }
     var headerReadout by remember { mutableStateOf<String?>(null) }
+    var showImportSheet by remember { mutableStateOf(false) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var activeDrillDownId by rememberSaveable { mutableStateOf<String?>(null) }
+    var actionTargetTrack by remember { mutableStateOf<LibraryTrack?>(null) }
+    var actionTargetFromPlaylistId by remember { mutableStateOf<String?>(null) }
+    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var renamingPlaylistPair by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var deletingPlaylistId by remember { mutableStateOf<String?>(null) }
+    var showInfoForTrack by remember { mutableStateOf<LibraryTrack?>(null) }
     var lastTappedTrackId by remember { mutableStateOf<String?>(null) }
     var lastTappedTimeMs by remember { mutableLongStateOf(0L) }
 
@@ -99,12 +165,30 @@ fun LibraryScreen(
         }
     }
 
-    val (headerTitle, items) = remember(uiState.queue, selectedCategory, sortDescending) {
+    val (headerTitle, items) = remember(
+        uiState.queue,
+        uiState.customPlaylists,
+        selectedCategory,
+        sortDescending,
+        searchQuery,
+    ) {
         buildCategoryItems(
             queue = uiState.queue,
             category = selectedCategory,
             sortDescending = sortDescending,
+            customPlaylists = uiState.customPlaylists,
+            query = searchQuery,
         )
+    }
+
+    val activeDrillDownItem = remember(items, activeDrillDownId) {
+        activeDrillDownId?.let { id -> items.firstOrNull { it.id == id } }
+    }
+
+    LaunchedEffect(activeDrillDownId, items) {
+        if (activeDrillDownId != null && activeDrillDownItem == null) {
+            activeDrillDownId = null
+        }
     }
 
     LaunchedEffect(items.size) {
@@ -115,14 +199,48 @@ fun LibraryScreen(
         }
     }
 
+    if (activeDrillDownItem != null) {
+        BackHandler {
+            activeDrillDownId = null
+        }
+    } else if (searchExpanded) {
+        BackHandler {
+            searchExpanded = false
+            searchQuery = ""
+        }
+    }
+
     val currentTheme = uiState.settings.libraryTheme
+    val scrollMode = uiState.settings.libraryScrollMode
+    val autoPlayOnSelect = uiState.settings.autoPlayOnLibrarySelect
+    val motion = LocalDazzitMotion.current
+
+    val handleSelectionChanged: (Int) -> Unit = { newIdx ->
+        if (items.isNotEmpty()) {
+            val wrapped = ((newIdx % items.size) + items.size) % items.size
+            if (wrapped != activeIndex) {
+                activeIndex = wrapped
+                if (autoPlayOnSelect && selectedCategory == LibraryCategory.SONGS) {
+                    onSelectTrack(items[wrapped].primaryTrack)
+                }
+            }
+        }
+    }
+
+    val handleItemActivated: (LibraryBrowserItem) -> Unit = { item ->
+        if (selectedCategory == LibraryCategory.SONGS) {
+            handleTrackTap(item.primaryTrack)
+        } else {
+            activeDrillDownId = item.id
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface),
     ) {
-        if (currentTheme == LibraryTheme.DEFAULT) {
+        if (currentTheme == LibraryTheme.DEFAULT && activeDrillDownItem == null) {
             XmbVerticalGuideArcs(
                 modifier = Modifier.fillMaxSize(),
             )
@@ -135,118 +253,421 @@ fun LibraryScreen(
                 .align(Alignment.Center),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Top XMB Library Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 14.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = headerTitle,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("library_header_count"),
-                )
-
+            // Top XMB Library Header (switches cleanly when Drill-Down is open)
+            if (activeDrillDownItem != null) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp)
+                        .padding(top = 10.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val readout = headerReadout
-                    if (!readout.isNullOrBlank()) {
-                        Text(
-                            text = readout,
-                            style = MonoSmStyle,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            modifier = Modifier.testTag("library_header_readout"),
-                        )
-                    }
-                    IconButton(
-                        onClick = onAddFiles,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .testTag("library_add_files_button"),
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Add,
-                            contentDescription = "Open Audio Files",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        IconButton(
+                            onClick = { activeDrillDownId = null },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("drilldown_back_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = "Back",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activeDrillDownItem.title,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("drilldown_header_title"),
+                            )
+                            Text(
+                                text = "${activeDrillDownItem.tracks.size} ${if (activeDrillDownItem.tracks.size == 1) "Track" else "Tracks"} · ${activeDrillDownItem.durationLabel}",
+                                style = MonoSmStyle,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    val customPlId = activeDrillDownItem.customPlaylistId
+                    if (customPlId != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { renamingPlaylistPair = customPlId to activeDrillDownItem.title },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("drilldown_rename_playlist"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Edit,
+                                    contentDescription = "Rename playlist",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(
+                                onClick = { deletingPlaylistId = customPlId },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("drilldown_delete_playlist"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Delete playlist",
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 14.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = headerTitle,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("library_header_count"),
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        val readout = headerReadout
+                        if (!readout.isNullOrBlank()) {
+                            Text(
+                                text = readout,
+                                style = MonoSmStyle,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .testTag("library_header_readout"),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                if (searchExpanded) {
+                                    searchExpanded = false
+                                    searchQuery = ""
+                                } else {
+                                    searchExpanded = true
+                                }
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .testTag("library_search_toggle"),
+                        ) {
+                            Icon(
+                                imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
+                                contentDescription = if (searchExpanded) "Close search" else "Search library",
+                                tint = if (searchExpanded || searchQuery.isNotBlank()) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                        if (selectedCategory == LibraryCategory.PLAYLISTS) {
+                            IconButton(
+                                onClick = { showCreatePlaylistDialog = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .testTag("library_new_playlist_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                    contentDescription = "New playlist",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        } else if (selectedCategory == LibraryCategory.SONGS && items.isNotEmpty()) {
+                            val focusedItem = items.getOrNull(activeIndex.coerceIn(0, items.lastIndex))
+                            if (focusedItem != null) {
+                                IconButton(
+                                    onClick = {
+                                        actionTargetFromPlaylistId = null
+                                        actionTargetTrack = focusedItem.primaryTrack
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .testTag("library_active_more_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.MoreHoriz,
+                                        contentDescription = "Track actions",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(
+                            onClick = { showImportSheet = true },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .testTag("library_add_files_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Add,
+                                contentDescription = "Add and Scan",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = searchExpanded,
+                    enter = motion.expandVerticalEnter(240),
+                    exit = motion.shrinkVerticalExit(200),
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = {
+                            searchQuery = it
+                            activeIndex = 0
+                        },
+                        singleLine = true,
+                        placeholder = { Text("Filter ${selectedCategory.label}...") },
+                        leadingIcon = {
+                            Icon(Icons.Outlined.Search, contentDescription = null)
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 8.dp)
+                            .testTag("library_search_input"),
+                    )
+                }
+            }
+
+            if (uiState.isScanningLibrary) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .clip(CircleShape),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    )
+                    uiState.scanProgressLabel?.let { label ->
+                        Text(
+                            text = label,
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
 
-            // Main Stage dispatching across Default (with nested Angle/POV variants) & alternate Library UIs
+            // Main Stage: Drill-Down Overlay OR active Library Theme + A-Z Rail
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                if (items.isEmpty()) {
-                    EmptyLibraryStage(onAddFiles = onAddFiles)
-                } else {
-                    when (currentTheme) {
-                        LibraryTheme.DEFAULT -> DefaultLibraryView(
-                            style = uiState.settings.defaultLibraryStyle,
-                            items = items,
-                            activeIndex = activeIndex.coerceIn(0, items.lastIndex),
-                            onActiveIndexChange = { activeIndex = it },
-                            onPlayTrack = handleTrackTap,
-                            onToggleSort = { sortDescending = !sortDescending },
-                            onHeaderReadout = { headerReadout = it },
-                        )
-
-                        LibraryTheme.CARD_DECK -> CardDeckLibraryStage(
-                            items = items,
-                            activeIndex = activeIndex.coerceIn(0, items.lastIndex),
-                            onActiveIndexChange = { activeIndex = it },
-                            onPlayTrack = handleTrackTap,
-                            onHeaderReadout = { headerReadout = it },
-                        )
-
-                        LibraryTheme.CLUSTER -> ClusterHoneycombStage(
-                            items = items,
-                            activeIndex = activeIndex.coerceIn(0, items.lastIndex),
-                            onActiveIndexChange = { activeIndex = it },
-                            onPlayTrack = handleTrackTap,
-                            onHeaderReadout = { headerReadout = it },
-                        )
-
-                        LibraryTheme.DOOR_FLIP -> DoorFlipLibraryStage(
-                            items = items,
-                            activeIndex = activeIndex.coerceIn(0, items.lastIndex),
-                            onActiveIndexChange = { activeIndex = it },
-                            onPlayTrack = handleTrackTap,
-                            onHeaderReadout = { headerReadout = it },
-                        )
-
-                        LibraryTheme.WALL_3D -> Wall3DLibraryStage(
-                            items = items,
-                            onPlayTrack = handleTrackTap,
-                            onHeaderReadout = { headerReadout = it },
-                        )
-
-                        LibraryTheme.JRIVER_DPAD -> JRiverDpadLibraryStage(
-                            items = items,
+                AnimatedContent(
+                    targetState = activeDrillDownItem,
+                    contentKey = { it?.id ?: "browse_stage" },
+                    transitionSpec = {
+                        if (!motion.enabled) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else if (targetState != null && initialState == null) {
+                            motion.pushEnter(fromRight = true) togetherWith motion.pushExit(toLeft = true)
+                        } else if (targetState == null && initialState != null) {
+                            motion.pushEnter(fromRight = false) togetherWith motion.pushExit(toLeft = false)
+                        } else {
+                            motion.tabEnter() togetherWith motion.tabExit()
+                        }
+                    },
+                    label = "libraryDrillDownTransition",
+                ) { drillItem ->
+                    if (drillItem != null) {
+                        LibraryDrillDownOverlay(
+                            groupItem = drillItem,
                             activeTrackId = uiState.activeTrack?.id,
-                            onPlayTrack = handleTrackTap,
-                            onHeaderReadout = { headerReadout = it },
+                            onPlayAll = { onPlayTrackList(drillItem.tracks, 0, false) },
+                            onShuffleAll = { onPlayTrackList(drillItem.tracks, 0, true) },
+                            onPlayTrackAt = { idx ->
+                                onPlayTrackList(drillItem.tracks, idx, false)
+                            },
+                            onMoveTrack = { fromIdx, toIdx ->
+                                drillItem.customPlaylistId?.let { plId ->
+                                    onMoveTrackInPlaylist(plId, fromIdx, toIdx)
+                                }
+                            },
+                            onMoreTrack = { track ->
+                                actionTargetFromPlaylistId = drillItem.customPlaylistId
+                                actionTargetTrack = track
+                            },
                         )
+                    } else {
+                        AnimatedContent(
+                            targetState = selectedCategory,
+                            transitionSpec = {
+                                if (!motion.enabled) {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else {
+                                    val forward = targetState.ordinal >= initialState.ordinal
+                                    (slideInHorizontally(motion.tweenSpec(280)) {
+                                        (it * 0.14f * if (forward) 1 else -1).roundToInt()
+                                    } + motion.tabEnter()) togetherWith
+                                        (slideOutHorizontally(motion.tweenSpec(220)) {
+                                            (it * 0.10f * if (forward) -1 else 1).roundToInt()
+                                        } + motion.tabExit())
+                                }
+                            },
+                            label = "libraryCategoryTransition",
+                        ) { categoryState ->
+                            val (catItems) = remember(
+                                uiState.queue,
+                                uiState.customPlaylists,
+                                categoryState,
+                                sortDescending,
+                                searchQuery,
+                            ) {
+                                buildCategoryItems(
+                                    queue = uiState.queue,
+                                    category = categoryState,
+                                    sortDescending = sortDescending,
+                                    customPlaylists = uiState.customPlaylists,
+                                    query = searchQuery,
+                                ).let { (_, list) -> list to Unit }
+                            }
+                            if (catItems.isEmpty()) {
+                                EmptyLibraryStage(
+                                    hasSearchFilter = searchQuery.isNotBlank(),
+                                    onClearFilter = { searchQuery = "" },
+                                    onAddFiles = { showImportSheet = true },
+                                )
+                            } else {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                    ) {
+                                        val safeIdx = activeIndex.coerceIn(0, catItems.lastIndex)
+                                        when (currentTheme) {
+                                            LibraryTheme.DEFAULT -> DefaultLibraryView(
+                                                style = uiState.settings.defaultLibraryStyle,
+                                                scrollMode = scrollMode,
+                                                items = catItems,
+                                                activeIndex = safeIdx,
+                                                onActiveIndexChange = handleSelectionChanged,
+                                                onActivateItem = handleItemActivated,
+                                                onToggleSort = { sortDescending = !sortDescending },
+                                                onHeaderReadout = { headerReadout = it },
+                                            )
+
+                                            LibraryTheme.CARD_DECK -> CardDeckLibraryStage(
+                                                scrollMode = scrollMode,
+                                                items = catItems,
+                                                activeIndex = safeIdx,
+                                                onActiveIndexChange = handleSelectionChanged,
+                                                onActivateItem = handleItemActivated,
+                                                onHeaderReadout = { headerReadout = it },
+                                            )
+
+                                            LibraryTheme.CLUSTER -> ClusterHoneycombStage(
+                                                scrollMode = scrollMode,
+                                                items = catItems,
+                                                activeIndex = safeIdx,
+                                                onActiveIndexChange = handleSelectionChanged,
+                                                onActivateItem = handleItemActivated,
+                                                onHeaderReadout = { headerReadout = it },
+                                            )
+
+                                            LibraryTheme.DOOR_FLIP -> DoorFlipLibraryStage(
+                                                scrollMode = scrollMode,
+                                                items = catItems,
+                                                activeIndex = safeIdx,
+                                                onActiveIndexChange = handleSelectionChanged,
+                                                onActivateItem = handleItemActivated,
+                                                onHeaderReadout = { headerReadout = it },
+                                            )
+
+                                            LibraryTheme.WALL_3D -> Wall3DLibraryStage(
+                                                scrollMode = scrollMode,
+                                                autoPlayOnSelect = autoPlayOnSelect && categoryState == LibraryCategory.SONGS,
+                                                items = catItems,
+                                                onAutoPlayTrack = onSelectTrack,
+                                                onActivateItem = handleItemActivated,
+                                                onHeaderReadout = { headerReadout = it },
+                                                jumpIndex = safeIdx,
+                                                jumpNonce = wallJumpNonce,
+                                            )
+                                        }
+                                    }
+
+                                    if (currentTheme != LibraryTheme.DEFAULT) {
+                                        Box(modifier = Modifier.padding(bottom = 6.dp)) {
+                                            HorizontalAzRail(
+                                                items = catItems,
+                                                activeIndex = activeIndex.coerceIn(0, catItems.lastIndex),
+                                                onSelectIndex = { idx ->
+                                                    handleSelectionChanged(idx)
+                                                    if (currentTheme == LibraryTheme.WALL_3D) {
+                                                        wallJumpNonce++
+                                                    }
+                                                },
+                                                onToggleSort = { sortDescending = !sortDescending },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            // Lower Stack: Miniplayer -> Category Tabs -> Primary Page Nav
+            // Lower Stack: Miniplayer (or Reopen Pill) -> Category Tabs -> Primary Page Nav
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -258,9 +679,8 @@ fun LibraryScreen(
             ) {
                 AnimatedVisibility(
                     visible = uiState.isMiniplayerVisible,
-                    enter = expandVertically(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                    exit = shrinkVertically(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) +
-                        slideOutVertically { -it / 2 } + fadeOut(),
+                    enter = motion.expandVerticalEnter(280),
+                    exit = motion.shrinkVerticalExit(220),
                 ) {
                     StitchMiniplayerCard(
                         track = uiState.activeTrack ?: uiState.queue.firstOrNull(),
@@ -274,11 +694,25 @@ fun LibraryScreen(
                     )
                 }
 
+                AnimatedVisibility(
+                    visible = !uiState.isMiniplayerVisible,
+                    enter = motion.expandVerticalEnter(260),
+                    exit = motion.shrinkVerticalExit(200),
+                ) {
+                    StitchMiniplayerReopenPill(
+                        track = uiState.activeTrack ?: uiState.queue.firstOrNull(),
+                        isPlaying = uiState.isPlaying,
+                        onRestoreMiniplayer = onRestoreMiniplayer,
+                        onOpenNowPlaying = onOpenNowPlaying,
+                    )
+                }
+
                 LibraryCategoryTabs(
                     selected = selectedCategory,
                     onSelect = { cat ->
                         selectedCategory = cat
                         activeIndex = 0
+                        activeDrillDownId = null
                     },
                 )
 
@@ -289,6 +723,322 @@ fun LibraryScreen(
             }
         }
     }
+
+    if (showImportSheet) {
+        LibraryImportSheet(
+            folders = uiState.libraryFolders,
+            includeAllStorage = uiState.includeAllStorageInIndex,
+            trackCount = uiState.queue.count { !it.isReferenceTone },
+            lastScanEpochMs = uiState.lastScanEpochMs,
+            onAddFiles = onAddFiles,
+            onAddFolder = onAddFolder,
+            onScanLibrary = onScanLibrary,
+            onScanAllStorage = onScanAllStorage,
+            onRemoveFolder = onRemoveFolder,
+            onDismiss = { showImportSheet = false },
+        )
+    }
+
+    val targetTrack = actionTargetTrack
+    if (targetTrack != null) {
+        val fromPlaylistId = actionTargetFromPlaylistId
+        TrackActionsSheet(
+            track = targetTrack,
+            customPlaylists = uiState.customPlaylists,
+            onPlayNow = { onSelectTrack(targetTrack) },
+            onPlayNext = { onPlayNext(targetTrack) },
+            onAddToQueue = { onEnqueueTrack(targetTrack) },
+            onAddToPlaylist = { plId -> onAddTrackToPlaylist(plId, targetTrack) },
+            onCreatePlaylistWithTrack = { name -> onCreatePlaylist(name, listOf(targetTrack)) },
+            onRemoveFromPlaylist = if (fromPlaylistId != null) {
+                { onRemoveTrackFromPlaylist(fromPlaylistId, targetTrack.id) }
+            } else {
+                null
+            },
+            onRemoveFromLibrary = { onRemoveTrackFromLibrary(targetTrack) },
+            onShowFileInfo = { showInfoForTrack = targetTrack },
+            onDismiss = {
+                actionTargetTrack = null
+                actionTargetFromPlaylistId = null
+            },
+        )
+    }
+
+    if (showInfoForTrack != null) {
+        val infoTrack = showInfoForTrack
+        ModalBottomSheet(
+            onDismissRequest = { showInfoForTrack = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            FileInfoSheet(
+                uiState = uiState.copy(activeTrack = infoTrack),
+                onOpenProbe = {
+                    showInfoForTrack = null
+                    onNavigateProbe()
+                },
+                onOpenEq = {
+                    showInfoForTrack = null
+                    onNavigateEq()
+                },
+            )
+        }
+    }
+
+    if (showCreatePlaylistDialog) {
+        PlaylistNameDialog(
+            title = "New Playlist",
+            initialName = "",
+            confirmLabel = "Create",
+            onConfirm = { name ->
+                showCreatePlaylistDialog = false
+                onCreatePlaylist(name, emptyList())
+            },
+            onDismiss = { showCreatePlaylistDialog = false },
+        )
+    }
+
+    val renamePair = renamingPlaylistPair
+    if (renamePair != null) {
+        PlaylistNameDialog(
+            title = "Rename Playlist",
+            initialName = renamePair.second,
+            confirmLabel = "Save",
+            onConfirm = { newName ->
+                renamingPlaylistPair = null
+                onRenamePlaylist(renamePair.first, newName)
+            },
+            onDismiss = { renamingPlaylistPair = null },
+        )
+    }
+
+    val deleteId = deletingPlaylistId
+    if (deleteId != null) {
+        AlertDialog(
+            onDismissRequest = { deletingPlaylistId = null },
+            title = { Text("Delete Playlist") },
+            text = { Text("Remove this local playlist? Audio files remain in your library.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deletingPlaylistId = null
+                        activeDrillDownId = null
+                        onDeletePlaylist(deleteId)
+                    },
+                    modifier = Modifier.testTag("confirm_delete_playlist"),
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingPlaylistId = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun LibraryDrillDownOverlay(
+    groupItem: LibraryBrowserItem,
+    activeTrackId: String?,
+    onPlayAll: () -> Unit,
+    onShuffleAll: () -> Unit,
+    onPlayTrackAt: (Int) -> Unit,
+    onMoveTrack: (Int, Int) -> Unit,
+    onMoreTrack: (LibraryTrack) -> Unit,
+) {
+    val tracks = groupItem.tracks
+    val isCustomPlaylist = groupItem.customPlaylistId != null
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp)
+            .testTag("library_drilldown_overlay"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (tracks.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .applePressScale()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primary)
+                        .clickable(onClick = onPlayAll)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("drilldown_play_all"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(
+                        text = "Play All",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .applePressScale()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            RoundedCornerShape(12.dp),
+                        )
+                        .clickable(onClick = onShuffleAll)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("drilldown_shuffle"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Shuffle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(
+                        text = "Shuffle",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+
+        if (tracks.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "No tracks yet",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                itemsIndexed(tracks, key = { idx, t -> "${t.id}_$idx" }) { idx, track ->
+                    val isPlayingTrack = track.id == activeTrackId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isPlayingTrack) MaterialTheme.colorScheme.surfaceContainerHighest
+                                else MaterialTheme.colorScheme.surfaceContainerLow,
+                            )
+                            .border(
+                                width = if (isPlayingTrack) 1.dp else 0.dp,
+                                color = if (isPlayingTrack) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(12.dp),
+                            )
+                            .clickable { onPlayTrackAt(idx) }
+                            .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+                            .testTag("drilldown_track_${track.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        StitchTrackArtwork(
+                            uri = track.uri,
+                            contentDescription = "${track.title} artwork",
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(6.dp)),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isPlayingTrack) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${track.artist} · ${track.codec.name} · ${formatDurationMs(track.durationMs)}",
+                                style = MonoSmStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (isCustomPlaylist && tracks.size > 1) {
+                            IconButton(
+                                enabled = idx > 0,
+                                onClick = { onMoveTrack(idx, idx - 1) },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .testTag("drilldown_move_up_${track.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ArrowUpward,
+                                    contentDescription = "Move up",
+                                    tint = if (idx > 0) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.outlineVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            IconButton(
+                                enabled = idx < tracks.lastIndex,
+                                onClick = { onMoveTrack(idx, idx + 1) },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .testTag("drilldown_move_down_${track.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ArrowDownward,
+                                    contentDescription = "Move down",
+                                    tint = if (idx < tracks.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.outlineVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { onMoreTrack(track) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("drilldown_more_${track.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.MoreHoriz,
+                                contentDescription = "More actions for ${track.title}",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -296,6 +1046,7 @@ private fun LibraryCategoryTabs(
     selected: LibraryCategory,
     onSelect: (LibraryCategory) -> Unit,
 ) {
+    val motion = LocalDazzitMotion.current
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -303,13 +1054,30 @@ private fun LibraryCategoryTabs(
         ) {
             LibraryCategory.entries.forEach { category ->
                 val isSelected = category == selected
+                val interactionSource = remember { MutableInteractionSource() }
+                val labelColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = motion.tweenSpec(200),
+                    label = "libraryCategoryTextColor",
+                )
+                val barColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surface,
+                    animationSpec = motion.tweenSpec(200),
+                    label = "libraryCategoryBarColor",
+                )
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
                         .clickable(
+                            interactionSource = interactionSource,
+                            indication = if (isSelected) null else LocalIndication.current,
                             role = Role.Tab,
-                            onClick = { onSelect(category) },
+                            onClick = {
+                                if (!isSelected) onSelect(category)
+                            },
                         )
                         .testTag("library_cat_${category.name.lowercase()}"),
                     contentAlignment = Alignment.Center,
@@ -321,8 +1089,7 @@ private fun LibraryCategoryTabs(
                         Text(
                             text = category.label,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = labelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(vertical = 10.dp),
@@ -331,10 +1098,7 @@ private fun LibraryCategoryTabs(
                             modifier = Modifier
                                 .fillMaxWidth(0.7f)
                                 .height(2.dp)
-                                .background(
-                                    if (isSelected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surface
-                                )
+                                .background(barColor),
                         )
                     }
                 }
@@ -344,7 +1108,7 @@ private fun LibraryCategoryTabs(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(MaterialTheme.colorScheme.outlineVariant)
+                .background(MaterialTheme.colorScheme.outlineVariant),
         )
     }
 }
@@ -370,7 +1134,11 @@ private fun XmbVerticalGuideArcs(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun EmptyLibraryStage(onAddFiles: () -> Unit) {
+private fun EmptyLibraryStage(
+    hasSearchFilter: Boolean,
+    onClearFilter: () -> Unit,
+    onAddFiles: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -386,29 +1154,23 @@ private fun EmptyLibraryStage(onAddFiles: () -> Unit) {
         )
         Spacer(modifier = Modifier.height(12.dp))
         Text(
-            text = "No matching tracks",
+            text = if (hasSearchFilter) "No search results" else "No matching tracks",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "Open FLAC, WAV, ALAC, or MP3 files from device storage.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
         )
         Spacer(modifier = Modifier.height(16.dp))
         Surface(
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onAddFiles)
+                .clickable(onClick = if (hasSearchFilter) onClearFilter else onAddFiles)
                 .testTag("empty_library_add_button"),
             color = MaterialTheme.colorScheme.primary,
         ) {
             Text(
-                text = "Open Audio Files",
+                text = if (hasSearchFilter) "Clear Search" else "Add and Scan",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onPrimary,
+                textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
             )
         }

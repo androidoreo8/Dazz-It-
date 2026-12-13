@@ -7,6 +7,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -248,12 +249,15 @@ val DazzitShapes = Shapes(
 @Composable
 fun DazzitTheme(
     darkTheme: Boolean = true,
+    motionConfig: DazzitMotionConfig = DazzitMotionConfig(),
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DazzitDarkColors else DazzitLightColors,
-        typography = DazzitTypography,
-        shapes = DazzitShapes,
-        content = content,
-    )
+    CompositionLocalProvider(LocalDazzitMotion provides motionConfig) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) DazzitDarkColors else DazzitLightColors,
+            typography = DazzitTypography,
+            shapes = DazzitShapes,
+            content = content,
+        )
+    }
 }

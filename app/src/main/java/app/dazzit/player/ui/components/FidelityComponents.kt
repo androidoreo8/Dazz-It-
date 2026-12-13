@@ -49,6 +49,7 @@ fun FidelityStatusPill(
         OutputStatus.LOSSY -> "LOSSY"
         OutputStatus.IDLE -> "IDLE"
     }
+    val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
     val tint by animateColorAsState(
         targetValue = when (status) {
             OutputStatus.BIT_PERFECT -> MaterialTheme.colorScheme.primary
@@ -56,6 +57,7 @@ fun FidelityStatusPill(
             OutputStatus.LOSSY -> MaterialTheme.colorScheme.tertiary
             OutputStatus.IDLE -> MaterialTheme.colorScheme.outline
         },
+        animationSpec = motion.tweenSpec(280),
         label = "fidelityTint",
     )
     val bg by animateColorAsState(
@@ -65,6 +67,7 @@ fun FidelityStatusPill(
             OutputStatus.LOSSY -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
             OutputStatus.IDLE -> MaterialTheme.colorScheme.surfaceContainerHigh
         },
+        animationSpec = motion.tweenSpec(280),
         label = "fidelityBg",
     )
     val icon = when (status) {

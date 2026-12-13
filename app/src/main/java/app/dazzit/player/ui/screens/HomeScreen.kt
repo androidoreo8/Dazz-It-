@@ -1,15 +1,9 @@
 package app.dazzit.player.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,12 +39,15 @@ import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -70,18 +68,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dazzit.player.core.smart.SmartPlaylist
+import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchMiniplayerCard
+import app.dazzit.player.ui.components.StitchMiniplayerReopenPill
 import app.dazzit.player.ui.components.StitchPrimaryNavBar
 import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.TrackActionsSheet
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.components.formatDurationMs
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.SuseFontFamily
+import app.dazzit.player.ui.theme.applePressScale
+import kotlin.math.abs
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     uiState: DazzitUiState,
@@ -90,6 +95,10 @@ fun HomeScreen(
     onNavigateTab: (PrimaryNavTab) -> Unit,
     onSelectTrack: (LibraryTrack) -> Unit,
     onAddFiles: () -> Unit,
+    onAddFolder: (LibraryScanDepth) -> Unit = {},
+    onScanLibrary: (LibraryScanDepth) -> Unit = {},
+    onScanAllStorage: (LibraryScanDepth) -> Unit = {},
+    onRemoveFolder: (String) -> Unit = {},
     onShareDazzWazzIt: () -> Unit,
     onEnableMergeStats: () -> Unit = {},
     onTogglePlayPause: () -> Unit,
@@ -99,6 +108,14 @@ fun HomeScreen(
     onPlayPlaylist: (SmartPlaylist) -> Unit = {},
     onStartSmartDj: (List<LibraryTrack>) -> Unit = {},
     onDismissMiniplayer: () -> Unit = {},
+    onRestoreMiniplayer: () -> Unit = {},
+    onPlayNext: (LibraryTrack) -> Unit = {},
+    onEnqueueTrack: (LibraryTrack) -> Unit = {},
+    onCreatePlaylist: (String, List<LibraryTrack>) -> Unit = { _, _ -> },
+    onAddTrackToPlaylist: (String, LibraryTrack) -> Unit = { _, _ -> },
+    onRemoveTrackFromLibrary: (LibraryTrack) -> Unit = {},
+    onNavigateEq: () -> Unit = {},
+    onNavigateProbe: () -> Unit = {},
 ) {
     val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
     val losslessCount = uiState.queue.count { it.codec.isLossless() }
@@ -110,8 +127,11 @@ fun HomeScreen(
     val playlistStartPage = if (separatedYtCard) 2 else 1
     val pageCount = playlistStartPage + playlists.size
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
-    val appleEase = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
+    val motion = LocalDazzitMotion.current
     var showYtInfoDialog by remember { mutableStateOf(false) }
+    var showImportSheet by remember { mutableStateOf(false) }
+    var actionTargetTrack by remember { mutableStateOf<LibraryTrack?>(null) }
+    var showInfoForTrack by remember { mutableStateOf<LibraryTrack?>(null) }
 
     val statsByTrackId = remember(summary.topTracks) {
         summary.topTracks.associateBy { it.id }
@@ -157,15 +177,30 @@ fun HomeScreen(
                         flingBehavior = PagerDefaults.flingBehavior(
                             state = pagerState,
                             snapPositionalThreshold = 0.25f,
-                            snapAnimationSpec = spring(
+                            snapAnimationSpec = motion.springSpec(
                                 dampingRatio = 0.88f,
-                                stiffness = Spring.StiffnessMediumLow,
+                                baseStiffness = 380f,
                             ),
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("home_hero_pager"),
                     ) { page ->
+                        val pageOffset = abs(
+                            (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                        ).coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    if (motion.enabled) {
+                                        val s = 1f - pageOffset * 0.045f
+                                        scaleX = s
+                                        scaleY = s
+                                        alpha = 1f - pageOffset * 0.25f
+                                    }
+                                },
+                        ) {
                         when {
                             page == 0 -> {
                                 val heroSubtitle = if (summary.totalPlays > 0) {
@@ -226,6 +261,7 @@ fun HomeScreen(
                                 )
                             }
                         }
+                        }
                     }
 
                     if (pageCount > 1) {
@@ -240,18 +276,24 @@ fun HomeScreen(
                                 val isCurrent = pagerState.currentPage == idx
                                 val dotWidth by animateDpAsState(
                                     targetValue = if (isCurrent) 16.dp else 5.dp,
-                                    animationSpec = tween(260, easing = appleEase),
+                                    animationSpec = motion.tweenSpec(260),
                                     label = "heroDotWidth",
+                                )
+                                val dotColor by animateColorAsState(
+                                    targetValue = if (isCurrent) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                                    },
+                                    animationSpec = motion.tweenSpec(220),
+                                    label = "heroDotColor",
                                 )
                                 Box(
                                     modifier = Modifier
                                         .width(dotWidth)
                                         .height(5.dp)
                                         .clip(CircleShape)
-                                        .background(
-                                            if (isCurrent) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-                                        ),
+                                        .background(dotColor),
                                 )
                             }
                         }
@@ -291,6 +333,11 @@ fun HomeScreen(
                             Column(
                                 modifier = Modifier
                                     .width(112.dp)
+                                    .animateItem(
+                                        fadeInSpec = motion.tweenSpec(220),
+                                        placementSpec = motion.springSpec(),
+                                    )
+                                    .applePressScale(0.96f)
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable { onSelectTrack(track) }
                                     .testTag("home_recent_${track.id}"),
@@ -377,6 +424,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 52.dp)
+                                .applePressScale(0.985f)
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { onSelectTrack(track) }
                                 .padding(vertical = 6.dp)
@@ -419,35 +467,42 @@ fun HomeScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Outlined.MoreHoriz,
-                                contentDescription = "Open ${track.title}",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            IconButton(
+                                onClick = { actionTargetTrack = track },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("home_ranked_more_${track.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MoreHoriz,
+                                    contentDescription = "Track actions for ${track.title}",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
 
-                    // Helpful non-intrusive open files action when only reference signal is present
+                    // Helpful non-intrusive Add and Scan shortcut when only reference signal is present
                     if (uiState.queue.size <= 1) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onAddFiles)
+                                .clickable { showImportSheet = true }
                                 .padding(vertical = 8.dp)
                                 .testTag("home_add_files_row"),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.FolderOpen,
-                                contentDescription = "Open local audio files",
+                                imageVector = Icons.Outlined.ManageSearch,
+                                contentDescription = "Add and Scan",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp),
                             )
                             Text(
-                                text = "Open Audio Files",
+                                text = "Add and Scan",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -458,7 +513,7 @@ fun HomeScreen(
                 }
             }
 
-            // Fixed Footer: Miniplayer + Primary Nav (Home active)
+            // Fixed Footer: Miniplayer (or Reopen Pill) + Primary Nav (Home active)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -470,9 +525,9 @@ fun HomeScreen(
             ) {
                 AnimatedVisibility(
                     visible = uiState.isMiniplayerVisible,
-                    enter = expandVertically(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                    exit = shrinkVertically(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) +
-                        slideOutVertically { -it / 2 } + fadeOut(),
+                    enter = motion.expandVerticalEnter(),
+                    exit = motion.shrinkVerticalExit() +
+                        if (motion.enabled) slideOutVertically(motion.tweenSpec(220)) { -it / 2 } else androidx.compose.animation.ExitTransition.None,
                 ) {
                     StitchMiniplayerCard(
                         track = activeOrFirst,
@@ -486,11 +541,75 @@ fun HomeScreen(
                     )
                 }
 
+                AnimatedVisibility(
+                    visible = !uiState.isMiniplayerVisible,
+                    enter = motion.expandVerticalEnter(),
+                    exit = motion.shrinkVerticalExit(),
+                ) {
+                    StitchMiniplayerReopenPill(
+                        track = activeOrFirst,
+                        isPlaying = uiState.isPlaying,
+                        onRestoreMiniplayer = onRestoreMiniplayer,
+                        onOpenNowPlaying = onOpenNowPlaying,
+                    )
+                }
+
                 StitchPrimaryNavBar(
                     activeTab = PrimaryNavTab.HOME,
                     onSelectTab = onNavigateTab,
                 )
             }
+        }
+    }
+
+    if (showImportSheet) {
+        LibraryImportSheet(
+            folders = uiState.libraryFolders,
+            includeAllStorage = uiState.includeAllStorageInIndex,
+            trackCount = uiState.queue.count { !it.isReferenceTone },
+            lastScanEpochMs = uiState.lastScanEpochMs,
+            onAddFiles = onAddFiles,
+            onAddFolder = onAddFolder,
+            onScanLibrary = onScanLibrary,
+            onScanAllStorage = onScanAllStorage,
+            onRemoveFolder = onRemoveFolder,
+            onDismiss = { showImportSheet = false },
+        )
+    }
+
+    val targetTrack = actionTargetTrack
+    if (targetTrack != null) {
+        TrackActionsSheet(
+            track = targetTrack,
+            customPlaylists = uiState.customPlaylists,
+            onPlayNow = { onSelectTrack(targetTrack) },
+            onPlayNext = { onPlayNext(targetTrack) },
+            onAddToQueue = { onEnqueueTrack(targetTrack) },
+            onAddToPlaylist = { plId -> onAddTrackToPlaylist(plId, targetTrack) },
+            onCreatePlaylistWithTrack = { name -> onCreatePlaylist(name, listOf(targetTrack)) },
+            onRemoveFromLibrary = { onRemoveTrackFromLibrary(targetTrack) },
+            onShowFileInfo = { showInfoForTrack = targetTrack },
+            onDismiss = { actionTargetTrack = null },
+        )
+    }
+
+    val infoTrack = showInfoForTrack
+    if (infoTrack != null) {
+        ModalBottomSheet(
+            onDismissRequest = { showInfoForTrack = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            FileInfoSheet(
+                uiState = uiState.copy(activeTrack = infoTrack),
+                onOpenProbe = {
+                    showInfoForTrack = null
+                    onNavigateProbe()
+                },
+                onOpenEq = {
+                    showInfoForTrack = null
+                    onNavigateEq()
+                },
+            )
         }
     }
 
@@ -610,6 +729,7 @@ private fun SeamlessHeroCard(
                 Row(
                     modifier = Modifier
                         .defaultMinSize(minHeight = 44.dp)
+                        .applePressScale(0.95f)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary)
                         .clickable(onClick = onPrimaryClick)
@@ -634,6 +754,7 @@ private fun SeamlessHeroCard(
                 Row(
                     modifier = Modifier
                         .defaultMinSize(minHeight = 44.dp)
+                        .applePressScale(0.95f)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .clickable(onClick = onSecondaryClick)

@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -44,13 +45,8 @@ enum class LibraryTheme(
     ),
     WALL_3D(
         title = "3D Wall",
-        subtitle = "Endless tilted album wall with pinch zoom",
+        subtitle = "Endless perspective album wall with pinch zoom & pickup hover",
         badge = "Showroom",
-    ),
-    JRIVER_DPAD(
-        title = "JRiver D-Pad",
-        subtitle = "High-density technical browser for DAPs & keyboard navigation",
-        badge = "Audiophile",
     );
 
     companion object {
@@ -59,6 +55,7 @@ enum class LibraryTheme(
                 null -> DEFAULT
                 "FLICK_XMB" -> DEFAULT
                 "WATCH_GRID" -> CLUSTER
+                "JRIVER_DPAD" -> WALL_3D
                 else -> entries.firstOrNull { it.name == raw } ?: DEFAULT
             }
         }
@@ -232,7 +229,67 @@ enum class PlayerNavButtonTarget(val title: String) {
     }
 }
 
+enum class LibraryScrollMode(
+    val title: String,
+    val badge: String?,
+) {
+    EXPONENTIAL(title = "Exponential", badge = "Default"),
+    FIXED(title = "Fixed", badge = null),
+    ONE_STEP(title = "One Step", badge = null),
+    LINEAR(title = "Linear", badge = null),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): LibraryScrollMode {
+            return entries.firstOrNull { it.name == raw } ?: EXPONENTIAL
+        }
+    }
+}
+
+enum class LibraryScanDepth(
+    val title: String,
+    val subtitle: String,
+) {
+    QUICK(
+        title = "Quick",
+        subtitle = "Changed files",
+    ),
+    FULL(
+        title = "Full",
+        subtitle = "Deep tag scan",
+    ),
+}
+
+enum class RescanIntervalUnit(
+    val title: String,
+    val singular: String,
+    val plural: String,
+    val millisPerUnit: Long,
+) {
+    HOURS(title = "Hours", singular = "hour", plural = "hours", millisPerUnit = 3_600_000L),
+    DAYS(title = "Days", singular = "day", plural = "days", millisPerUnit = 86_400_000L),
+    WEEKS(title = "Weeks", singular = "week", plural = "weeks", millisPerUnit = 7 * 86_400_000L),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): RescanIntervalUnit {
+            return entries.firstOrNull { it.name == raw } ?: DAYS
+        }
+    }
+}
+
 fun formatFadeSeconds(seconds: Int): String = if (seconds <= 0) "Never" else "${seconds}s"
+
+fun formatRescanInterval(value: Int, unit: RescanIntervalUnit): String {
+    if (value <= 0) return "Manual only"
+    val label = if (value == 1) unit.singular else unit.plural
+    return "Every $value $label"
+}
+
+fun rescanIntervalMillis(value: Int, unit: RescanIntervalUnit): Long {
+    if (value <= 0) return 0L
+    return value.toLong() * unit.millisPerUnit
+}
 
 data class UserSettings(
     val libraryTheme: LibraryTheme = LibraryTheme.DEFAULT,
@@ -253,6 +310,13 @@ data class UserSettings(
     val showRemainingTime: Boolean = false,
     val showArtworkWaveOverlay: Boolean = true,
     val playerNavButtonTarget: PlayerNavButtonTarget = PlayerNavButtonTarget.HOME,
+    val animationsEnabled: Boolean = true,
+    val animationSpeed: Float = 1.0f,
+    val hideStatusBar: Boolean = false,
+    val libraryScrollMode: LibraryScrollMode = LibraryScrollMode.EXPONENTIAL,
+    val autoPlayOnLibrarySelect: Boolean = false,
+    val rescanIntervalValue: Int = 1,
+    val rescanIntervalUnit: RescanIntervalUnit = RescanIntervalUnit.DAYS,
     val smartTransitions: Boolean = true,
     val smartDjVoice: Boolean = true,
     val mergeListeningStats: Boolean = true,
@@ -280,6 +344,13 @@ class SettingsRepository(private val context: Context) {
         val SHOW_REMAINING_TIME = booleanPreferencesKey("show_remaining_time")
         val SHOW_ARTWORK_WAVE_OVERLAY = booleanPreferencesKey("show_artwork_wave_overlay")
         val PLAYER_NAV_BUTTON_TARGET = stringPreferencesKey("player_nav_button_target")
+        val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
+        val ANIMATION_SPEED = floatPreferencesKey("animation_speed")
+        val HIDE_STATUS_BAR = booleanPreferencesKey("hide_status_bar")
+        val LIBRARY_SCROLL_MODE = stringPreferencesKey("library_scroll_mode")
+        val AUTO_PLAY_ON_LIBRARY_SELECT = booleanPreferencesKey("auto_play_on_library_select")
+        val RESCAN_INTERVAL_VALUE = intPreferencesKey("rescan_interval_value")
+        val RESCAN_INTERVAL_UNIT = stringPreferencesKey("rescan_interval_unit")
         val SMART_TRANSITIONS = booleanPreferencesKey("smart_transitions")
         val SMART_DJ_VOICE = booleanPreferencesKey("smart_dj_voice")
         val MERGE_LISTENING_STATS = booleanPreferencesKey("merge_listening_stats")
@@ -323,6 +394,13 @@ class SettingsRepository(private val context: Context) {
             showRemainingTime = prefs[Keys.SHOW_REMAINING_TIME] ?: false,
             showArtworkWaveOverlay = prefs[Keys.SHOW_ARTWORK_WAVE_OVERLAY] ?: true,
             playerNavButtonTarget = PlayerNavButtonTarget.fromStoredName(prefs[Keys.PLAYER_NAV_BUTTON_TARGET]),
+            animationsEnabled = prefs[Keys.ANIMATIONS_ENABLED] ?: true,
+            animationSpeed = (prefs[Keys.ANIMATION_SPEED] ?: 1.0f).coerceIn(0.4f, 2.0f),
+            hideStatusBar = prefs[Keys.HIDE_STATUS_BAR] ?: false,
+            libraryScrollMode = LibraryScrollMode.fromStoredName(prefs[Keys.LIBRARY_SCROLL_MODE]),
+            autoPlayOnLibrarySelect = prefs[Keys.AUTO_PLAY_ON_LIBRARY_SELECT] ?: false,
+            rescanIntervalValue = (prefs[Keys.RESCAN_INTERVAL_VALUE] ?: 1).coerceIn(0, 365),
+            rescanIntervalUnit = RescanIntervalUnit.fromStoredName(prefs[Keys.RESCAN_INTERVAL_UNIT]),
             smartTransitions = prefs[Keys.SMART_TRANSITIONS] ?: true,
             smartDjVoice = prefs[Keys.SMART_DJ_VOICE] ?: true,
             mergeListeningStats = prefs[Keys.MERGE_LISTENING_STATS] ?: true,
@@ -400,6 +478,35 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setPlayerNavButtonTarget(target: PlayerNavButtonTarget) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAYER_NAV_BUTTON_TARGET] = target.name }
+    }
+
+    suspend fun setAnimationsEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.ANIMATIONS_ENABLED] = enabled }
+    }
+
+    suspend fun setAnimationSpeed(speed: Float) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.ANIMATION_SPEED] = speed.coerceIn(0.4f, 2.0f)
+        }
+    }
+
+    suspend fun setHideStatusBar(hidden: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.HIDE_STATUS_BAR] = hidden }
+    }
+
+    suspend fun setLibraryScrollMode(mode: LibraryScrollMode) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.LIBRARY_SCROLL_MODE] = mode.name }
+    }
+
+    suspend fun setAutoPlayOnLibrarySelect(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.AUTO_PLAY_ON_LIBRARY_SELECT] = enabled }
+    }
+
+    suspend fun setRescanInterval(value: Int, unit: RescanIntervalUnit) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.RESCAN_INTERVAL_VALUE] = value.coerceIn(0, 365)
+            prefs[Keys.RESCAN_INTERVAL_UNIT] = unit.name
+        }
     }
 
     suspend fun setSmartTransitions(enabled: Boolean) {

@@ -21,29 +21,48 @@ import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.smart.SmartAudioEngine
 import app.dazzit.player.core.smart.SmartPlaylist
 import app.dazzit.player.core.smart.SmartSessionMemory
+import android.content.Intent
+import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.DazzWazzItSummary
 import app.dazzit.player.data.DefaultLibraryStyle
+import app.dazzit.player.data.LibraryFolderEntry
+import app.dazzit.player.data.LibraryIndexRepository
+import app.dazzit.player.data.LibraryIndexState
+import app.dazzit.player.data.LibraryScanDepth
+import app.dazzit.player.data.LibraryScrollMode
 import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.ListeningStatsRepository
 import app.dazzit.player.data.ModeSwipeAction
+import app.dazzit.player.data.PersistedLibraryTrack
 import app.dazzit.player.data.PlaySwipeAction
 import app.dazzit.player.data.PlayerNavButtonTarget
+import app.dazzit.player.data.PlaylistRepository
+import app.dazzit.player.data.RescanIntervalUnit
 import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.data.SettingsRepository
 import app.dazzit.player.data.UserSettings
 import app.dazzit.player.data.computeDazzWazzItSummary
+import app.dazzit.player.data.folderLabelFromTreeUri
+import app.dazzit.player.data.rescanIntervalMillis
 import app.dazzit.player.hardware.AudioProbe
+import app.dazzit.player.hardware.LibraryScanner
 import app.dazzit.player.hardware.LocalAudioEngine
+import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.hardware.SmartDjVoice
+import app.dazzit.player.hardware.TrackLyrics
 import app.dazzit.player.hardware.UsbProbe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -93,7 +112,16 @@ data class DazzitUiState(
     val smartDjChapterTitle: String? = null,
     val smartDjNote: String? = null,
     val smartDjUpcoming: List<LibraryTrack> = emptyList(),
+    val upNextQueue: List<LibraryTrack> = emptyList(),
+    val customPlaylists: List<CustomPlaylist> = emptyList(),
+    val activeLyrics: TrackLyrics? = null,
+    val isLoadingLyrics: Boolean = false,
     val dazzWazzItSummary: DazzWazzItSummary = DazzWazzItSummary(),
+    val libraryFolders: List<LibraryFolderEntry> = emptyList(),
+    val includeAllStorageInIndex: Boolean = false,
+    val isScanningLibrary: Boolean = false,
+    val scanProgressLabel: String? = null,
+    val lastScanEpochMs: Long = 0L,
     val probeLog: String = "",
 )
 
@@ -106,6 +134,13 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private val smartDjVoice = SmartDjVoice(application)
     private val settingsRepo = SettingsRepository(application)
     private val statsRepo = ListeningStatsRepository(application)
+    private val libraryIndexRepo = LibraryIndexRepository(application)
+    private val playlistRepo = PlaylistRepository(application)
+    private val scanMutex = Mutex()
+    private var scanJob: Job? = null
+    private var lyricsJob: Job? = null
+    private val customLrcUris = mutableMapOf<String, Uri>()
+    private var indexState = LibraryIndexState()
     private val statsPersistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val usbProbe = UsbProbe(application) { line ->
         appendProbeLog(line)
@@ -180,6 +215,34 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update { it.copy(dazzWazzItSummary = computeDazzWazzItSummary(stats)) }
             }
         }
+        viewModelScope.launch {
+            val loaded = libraryIndexRepo.load()
+            indexState = loaded
+            val restoredTracks = loaded.tracks.map { it.toLibraryTrack() }.let { list ->
+                val hasRef = list.any { it.isReferenceTone }
+                if (hasRef) list else list + initialQueue
+            }
+            _uiState.update {
+                it.copy(
+                    queue = restoredTracks,
+                    homePlaylists = SmartAudioEngine.generateHomePlaylists(restoredTracks),
+                    libraryFolders = loaded.folderEntries,
+                    includeAllStorageInIndex = loaded.includeAllStorage,
+                    lastScanEpochMs = loaded.lastScanEpochMs,
+                )
+            }
+            maybeRunScheduledRescan()
+        }
+        viewModelScope.launch {
+            val loadedPlaylists = playlistRepo.load()
+            _uiState.update { it.copy(customPlaylists = loadedPlaylists) }
+        }
+        viewModelScope.launch {
+            while (true) {
+                delay(15 * 60 * 1000L)
+                maybeRunScheduledRescan()
+            }
+        }
     }
 
     override fun onCleared() {
@@ -232,6 +295,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 isMiniplayerVisible = true,
             )
         }
+        resolveLyricsForTrack(track)
 
         if (track.isReferenceTone) {
             _uiState.update {
@@ -301,6 +365,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun addAndPlayUri(uri: Uri) {
+        takePersistablePermission(uri)
         val info = localEngine.inspectUri(uri)
         val track = LibraryTrack(
             id = uri.toString(),
@@ -320,11 +385,13 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 homePlaylists = SmartAudioEngine.generateHomePlaylists(updated),
             )
         }
+        persistCurrentQueueSnapshot()
         selectTrackAndPlay(track)
     }
 
     fun addUrisToLibrary(uris: List<Uri>) {
         if (uris.isEmpty()) return
+        uris.forEach(::takePersistablePermission)
         val added = uris.map { uri ->
             val info = localEngine.inspectUri(uri)
             LibraryTrack(
@@ -345,10 +412,265 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             state.copy(
                 queue = updated,
                 homePlaylists = SmartAudioEngine.generateHomePlaylists(updated),
+                transientStatus = "Added ${added.size} file${if (added.size == 1) "" else "s"}",
             )
         }
+        persistCurrentQueueSnapshot()
         if (_uiState.value.activeTrack == null && added.isNotEmpty()) {
             selectTrackAndPlay(added.first())
+        }
+    }
+
+    fun addFolderToLibrary(treeUri: Uri, depth: LibraryScanDepth) {
+        takePersistablePermission(treeUri)
+        val folderUriStr = treeUri.toString()
+        val label = folderLabelFromTreeUri(treeUri)
+        val existingFolders = indexState.folderEntries
+        val updatedFolders = if (existingFolders.any { it.uriString == folderUriStr }) {
+            existingFolders
+        } else {
+            existingFolders + LibraryFolderEntry(uriString = folderUriStr, displayName = label)
+        }
+        indexState = indexState.copy(folderEntries = updatedFolders)
+        _uiState.update { it.copy(libraryFolders = updatedFolders) }
+        runLibraryScan(
+            foldersOverride = updatedFolders,
+            includeStorageOverride = indexState.includeAllStorage,
+            depth = depth,
+            reasonLabel = label,
+        )
+    }
+
+    fun removeFolderFromLibrary(uriString: String) {
+        val updatedFolders = indexState.folderEntries.filterNot { it.uriString == uriString }
+        indexState = indexState.copy(folderEntries = updatedFolders)
+        _uiState.update { it.copy(libraryFolders = updatedFolders) }
+        runLibraryScan(
+            foldersOverride = updatedFolders,
+            includeStorageOverride = indexState.includeAllStorage,
+            depth = LibraryScanDepth.QUICK,
+            reasonLabel = "Removed folder",
+        )
+    }
+
+    fun scanLibrary(depth: LibraryScanDepth) {
+        val folders = indexState.folderEntries
+        val includeStorage = indexState.includeAllStorage
+        if (folders.isEmpty() && !includeStorage) {
+            val existingTracks = buildPersistedFromCurrentQueue()
+            if (existingTracks.none { !it.isReferenceTone }) {
+                _uiState.update {
+                    it.copy(transientStatus = "Add files, a folder, or scan storage first")
+                }
+                return
+            }
+            if (depth == LibraryScanDepth.FULL) {
+                runManualTracksRefresh(existingTracks)
+            } else {
+                val now = System.currentTimeMillis()
+                indexState = indexState.copy(lastScanEpochMs = now, tracks = existingTracks)
+                statsPersistScope.launch { libraryIndexRepo.save(indexState) }
+                _uiState.update {
+                    it.copy(
+                        lastScanEpochMs = now,
+                        transientStatus = "Library checked · ${existingTracks.count { t -> !t.isReferenceTone }} tracks",
+                    )
+                }
+            }
+            return
+        }
+        runLibraryScan(
+            foldersOverride = folders,
+            includeStorageOverride = includeStorage,
+            depth = depth,
+            reasonLabel = depth.title,
+        )
+    }
+
+    fun scanAllStorage(depth: LibraryScanDepth) {
+        val app = getApplication<Application>()
+        if (!LibraryScanner.hasAllStorageAudioPermission(app)) {
+            _uiState.update {
+                it.copy(transientStatus = "Audio storage permission required")
+            }
+            return
+        }
+        indexState = indexState.copy(includeAllStorage = true)
+        _uiState.update { it.copy(includeAllStorageInIndex = true) }
+        runLibraryScan(
+            foldersOverride = indexState.folderEntries,
+            includeStorageOverride = true,
+            depth = depth,
+            reasonLabel = "All Storage",
+        )
+    }
+
+    private fun runManualTracksRefresh(existingTracks: List<PersistedLibraryTrack>) {
+        scanJob?.cancel()
+        scanJob = viewModelScope.launch {
+            scanMutex.withLock {
+                _uiState.update {
+                    it.copy(isScanningLibrary = true, scanProgressLabel = "Inspecting library files...")
+                }
+                val refreshed = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    existingTracks.mapNotNull { rec ->
+                        if (rec.isReferenceTone) return@mapNotNull rec
+                        val uri = rec.uriString?.let { Uri.parse(it) } ?: return@mapNotNull null
+                        val info = localEngine.inspectUri(uri)
+                        PersistedLibraryTrack.fromLibraryTrack(
+                            track = LibraryTrack(
+                                id = rec.id,
+                                title = info.title,
+                                artist = info.artist,
+                                album = info.album,
+                                codec = info.codec,
+                                format = info.format,
+                                durationMs = info.durationMs,
+                                bitrateKbps = info.bitrateKbps,
+                                uri = uri,
+                            ),
+                            sourceTag = rec.sourceTag,
+                            lastModifiedMs = rec.lastModifiedMs,
+                        )
+                    }
+                }
+                val finalRecords = if (refreshed.any { it.isReferenceTone }) {
+                    refreshed
+                } else {
+                    refreshed + initialQueue.map { PersistedLibraryTrack.fromLibraryTrack(it, sourceTag = "builtin") }
+                }
+                val now = System.currentTimeMillis()
+                indexState = indexState.copy(lastScanEpochMs = now, tracks = finalRecords)
+                libraryIndexRepo.save(indexState)
+                val uiTracks = finalRecords.map { it.toLibraryTrack() }
+                _uiState.update {
+                    it.copy(
+                        queue = uiTracks,
+                        homePlaylists = SmartAudioEngine.generateHomePlaylists(uiTracks),
+                        isScanningLibrary = false,
+                        scanProgressLabel = null,
+                        lastScanEpochMs = now,
+                        transientStatus = "Full Rescan complete · ${uiTracks.count { t -> !t.isReferenceTone }} tracks",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun runLibraryScan(
+        foldersOverride: List<LibraryFolderEntry>,
+        includeStorageOverride: Boolean,
+        depth: LibraryScanDepth,
+        reasonLabel: String,
+        silent: Boolean = false,
+    ) {
+        scanJob?.cancel()
+        scanJob = viewModelScope.launch {
+            scanMutex.withLock {
+                _uiState.update {
+                    it.copy(
+                        isScanningLibrary = true,
+                        scanProgressLabel = if (silent) null else "Scanning $reasonLabel...",
+                    )
+                }
+                val currentPersisted = buildPersistedFromCurrentQueue()
+                val outcome = LibraryScanner.scanSources(
+                    context = getApplication(),
+                    localEngine = localEngine,
+                    folders = foldersOverride,
+                    includeAllStorage = includeStorageOverride,
+                    existingTracks = currentPersisted,
+                    depth = depth,
+                    onProgress = { prog ->
+                        if (!silent) {
+                            _uiState.update { st -> st.copy(scanProgressLabel = prog.stageLabel) }
+                        }
+                    },
+                )
+                val finalRecords = if (outcome.tracks.any { it.isReferenceTone }) {
+                    outcome.tracks
+                } else {
+                    outcome.tracks + initialQueue.map { PersistedLibraryTrack.fromLibraryTrack(it, sourceTag = "builtin") }
+                }
+                val now = System.currentTimeMillis()
+                indexState = indexState.copy(
+                    folderEntries = foldersOverride,
+                    includeAllStorage = includeStorageOverride,
+                    lastScanEpochMs = now,
+                    tracks = finalRecords,
+                )
+                libraryIndexRepo.save(indexState)
+
+                val uiTracks = finalRecords.map { it.toLibraryTrack() }
+                val realCount = uiTracks.count { !it.isReferenceTone }
+                val summaryMsg = when {
+                    silent -> null
+                    outcome.addedCount > 0 -> "$reasonLabel · +${outcome.addedCount} ($realCount tracks)"
+                    else -> "$reasonLabel · $realCount tracks"
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        queue = uiTracks,
+                        homePlaylists = SmartAudioEngine.generateHomePlaylists(uiTracks),
+                        libraryFolders = foldersOverride,
+                        includeAllStorageInIndex = includeStorageOverride,
+                        isScanningLibrary = false,
+                        scanProgressLabel = null,
+                        lastScanEpochMs = now,
+                        transientStatus = summaryMsg ?: state.transientStatus,
+                    )
+                }
+                if (_uiState.value.activeTrack == null && uiTracks.firstOrNull { !it.isReferenceTone } != null) {
+                    val firstReal = uiTracks.first { !it.isReferenceTone }
+                    _uiState.update { it.copy(activeTrack = firstReal, durationMs = firstReal.durationMs) }
+                }
+            }
+        }
+    }
+
+    private fun maybeRunScheduledRescan() {
+        val settings = _uiState.value.settings
+        val intervalMs = rescanIntervalMillis(settings.rescanIntervalValue, settings.rescanIntervalUnit)
+        if (intervalMs <= 0L) return
+        val hasIndexedSources = indexState.folderEntries.isNotEmpty() || indexState.includeAllStorage
+        if (!hasIndexedSources) return
+        val last = indexState.lastScanEpochMs
+        if (last <= 0L || (System.currentTimeMillis() - last) >= intervalMs) {
+            runLibraryScan(
+                foldersOverride = indexState.folderEntries,
+                includeStorageOverride = indexState.includeAllStorage,
+                depth = LibraryScanDepth.QUICK,
+                reasonLabel = "Auto-Rescan",
+                silent = true,
+            )
+        }
+    }
+
+    private fun persistCurrentQueueSnapshot() {
+        val records = buildPersistedFromCurrentQueue()
+        indexState = indexState.copy(tracks = records)
+        statsPersistScope.launch { libraryIndexRepo.save(indexState) }
+    }
+
+    private fun buildPersistedFromCurrentQueue(): List<PersistedLibraryTrack> {
+        val prevById = indexState.tracks.associateBy { it.id }
+        return _uiState.value.queue.map { track ->
+            val old = prevById[track.id]
+            PersistedLibraryTrack.fromLibraryTrack(
+                track = track,
+                sourceTag = old?.sourceTag ?: if (track.isReferenceTone) "builtin" else "manual",
+                lastModifiedMs = old?.lastModifiedMs ?: 0L,
+            )
+        }
+    }
+
+    private fun takePersistablePermission(uri: Uri) {
+        try {
+            getApplication<Application>().contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        } catch (_: Exception) {
         }
     }
 
@@ -361,10 +683,231 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 smartDjChapterTitle = playlist.title,
                 smartDjNote = playlist.subtitle,
                 smartDjUpcoming = remaining,
+                upNextQueue = remaining,
                 transientStatus = playlist.title,
             )
         }
         selectTrackAndPlay(first)
+    }
+
+    fun playTrackList(tracks: List<LibraryTrack>, startIndex: Int = 0, shuffle: Boolean = false) {
+        if (tracks.isEmpty()) return
+        val ordered = if (shuffle) {
+            tracks.shuffled()
+        } else {
+            val safeStart = startIndex.coerceIn(0, tracks.lastIndex)
+            tracks.drop(safeStart)
+        }
+        val first = ordered.firstOrNull() ?: return
+        val remaining = ordered.drop(1)
+        _uiState.update {
+            it.copy(
+                smartDjActive = false,
+                upNextQueue = remaining,
+                smartDjUpcoming = remaining,
+            )
+        }
+        selectTrackAndPlay(first)
+    }
+
+    fun playNext(track: LibraryTrack) {
+        _uiState.update { state ->
+            val filtered = state.upNextQueue.filterNot { it.id == track.id }
+            val nextQueue = listOf(track) + filtered
+            state.copy(
+                upNextQueue = nextQueue,
+                smartDjUpcoming = nextQueue,
+                transientStatus = "Playing next",
+            )
+        }
+    }
+
+    fun enqueueTrack(track: LibraryTrack) {
+        _uiState.update { state ->
+            val filtered = state.upNextQueue.filterNot { it.id == track.id }
+            val nextQueue = filtered + track
+            state.copy(
+                upNextQueue = nextQueue,
+                smartDjUpcoming = nextQueue,
+                transientStatus = "Added to queue",
+            )
+        }
+    }
+
+    fun playFromUpNext(index: Int) {
+        val current = _uiState.value.upNextQueue
+        if (index !in current.indices) return
+        val chosen = current[index]
+        val remaining = current.drop(index + 1)
+        _uiState.update {
+            it.copy(
+                upNextQueue = remaining,
+                smartDjUpcoming = remaining,
+            )
+        }
+        selectTrackAndPlay(chosen)
+    }
+
+    fun removeFromUpNext(index: Int) {
+        _uiState.update { state ->
+            if (index !in state.upNextQueue.indices) return@update state
+            val updated = state.upNextQueue.toMutableList().apply { removeAt(index) }
+            state.copy(upNextQueue = updated, smartDjUpcoming = updated)
+        }
+    }
+
+    fun moveUpNext(fromIndex: Int, toIndex: Int) {
+        _uiState.update { state ->
+            val list = state.upNextQueue.toMutableList()
+            if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) {
+                return@update state
+            }
+            val item = list.removeAt(fromIndex)
+            list.add(toIndex, item)
+            state.copy(upNextQueue = list, smartDjUpcoming = list)
+        }
+    }
+
+    fun clearUpNext() {
+        _uiState.update {
+            it.copy(
+                upNextQueue = emptyList(),
+                smartDjUpcoming = emptyList(),
+                smartDjActive = false,
+            )
+        }
+    }
+
+    fun removeTrackFromLibrary(track: LibraryTrack) {
+        if (track.isReferenceTone) return
+        _uiState.update { state ->
+            val updatedQueue = state.queue.filterNot { it.id == track.id }
+            val updatedUpNext = state.upNextQueue.filterNot { it.id == track.id }
+            val updatedPlaylists = state.customPlaylists.map { pl ->
+                pl.copy(trackIds = pl.trackIds.filterNot { it == track.id })
+            }
+            statsPersistScope.launch { playlistRepo.save(updatedPlaylists) }
+            state.copy(
+                queue = updatedQueue,
+                homePlaylists = SmartAudioEngine.generateHomePlaylists(updatedQueue),
+                upNextQueue = updatedUpNext,
+                smartDjUpcoming = updatedUpNext,
+                customPlaylists = updatedPlaylists,
+                transientStatus = "Removed from library",
+            )
+        }
+        persistCurrentQueueSnapshot()
+    }
+
+    // ---- Custom Local Playlists ----
+
+    fun createPlaylist(name: String, initialTracks: List<LibraryTrack> = emptyList()) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        val newPl = CustomPlaylist(
+            id = "pl_${System.currentTimeMillis()}_${clean.hashCode()}",
+            name = clean,
+            trackIds = initialTracks.map { it.id }.distinct(),
+        )
+        _uiState.update { state ->
+            val updated = listOf(newPl) + state.customPlaylists
+            statsPersistScope.launch { playlistRepo.save(updated) }
+            state.copy(
+                customPlaylists = updated,
+                transientStatus = "Created $clean",
+            )
+        }
+    }
+
+    fun renamePlaylist(playlistId: String, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        _uiState.update { state ->
+            val updated = state.customPlaylists.map { pl ->
+                if (pl.id == playlistId) pl.copy(name = clean) else pl
+            }
+            statsPersistScope.launch { playlistRepo.save(updated) }
+            state.copy(customPlaylists = updated)
+        }
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        _uiState.update { state ->
+            val updated = state.customPlaylists.filterNot { it.id == playlistId }
+            statsPersistScope.launch { playlistRepo.save(updated) }
+            state.copy(customPlaylists = updated, transientStatus = "Deleted playlist")
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: String, track: LibraryTrack) {
+        _uiState.update { state ->
+            val updated = state.customPlaylists.map { pl ->
+                if (pl.id == playlistId && track.id !in pl.trackIds) {
+                    pl.copy(trackIds = pl.trackIds + track.id)
+                } else pl
+            }
+            statsPersistScope.launch { playlistRepo.save(updated) }
+            val plName = updated.firstOrNull { it.id == playlistId }?.name ?: "Playlist"
+            state.copy(customPlaylists = updated, transientStatus = "Added to $plName")
+        }
+    }
+
+    fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
+        _uiState.update { state ->
+            val updated = state.customPlaylists.map { pl ->
+                if (pl.id == playlistId) pl.copy(trackIds = pl.trackIds.filterNot { it == trackId }) else pl
+            }
+            statsPersistScope.launch { playlistRepo.save(updated) }
+            state.copy(customPlaylists = updated)
+        }
+    }
+
+    fun moveTrackInPlaylist(playlistId: String, fromIndex: Int, toIndex: Int) {
+        _uiState.update { state ->
+            val updated = state.customPlaylists.map { pl ->
+                if (pl.id != playlistId) pl
+                else {
+                    val list = pl.trackIds.toMutableList()
+                    if (fromIndex in list.indices && toIndex in list.indices && fromIndex != toIndex) {
+                        val moved = list.removeAt(fromIndex)
+                        list.add(toIndex, moved)
+                    }
+                    pl.copy(trackIds = list)
+                }
+            }
+            statsPersistScope.launch { playlistRepo.save(updated) }
+            state.copy(customPlaylists = updated)
+        }
+    }
+
+    // ---- Lyrics ----
+
+    fun loadLrcFileForActiveTrack(lrcUri: Uri) {
+        takePersistablePermission(lrcUri)
+        val track = _uiState.value.activeTrack ?: return
+        customLrcUris[track.id] = lrcUri
+        resolveLyricsForTrack(track)
+    }
+
+    private fun resolveLyricsForTrack(track: LibraryTrack) {
+        lyricsJob?.cancel()
+        val overrideUri = customLrcUris[track.id]
+        lyricsJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingLyrics = true, activeLyrics = null) }
+            val resolved = LyricsResolver.resolveForTrack(
+                context = getApplication(),
+                track = track,
+                lrcUriOverride = overrideUri,
+            )
+            if (_uiState.value.activeTrack?.id == track.id) {
+                _uiState.update {
+                    it.copy(
+                        activeLyrics = resolved,
+                        isLoadingLyrics = false,
+                    )
+                }
+            }
+        }
     }
 
     fun startSmartDj(seedTracks: List<LibraryTrack>? = null, moodPivotDelta: Int = 0) {
@@ -389,6 +932,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 smartDjChapterTitle = djSet.chapterTitle,
                 smartDjNote = djSet.curatorNote,
                 smartDjUpcoming = upcoming,
+                upNextQueue = upcoming,
                 transientStatus = "Smart DJ · ${djSet.chapterTitle}",
             )
         }
@@ -444,6 +988,15 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             smartMemory = smartMemory.recordEarlySkip(active, SmartAudioEngine.profileOf(active))
         }
 
+        val upcoming = state.upNextQueue
+        if (upcoming.isNotEmpty() && !state.smartDjActive) {
+            val next = upcoming.first()
+            val remaining = upcoming.drop(1)
+            _uiState.update { it.copy(upNextQueue = remaining, smartDjUpcoming = remaining) }
+            selectTrackAndPlay(next)
+            return
+        }
+
         when (state.playbackMode) {
             PlaybackMode.SMART_DJ -> advanceSmartDj()
             PlaybackMode.SMART_SHUFFLE -> {
@@ -464,16 +1017,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 selectTrackAndPlay(chosen)
             }
             else -> {
-                val upcoming = state.smartDjUpcoming
-                if (upcoming.isNotEmpty() && !state.smartDjActive) {
-                    val next = upcoming.first()
-                    _uiState.update { it.copy(smartDjUpcoming = upcoming.drop(1)) }
-                    selectTrackAndPlay(next)
-                } else {
-                    val currentIdx = state.queue.indexOfFirst { it.id == active?.id }
-                    val nextIdx = if (currentIdx < 0) 0 else (currentIdx + 1) % state.queue.size
-                    selectTrackAndPlay(state.queue[nextIdx])
-                }
+                val currentIdx = state.queue.indexOfFirst { it.id == active?.id }
+                val nextIdx = if (currentIdx < 0) 0 else (currentIdx + 1) % state.queue.size
+                selectTrackAndPlay(state.queue[nextIdx])
             }
         }
     }
@@ -601,9 +1147,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         val remaining = state.smartDjUpcoming
         if (remaining.isNotEmpty()) {
             val nextTrack = remaining.first()
+            val tail = remaining.drop(1)
             _uiState.update {
                 it.copy(
-                    smartDjUpcoming = remaining.drop(1),
+                    smartDjUpcoming = tail,
+                    upNextQueue = tail,
                     smartDjNote = "${state.smartDjChapterTitle ?: "Smart DJ"} · Playing ${nextTrack.title}",
                 )
             }
@@ -626,6 +1174,17 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private fun onTrackFinished() {
         flushListeningBuffer()
         val state = _uiState.value
+        if (state.playbackMode == PlaybackMode.REPEAT_ONE) {
+            state.activeTrack?.let { selectTrackAndPlay(it, recordInHistory = false) }
+            return
+        }
+        if (!state.smartDjActive && state.upNextQueue.isNotEmpty()) {
+            val next = state.upNextQueue.first()
+            val tail = state.upNextQueue.drop(1)
+            _uiState.update { it.copy(upNextQueue = tail, smartDjUpcoming = tail) }
+            selectTrackAndPlay(next)
+            return
+        }
         when (state.playbackMode) {
             PlaybackMode.REPEAT_ONE -> state.activeTrack?.let { selectTrackAndPlay(it, recordInHistory = false) }
             PlaybackMode.SMART_DJ -> advanceSmartDj()
@@ -816,6 +1375,30 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setPlayerNavButtonTarget(target: PlayerNavButtonTarget) {
         viewModelScope.launch { settingsRepo.setPlayerNavButtonTarget(target) }
+    }
+
+    fun setAnimationsEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setAnimationsEnabled(enabled) }
+    }
+
+    fun setAnimationSpeed(speed: Float) {
+        viewModelScope.launch { settingsRepo.setAnimationSpeed(speed) }
+    }
+
+    fun setHideStatusBar(hidden: Boolean) {
+        viewModelScope.launch { settingsRepo.setHideStatusBar(hidden) }
+    }
+
+    fun setLibraryScrollMode(mode: LibraryScrollMode) {
+        viewModelScope.launch { settingsRepo.setLibraryScrollMode(mode) }
+    }
+
+    fun setAutoPlayOnLibrarySelect(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setAutoPlayOnLibrarySelect(enabled) }
+    }
+
+    fun setRescanInterval(value: Int, unit: RescanIntervalUnit) {
+        viewModelScope.launch { settingsRepo.setRescanInterval(value, unit) }
     }
 
     fun setSmartTransitions(enabled: Boolean) {

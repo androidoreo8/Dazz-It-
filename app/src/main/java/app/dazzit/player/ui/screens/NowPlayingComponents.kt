@@ -1,10 +1,9 @@
 package app.dazzit.player.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
@@ -18,30 +17,40 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -73,7 +82,9 @@ import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.FidelityStatusPill
+import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.formatDurationMs
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
 import kotlinx.coroutines.launch
@@ -107,16 +118,21 @@ fun XmbSwipingDock(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
+    val motion = LocalDazzitMotion.current
     val latestItemsSize by rememberUpdatedState(items.size)
     val latestOnIndexChange by rememberUpdatedState(onIndexChange)
     val latestOnActivateItem by rememberUpdatedState(onActivateItem)
 
-    LaunchedEffect(clampedSelected) {
+    LaunchedEffect(clampedSelected, motion.enabled) {
         if (!isDragging && abs(animIndex.value - clampedSelected.toFloat()) > 0.01f) {
-            animIndex.animateTo(
-                targetValue = clampedSelected.toFloat(),
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
-            )
+            if (motion.enabled) {
+                animIndex.animateTo(
+                    targetValue = clampedSelected.toFloat(),
+                    animationSpec = motion.springSpec(dampingRatio = 0.86f, baseStiffness = 380f),
+                )
+            } else {
+                animIndex.snapTo(clampedSelected.toFloat())
+            }
         }
     }
 
@@ -157,14 +173,18 @@ fun XmbSwipingDock(
                         val targetIdx = (animIndex.value + throwSlots).roundToInt().coerceIn(0, lastIdx)
                         latestOnIndexChange(targetIdx)
                         scope.launch {
-                            animIndex.animateTo(
-                                targetValue = targetIdx.toFloat(),
-                                animationSpec = spring(
-                                    dampingRatio = 0.86f,
-                                    stiffness = Spring.StiffnessMediumLow,
-                                ),
-                                initialVelocity = (-vx / slotPx).coerceIn(-12f, 12f),
-                            )
+                            if (motion.enabled) {
+                                animIndex.animateTo(
+                                    targetValue = targetIdx.toFloat(),
+                                    animationSpec = motion.springSpec(
+                                        dampingRatio = 0.86f,
+                                        baseStiffness = 380f,
+                                    ),
+                                    initialVelocity = (-vx / slotPx).coerceIn(-12f, 12f),
+                                )
+                            } else {
+                                animIndex.snapTo(targetIdx.toFloat())
+                            }
                         }
                     },
                     onDragCancel = {
@@ -173,13 +193,17 @@ fun XmbSwipingDock(
                         val targetIdx = animIndex.value.roundToInt().coerceIn(0, lastIdx)
                         latestOnIndexChange(targetIdx)
                         scope.launch {
-                            animIndex.animateTo(
-                                targetValue = targetIdx.toFloat(),
-                                animationSpec = spring(
-                                    dampingRatio = 0.86f,
-                                    stiffness = Spring.StiffnessMediumLow,
-                                ),
-                            )
+                            if (motion.enabled) {
+                                animIndex.animateTo(
+                                    targetValue = targetIdx.toFloat(),
+                                    animationSpec = motion.springSpec(
+                                        dampingRatio = 0.86f,
+                                        baseStiffness = 380f,
+                                    ),
+                                )
+                            } else {
+                                animIndex.snapTo(targetIdx.toFloat())
+                            }
                         }
                     },
                 )
@@ -249,13 +273,14 @@ fun SeekbarWithVolumeHud(
     onVolumeChange: (Float) -> Unit,
     onVolumeHudVisibility: (Boolean) -> Unit,
 ) {
+    val motion = LocalDazzitMotion.current
     val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
     Box(modifier = Modifier.fillMaxWidth()) {
         AnimatedVisibility(
             visible = showVolumeHud,
-            enter = fadeIn(tween(120)),
-            exit = fadeOut(tween(200)),
+            enter = if (motion.enabled) fadeIn(motion.tweenSpec(140)) else EnterTransition.None,
+            exit = if (motion.enabled) fadeOut(motion.tweenSpec(200)) else ExitTransition.None,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .offset(y = (-42).dp),
@@ -830,6 +855,213 @@ fun SmartDjSheet(
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun QueueSheet(
+    uiState: DazzitUiState,
+    onPlayFromUpNext: (Int) -> Unit,
+    onMoveUpNext: (Int, Int) -> Unit,
+    onRemoveFromUpNext: (Int) -> Unit,
+    onClearUpNext: () -> Unit,
+) {
+    val active = uiState.activeTrack
+    val upNext = uiState.upNextQueue
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .navigationBarsPadding()
+            .testTag("queue_sheet"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.QueueMusic,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "Queue",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            if (upNext.isNotEmpty()) {
+                TextButton(
+                    onClick = onClearUpNext,
+                    modifier = Modifier.testTag("queue_clear_button"),
+                ) {
+                    Text("Clear")
+                }
+            }
+        }
+
+        if (active != null) {
+            Text(
+                text = "NOW PLAYING",
+                style = MonoSmStyle,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                StitchTrackArtwork(
+                    uri = active.uri,
+                    contentDescription = "${active.title} artwork",
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(6.dp)),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = active.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${active.artist} · ${active.codec.name}",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = formatDurationMs(active.durationMs),
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+
+        Text(
+            text = "UP NEXT (${upNext.size})",
+            style = MonoSmStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        if (upNext.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Up Next is empty",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp),
+                contentPadding = PaddingValues(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                itemsIndexed(upNext, key = { idx, t -> "${t.id}_$idx" }) { idx, track ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .clickable { onPlayFromUpNext(idx) }
+                            .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+                            .testTag("queue_item_${track.id}_$idx"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        StitchTrackArtwork(
+                            uri = track.uri,
+                            contentDescription = "${track.title} artwork",
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(6.dp)),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${track.artist} · ${formatDurationMs(track.durationMs)}",
+                                style = MonoSmStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (upNext.size > 1) {
+                            IconButton(
+                                enabled = idx > 0,
+                                onClick = { onMoveUpNext(idx, idx - 1) },
+                                modifier = Modifier.size(38.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ArrowUpward,
+                                    contentDescription = "Move up",
+                                    tint = if (idx > 0) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.outlineVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            IconButton(
+                                enabled = idx < upNext.lastIndex,
+                                onClick = { onMoveUpNext(idx, idx + 1) },
+                                modifier = Modifier.size(38.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ArrowDownward,
+                                    contentDescription = "Move down",
+                                    tint = if (idx < upNext.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.outlineVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { onRemoveFromUpNext(idx) },
+                            modifier = Modifier
+                                .size(42.dp)
+                                .testTag("queue_remove_$idx"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Remove from queue",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                 }
             }
         }

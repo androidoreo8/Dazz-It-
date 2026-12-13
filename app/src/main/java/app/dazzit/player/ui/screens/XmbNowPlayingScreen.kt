@@ -1,11 +1,14 @@
 package app.dazzit.player.ui.screens
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -19,8 +22,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,10 +35,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Pause
@@ -49,8 +55,11 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.ShuffleOn
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -76,6 +85,7 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -83,6 +93,7 @@ import androidx.compose.ui.zIndex
 import app.dazzit.player.data.ModeSwipeAction
 import app.dazzit.player.data.PlaySwipeAction
 import app.dazzit.player.data.PlayerNavButtonTarget
+import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.PlaybackMode
@@ -91,7 +102,9 @@ import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
+import app.dazzit.player.ui.theme.applePressScale
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
@@ -120,34 +133,54 @@ fun XmbNowPlayingScreen(
     onSelectTrack: (LibraryTrack) -> Unit = {},
     onSetSmartDjVoice: (Boolean) -> Unit = {},
     onSetSmartTransitions: (Boolean) -> Unit = {},
+    onLoadLrcFile: () -> Unit = {},
+    onPlayFromUpNext: (Int) -> Unit = {},
+    onRemoveFromUpNext: (Int) -> Unit = {},
+    onMoveUpNext: (Int, Int) -> Unit = { _, _ -> },
+    onClearUpNext: () -> Unit = {},
 ) {
     val activeTrack = uiState.activeTrack
     val settings = uiState.settings
     var showInfoSheet by remember { mutableStateOf(false) }
     var showSmartDjSheet by remember { mutableStateOf(false) }
+    var showQueueSheet by remember { mutableStateOf(false) }
     var showVolumeHud by remember { mutableStateOf(false) }
     var interactionEpoch by remember { mutableIntStateOf(0) }
     var controlsVisible by remember { mutableStateOf(true) }
     var textVisible by remember { mutableStateOf(true) }
 
-    val appleEase = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
+    val motion = LocalDazzitMotion.current
 
     LaunchedEffect(activeTrack?.id, uiState.showLyrics) {
         interactionEpoch++
     }
 
     // Auto-fade applies ONLY inside Player UI and ONLY while actively playing.
-    LaunchedEffect(interactionEpoch, settings.controlsFadeSeconds, showInfoSheet, showSmartDjSheet, uiState.isPlaying) {
+    LaunchedEffect(
+        interactionEpoch,
+        settings.controlsFadeSeconds,
+        showInfoSheet,
+        showSmartDjSheet,
+        showQueueSheet,
+        uiState.isPlaying,
+    ) {
         controlsVisible = true
-        if (uiState.isPlaying && settings.controlsFadeSeconds > 0 && !showInfoSheet && !showSmartDjSheet) {
+        if (uiState.isPlaying && settings.controlsFadeSeconds > 0 && !showInfoSheet && !showSmartDjSheet && !showQueueSheet) {
             delay(settings.controlsFadeSeconds * 1000L)
             controlsVisible = false
         }
     }
 
-    LaunchedEffect(interactionEpoch, settings.textFadeSeconds, showInfoSheet, showSmartDjSheet, uiState.isPlaying) {
+    LaunchedEffect(
+        interactionEpoch,
+        settings.textFadeSeconds,
+        showInfoSheet,
+        showSmartDjSheet,
+        showQueueSheet,
+        uiState.isPlaying,
+    ) {
         textVisible = true
-        if (uiState.isPlaying && settings.textFadeSeconds > 0 && !showInfoSheet && !showSmartDjSheet) {
+        if (uiState.isPlaying && settings.textFadeSeconds > 0 && !showInfoSheet && !showSmartDjSheet && !showQueueSheet) {
             delay(settings.textFadeSeconds * 1000L)
             textVisible = false
         }
@@ -156,27 +189,27 @@ fun XmbNowPlayingScreen(
     val fadedAlpha = if (settings.fadeGhostOpacity) 0.14f else 0f
     val topButtonsAlpha by animateFloatAsState(
         targetValue = if (controlsVisible || !settings.fadeTopButtons) 1f else fadedAlpha,
-        animationSpec = tween(380, easing = appleEase),
+        animationSpec = motion.tweenSpec(380),
         label = "topButtonsAlpha",
     )
     val actionDockAlpha by animateFloatAsState(
         targetValue = if (controlsVisible || !settings.fadeActionDock) 1f else fadedAlpha,
-        animationSpec = tween(380, easing = appleEase),
+        animationSpec = motion.tweenSpec(380),
         label = "actionDockAlpha",
     )
     val seekbarAlpha by animateFloatAsState(
         targetValue = if (controlsVisible || !settings.fadeSeekbar) 1f else fadedAlpha,
-        animationSpec = tween(380, easing = appleEase),
+        animationSpec = motion.tweenSpec(380),
         label = "seekbarAlpha",
     )
     val bottomButtonsAlpha by animateFloatAsState(
         targetValue = if (controlsVisible || !settings.fadeBottomButtons) 1f else fadedAlpha,
-        animationSpec = tween(380, easing = appleEase),
+        animationSpec = motion.tweenSpec(380),
         label = "bottomButtonsAlpha",
     )
     val textAlpha by animateFloatAsState(
         targetValue = if (textVisible) 1f else fadedAlpha,
-        animationSpec = tween(380, easing = appleEase),
+        animationSpec = motion.tweenSpec(380),
         label = "textAlpha",
     )
 
@@ -184,6 +217,7 @@ fun XmbNowPlayingScreen(
         listOf(
             XmbDockAction(id = "open", label = "Open File", icon = Icons.Outlined.FolderOpen),
             XmbDockAction(id = "info", label = "Info", icon = Icons.Outlined.Info),
+            XmbDockAction(id = "queue", label = "Queue", icon = Icons.AutoMirrored.Outlined.QueueMusic),
             XmbDockAction(id = "lyrics", label = "Lyrics", icon = Icons.Outlined.Lyrics),
             XmbDockAction(id = "equalizer", label = "Equalizer", icon = Icons.Outlined.Tune),
             XmbDockAction(id = "settings", label = "Settings", icon = Icons.Outlined.Settings),
@@ -194,6 +228,7 @@ fun XmbNowPlayingScreen(
         when (action.id) {
             "open" -> onOpenAudioFile()
             "info" -> showInfoSheet = true
+            "queue" -> showQueueSheet = true
             "lyrics" -> onToggleLyrics()
             "equalizer" -> onNavigateEq()
             "settings" -> onNavigateSettings()
@@ -265,20 +300,37 @@ fun XmbNowPlayingScreen(
                 AnimatedContent(
                     targetState = uiState.showLyrics,
                     transitionSpec = {
-                        (slideInVertically(tween(340, easing = appleEase)) { if (targetState) it / 8 else -it / 8 } +
-                            fadeIn(tween(320, easing = appleEase))) togetherWith
-                            (slideOutVertically(tween(260, easing = appleEase)) { if (targetState) -it / 8 else it / 8 } +
-                                fadeOut(tween(240, easing = appleEase)))
+                        if (!motion.enabled) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            (slideInVertically(motion.tweenSpec(340)) { if (targetState) it / 8 else -it / 8 } +
+                                fadeIn(motion.tweenSpec(320))) togetherWith
+                                (slideOutVertically(motion.tweenSpec(260)) { if (targetState) -it / 8 else it / 8 } +
+                                    fadeOut(motion.tweenSpec(240)))
+                        }
                     },
                     label = "playerStageTransition",
                 ) { showingLyrics ->
                     if (!showingLyrics) {
                         Box(modifier = Modifier.fillMaxSize()) {
-                            StitchTrackArtwork(
-                                uri = activeTrack?.uri,
-                                contentDescription = activeTrack?.title ?: "Track artwork",
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            AnimatedContent(
+                                targetState = activeTrack?.id,
+                                transitionSpec = {
+                                    if (!motion.enabled) {
+                                        EnterTransition.None togetherWith ExitTransition.None
+                                    } else {
+                                        (fadeIn(motion.tweenSpec(300)) + scaleIn(motion.tweenSpec(340), initialScale = 0.97f)) togetherWith
+                                            fadeOut(motion.tweenSpec(220))
+                                    }
+                                },
+                                label = "artworkCrossfade",
+                            ) { _ ->
+                                StitchTrackArtwork(
+                                    uri = activeTrack?.uri,
+                                    contentDescription = activeTrack?.title ?: "Track artwork",
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -309,6 +361,7 @@ fun XmbNowPlayingScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
+                                        .applePressScale(0.90f)
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.35f))
                                         .clickable(onClick = onMinimize)
@@ -324,6 +377,7 @@ fun XmbNowPlayingScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
+                                        .applePressScale(0.90f)
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.35f))
                                         .clickable { showInfoSheet = true }
@@ -368,7 +422,24 @@ fun XmbNowPlayingScreen(
                             }
                         }
                     } else {
-                        // Panel 2: Synced / Plain Lyrics View (no "LYRICS" text at top left)
+                        // Panel 2: Synced / Plain Lyrics View with tap-to-seek and .lrc picker
+                        val trackLyrics = uiState.activeLyrics
+                        val activeLineIdx = remember(trackLyrics, uiState.positionMs) {
+                            trackLyrics?.let { LyricsResolver.activeLineIndex(it, uiState.positionMs) } ?: -1
+                        }
+                        val lyricsListState = rememberLazyListState()
+
+                        LaunchedEffect(activeLineIdx, trackLyrics) {
+                            if (activeLineIdx >= 0 && trackLyrics != null && activeLineIdx < trackLyrics.lines.size) {
+                                val target = (activeLineIdx - 2).coerceAtLeast(0)
+                                if (motion.enabled) {
+                                    lyricsListState.animateScrollToItem(target)
+                                } else {
+                                    lyricsListState.scrollToItem(target)
+                                }
+                            }
+                        }
+
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -398,47 +469,176 @@ fun XmbNowPlayingScreen(
                                         tint = MaterialTheme.colorScheme.onSurface,
                                     )
                                 }
-                                FidelityStatusPill(
-                                    status = uiState.outputStatus,
-                                    onClick = { showInfoSheet = true },
-                                )
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (trackLyrics != null) {
+                                        Text(
+                                            text = trackLyrics.sourceLabel,
+                                            style = MonoSmStyle,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = onLoadLrcFile,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
+                                            .testTag("lyrics_load_lrc_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.UploadFile,
+                                            contentDescription = "Load .lrc lyrics file",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    FidelityStatusPill(
+                                        status = uiState.outputStatus,
+                                        onClick = { showInfoSheet = true },
+                                    )
+                                }
                             }
 
-                            Column(
+                            Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .padding(vertical = 12.dp)
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(24.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    text = activeTrack?.title ?: "No Track",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    textAlign = TextAlign.Center,
-                                )
-                                Text(
-                                    text = activeTrack?.artist ?: "",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    textAlign = TextAlign.Center,
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = if (activeTrack?.isReferenceTone == true) {
-                                        "1 kHz Reference Signal"
-                                    } else {
-                                        "No embedded lyrics in this file"
-                                    },
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                )
+                                when {
+                                    uiState.isLoadingLyrics -> {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(28.dp),
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                            Text(
+                                                text = "Loading lyrics...",
+                                                style = MonoSmStyle,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+
+                                    trackLyrics == null || trackLyrics.lines.isEmpty() -> {
+                                        Column(
+                                            modifier = Modifier.padding(24.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Text(
+                                                text = activeTrack?.title ?: "No Track",
+                                                style = MaterialTheme.typography.titleLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                textAlign = TextAlign.Center,
+                                            )
+                                            Text(
+                                                text = if (activeTrack?.isReferenceTone == true) {
+                                                    "1 kHz Reference Signal"
+                                                } else {
+                                                    "No lyrics found"
+                                                },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                textAlign = TextAlign.Center,
+                                            )
+                                            if (activeTrack != null && !activeTrack.isReferenceTone) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
+                                                        .clickable(onClick = onLoadLrcFile)
+                                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                                        .testTag("lyrics_empty_load_lrc"),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.UploadFile,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                    Text(
+                                                        text = "Load .lrc",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    else -> {
+                                        LazyColumn(
+                                            state = lyricsListState,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .testTag("lyrics_list"),
+                                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 28.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            itemsIndexed(trackLyrics.lines) { idx, line ->
+                                                val isActive = idx == activeLineIdx
+                                                val isPast = activeLineIdx >= 0 && idx < activeLineIdx
+                                                val canSeek = line.timeMs != null
+                                                val lineColor by animateColorAsState(
+                                                    targetValue = when {
+                                                        isActive -> MaterialTheme.colorScheme.primary
+                                                        isPast -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                                        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                                                    },
+                                                    animationSpec = motion.tweenSpec(240),
+                                                    label = "lyricColor_$idx",
+                                                )
+                                                val lineBg by animateColorAsState(
+                                                    targetValue = if (isActive) {
+                                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                                                    } else {
+                                                        Color.Transparent
+                                                    },
+                                                    animationSpec = motion.tweenSpec(240),
+                                                    label = "lyricBg_$idx",
+                                                )
+                                                Text(
+                                                    text = line.text,
+                                                    style = if (isActive) {
+                                                        MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
+                                                    } else {
+                                                        MaterialTheme.typography.titleMedium
+                                                    },
+                                                    color = lineColor,
+                                                    textAlign = TextAlign.Center,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .defaultMinSize(minHeight = 40.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(lineBg)
+                                                        .clickable(enabled = canSeek) {
+                                                            line.timeMs?.let(onSeekTo)
+                                                        }
+                                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                                        .testTag("lyric_line_$idx"),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -480,22 +680,41 @@ fun XmbNowPlayingScreen(
                         )
                     }
                 }
-                Text(
-                    text = activeTrack?.title ?: "No Track",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = activeTrack?.let { "${it.artist} — ${it.album}" } ?: "",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
+                AnimatedContent(
+                    targetState = activeTrack?.id,
+                    transitionSpec = {
+                        if (!motion.enabled) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            (fadeIn(motion.tweenSpec(260)) + slideInVertically(motion.tweenSpec(260)) { it / 5 }) togetherWith
+                                (fadeOut(motion.tweenSpec(180)) + slideOutVertically(motion.tweenSpec(180)) { -it / 5 })
+                        }
+                    },
+                    label = "trackTitleTransition",
+                ) { _ ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = activeTrack?.title ?: "No Track",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = activeTrack?.let { "${it.artist} — ${it.album}" } ?: "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
             }
 
             // LOWER STACK: Swiping XMB Dock -> Seekbar -> Bottom Transport Row
@@ -578,6 +797,7 @@ fun XmbNowPlayingScreen(
                             .align(navAlign)
                             .zIndex(2f)
                             .size(56.dp)
+                            .applePressScale(0.90f)
                             .clip(CircleShape)
                             .clickable {
                                 if (navTarget == PlayerNavButtonTarget.HOME) {
@@ -627,6 +847,7 @@ fun XmbNowPlayingScreen(
                         Box(
                             modifier = Modifier
                                 .size(56.dp)
+                                .applePressScale(0.90f)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
@@ -674,11 +895,24 @@ fun XmbNowPlayingScreen(
                                 .testTag("mode_flick_button"),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = modeIcon,
-                                contentDescription = "Playback mode: ${uiState.playbackMode.label}",
-                                tint = MaterialTheme.colorScheme.secondary,
-                            )
+                            AnimatedContent(
+                                targetState = modeIcon,
+                                transitionSpec = {
+                                    if (!motion.enabled) {
+                                        EnterTransition.None togetherWith ExitTransition.None
+                                    } else {
+                                        (scaleIn(motion.springSpec(0.8f, 520f), initialScale = 0.78f) + fadeIn(motion.tweenSpec(160))) togetherWith
+                                            (scaleOut(motion.tweenSpec(120), targetScale = 0.78f) + fadeOut(motion.tweenSpec(120)))
+                                    }
+                                },
+                                label = "modeIconTransition",
+                            ) { icon ->
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = "Playback mode: ${uiState.playbackMode.label}",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                )
+                            }
                         }
 
                         var playDragX by remember { mutableFloatStateOf(0f) }
@@ -686,6 +920,7 @@ fun XmbNowPlayingScreen(
                         Box(
                             modifier = Modifier
                                 .size(56.dp)
+                                .applePressScale(0.90f)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary)
                                 .pointerInput(Unit) {
@@ -730,12 +965,25 @@ fun XmbNowPlayingScreen(
                                 .testTag("play_flick_button"),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = if (uiState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = if (uiState.isPlaying) "Pause" else "Play",
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(28.dp),
-                            )
+                            AnimatedContent(
+                                targetState = uiState.isPlaying,
+                                transitionSpec = {
+                                    if (!motion.enabled) {
+                                        EnterTransition.None togetherWith ExitTransition.None
+                                    } else {
+                                        (scaleIn(motion.springSpec(0.78f, 540f), initialScale = 0.72f) + fadeIn(motion.tweenSpec(160))) togetherWith
+                                            (scaleOut(motion.tweenSpec(120), targetScale = 0.72f) + fadeOut(motion.tweenSpec(120)))
+                                    }
+                                },
+                                label = "playIconTransition",
+                            ) { playing ->
+                                Icon(
+                                    imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    contentDescription = if (playing) "Pause" else "Play",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(28.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -776,6 +1024,24 @@ fun XmbNowPlayingScreen(
                 },
                 onToggleVoice = onSetSmartDjVoice,
                 onToggleTransitions = onSetSmartTransitions,
+            )
+        }
+    }
+
+    if (showQueueSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showQueueSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            QueueSheet(
+                uiState = uiState,
+                onPlayFromUpNext = { idx ->
+                    showQueueSheet = false
+                    onPlayFromUpNext(idx)
+                },
+                onMoveUpNext = onMoveUpNext,
+                onRemoveFromUpNext = onRemoveFromUpNext,
+                onClearUpNext = onClearUpNext,
             )
         }
     }

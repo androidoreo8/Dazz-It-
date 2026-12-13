@@ -8,8 +8,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -32,18 +32,27 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import app.dazzit.player.data.LibraryScanDepth
+import app.dazzit.player.hardware.LibraryScanner
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.screens.DazzWazzItScreen
@@ -53,6 +62,7 @@ import app.dazzit.player.ui.screens.PeqScreen
 import app.dazzit.player.ui.screens.ProbeScreen
 import app.dazzit.player.ui.screens.SettingsScreen
 import app.dazzit.player.ui.screens.XmbNowPlayingScreen
+import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
 import app.dazzit.player.ui.theme.MonoSmStyle
 import kotlinx.coroutines.delay
@@ -88,7 +98,15 @@ class MainActivity : ComponentActivity() {
             val vm: DazzitViewModel = viewModel()
             val uiState by vm.uiState.collectAsStateWithLifecycle()
             val navController = rememberNavController()
-            val appleEase = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
+            val motion = remember(
+                uiState.settings.animationsEnabled,
+                uiState.settings.animationSpeed,
+            ) {
+                DazzitMotionConfig(
+                    enabled = uiState.settings.animationsEnabled,
+                    speed = uiState.settings.animationSpeed,
+                )
+            }
 
             val pickSingleAudio = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument(),
@@ -98,6 +116,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val pickLrcFile = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument(),
+            ) { uri ->
+                if (uri != null) {
+                    vm.loadLrcFileForActiveTrack(uri)
+                }
+            }
+
+            var pendingFolderDepth by remember { mutableStateOf(LibraryScanDepth.QUICK) }
+            var pendingStorageDepth by remember { mutableStateOf(LibraryScanDepth.QUICK) }
+
             val pickMultipleAudio = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenMultipleDocuments(),
             ) { uris ->
@@ -106,7 +135,47 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val pickFolderTree = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree(),
+            ) { treeUri ->
+                if (treeUri != null) {
+                    vm.addFolderToLibrary(treeUri, pendingFolderDepth)
+                }
+            }
+
+            val requestAudioStoragePermission = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                if (granted) {
+                    vm.scanAllStorage(pendingStorageDepth)
+                } else {
+                    vm.setTransientStatus("Storage permission denied — try Add Folder")
+                }
+            }
+
+            fun launchAddFolder(depth: LibraryScanDepth) {
+                pendingFolderDepth = depth
+                pickFolderTree.launch(null)
+            }
+
+            fun launchScanAllStorage(depth: LibraryScanDepth) {
+                if (LibraryScanner.hasAllStorageAudioPermission(this@MainActivity)) {
+                    vm.scanAllStorage(depth)
+                } else {
+                    pendingStorageDepth = depth
+                    requestAudioStoragePermission.launch(LibraryScanner.requiredAudioReadPermission())
+                }
+            }
+
             fun navigateTopLevel(tab: PrimaryNavTab) {
+                val currentDest = navController.currentBackStackEntry?.destination
+                val alreadyOnTab = when (tab) {
+                    PrimaryNavTab.HOME -> currentDest?.hasRoute<HomeRoute>() == true
+                    PrimaryNavTab.LIBRARY -> currentDest?.hasRoute<LibraryRoute>() == true
+                    PrimaryNavTab.SETTINGS -> currentDest?.hasRoute<SettingsRoute>() == true
+                }
+                if (alreadyOnTab) return
+
                 when (tab) {
                     PrimaryNavTab.HOME -> navController.navigate(HomeRoute) {
                         launchSingleTop = true
@@ -156,15 +225,29 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            DazzitTheme(darkTheme = uiState.settings.darkTheme) {
+            LaunchedEffect(uiState.settings.hideStatusBar) {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (uiState.settings.hideStatusBar) {
+                    controller.hide(WindowInsetsCompat.Type.statusBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.statusBars())
+                }
+            }
+
+            DazzitTheme(
+                darkTheme = uiState.settings.darkTheme,
+                motionConfig = motion,
+            ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     NavHost(
                         navController = navController,
                         startDestination = HomeRoute,
-                        enterTransition = { fadeIn(tween(260, easing = appleEase)) },
-                        exitTransition = { fadeOut(tween(220, easing = appleEase)) },
-                        popEnterTransition = { fadeIn(tween(260, easing = appleEase)) },
-                        popExitTransition = { fadeOut(tween(220, easing = appleEase)) },
+                        enterTransition = { motion.tabEnter() },
+                        exitTransition = { motion.tabExit() },
+                        popEnterTransition = { motion.tabEnter() },
+                        popExitTransition = { motion.tabExit() },
                     ) {
                         composable<HomeRoute> {
                             HomeScreen(
@@ -174,6 +257,10 @@ class MainActivity : ComponentActivity() {
                                 onNavigateTab = ::navigateTopLevel,
                                 onSelectTrack = vm::selectTrackAndPlay,
                                 onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
+                                onAddFolder = ::launchAddFolder,
+                                onScanLibrary = vm::scanLibrary,
+                                onScanAllStorage = ::launchScanAllStorage,
+                                onRemoveFolder = vm::removeFolderFromLibrary,
                                 onShareDazzWazzIt = ::shareDazzWazzItSummary,
                                 onEnableMergeStats = { vm.setMergeListeningStats(true) },
                                 onTogglePlayPause = vm::togglePlayPause,
@@ -186,10 +273,23 @@ class MainActivity : ComponentActivity() {
                                     navController.navigate(NowPlayingRoute)
                                 },
                                 onDismissMiniplayer = vm::dismissMiniplayer,
+                                onRestoreMiniplayer = vm::showMiniplayer,
+                                onPlayNext = vm::playNext,
+                                onEnqueueTrack = vm::enqueueTrack,
+                                onCreatePlaylist = vm::createPlaylist,
+                                onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                onRemoveTrackFromLibrary = vm::removeTrackFromLibrary,
+                                onNavigateEq = { navController.navigate(EqRoute) },
+                                onNavigateProbe = { navController.navigate(ProbeRoute) },
                             )
                         }
 
-                        composable<DazzWazzItRoute> {
+                        composable<DazzWazzItRoute>(
+                            enterTransition = { motion.pushEnter(fromRight = true) },
+                            exitTransition = { motion.pushExit(toLeft = true) },
+                            popEnterTransition = { motion.pushEnter(fromRight = false) },
+                            popExitTransition = { motion.pushExit(toLeft = false) },
+                        ) {
                             DazzWazzItScreen(
                                 uiState = uiState,
                                 onBack = { navController.popBackStack() },
@@ -202,7 +302,12 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        composable<NowPlayingRoute> {
+                        composable<NowPlayingRoute>(
+                            enterTransition = { motion.sheetUpEnter() },
+                            exitTransition = { motion.tabExit() },
+                            popEnterTransition = { motion.tabEnter() },
+                            popExitTransition = { motion.sheetDownExit() },
+                        ) {
                             XmbNowPlayingScreen(
                                 uiState = uiState,
                                 onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
@@ -231,6 +336,11 @@ class MainActivity : ComponentActivity() {
                                 onSelectTrack = vm::selectTrackAndPlay,
                                 onSetSmartDjVoice = vm::setSmartDjVoice,
                                 onSetSmartTransitions = vm::setSmartTransitions,
+                                onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
+                                onPlayFromUpNext = vm::playFromUpNext,
+                                onRemoveFromUpNext = vm::removeFromUpNext,
+                                onMoveUpNext = vm::moveUpNext,
+                                onClearUpNext = vm::clearUpNext,
                             )
                         }
 
@@ -240,12 +350,29 @@ class MainActivity : ComponentActivity() {
                                 onOpenNowPlaying = { navController.navigate(NowPlayingRoute) },
                                 onNavigateTab = ::navigateTopLevel,
                                 onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
+                                onAddFolder = ::launchAddFolder,
+                                onScanLibrary = vm::scanLibrary,
+                                onScanAllStorage = ::launchScanAllStorage,
+                                onRemoveFolder = vm::removeFolderFromLibrary,
                                 onSelectTrack = vm::selectTrackAndPlay,
+                                onPlayTrackList = vm::playTrackList,
+                                onPlayNext = vm::playNext,
+                                onEnqueueTrack = vm::enqueueTrack,
+                                onRemoveTrackFromLibrary = vm::removeTrackFromLibrary,
+                                onCreatePlaylist = vm::createPlaylist,
+                                onRenamePlaylist = vm::renamePlaylist,
+                                onDeletePlaylist = vm::deletePlaylist,
+                                onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                onRemoveTrackFromPlaylist = vm::removeTrackFromPlaylist,
+                                onMoveTrackInPlaylist = vm::moveTrackInPlaylist,
                                 onTogglePlayPause = vm::togglePlayPause,
                                 onSkipNext = vm::skipNext,
                                 onSkipPrevious = vm::skipPrevious,
                                 onShufflePlay = vm::shufflePlay,
                                 onDismissMiniplayer = vm::dismissMiniplayer,
+                                onRestoreMiniplayer = vm::showMiniplayer,
+                                onNavigateEq = { navController.navigate(EqRoute) },
+                                onNavigateProbe = { navController.navigate(ProbeRoute) },
                             )
                         }
 
@@ -273,6 +400,16 @@ class MainActivity : ComponentActivity() {
                                 onSetShowRemainingTime = vm::setShowRemainingTime,
                                 onSetShowArtworkWaveOverlay = vm::setShowArtworkWaveOverlay,
                                 onSetPlayerNavButtonTarget = vm::setPlayerNavButtonTarget,
+                                onSetAnimationsEnabled = vm::setAnimationsEnabled,
+                                onSetAnimationSpeed = vm::setAnimationSpeed,
+                                onSetHideStatusBar = vm::setHideStatusBar,
+                                onSetLibraryScrollMode = vm::setLibraryScrollMode,
+                                onSetAutoPlayOnLibrarySelect = vm::setAutoPlayOnLibrarySelect,
+                                onSetRescanInterval = vm::setRescanInterval,
+                                onAddFolder = ::launchAddFolder,
+                                onScanLibrary = vm::scanLibrary,
+                                onScanAllStorage = ::launchScanAllStorage,
+                                onRemoveFolder = vm::removeFolderFromLibrary,
                                 onSetSmartTransitions = vm::setSmartTransitions,
                                 onSetSmartDjVoice = vm::setSmartDjVoice,
                                 onSetMergeListeningStats = vm::setMergeListeningStats,
@@ -285,10 +422,16 @@ class MainActivity : ComponentActivity() {
                                 onSkipPrevious = vm::skipPrevious,
                                 onShufflePlay = vm::shufflePlay,
                                 onDismissMiniplayer = vm::dismissMiniplayer,
+                                onRestoreMiniplayer = vm::showMiniplayer,
                             )
                         }
 
-                        composable<EqRoute> {
+                        composable<EqRoute>(
+                            enterTransition = { motion.pushEnter(fromRight = true) },
+                            exitTransition = { motion.pushExit(toLeft = true) },
+                            popEnterTransition = { motion.pushEnter(fromRight = false) },
+                            popExitTransition = { motion.pushExit(toLeft = false) },
+                        ) {
                             PeqScreen(
                                 uiState = uiState,
                                 onBack = { navController.popBackStack() },
@@ -304,7 +447,12 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        composable<ProbeRoute> {
+                        composable<ProbeRoute>(
+                            enterTransition = { motion.pushEnter(fromRight = true) },
+                            exitTransition = { motion.pushExit(toLeft = true) },
+                            popEnterTransition = { motion.pushEnter(fromRight = false) },
+                            popExitTransition = { motion.pushExit(toLeft = false) },
+                        ) {
                             ProbeScreen(
                                 uiState = uiState,
                                 onBack = { navController.popBackStack() },
@@ -322,10 +470,18 @@ class MainActivity : ComponentActivity() {
                     // Global top floating pill notification
                     AnimatedVisibility(
                         visible = uiState.transientStatus != null,
-                        enter = slideInVertically(tween(300, easing = appleEase)) { -it } +
-                            fadeIn(tween(260, easing = appleEase)),
-                        exit = slideOutVertically(tween(220, easing = appleEase)) { -it } +
-                            fadeOut(tween(200, easing = appleEase)),
+                        enter = if (!motion.enabled) {
+                            EnterTransition.None
+                        } else {
+                            slideInVertically(motion.tweenSpec<IntOffset>(300)) { -it } +
+                                fadeIn(motion.tweenSpec(260))
+                        },
+                        exit = if (!motion.enabled) {
+                            ExitTransition.None
+                        } else {
+                            slideOutVertically(motion.tweenSpec<IntOffset>(220)) { -it } +
+                                fadeOut(motion.tweenSpec(200))
+                        },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .statusBarsPadding()

@@ -197,6 +197,10 @@ class DazzitCoreTests {
             app.dazzit.player.data.LibraryTheme.fromStoredName("WATCH_GRID"),
         )
         assertEquals(
+            app.dazzit.player.data.LibraryTheme.WALL_3D,
+            app.dazzit.player.data.LibraryTheme.fromStoredName("JRIVER_DPAD"),
+        )
+        assertEquals(
             app.dazzit.player.data.DefaultLibraryStyle.LEFT_ARC,
             app.dazzit.player.data.DefaultLibraryStyle.fromStoredName(null),
         )
@@ -206,6 +210,9 @@ class DazzitCoreTests {
         )
         app.dazzit.player.data.LibraryTheme.entries.forEach {
             assertFalse(it.title.contains("Orbit", ignoreCase = true))
+            assertFalse(it.title.contains("JRiver", ignoreCase = true))
+            assertFalse(it.subtitle.contains("JRiver", ignoreCase = true))
+            assertFalse(it.name.contains("JRIVER", ignoreCase = true))
         }
         app.dazzit.player.data.DefaultLibraryStyle.entries.forEach {
             assertFalse(it.title.contains("Orbit", ignoreCase = true))
@@ -241,6 +248,73 @@ class DazzitCoreTests {
             app.dazzit.player.data.PlayerNavButtonTarget.LIBRARY,
             app.dazzit.player.data.PlayerNavButtonTarget.fromStoredName("LIBRARY"),
         )
+    }
+
+    @Test
+    fun libraryBehaviorAndDisplayDefaultsMatchSpec() {
+        val defaults = app.dazzit.player.data.UserSettings()
+        assertEquals(app.dazzit.player.data.LibraryScrollMode.EXPONENTIAL, defaults.libraryScrollMode)
+        assertFalse(defaults.autoPlayOnLibrarySelect)
+        assertFalse(defaults.hideStatusBar)
+
+        assertEquals(
+            app.dazzit.player.data.LibraryScrollMode.EXPONENTIAL,
+            app.dazzit.player.data.LibraryScrollMode.fromStoredName(null),
+        )
+        assertEquals(
+            app.dazzit.player.data.LibraryScrollMode.EXPONENTIAL,
+            app.dazzit.player.data.LibraryScrollMode.fromStoredName("UNKNOWN"),
+        )
+        assertEquals(
+            app.dazzit.player.data.LibraryScrollMode.FIXED,
+            app.dazzit.player.data.LibraryScrollMode.fromStoredName("FIXED"),
+        )
+        assertEquals(
+            app.dazzit.player.data.LibraryScrollMode.ONE_STEP,
+            app.dazzit.player.data.LibraryScrollMode.fromStoredName("ONE_STEP"),
+        )
+        assertEquals(
+            app.dazzit.player.data.LibraryScrollMode.LINEAR,
+            app.dazzit.player.data.LibraryScrollMode.fromStoredName("LINEAR"),
+        )
+        assertEquals("Default", app.dazzit.player.data.LibraryScrollMode.EXPONENTIAL.badge)
+    }
+
+    @Test
+    fun indexingAndAudioScannerRulesMatchSpec() {
+        val defaults = app.dazzit.player.data.UserSettings()
+        assertEquals(1, defaults.rescanIntervalValue)
+        assertEquals(app.dazzit.player.data.RescanIntervalUnit.DAYS, defaults.rescanIntervalUnit)
+        assertEquals(
+            "Every 1 day",
+            app.dazzit.player.data.formatRescanInterval(defaults.rescanIntervalValue, defaults.rescanIntervalUnit),
+        )
+        assertEquals(
+            "Manual only",
+            app.dazzit.player.data.formatRescanInterval(0, app.dazzit.player.data.RescanIntervalUnit.HOURS),
+        )
+        assertEquals(
+            "Every 6 hours",
+            app.dazzit.player.data.formatRescanInterval(6, app.dazzit.player.data.RescanIntervalUnit.HOURS),
+        )
+        assertEquals(
+            "Every 2 weeks",
+            app.dazzit.player.data.formatRescanInterval(2, app.dazzit.player.data.RescanIntervalUnit.WEEKS),
+        )
+        assertEquals(
+            86_400_000L,
+            app.dazzit.player.data.rescanIntervalMillis(1, app.dazzit.player.data.RescanIntervalUnit.DAYS),
+        )
+        assertEquals(
+            0L,
+            app.dazzit.player.data.rescanIntervalMillis(0, app.dazzit.player.data.RescanIntervalUnit.WEEKS),
+        )
+
+        assertTrue(app.dazzit.player.hardware.LibraryScanner.isAudioFile("audio/flac", "track.flac"))
+        assertTrue(app.dazzit.player.hardware.LibraryScanner.isAudioFile("application/octet-stream", "album.dsf"))
+        assertTrue(app.dazzit.player.hardware.LibraryScanner.isAudioFile(null, "master.wav"))
+        assertFalse(app.dazzit.player.hardware.LibraryScanner.isAudioFile("image/jpeg", "cover.jpg"))
+        assertFalse(app.dazzit.player.hardware.LibraryScanner.isAudioFile("text/plain", "notes.txt"))
     }
 
     @Test
@@ -342,5 +416,136 @@ class DazzitCoreTests {
         assertEquals("24-bit / 96 kHz", summary.peakFormatLabel)
         assertEquals(23, summary.peakHour)
         assertEquals("Night Owl", summary.listenerPersona)
+    }
+
+    @Test
+    fun musicTabRenameSearchAndCustomPlaylistsWorkInCategoryBuilder() {
+        assertEquals("Music", app.dazzit.player.ui.components.LibraryCategory.SONGS.label)
+
+        val tracks = listOf(
+            app.dazzit.player.ui.LibraryTrack(
+                id = "t1",
+                title = "Midnight City",
+                artist = "M83",
+                album = "Hurry Up",
+                codec = LocalCodec.FLAC,
+                format = AudioFormat(96_000, 24, 2),
+                durationMs = 244_000L,
+                bitrateKbps = 2900,
+            ),
+            app.dazzit.player.ui.LibraryTrack(
+                id = "t2",
+                title = "Dawn Chorus",
+                artist = "Thom Yorke",
+                album = "Anima",
+                codec = LocalCodec.MP3,
+                format = AudioFormat(44_100, 16, 2),
+                durationMs = 323_000L,
+                bitrateKbps = 320,
+            ),
+        )
+        val playlists = listOf(
+            app.dazzit.player.data.CustomPlaylist(
+                id = "pl_1",
+                name = "Late Night Vinyl",
+                trackIds = listOf("t2", "t1"),
+            ),
+        )
+
+        val (_, filteredSongs) = app.dazzit.player.ui.components.buildCategoryItems(
+            queue = tracks,
+            category = app.dazzit.player.ui.components.LibraryCategory.SONGS,
+            sortDescending = false,
+            customPlaylists = playlists,
+            query = "midnight",
+        )
+        assertEquals(1, filteredSongs.size)
+        assertEquals("Midnight City", filteredSongs.first().title)
+
+        val (_, albumItems) = app.dazzit.player.ui.components.buildCategoryItems(
+            queue = tracks,
+            category = app.dazzit.player.ui.components.LibraryCategory.ALBUMS,
+            sortDescending = false,
+            customPlaylists = playlists,
+        )
+        assertEquals(2, albumItems.size)
+        assertEquals(1, albumItems.first().tracks.size)
+
+        val (_, playlistItems) = app.dazzit.player.ui.components.buildCategoryItems(
+            queue = tracks,
+            category = app.dazzit.player.ui.components.LibraryCategory.PLAYLISTS,
+            sortDescending = false,
+            customPlaylists = playlists,
+            query = "vinyl",
+        )
+        assertEquals(1, playlistItems.size)
+        assertEquals("pl_1", playlistItems.first().customPlaylistId)
+        assertEquals(listOf("t2", "t1"), playlistItems.first().tracks.map { it.id })
+    }
+
+    @Test
+    fun lyricsResolverParsesSyncedMultiTagAndPlainLyrics() {
+        val rawSynced = """
+            [ar:Test Artist]
+            [offset:500]
+            [00:05.00][00:15.50]Chorus line
+            [00:10.000]Second verse
+        """.trimIndent()
+        val parsed = app.dazzit.player.hardware.LyricsResolver.parseLyricsText(rawSynced, "LRC")
+        assertNotNull(parsed)
+        assertTrue(parsed!!.isSynced)
+        assertEquals("LRC", parsed.sourceLabel)
+        assertEquals(3, parsed.lines.size)
+        assertEquals(4_500L, parsed.lines[0].timeMs)
+        assertEquals(9_500L, parsed.lines[1].timeMs)
+        assertEquals(15_000L, parsed.lines[2].timeMs)
+        assertEquals(0, app.dazzit.player.hardware.LyricsResolver.activeLineIndex(parsed, 5_000L))
+        assertEquals(1, app.dazzit.player.hardware.LyricsResolver.activeLineIndex(parsed, 9_500L))
+        assertEquals(2, app.dazzit.player.hardware.LyricsResolver.activeLineIndex(parsed, 16_000L))
+
+        val plain = app.dazzit.player.hardware.LyricsResolver.parseLyricsText("Line one\nLine two", "Embedded")
+        assertNotNull(plain)
+        assertFalse(plain!!.isSynced)
+        assertEquals(-1, app.dazzit.player.hardware.LyricsResolver.activeLineIndex(plain, 1_000L))
+    }
+
+    @Test
+    fun peqSupportsNonPeakingFilterKindsWithQFactor() {
+        val notch = Biquad.design(FilterKind.NOTCH, 48_000.0, 1000.0, 0.0, 4.0)
+        assertNotNull(notch)
+        assertTrue(notch!!.responseDb(48_000.0, 1000.0) < -30.0)
+
+        val lpq = Biquad.design(FilterKind.LOW_PASS, 48_000.0, 2000.0, 0.0, 0.707)
+        assertNotNull(lpq)
+        assertTrue(lpq!!.responseDb(48_000.0, 10_000.0) < -20.0)
+    }
+
+    @Test
+    fun animationSettingsAndMotionConfigRules() {
+        val defaults = app.dazzit.player.data.UserSettings()
+        assertTrue(defaults.animationsEnabled)
+        assertEquals(1.0f, defaults.animationSpeed, 0.001f)
+
+        val normal = app.dazzit.player.ui.theme.DazzitMotionConfig(enabled = true, speed = 1.0f)
+        assertEquals(300, normal.duration(300))
+        assertEquals("1.0×", app.dazzit.player.ui.theme.formatAnimationSpeed(true, 1.0f))
+        assertEquals("1.25×", app.dazzit.player.ui.theme.formatAnimationSpeed(true, 1.25f))
+
+        val fast = app.dazzit.player.ui.theme.DazzitMotionConfig(enabled = true, speed = 2.0f)
+        assertEquals(150, fast.duration(300))
+
+        val slow = app.dazzit.player.ui.theme.DazzitMotionConfig(enabled = true, speed = 0.5f)
+        assertEquals(600, slow.duration(300))
+
+        val clamped = app.dazzit.player.ui.theme.DazzitMotionConfig(enabled = true, speed = 9.0f)
+        assertEquals(2.0f, clamped.clampedSpeed, 0.001f)
+
+        val disabled = app.dazzit.player.ui.theme.DazzitMotionConfig(enabled = false, speed = 1.5f)
+        assertEquals(0, disabled.duration(300))
+        assertEquals("Off", app.dazzit.player.ui.theme.formatAnimationSpeed(false, 1.5f))
+        assertEquals(androidx.compose.animation.EnterTransition.None, disabled.tabEnter())
+        assertEquals(androidx.compose.animation.ExitTransition.None, disabled.tabExit())
+        assertEquals(androidx.compose.animation.EnterTransition.None, disabled.pushEnter())
+        assertEquals(androidx.compose.animation.ExitTransition.None, disabled.sheetDownExit())
     }
 }

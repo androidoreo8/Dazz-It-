@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,14 +57,18 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.core.FilterKind
 import app.dazzit.player.core.PeqBand
 import app.dazzit.player.core.PeqPreset
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.components.FidelityStatusPill
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
+import app.dazzit.player.ui.theme.applePressScale
 import java.util.Locale
+import kotlin.math.ln
 import kotlin.math.pow
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -329,7 +335,12 @@ private fun PeqResponseCurve(
     sampleRate: Int,
     enabled: Boolean,
 ) {
-    val lineColor = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    val motion = LocalDazzitMotion.current
+    val lineColor by animateColorAsState(
+        targetValue = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        animationSpec = motion.tweenSpec(260),
+        label = "peqCurveColor",
+    )
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
 
     Column(
@@ -389,13 +400,21 @@ private fun PeqBandCard(
     onUpdate: (PeqBand) -> Unit,
     onRemove: () -> Unit,
 ) {
+    val motion = LocalDazzitMotion.current
+    val supportsGain = band.kind == FilterKind.PEAKING ||
+        band.kind == FilterKind.LOW_SHELF ||
+        band.kind == FilterKind.HIGH_SHELF
+    val logRatio = remember { ln(18_000f / 20f) }
+    val freqSliderPos = (ln(band.freqHz.coerceIn(20f, 18_000f) / 20f) / logRatio).coerceIn(0f, 1f)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize(motion.springSpec(0.88f, 380f))
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -414,30 +433,121 @@ private fun PeqBandCard(
                 ),
                 style = MonoSmStyle,
                 color = if (band.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                modifier = Modifier.weight(1f),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(
                     checked = band.enabled,
                     onCheckedChange = { onUpdate(band.copy(enabled = it)) },
+                    modifier = Modifier.testTag("peq_band_${index}_enable"),
                 )
                 if (canDelete) {
-                    IconButton(onClick = onRemove) {
+                    IconButton(
+                        onClick = onRemove,
+                        modifier = Modifier.testTag("peq_band_${index}_remove"),
+                    ) {
                         Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove band")
                     }
                 }
             }
         }
-        Text("Gain", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        // Filter kind chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FilterKind.entries.forEach { kind ->
+                val selected = band.kind == kind
+                val chipBg by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    animationSpec = motion.tweenSpec(200),
+                    label = "peqChipBg_${kind.code}",
+                )
+                val chipFg by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = motion.tweenSpec(200),
+                    label = "peqChipFg_${kind.code}",
+                )
+                Surface(
+                    modifier = Modifier
+                        .applePressScale(0.95f)
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { onUpdate(band.copy(kind = kind)) }
+                        .testTag("peq_band_${index}_kind_${kind.code}"),
+                    color = chipBg,
+                ) {
+                    Text(
+                        text = kind.code,
+                        style = MonoSmStyle,
+                        color = chipFg,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+            }
+        }
+
+        if (supportsGain) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Gain", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = String.format(Locale.US, "%+.1f dB", band.gainDb),
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Slider(
+                value = band.gainDb.coerceIn(-15f, 15f),
+                onValueChange = { onUpdate(band.copy(gainDb = it)) },
+                valueRange = -15f..15f,
+                modifier = Modifier.testTag("peq_band_${index}_gain"),
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("Frequency", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = "${band.freqHz.toInt()} Hz",
+                style = MonoSmStyle,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
         Slider(
-            value = band.gainDb,
-            onValueChange = { onUpdate(band.copy(gainDb = it)) },
-            valueRange = -15f..15f,
+            value = freqSliderPos,
+            onValueChange = { t ->
+                val hz = (20f * (18_000f / 20f).pow(t)).coerceIn(20f, 18_000f)
+                onUpdate(band.copy(freqHz = hz))
+            },
+            valueRange = 0f..1f,
+            modifier = Modifier.testTag("peq_band_${index}_freq"),
         )
-        Text("Frequency (Hz)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("Q Factor", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = String.format(Locale.US, "%.2f", band.q),
+                style = MonoSmStyle,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
         Slider(
-            value = band.freqHz,
-            onValueChange = { onUpdate(band.copy(freqHz = it)) },
-            valueRange = 20f..18_000f,
+            value = band.q.coerceIn(0.2f, 12.0f),
+            onValueChange = { onUpdate(band.copy(q = it)) },
+            valueRange = 0.2f..12.0f,
+            modifier = Modifier.testTag("peq_band_${index}_q"),
         )
     }
 }
