@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
@@ -454,7 +455,7 @@ internal fun StitchShell(library:MusicLibrary,initialUsb:Boolean,onUsb:(Boolean)
         1 -> current?.title ?: tracks.first().lastPathSegment?.substringAfterLast('/') ?: "Local audio"
         else -> "Queue · ${tracks.size} tracks"
     }
-    LaunchedEffect(active) { if(!active) expanded=false }
+    LaunchedEffect(active) { if(!active) { expanded=false;info=false } }
     BackHandler(expanded || tab!=PrimaryNavTab.HOME) {
         if(expanded) expanded=false else tab=PrimaryNavTab.HOME
     }
@@ -612,7 +613,7 @@ internal fun StitchShell(library:MusicLibrary,initialUsb:Boolean,onUsb:(Boolean)
                 PrimaryNavTab.LIBRARY -> Box(body) {
                     XmbVerticalGuideArcs(Modifier.fillMaxSize())
                     Column(Modifier.fillMaxSize().padding(horizontal=18.dp)) {
-                        var searchOpen by rememberSaveable { mutableStateOf(false) }
+                        var searchOpen by rememberSaveable { mutableStateOf(search.isNotEmpty()) }
                         var menu by remember { mutableStateOf(false) }
                         var reversed by rememberSaveable { mutableStateOf(false) }
                         val filtered=remember(search,songs,reversed){
