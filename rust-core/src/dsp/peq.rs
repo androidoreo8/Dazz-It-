@@ -10,7 +10,7 @@
 use crate::api::{FilterKind, PeqBand, PeqPreset, PlayerError};
 use crate::dsp::biquad::{Biquad, BiquadState};
 
-pub const MAX_BANDS: usize = 32;
+pub const MAX_BANDS: usize = 64;
 const MAX_ABS_GAIN_DB: f32 = 40.0;
 const DEFAULT_Q: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
@@ -88,6 +88,14 @@ pub fn parse_text(name: &str, text: &str) -> Result<PeqPreset, PlayerError> {
             continue;
         }
 
+        if lower.starts_with("graphiceq:")
+            || lower.starts_with("include:")
+            || lower.starts_with("channel:")
+        {
+            return Err(err(format!(
+                "line {lineno}: only stereo parametric filters supported"
+            )));
+        }
         if lower.starts_with("filter") {
             // "Filter 1: ON PK Fc 31 Hz Gain 6.1 dB Q 1.41"
             let after_colon = line.split_once(':').map(|x| x.1).unwrap_or("");
@@ -100,6 +108,9 @@ pub fn parse_text(name: &str, text: &str) -> Result<PeqPreset, PlayerError> {
                 "OFF" => false,
                 other => return Err(err(format!("line {lineno}: expected ON/OFF, got {other}"))),
             };
+            if !enabled && tokens[1].eq_ignore_ascii_case("none") {
+                continue;
+            }
             let kind = kind_from_code(tokens[1]).ok_or_else(|| {
                 err(format!(
                     "line {lineno}: unsupported filter type {}",
@@ -131,7 +142,7 @@ pub fn parse_text(name: &str, text: &str) -> Result<PeqPreset, PlayerError> {
                 q,
             });
         }
-        // anything else (Device:, Channel:, Include:...) is ignored
+        // Ignore unrelated metadata.
     }
 
     if bands.is_empty() {
@@ -183,6 +194,32 @@ fn designed(preset: &PeqPreset, fs: f64) -> Vec<Biquad> {
         .collect()
 }
 
+/// Log spacing, with adjacent centres one filter bandwidth apart.
+pub fn graphic(gains: &[f32]) -> Result<PeqPreset, PlayerError> {
+    let count = gains.len();
+    if !(1..=MAX_BANDS).contains(&count) || gains.iter().any(|g| !g.is_finite() || g.abs() > 12.) {
+        return Err(err("Use 1–64 graphic bands within ±12 dB"));
+    }
+    let ratio = 1000f64.powf(1. / count as f64);
+    let q = (ratio.sqrt() / (ratio - 1.)).max(0.05) as f32;
+    let bands = gains
+        .iter()
+        .enumerate()
+        .map(|(i, &gain_db)| PeqBand {
+            enabled: true,
+            kind: FilterKind::Peaking,
+            freq_hz: (20. * ratio.powf(i as f64 + 0.5)) as f32,
+            gain_db,
+            q,
+        })
+        .collect();
+    Ok(PeqPreset {
+        name: "Graphic EQ".into(),
+        preamp_db: 0.,
+        bands,
+    })
+}
+
 /// Combined response (preamp + all enabled bands) in dB at `freq_hz`.
 pub fn response_db(preset: &PeqPreset, sample_rate: u32, freq_hz: f32) -> f32 {
     let fs = sample_rate as f64;
@@ -206,12 +243,23 @@ pub fn recommended_preamp_db(preset: &PeqPreset, sample_rate: u32) -> f32 {
         let sum: f64 = filters.iter().map(|b| b.response_db(fs, f)).sum();
         peak = peak.max(sum);
     }
+    for b in preset
+        .bands
+        .iter()
+        .filter(|b| b.enabled && (b.freq_hz as f64) < fs / 2.)
+    {
+        let sum: f64 = filters
+            .iter()
+            .map(|f| f.response_db(fs, b.freq_hz as f64))
+            .sum();
+        peak = peak.max(sum);
+    }
     (-peak) as f32
 }
 
 /// Real-time processor. Build one per (preset, sample rate, channel count).
 pub struct PeqProcessor {
-    filters: Vec<Biquad>,
+    filters: Vec<Vec<Biquad>>,
     // state[channel][filter]
     state: Vec<Vec<BiquadState>>,
     preamp: f32,
@@ -224,11 +272,18 @@ impl PeqProcessor {
         let channels = channels.max(1) as usize;
         let state = vec![vec![BiquadState::default(); filters.len()]; channels];
         PeqProcessor {
-            filters,
+            filters: vec![filters; channels],
             state,
             preamp: 10f32.powf(preset.preamp_db / 20.0),
             channels,
         }
+    }
+
+    pub fn stereo(left: &PeqPreset, right: &PeqPreset, rate: u32) -> Self {
+        let mut p = Self::new(left, rate, 2);
+        p.filters[1] = designed(right, rate as f64);
+        p.state[1] = vec![BiquadState::default(); p.filters[1].len()];
+        p
     }
 
     /// Process interleaved f32 samples in place.
@@ -236,7 +291,7 @@ impl PeqProcessor {
         for frame in samples.chunks_exact_mut(self.channels) {
             for (ch, s) in frame.iter_mut().enumerate() {
                 let mut x = *s * self.preamp;
-                for (f, st) in self.filters.iter().zip(self.state[ch].iter_mut()) {
+                for (f, st) in self.filters[ch].iter().zip(self.state[ch].iter_mut()) {
                     x = st.process(f, x);
                 }
                 *s = x;
@@ -248,6 +303,40 @@ impl PeqProcessor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asymmetric_eq_preserves_other_channel() {
+        let left = parse_text("L", "Filter 1: ON PK Fc 1000 Hz Gain -10 dB Q 2").unwrap();
+        let right = PeqPreset {
+            name: "R".into(),
+            bands: vec![],
+            preamp_db: 0.,
+        };
+        let mut proc = PeqProcessor::stereo(&left, &right, 48000);
+        let mut buf = vec![0.25; 512];
+        proc.process_interleaved(&mut buf);
+        assert!(buf.as_chunks::<2>().0.iter().all(|p| p[1] == 0.25));
+        assert!(buf.as_chunks::<2>().0.iter().any(|p| p[0] != 0.25));
+    }
+    #[test]
+    fn graphic_spacing_bypass_and_headroom() {
+        for n in 1..=64 {
+            let p = graphic(&vec![0.; n]).unwrap();
+            assert_eq!(p.bands.len(), n);
+            assert!(!changes_audio(&p));
+            assert!(p.bands.windows(2).all(|b| b[0].freq_hz < b[1].freq_hz));
+            assert!(p
+                .bands
+                .iter()
+                .all(|b| (20.0..20000.).contains(&b.freq_hz) && b.q >= 0.05));
+        }
+        assert!(graphic(&[0.; 65]).is_err());
+        assert!(graphic(&[]).is_err());
+        assert!(graphic(&[f32::NAN]).is_err());
+        assert!(graphic(&[12.1]).is_err());
+        let p = graphic(&[6.; 64]).unwrap();
+        assert!(recommended_preamp_db(&p, 48000) < -5.9);
+    }
 
     const AUTOEQ: &str = "\
 Preamp: -6.2 dB
@@ -299,6 +388,21 @@ Filter 3: ON HSC Fc 10000 Hz Gain -2.0 dB Q 0.70
         assert!(parse_text("x", "Filter 1: ON PK Gain 1 dB Q 1").is_err());
     }
 
+    #[test]
+    fn accepts_64_active_apo_bands_and_unused_slots() {
+        let mut txt = "Preamp: -2 dB\r\nFilter 0: OFF None\r\n".to_string();
+        for i in 1..=64 {
+            txt.push_str(&format!(
+                "Filter {i}: ON PK Fc {} Hz Gain -0.2 dB Q 1\r\n",
+                i * 100
+            ));
+        }
+        let p = parse_text("large", &txt).unwrap();
+        assert_eq!(p.bands.len(), 64);
+        let mut buf = vec![0.1; 4096];
+        PeqProcessor::new(&p, 192000, 2).process_interleaved(&mut buf);
+        assert!(buf.iter().all(|s| s.is_finite()));
+    }
     #[test]
     fn rejects_too_many_filters() {
         let mut txt = String::new();

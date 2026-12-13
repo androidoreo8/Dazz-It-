@@ -37,7 +37,7 @@ data class LoadedTrackInfo(
  * Real Android MediaExtractor + MediaCodec + AudioTrack playback engine
  * with live Parametric EQ DSP processing. Ready to be wired to any UI theme.
  */
-class LocalAudioEngine(
+internal class AndroidCodecEngine(
     private val context: Context,
     private val audioManager: AudioManager,
 ) {

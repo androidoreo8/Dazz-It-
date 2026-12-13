@@ -6,7 +6,10 @@
 //! Rule: Kotlin can *report facts* (`report_output_facts`) but can never
 //! *set* the fidelity label. Only `fidelity.rs` produces `OutputStatus`.
 
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 
 use crate::fidelity;
 
@@ -312,6 +315,68 @@ pub fn peq_recommended_preamp_db(preset: PeqPreset, sample_rate: u32) -> f32 {
     crate::dsp::peq::recommended_preamp_db(&preset, sample_rate)
 }
 
+/// Graphic EQ fixes centre frequency and bandwidth. Only the gain is editable.
+#[uniffi::export]
+pub fn graphic_eq(gains: Vec<f32>) -> Result<PeqPreset, PlayerError> {
+    crate::dsp::peq::graphic(&gains)
+}
+
+#[uniffi::export]
+pub fn eq_band_limit() -> u32 {
+    crate::dsp::peq::MAX_BANDS as u32
+}
+
+#[uniffi::export]
+pub fn measurement_curve(text: String) -> Result<Vec<f32>, PlayerError> {
+    crate::dsp::measurement::curve(&text)
+}
+
+#[derive(Clone, uniffi::Record)]
+pub struct FitOptions {
+    pub advanced: bool,
+    pub shelves: bool,
+    pub bands: u32,
+    pub low_hz: f32,
+    pub high_hz: f32,
+    pub min_q: f32,
+    pub max_q: f32,
+    pub cut_db: f32,
+    pub boost_db: f32,
+    pub strength: f32,
+}
+
+#[derive(uniffi::Record)]
+pub struct FitResult {
+    pub preset: PeqPreset,
+    pub before_db: f32,
+    pub after_db: f32,
+}
+
+#[uniffi::export]
+pub fn fit_equalizer(
+    measured: Vec<f32>,
+    target: Vec<f32>,
+    options: FitOptions,
+) -> Result<FitResult, PlayerError> {
+    crate::dsp::autoeq::fit(&measured, &target, &options)
+}
+
+/// Batch preview for the Android editor. First value is guarded preamp,
+/// followed by 121 evenly log-spaced response samples from 20 Hz to 20 kHz.
+#[uniffi::export]
+pub fn eq_preview(mut preset: PeqPreset) -> Vec<f32> {
+    let rate = 48000;
+    preset.preamp_db = preset
+        .preamp_db
+        .min(crate::dsp::peq::recommended_preamp_db(&preset, rate));
+    let mut points = vec![preset.preamp_db];
+    for step in 0..=120 {
+        let hz = 20. * 10f32.powf(step as f32 / 40.);
+        points.push(crate::dsp::peq::response_db(&preset, rate, hz).clamp(-60., 60.));
+    }
+    points
+}
+
 /// Understand a DAC from the raw USB descriptors Android hands to Kotlin.
 #[uniffi::export]
 pub fn parse_usb_descriptors(raw: Vec<u8>) -> Result<UsbDacInfo, PlayerError> {
@@ -354,6 +419,15 @@ pub fn standard_rates_in(ranges: Vec<RateRange>) -> Vec<u32> {
     crate::usb::control::standard_rates_in(&ranges)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ToneMode {
+    Paired,
+    DeepQueue,
+    Hardware,
+    QuietSource,
+    RewriteCurrent,
+}
+
 /// Play a short, quiet test tone (1 kHz, -30 dBFS) straight to a USB DAC.
 /// Kotlin must already have claimed the DAC's audio interfaces (forcing Android's
 /// audio driver off) and passes the connection's file descriptor. Blocking: call
@@ -366,6 +440,7 @@ pub fn usb_play_test_tone(
     bit_depth: u8,
     seconds: u8,
     use_feedback: bool,
+    mode: ToneMode,
 ) -> Result<String, PlayerError> {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
@@ -376,6 +451,7 @@ pub fn usb_play_test_tone(
             bit_depth,
             seconds,
             use_feedback,
+            mode,
         )
     }
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
@@ -387,6 +463,7 @@ pub fn usb_play_test_tone(
             bit_depth,
             seconds,
             use_feedback,
+            mode,
         );
         Err(PlayerError::UsbHardware {
             msg: "direct USB audio needs Linux or Android".into(),
@@ -395,17 +472,130 @@ pub fn usb_play_test_tone(
 }
 
 // ---------------------------------------------------------------------
-// Player handle (P0: only the fidelity plumbing is real)
+// Player handle and shared DSP controls
 // ---------------------------------------------------------------------
+
+#[derive(uniffi::Record)]
+pub struct PlaybackCursor {
+    pub index: u32,
+    pub position_ms: u64,
+    pub duration_ms: u64,
+}
+
+/// One cancellation token per file. A stop during document opening is retained.
+#[derive(uniffi::Object, Default)]
+pub struct LocalSession {
+    pub(crate) mixer_gain: Option<Arc<std::sync::atomic::AtomicU32>>,
+    pub(crate) fade_ms: u32,
+    pub(crate) offset: u64,
+    pub(crate) frames: std::sync::atomic::AtomicU64,
+    pub(crate) timeline: Mutex<(u32, u32, Vec<u64>)>,
+    pub(crate) cancelled: Arc<AtomicBool>,
+    pub(crate) paused: Arc<AtomicBool>,
+    pub(crate) tuned: bool,
+}
+#[uniffi::export]
+impl LocalSession {
+    #[uniffi::constructor]
+    pub fn new() -> Self {
+        Self::default()
+    }
+    #[uniffi::constructor]
+    pub fn tuned_session() -> Self {
+        Self {
+            tuned: true,
+            ..Self::default()
+        }
+    }
+    #[uniffi::constructor]
+    pub fn at_position(offset_ms: u64, tuned: bool) -> Self {
+        Self {
+            offset: offset_ms,
+            tuned,
+            ..Self::default()
+        }
+    }
+    /// Only the UI poller takes this lock. The sink publishes frame counts.
+    pub fn cursor(&self) -> PlaybackCursor {
+        let timeline = self.timeline.lock().unwrap();
+        let (index, rate, lengths) = &*timeline;
+        let mut index = *index;
+        let mut ms =
+            self.frames.load(Ordering::Acquire).saturating_mul(1000) / u64::from((*rate).max(1));
+        if index == 0 {
+            ms = ms.saturating_add(self.offset);
+        }
+        for (i, &duration) in lengths.iter().enumerate() {
+            if duration == 0 || ms < duration || i + 1 == lengths.len() {
+                return PlaybackCursor {
+                    index,
+                    position_ms: if duration == 0 { ms } else { ms.min(duration) },
+                    duration_ms: duration,
+                };
+            }
+            ms -= duration;
+            index += 1;
+        }
+        PlaybackCursor {
+            index,
+            position_ms: self.offset,
+            duration_ms: 0,
+        }
+    }
+    /// The final group's end is the number of documents actually opened.
+    /// Only consume this value after the natural completion callback.
+    pub fn completed_count(&self) -> u32 {
+        if self.cancelled.load(Ordering::Acquire) {
+            return 0;
+        }
+        let (start, _, durations) = &*self.timeline.lock().unwrap();
+        start.saturating_add(durations.len() as u32)
+    }
+    #[uniffi::constructor]
+    pub fn mixer_session(offset_ms: u64, gain: f32, fade_ms: u32) -> Self {
+        let gain = if gain.is_finite() {
+            gain.clamp(0., 1.)
+        } else {
+            0.
+        };
+        Self {
+            offset: offset_ms,
+            mixer_gain: Some(Arc::new(std::sync::atomic::AtomicU32::new(gain.to_bits()))),
+            fade_ms: fade_ms.min(10000),
+            ..Self::default()
+        }
+    }
+    pub fn set_mixer_gain(&self, gain: f32) {
+        if let Some(target) = &self.mixer_gain {
+            let gain = if gain.is_finite() {
+                gain.clamp(0., 1.)
+            } else {
+                0.
+            };
+            target.store(gain.to_bits(), Ordering::Release);
+        }
+    }
+
+    pub fn is_tuned(&self) -> bool {
+        self.tuned
+    }
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Release);
+    }
+    pub fn stop(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+}
 
 #[derive(Default)]
 struct Inner {
-    observer: Option<Box<dyn PlaybackObserver>>,
+    tuned: bool,
+    observer: Option<Arc<dyn PlaybackObserver>>,
     source: Option<TrackSource>,
     source_format: Option<AudioFormat>,
     facts: Option<OutputFacts>,
     last_status: Option<OutputStatus>,
-    eq: Option<PeqPreset>,
+    eq: crate::dsp::guard::Controls,
 }
 
 #[derive(uniffi::Object)]
@@ -424,7 +614,7 @@ impl Player {
 
     /// Kotlin registers exactly one observer.
     pub fn set_observer(&self, observer: Box<dyn PlaybackObserver>) {
-        self.inner.lock().unwrap().observer = Some(observer);
+        self.inner.lock().unwrap().observer = Some(observer.into());
     }
 
     /// Kotlin reports what Android actually did. Rust recomputes the label.
@@ -434,7 +624,118 @@ impl Player {
         Self::recompute(&mut inner);
     }
 
-    /// Tell the engine what is about to play (P0: no audio yet).
+    /// The queue and USB descriptors are borrowed until this blocking call returns.
+    pub fn play_direct(
+        &self,
+        fds: Vec<i32>,
+        usb_fd: i32,
+        descriptors: Vec<u8>,
+        session: Arc<LocalSession>,
+    ) -> Result<String, PlayerError> {
+        #[cfg(target_os = "android")]
+        {
+            let (observer, eq) = {
+                let inner = self.inner.lock().unwrap();
+                (inner.observer.clone(), inner.eq.clone())
+            };
+            let obs = observer.ok_or_else(|| PlayerError::Output {
+                msg: "Missing observer".into(),
+            })?;
+            obs.on_state_changed(PlaybackState::Buffering);
+            let result = crate::usb::music::play(
+                fds,
+                usb_fd,
+                &descriptors,
+                &session,
+                eq,
+                |codec, format, duration_ms, change| {
+                    if change {
+                        obs.on_state_changed(PlaybackState::RenegotiatingHardware {
+                            target_format: format,
+                        });
+                    }
+                    {
+                        let mut inner = self.inner.lock().unwrap();
+                        inner.facts = None;
+                        inner.tuned = session.tuned;
+                        inner.source = Some(TrackSource::LocalFile {
+                            path: "USB document".into(),
+                            codec,
+                        });
+                        inner.source_format = Some(format);
+                        Self::recompute(&mut inner);
+                    }
+                    obs.on_state_changed(PlaybackState::Playing {
+                        position_ms: 0,
+                        duration_ms,
+                    });
+                },
+            );
+            self.clear_source();
+            obs.on_state_changed(PlaybackState::Stopped);
+            if result.is_ok() && !session.cancelled.load(Ordering::Acquire) {
+                obs.on_track_ended();
+            }
+            result
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (fds, usb_fd, descriptors, session);
+            Err(PlayerError::Output {
+                msg: "USB files require Android".into(),
+            })
+        }
+    }
+
+    /// Blocking on the caller's worker thread. Kotlin keeps the document open.
+    pub fn play_local(
+        &self,
+        fds: Vec<i32>,
+        session: Arc<LocalSession>,
+    ) -> Result<String, PlayerError> {
+        #[cfg(target_os = "android")]
+        {
+            let (observer, eq) = {
+                let inner = self.inner.lock().unwrap();
+                (inner.observer.clone(), inner.eq.clone())
+            };
+            let obs = observer.as_deref().ok_or_else(|| PlayerError::Output {
+                msg: "Missing observer".into(),
+            })?;
+            obs.on_state_changed(PlaybackState::Buffering);
+            let result = crate::output::play(fds, &session, obs, &eq, |codec, format, change| {
+                if change {
+                    obs.on_state_changed(PlaybackState::RenegotiatingHardware {
+                        target_format: format,
+                    });
+                }
+                let mut inner = self.inner.lock().unwrap();
+                inner.facts = None;
+                inner.tuned = session.tuned;
+                inner.source = Some(TrackSource::LocalFile {
+                    path: "Android document".into(),
+                    codec,
+                });
+                inner.source_format = Some(format);
+                Self::recompute(&mut inner);
+            });
+            self.clear_source();
+            obs.on_state_changed(PlaybackState::Stopped);
+            if result.is_ok() && !session.cancelled.load(Ordering::Acquire) {
+                obs.on_track_ended();
+            }
+            result
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (fds, session);
+            Err(PlayerError::Output {
+                msg: "Tier C needs Android".into(),
+            })
+        }
+    }
+
+    /// Update the source used by the fidelity probe.
     pub fn load_source(&self, source: TrackSource, format: AudioFormat) {
         let mut inner = self.inner.lock().unwrap();
         inner.source = Some(source);
@@ -442,16 +743,29 @@ impl Player {
         Self::recompute(&mut inner);
     }
 
+    /// Independent of the EQ switch. Both amounts are percentages.
+    pub fn set_texture(&self, vinyl: bool, tone: u8, grain: u8) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.eq.texture(vinyl, tone, grain);
+        Self::recompute(&mut inner);
+    }
+
     /// Turn the parametric EQ on (Some) or off (None). While it changes the
     /// audio, the label can never be BitPerfect.
+    pub fn set_stereo_eq(&self, left: PeqPreset, right: PeqPreset) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.eq.stereo(left, right);
+        Self::recompute(&mut inner);
+    }
     pub fn set_eq(&self, preset: Option<PeqPreset>) {
         let mut inner = self.inner.lock().unwrap();
-        inner.eq = preset;
+        inner.eq.set(preset);
         Self::recompute(&mut inner);
     }
 
     pub fn clear_source(&self) {
         let mut inner = self.inner.lock().unwrap();
+        inner.tuned = false;
         inner.source = None;
         inner.source_format = None;
         Self::recompute(&mut inner);
@@ -481,10 +795,7 @@ impl Player {
 impl Player {
     /// True if any of OUR software is altering the samples.
     fn dsp_active(inner: &Inner) -> bool {
-        inner
-            .eq
-            .as_ref()
-            .is_some_and(crate::dsp::peq::changes_audio)
+        inner.tuned || inner.eq.enabled()
     }
 
     fn recompute(inner: &mut Inner) {
@@ -611,5 +922,107 @@ mod tests {
             parse_peq_text("n".into(), "garbage".into()),
             Err(PlayerError::InvalidPreset { .. })
         ));
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct TrackTags {
+    pub lyrics: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub seconds: u64,
+    pub sample_rate: u32,
+    pub bits: u8,
+}
+
+/// Caller keeps the freshly opened document descriptor alive until return.
+#[uniffi::export]
+pub fn inspect_music(fd: i32) -> Option<TrackTags> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::FromRawFd;
+        let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) };
+        if copy < 0 {
+            return None;
+        }
+        // SAFETY: fcntl returned a new owned descriptor.
+        let file = unsafe { std::fs::File::from_raw_fd(copy) };
+        crate::library::read(file)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = fd;
+        None
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct TagEdit {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub cover: Option<Vec<u8>>,
+}
+
+/// Only pass a private, disposable copy. Never write the user's source.
+#[uniffi::export]
+pub fn tag_copy(path: String, edit: TagEdit) -> Result<(), PlayerError> {
+    crate::library::write_copy(&path, edit).map_err(|msg| PlayerError::Io { msg })
+}
+
+#[derive(uniffi::Record, Debug, PartialEq)]
+pub struct LyricLine {
+    pub ms: u64,
+    pub text: String,
+}
+#[uniffi::export]
+pub fn parse_lrc(text: String) -> Vec<LyricLine> {
+    crate::library::parse_lrc(&text)
+}
+
+#[derive(Debug, serde::Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
+pub struct SourceTrack {
+    pub title: String,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub album: String,
+    pub url: String,
+}
+
+#[derive(Debug, serde::Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
+pub struct SourceCatalog {
+    pub version: u32,
+    pub name: String,
+    pub tracks: Vec<SourceTrack>,
+}
+
+#[uniffi::export]
+pub fn parse_source_catalog(text: String) -> Result<SourceCatalog, PlayerError> {
+    crate::byos::parse(&text).map_err(|msg| PlayerError::Network { msg: msg.into() })
+}
+
+/// Probe a dedicated descriptor. The caller reopens it for playback.
+#[uniffi::export]
+pub fn supports_local_document(fd: i32) -> bool {
+    #[cfg(any(target_os = "android", all(test, unix)))]
+    {
+        use std::os::fd::FromRawFd;
+        // SAFETY: own the duplicate, never the ContentResolver descriptor.
+        let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) };
+        if copy < 0 {
+            return false;
+        }
+        // SAFETY: copy is a newly allocated file descriptor.
+        let file = unsafe { std::fs::File::from_raw_fd(copy) };
+        crate::local::Track::<f32>::open(Box::new(file)).is_ok()
+    }
+    #[cfg(not(any(target_os = "android", all(test, unix))))]
+    {
+        let _ = fd;
+        false
     }
 }

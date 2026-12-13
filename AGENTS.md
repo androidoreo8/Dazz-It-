@@ -14,3 +14,7 @@ Read `BRIEF.md` and `STATUS.md` first. Then:
 10. If unsure about an Android API or crate feature, check current documentation and say so rather than guessing.
 11. Clean-room: never decompile, copy or derive code, assets or presets from proprietary apps (USB Audio Player PRO, Poweramp, etc.). Use public specs only.
 12. Before finishing, update `STATUS.md`.
+
+## UI ownership
+
+Gemini owns app/src/main/java/app/dazzit/player/ui, MainActivity.kt, visual resources, navigation and interaction design. Preserve those files for backend work. Adapt the hardware and core implementations behind existing interfaces. Do not recreate screens in android-shell. The primary APK is built by dazz-it-ui-apk.yml. See docs/GEMINI-UI.md.

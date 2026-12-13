@@ -13,6 +13,7 @@ use std::os::raw::c_void;
 use std::thread::sleep;
 use std::time::Duration;
 
+use crate::api::ToneMode;
 use crate::api::{PlayerError, UsbControlRequest, UsbDacInfo};
 use crate::usb::stream::{
     run_stream, Completion, IsoTransport, StreamParams, StreamStats, LATE_COMPLETION_US,
@@ -131,9 +132,9 @@ pub fn set_interface(fd: i32, interface: u8, alt: u8) -> Result<(), PlayerError>
 
 // ---- the transport ----
 
-/// How the DAC's feedback endpoint is polled: a few transfers of several 4-byte packets.
-const FB_URBS: usize = 4;
-const FB_PACKETS: usize = 8;
+/// One report per URB so a burst of eight cannot hide seven corrections.
+const FB_URBS: usize = 12;
+const FB_PACKETS: usize = 1;
 
 struct Slot {
     /// URB header followed by iso descriptors, as u64 words for alignment.
@@ -258,30 +259,15 @@ impl UsbFsTransport {
         Ok(())
     }
 
-    /// Read the feedback values out of a finished feedback transfer: the last non-zero one.
     fn read_feedback(&mut self, slot: usize) -> Option<u32> {
-        let max_packet = self.feedback.as_ref()?.max_packet as usize;
         let s = &mut self.slots[slot];
         let urb = Self::urb_ptr(s);
-        let d = Self::descs(urb);
-        let mut last = None;
-        for i in 0..FB_PACKETS {
-            // SAFETY: the kernel filled the first FB_PACKETS descriptors of this URB.
-            let desc = unsafe { *d.add(i) };
-            let at = i * max_packet;
-            if desc.actual_length >= 4 && at + 4 <= s.data.len() {
-                let v = u32::from_le_bytes([
-                    s.data[at],
-                    s.data[at + 1],
-                    s.data[at + 2],
-                    s.data[at + 3],
-                ]);
-                if v != 0 {
-                    last = Some(v);
-                }
-            }
+        // SAFETY: the reaped feedback URB contains one packet descriptor.
+        let desc = unsafe { *Self::descs(urb) };
+        if desc.status != 0 || desc.actual_length != 4 {
+            return None;
         }
-        last
+        crate::usb::pacing::parse_feedback(&s.data)
     }
 }
 
@@ -294,7 +280,10 @@ impl IsoTransport for UsbFsTransport {
         }
         {
             let s = &mut self.slots[slot];
-            if s.in_flight || data.len() > s.data.len() {
+            if lengths.iter().map(|&n| n as usize).sum::<usize>() != data.len()
+                || s.in_flight
+                || data.len() > s.data.len()
+            {
                 return Err(PlayerError::Output {
                     msg: "slot busy or buffer too small".into(),
                 });
@@ -306,26 +295,40 @@ impl IsoTransport for UsbFsTransport {
 
     fn reap(&mut self) -> Result<Completion, PlayerError> {
         let mut done: *mut Urb = std::ptr::null_mut();
-        ioctl(self.fd, USBDEVFS_REAPURB, &mut done as *mut *mut Urb)
-            .map_err(|e| io_err("reap transfer", e))?;
+        let start = std::time::Instant::now();
+        loop {
+            match ioctl(self.fd, USBDEVFS_REAPURBNDELAY, &mut done as *mut *mut Urb) {
+                Ok(_) => break,
+                Err(e)
+                    if e.kind() == io::ErrorKind::WouldBlock && start.elapsed().as_secs() < 1 =>
+                {
+                    let mut poll = libc::pollfd {
+                        fd: self.fd,
+                        events: libc::POLLOUT,
+                        revents: 0,
+                    };
+                    // SAFETY: one writable pollfd, bounded wait even on disconnect.
+                    unsafe {
+                        libc::poll(&mut poll, 1, 50);
+                    }
+                }
+                Err(e) => return Err(io_err("reap transfer", e)),
+            }
+        }
         if done.is_null() {
             return Err(PlayerError::Output {
                 msg: "kernel returned no transfer".into(),
             });
         }
-        // SAFETY: the kernel hands back a pointer to one of our submitted URBs.
-        let (slot, errors, status) = unsafe {
-            (
-                (*done).usercontext as usize,
-                (*done).error_count.max(0) as u32,
-                (*done).status,
-            )
-        };
-        if slot >= self.slots.len() {
-            return Err(PlayerError::Output {
-                msg: "kernel returned an unknown transfer".into(),
-            });
-        }
+        let slot = self
+            .slots
+            .iter_mut()
+            .position(|s| s.in_flight && Self::urb_ptr(s) == done)
+            .ok_or_else(|| PlayerError::Output {
+                msg: "Unknown USB completion".into(),
+            })?;
+        // SAFETY: the pointer matches a live, submitted slot just reaped.
+        let (errors, status) = unsafe { ((*done).error_count.max(0) as u32, (*done).status) };
         self.slots[slot].in_flight = false;
 
         if slot >= self.out_slots {
@@ -366,10 +369,11 @@ impl Drop for UsbFsTransport {
             let mut done: *mut Urb = std::ptr::null_mut();
             match ioctl(self.fd, USBDEVFS_REAPURBNDELAY, &mut done as *mut *mut Urb) {
                 Ok(_) if !done.is_null() => {
-                    // SAFETY: pointer comes from the kernel for one of our URBs.
-                    let slot = unsafe { (*done).usercontext as usize };
-                    if let Some(s) = self.slots.get_mut(slot) {
-                        s.in_flight = false;
+                    for s in &mut self.slots {
+                        if Self::urb_ptr(s) == done {
+                            s.in_flight = false;
+                            break;
+                        }
                     }
                 }
                 _ => sleep(Duration::from_millis(5)),
@@ -382,6 +386,26 @@ impl Drop for UsbFsTransport {
             }
         }
     }
+}
+
+fn finish_stream(
+    result: Result<StreamStats, PlayerError>,
+    stop: impl FnOnce() -> Result<(), PlayerError>,
+    collect: impl FnOnce(),
+) -> Result<(StreamStats, u128), PlayerError> {
+    let start = std::time::Instant::now();
+    // On error OUT transfers may still be active. Cancel before changing alt.
+    let (back, elapsed) = if result.is_ok() {
+        let back = stop();
+        let elapsed = start.elapsed().as_micros();
+        collect();
+        (back, elapsed)
+    } else {
+        collect();
+        (stop(), start.elapsed().as_micros())
+    };
+    back?;
+    Ok((result?, elapsed))
 }
 
 // ---- the test tone ----
@@ -397,99 +421,172 @@ pub fn play_test_tone(
     bits: u8,
     seconds: u8,
     use_feedback: bool,
+    mode: ToneMode,
+) -> Result<String, PlayerError> {
+    let seconds = seconds.clamp(1, 10);
+    let tone = ToneGen::new(rate, bits, seconds as u32);
+    let mut gen = match mode {
+        ToneMode::Paired => tone.paired(),
+        ToneMode::Hardware | ToneMode::DeepQueue => tone,
+        _ => tone.quieter(),
+    };
+    play_source(
+        fd,
+        raw_descriptors,
+        rate,
+        bits,
+        use_feedback,
+        Some((mode, seconds)),
+        &mut gen,
+    )
+}
+
+/// None keeps the existing DAC levels for music.
+pub(super) fn play_source(
+    fd: i32,
+    raw_descriptors: &[u8],
+    rate: u32,
+    bits: u8,
+    use_feedback: bool,
+    test: Option<(ToneMode, u8)>,
+    source: &mut dyn crate::usb::stream::StereoSource,
 ) -> Result<String, PlayerError> {
     let info: UsbDacInfo = descriptors::parse(raw_descriptors)?;
+    let (mode, seconds) = test.unwrap_or((ToneMode::DeepQueue, 0));
     let alt = format::select_pcm_alt(&info, bits, 2)
         .ok_or_else(|| PlayerError::Output {
             msg: format!("no {bits}-bit stereo PCM format on this DAC"),
         })?
         .clone();
-    let seconds = seconds.clamp(1, 10);
+    let paired = mode == ToneMode::Paired;
+    let hardware = paired || matches!(mode, ToneMode::Hardware | ToneMode::DeepQueue);
+    let started = std::time::Instant::now();
+
     let mut report = String::new();
-    report.push_str(&format!(
-        "build: {}\nformat: {} Hz, {}-bit samples in {}-byte slots (alt {}), tone {} s at -30 dBFS\n",
+    if test.is_some() {
+        report.push_str(&format!(
+        "build: {}\nformat: {} Hz, {}-bit samples in {}-byte slots (alt {}), tone {} s at {} dBFS, mode {mode:?}\n",
         if cfg!(debug_assertions) { "debug (slow)" } else { "release" },
         rate,
         bits,
         alt.subslot_bytes,
         alt.alt_setting,
-        seconds
+        seconds, if hardware {-30}else{-36}
     ));
-
-    // 1. ask the clock for this rate, then read it back
-    let (req, payload) = control::set_rate_request(&info, rate)?;
-    let mut buf = payload;
-    control_transfer(fd, &req, &mut buf)?;
-    sleep(Duration::from_millis(100));
-    let mut cur = [0u8; 4];
-    control_transfer(fd, &control::get_current_rate_request(&info)?, &mut cur)?;
-    let now = control::parse_current_rate(&cur)?;
-    report.push_str(&format!("clock now reports {now} Hz\n"));
-    if now != rate {
-        return Err(PlayerError::UsbHardware {
-            msg: format!("DAC refused {rate} Hz (it reports {now} Hz)\n{report}"),
+    } else {
+        if raw_descriptors.get(8..12) != Some(&[0x02, 0x33, 0x25, 0x43][..])
+            || alt.interval != 1
+            || alt.feedback_endpoint != Some(0x83)
+            || alt.feedback_max_packet != 4
+            || alt.endpoint_address != 7
+            || alt.subslot_bytes != bits / 8
+            || alt.bit_resolution != bits
+        {
+            return Err(PlayerError::UsbHardware {
+                msg: "Direct music requires the tested TP65 PCM endpoints".into(),
+            });
+        }
+        report.push_str(&format!(
+            "Direct TP65 · {rate} Hz · {bits}-bit stereo · alt {} · current DAC volume\n",
+            alt.alt_setting
+        ));
+    }
+    if !matches!(bits, 16 | 24 | 32)
+        || !control::STANDARD_RATES.contains(&rate)
+        || !(2..=4).contains(&alt.subslot_bytes)
+    {
+        return Err(PlayerError::Output {
+            msg: "Invalid USB format".into(),
         });
     }
-
-    // 2. switch the streaming interface to the chosen format
-    set_interface(fd, alt.interface_number, alt.alt_setting)?;
-    sleep(Duration::from_millis(50));
-
-    // 3. stream (48 transfers of 1 ms = 48 ms of cushion against scheduling hiccups)
-    let params = StreamParams {
-        rate,
-        channels: 2,
-        slot_bytes: alt.subslot_bytes,
-        slots: 48,
-        packets_per_urb: 8,
-        max_packet: alt.max_packet_size as u32,
+    let read_clock = || {
+        let mut b = [0; 4];
+        let n = control_transfer(fd, &control::get_current_rate_request(&info)?, &mut b)?;
+        control::parse_current_rate(&b[..n])
     };
-    let fb = if use_feedback {
-        alt.feedback_endpoint
-            .map(|ep| (ep, alt.feedback_max_packet as u32))
-    } else {
-        None
-    };
-    report.push_str(&format!(
-        "pacing: {}\n",
-        match fb {
-            Some((ep, _)) => format!("following the DAC's feedback endpoint 0x{ep:02x}"),
-            None if use_feedback => "feedback requested but this DAC format has none".to_string(),
-            None => "exact nominal rate, feedback OFF (diagnostic)".to_string(),
+    let original = read_clock()?;
+    let play = |levels| {
+        // 1. ask the clock for this rate, then read it back
+        let (req, payload) = control::set_rate_request(&info, rate)?;
+        let mut buf = payload;
+        control_transfer(fd, &req, &mut buf)?;
+        sleep(Duration::from_millis(100));
+        let now = read_clock()?;
+        report.push_str(&format!("clock now reports {now} Hz\n"));
+        if now != rate {
+            return Err(PlayerError::UsbHardware {
+                msg: format!("DAC refused {rate} Hz (it reports {now} Hz)\n{report}"),
+            });
         }
-    ));
-    let mut transport = UsbFsTransport::new(
-        fd,
-        alt.endpoint_address,
-        params.slots,
-        params.packets_per_urb,
-        params.max_packet,
-        fb,
-    );
-    let mut gen = ToneGen::new(rate, bits, seconds as u32);
-    let result = transport
-        .start_feedback()
-        .and_then(|_| run_stream(&mut transport, &params, &mut gen));
-    drop(transport); // collects any outstanding transfers
 
-    // 4. back to the silent (zero-bandwidth) setting, whatever happened
-    let back = set_interface(fd, alt.interface_number, 0);
+        // Allocate before enabling the streaming interface.
+        let params = StreamParams {
+            rate,
+            channels: 2,
+            slot_bytes: alt.subslot_bytes,
+            slots: if mode == ToneMode::DeepQueue { 32 } else { 12 },
+            packets_per_urb: 8,
+            max_packet: alt.max_packet_size as u32,
+        };
+        let fb = if use_feedback {
+            alt.feedback_endpoint
+                .map(|ep| (ep, alt.feedback_max_packet as u32))
+        } else {
+            None
+        };
+        report.push_str(&format!(
+            "pacing: {}\n",
+            match fb {
+                Some((ep, _)) => format!("following the DAC's feedback endpoint 0x{ep:02x}"),
+                None if use_feedback =>
+                    "feedback requested but this DAC format has none".to_string(),
+                None => "exact nominal rate, feedback OFF (diagnostic)".to_string(),
+            }
+        ));
+        let mut transport = UsbFsTransport::new(
+            fd,
+            alt.endpoint_address,
+            params.slots,
+            params.packets_per_urb,
+            params.max_packet,
+            fb,
+        );
+        // Prime immediately. The generator already starts with 100 ms of zeros.
+        set_interface(fd, alt.interface_number, alt.alt_setting)?;
+        let stream_start = started.elapsed().as_millis();
+        let gain = if test.is_none() {
+            super::volume::verify_music(levels, &info, |req, b| control_transfer(fd, req, b))
+        } else {
+            Ok(())
+        };
+        let result = gain
+            .and_then(|_| transport.start_feedback())
+            .and_then(|_| run_stream(&mut transport, &params, source));
+        // OUT is fully reaped on success. Stop streaming immediately, before
+        // spending time cancelling feedback. Keep all URB storage alive.
+        let stream_end = started.elapsed().as_millis();
+        let (stats, stop_us) = finish_stream(
+            result,
+            || set_interface(fd, alt.interface_number, 0),
+            || drop(transport),
+        )?;
+        report.push_str(&format!(
+            "Stream stop: {stop_us} us to alt zero, then USB cleanup\n"
+        ));
 
-    let stats: StreamStats = result?;
-    back?;
-    report.push_str(&format!(
-        "sent {} frames in {} transfers ({} bytes), packet errors: {}\n",
-        stats.frames_sent, stats.urbs_completed, stats.bytes_sent, stats.packet_errors
-    ));
-    report.push_str(&format!(
-        "timing: longest wait between completions {:.1} ms, completions later than {} ms: {}\n",
-        stats.max_gap_us as f64 / 1000.0,
-        LATE_COMPLETION_US / 1000,
-        stats.late_completions
-    ));
-    let implied = |q: u32| q as f64 / 65536.0 * 8000.0;
-    match (stats.feedback_min, stats.feedback_max, stats.feedback_last) {
-        (Some(lo), Some(hi), Some(last)) => report.push_str(&format!(
+        report.push_str(&format!(
+            "sent {} frames in {} transfers ({} bytes), packet errors: {}\n",
+            stats.frames_sent, stats.urbs_completed, stats.bytes_sent, stats.packet_errors
+        ));
+        report.push_str(&format!(
+            "timing: longest wait between completions {:.1} ms, completions later than {} ms: {}\n",
+            stats.max_gap_us as f64 / 1000.0,
+            LATE_COMPLETION_US / 1000,
+            stats.late_completions
+        ));
+        let implied = |q: u32| q as f64 / 65536.0 * 8000.0;
+        match (stats.feedback_min, stats.feedback_max, stats.feedback_last) {
+            (Some(lo), Some(hi), Some(last)) => report.push_str(&format!(
             "feedback: {} values, implied rate {:.1} to {:.1} Hz (last {:.1} Hz; wanted {} Hz)\n",
             stats.feedback_count,
             implied(lo),
@@ -497,14 +594,109 @@ pub fn play_test_tone(
             implied(last),
             rate
         )),
-        _ => report.push_str("feedback: no values received\n"),
-    }
-    Ok(report)
+            _ => report.push_str("feedback: no values received\n"),
+        }
+        report.push_str(&format!(
+            "Feedback rejected: {}, divided by eight: {}; queue {} x 1 ms\n",
+            stats.rejected, stats.scaled, params.slots
+        ));
+        report.push_str(&format!("Raw Q16 min/max {:?}/{:?}, missing {}, accepted beyond 1% {}, gaps >= queue duration {}\n",stats.raw_min,stats.raw_max,stats.missing,stats.outside_one_percent,stats.queue_gaps));
+        if paired {
+            report.push_str(&format!("Pair: two {seconds}s tones, 2s silence after each. Stream start +{stream_start} ms, last OUT +{stream_end} ms\n"));
+        }
+        Ok(report)
+    };
+    // Keep the test attenuation active across the clock switch and settling time.
+    super::volume::with_volume(
+        &info,
+        test.map(|(mode, _)| mode),
+        |r, b| control_transfer(fd, r, b),
+        |levels| {
+            let mut result = play(levels);
+            if paired {
+                if let Ok(s) = &mut result {
+                    sleep(Duration::from_secs(2));
+                    s.push_str(&format!(
+                        "Clock check +{} ms, change required: {}\n",
+                        started.elapsed().as_millis(),
+                        original != rate
+                    ));
+                }
+            }
+            if original != rate {
+                let restore = || -> Result<(), PlayerError> {
+                    let (req, mut payload) = control::set_rate_request(&info, original)?;
+                    control_transfer(fd, &req, &mut payload)?;
+                    sleep(Duration::from_millis(100));
+                    if read_clock()? != original {
+                        return Err(PlayerError::UsbHardware {
+                            msg: "Clock restoration mismatch".into(),
+                        });
+                    }
+                    Ok(())
+                };
+                if let Err(e) = restore() {
+                    return Err(PlayerError::UsbHardware {
+                        msg: format!("Clock restore failed: {e}; stream result: {result:?}"),
+                    });
+                }
+            }
+            if paired {
+                if let Ok(s) = &mut result {
+                    sleep(Duration::from_secs(2));
+                    s.push_str(&format!(
+                        "Gain handback +{} ms\n",
+                        started.elapsed().as_millis()
+                    ));
+                }
+            }
+            result.map(|s| {
+                format!("{s}Previous clock: {original} Hz, verified before gain handback\n")
+            })
+        },
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shutdown_orders_cleanup_and_always_attempts_both_steps() {
+        for stream_ok in [true, false] {
+            for stop_ok in [true, false] {
+                let order = std::cell::RefCell::new(Vec::new());
+                let failed = || PlayerError::UsbHardware {
+                    msg: "fixture".into(),
+                };
+                let result = finish_stream(
+                    if stream_ok {
+                        Ok(StreamStats::default())
+                    } else {
+                        Err(failed())
+                    },
+                    || {
+                        order.borrow_mut().push("stop");
+                        if stop_ok {
+                            Ok(())
+                        } else {
+                            Err(failed())
+                        }
+                    },
+                    || order.borrow_mut().push("collect"),
+                );
+                assert_eq!(result.is_ok(), stream_ok && stop_ok);
+                assert_eq!(
+                    order.into_inner(),
+                    if stream_ok {
+                        ["stop", "collect"]
+                    } else {
+                        ["collect", "stop"]
+                    }
+                );
+            }
+        }
+    }
 
     // Known-good values from the Linux kernel / libusb for 64-bit systems.
     #[cfg(target_pointer_width = "64")]
