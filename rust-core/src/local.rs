@@ -218,7 +218,13 @@ impl<S: symphonia::core::sample::Sample + symphonia::core::conv::ConvertibleSamp
                 });
             }
             let file = unsafe { std::fs::File::from_raw_fd(copy) };
-            let mut t = Track::open(Box::new(file))?;
+            // A damaged upcoming document must not block a valid selection.
+            // The service tries it as the first document of the next window.
+            let mut t = match Track::open(Box::new(file)) {
+                Ok(track) => track,
+                Err(_) if !tracks.is_empty() => break,
+                Err(e) => return Err(e),
+            };
             if tracks.is_empty() {
                 let ms = if session.tuned {
                     session.offset.saturating_mul(54) / 55
@@ -539,6 +545,11 @@ mod tests {
         assert_eq!(session.cursor().index, 1);
         assert_eq!(session.cursor().position_ms, 0);
         assert_eq!(session.cursor().duration_ms, 2000);
+        assert_eq!(session.completed_count(), 2);
+        *session.timeline.lock().unwrap() = (2, 44100, vec![3000]);
+        assert_eq!(session.completed_count(), 3);
+        session.stop();
+        assert_eq!(session.completed_count(), 0);
     }
     #[test]
     #[cfg(target_os = "linux")]

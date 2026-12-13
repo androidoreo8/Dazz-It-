@@ -14,6 +14,17 @@ internal class LibraryImport(private val host:MainActivity,private val library:M
     private fun note(message:String)=host.runOnUiThread {
         Toast.makeText(host.applicationContext,message,Toast.LENGTH_LONG).show()
     }
+    fun addFolder() {
+        host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+        },77)
+    }
+    fun savedFolders()=roots.all.keys.map(Uri::parse)
+    fun rescanFolder(root:Uri) {
+        require(roots.contains(root.toString()))
+        scan(listOf(root))
+    }
+
     fun menu() {
         AlertDialog.Builder(host).setTitle("Add music").setItems(arrayOf("Choose files","Add folder","Rescan folders","Scan device","Add files to queue")) { _,i ->
             when(i) {
@@ -22,9 +33,9 @@ internal class LibraryImport(private val host:MainActivity,private val library:M
                     type="audio/*"
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
                 },if(i==0)75 else 74)
-                1 -> host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),77)
+                1 -> addFolder()
                 2 -> {
-                    val saved=roots.all.keys.map(Uri::parse)
+                    val saved=savedFolders()
                     if(saved.isEmpty()) note("Add a folder first.") else scan(saved)
                 }
                 3 -> if(host.checkSelfPermission(permission)==0) device() else host.requestPermissions(arrayOf(permission),78)

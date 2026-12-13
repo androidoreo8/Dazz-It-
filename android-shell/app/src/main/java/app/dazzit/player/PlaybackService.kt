@@ -36,14 +36,25 @@ internal object Playback : PlaybackObserver {
         val hold:Boolean=false,val recorded:Boolean=false,val knownDuration:Long=0)
     private var replacement: Request? = null
     private var first = 0
+    private var naturalEnd=false
+    var repeatMode by androidx.compose.runtime.mutableStateOf(RepeatMode.OFF)
+        private set
+    var shuffleNewQueues=false
+    fun repeat(mode:RepeatMode) {
+        val old=repeatMode
+        repeatMode=mode
+        if(active!=null && replacement==null && (old==RepeatMode.ONE)!=(mode==RepeatMode.ONE)) move(index,elapsed)
+        service?.publish()
+    }
     var index by androidx.compose.runtime.mutableIntStateOf(0)
         private set
     val uri get()=tracks.getOrNull(index)
-    val canNext get()=index+1<tracks.size
+    val canNext get()=index+1<tracks.size || (tracks.isNotEmpty() && repeatMode==RepeatMode.ALL)
 
     fun skip(delta:Int) {
         val target=(replacement?.index ?: index)+delta
         if(target in tracks.indices) move(target,0)
+        else if(repeatMode==RepeatMode.ALL && tracks.isNotEmpty()) move(if(target<0) tracks.lastIndex else 0,0)
         else if(target<0 && tracks.isNotEmpty()) move(0,0)
     }
 
@@ -60,13 +71,17 @@ internal object Playback : PlaybackObserver {
         token.stop()
     }
 
-    fun select(context: Context, uris: List<Uri>, usb: Boolean) {
+    fun select(context: Context, uris: List<Uri>, usb: Boolean, startIndex:Int=0) {
+        if(startIndex !in uris.indices) return
+        val snapshot=QueuePlan(uris.toList(),startIndex)
+        val plan=if(shuffleNewQueues) snapshot.shuffled() else snapshot
+        val request=Request(plan.order,usb,plan.start)
         val session = active
         if (session != null) {
-            replacement = Request(uris.toList(),usb)
+            replacement = request
             session.stop()
         } else if (UsbProbe.busy.compareAndSet(false, true)) {
-            prepare(Request(uris.toList(),usb))
+            prepare(request)
             start(context)
         } else append("Audio busy.")
     }
@@ -76,9 +91,16 @@ internal object Playback : PlaybackObserver {
         active?.stop()
     }
 
-    fun takeReplacement() = replacement.also { replacement = null }
+    fun takeReplacement(token:LocalSession):Request? {
+        val pending=replacement
+        replacement=null
+        if(pending!=null || !naturalEnd) return pending
+        val next=QueuePlan(tracks,first).after(token.completedCount().toInt(),repeatMode) ?: return null
+        return Request(tracks,direct,next,hold=paused)
+    }
 
     fun prepare(request:Request) {
+        naturalEnd=false
         elapsed=request.offset
         duration=request.knownDuration
         counted=request.recorded
@@ -92,7 +114,7 @@ internal object Playback : PlaybackObserver {
         listener?.invoke()
     }
 
-    fun remaining()=tracks.drop(first)
+    fun remaining()=QueuePlan(tracks,first).window(repeatMode==RepeatMode.ONE || tracks[first].scheme=="byos")
 
     private fun start(context:Context) {
         try {
@@ -165,7 +187,10 @@ internal object Playback : PlaybackObserver {
         main.post { label = status.toString(); listener?.invoke() }
         append("Rust says label: $status")
     }
-    override fun onTrackEnded() = append("Rust says: track ended")
+    override fun onTrackEnded() {
+        main.post {naturalEnd=true}
+        append("Rust says: track ended")
+    }
     override fun onStreamStats(bufferMs: UInt, underruns: UInt) =
         append("Rust says stats: buffer=${bufferMs}ms underruns=$underruns")
     override fun onError(message: String) = append("Rust ERROR: $message")
@@ -283,9 +308,14 @@ class PlaybackService : Service() {
         val docs = mutableListOf<ParcelFileDescriptor>()
         try {
             for (uri in tracks) {
-                val fd=if(uri.scheme=="byos") Byos(this).open(this,uri)
-                    else contentResolver.openFileDescriptor(uri,"r") ?: error("Cannot open document")
-                docs.add(fd)
+                try {
+                    val fd=if(uri.scheme=="byos") Byos(this).open(this,uri)
+                        else contentResolver.openFileDescriptor(uri,"r") ?: error("Cannot open document")
+                    docs.add(fd)
+                } catch(e:Exception) {
+                    if(docs.isEmpty()) throw e
+                    break
+                }
             }
             val files = docs.map { it.fd }
             if (token.isTuned()) Playback.append("A=432 Hz · speed 54/55 · Processing")
@@ -346,7 +376,7 @@ class PlaybackService : Service() {
         wake = null
         media?.release()
         media = null
-        val next = Playback.takeReplacement()
+        val next = Playback.takeReplacement(token)
         if(next!=null) {
             Playback.active?.close()
             Playback.prepare(next)

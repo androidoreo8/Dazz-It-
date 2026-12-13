@@ -1,5 +1,9 @@
 # Status
 
+## P2 queue transport · acceptance pending
+
+Taps now supply the displayed list and selected position. Preserve original order for previous/next, with bounded local windows and single-item BYOS reads. Repeat and new-queue shuffle APIs are available for Gemini. Folder selection and single-root rescan are independent of device scanning. The two prior launch exits were recorded by Android as permissions revoked. Trigger unconfirmed.
+
 ## BYOS v1 · backend handoff
 
 P9 is now Bring Your Own Source. See [source spec](docs/BYOS.md) and [Gemini contract](docs/GEMINI-UI.md). P2 exposes catalog preview, installation, refresh, list, removal and single-track playback via Android proxy descriptors. No built-in sources. Pending Gemini UI, network playback on hardware, buffering and provider-specific work.

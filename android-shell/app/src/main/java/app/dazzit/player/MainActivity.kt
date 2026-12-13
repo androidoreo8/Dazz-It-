@@ -32,13 +32,13 @@ class MainActivity : ComponentActivity() {
         log.value = Playback.history.toString()
     }
 
-    private val library by lazy { MusicLibrary(this, saved, ::append, ::route) { uri -> play(listOf(uri), preferUsb && usbProbe.ready()) } }
+    private val library by lazy { MusicLibrary(this, saved, ::append, ::route) { tracks,index -> Playback.select(this,tracks,preferUsb && usbProbe.ready(),index) } }
 
-    private val imports by lazy {LibraryImport(this,library)}
+    internal val imports by lazy {LibraryImport(this,library)}
     internal val lyrics by lazy {Lyrics(this)}
     internal val sources by lazy { Byos(this) }
     internal fun playSource(source:Byos.Source,index:Int) {
-        play(listOf(sources.item(source,index)),preferUsb && usbProbe.ready())
+        Playback.select(this,source.catalog.tracks.indices.map {sources.item(source,it)},preferUsb && usbProbe.ready(),index)
     }
     internal val editor by lazy {TagEditor(this)}
     private var preferUsb = false

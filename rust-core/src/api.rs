@@ -540,6 +540,15 @@ impl LocalSession {
             duration_ms: 0,
         }
     }
+    /// The final group's end is the number of documents actually opened.
+    /// Only consume this value after the natural completion callback.
+    pub fn completed_count(&self) -> u32 {
+        if self.cancelled.load(Ordering::Acquire) {
+            return 0;
+        }
+        let (start, _, durations) = &*self.timeline.lock().unwrap();
+        start.saturating_add(durations.len() as u32)
+    }
     pub fn is_tuned(&self) -> bool {
         self.tuned
     }

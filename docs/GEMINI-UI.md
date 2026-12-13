@@ -12,7 +12,7 @@ Use the internal Playback object in PlaybackService.kt from the main thread. Com
 
 | UI | Kotlin call or value | Behavior |
 |---|---|---|
-| Library card | library.playNow(song) | Immediate single track. Uses the selected route when available. |
+| Library card | library.playNow(song, orderedSongs) | Pass the exact displayed order including search filters and sorting. Uses the selected route when available. |
 | More | library.actions(song) | Explicit options only. |
 | Queue | action("Saved queue")() | Opens the existing queue and route picker. Up to 32 documents. |
 | Active item | Playback.uri, Playback.index, Playback.tracks | Nullable Uri, zero-based index, ordered queue. Duplicate URIs are valid. |
@@ -45,4 +45,10 @@ Pass the host Lyrics object through StitchShell. Use lyrics.menu(uri) for lookup
 
 ## BYOS v1 · source management
 
-Expose an Add-ons screen in Gemini's UI. Use MainActivity.sources from a lifecycle coroutine. Never execute remote code. On URL entry call sources.preview(link), show preview.source.origin, catalog.name, catalog.tracks.size and distinct media hosts, then call sources.install(preview) only after the user accepts. Call sources.list() to reload. Refresh via preview(source.origin) and confirmation. Remove via sources.remove(source.id). Handle exceptions without echoing raw URLs. Display source.catalog.tracks with title, artist and album. Call MainActivity.playSource(source,index) on the main thread for playback. The existing route preference, DSP, pause and seek controls apply. One selected track per session for now. See [BYOS](BYOS.md).
+Expose an Add-ons screen in Gemini's UI. Use MainActivity.sources from a lifecycle coroutine. Never execute remote code. On URL entry call sources.preview(link), show preview.source.origin, catalog.name, catalog.tracks.size and distinct media hosts, then call sources.install(preview) only after the user accepts. Call sources.list() to reload. Refresh via preview(source.origin) and confirmation. Remove via sources.remove(source.id). Handle exceptions without echoing raw URLs. Display source.catalog.tracks with title, artist and album. Call MainActivity.playSource(source,index) on the main thread for playback. The existing route preference, DSP, pause and seek controls apply. The catalog is snapshotted as a queue. Only one network descriptor opens at a time. See [BYOS](BYOS.md).
+
+## Queue transport and folder access
+
+Use Playback.canNext and Playback.skip(1) or Playback.skip(-1). Playback.repeat(RepeatMode.OFF / ONE / ALL) affects the active queue. Changing single repeat reopens playback at the current position. Playback.shuffleNewQueues controls future selections only. These settings are session-scoped. The saved queue editor still holds 32 entries. Library and catalog queues can span multiple playback windows. Local playback opens up to 32 files at once, with possible transitions at window boundaries.
+
+Expose MainActivity.imports.addFolder() separately from device scanning. It requires only the Android tree picker. imports.savedFolders() returns the saved roots. Call imports.rescanFolder(root) for a single root. Never request device-wide access on launch. Keep EQ out of the transport row per owner request. Fix quick scrollbar visibility independently of queue selection.

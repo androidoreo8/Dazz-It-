@@ -584,7 +584,7 @@ internal fun StitchShell(library:MusicLibrary,lyrics:Lyrics,initialUsb:Boolean,o
                             SeamlessHeroCard("Dazz-It",if(song==null) "Hi-Fi" else "Replay",song?.title ?: title,
                                 song?.detail ?: if(active) status else "Local music · ${songs.size} tracks",
                                 if(song!=null) "Play" else if(active) "Playing" else "Add music",Icons.Default.PlayArrow,"home_play",
-                                { if(song!=null) library.playNow(song) else if(active) expanded=true else action("Index")() },
+                                { if(song!=null) library.playNow(song,featured) else if(active) expanded=true else action("Index")() },
                                 "Library",null,"home_library",{tab=PrimaryNavTab.LIBRARY},song?.uri ?: current?.uri)
                         }
                         if(featured.isNotEmpty()) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center) {
@@ -598,7 +598,7 @@ internal fun StitchShell(library:MusicLibrary,lyrics:Lyrics,initialUsb:Boolean,o
                     }
                     item { androidx.compose.foundation.lazy.LazyRow(contentPadding=PaddingValues(horizontal=18.dp),horizontalArrangement=Arrangement.spacedBy(14.dp)) {
                         items(recent.ifEmpty { songs }.take(20),key={it.uri.toString()}) { song ->
-                            Column(Modifier.width(148.dp).clickable { library.playNow(song) }) {
+                            Column(Modifier.width(148.dp).clickable { library.playNow(song,recent.ifEmpty { songs }.take(20)) }) {
                                 StitchTrackArtwork(song.uri,song.title,Modifier.size(148.dp).clip(RoundedCornerShape(12.dp)))
                                 Text(song.title,maxLines=1,overflow=TextOverflow.Ellipsis)
                                 Text(song.detail,maxLines=1,overflow=TextOverflow.Ellipsis,style=MonoSmStyle,color=colors.onSurfaceVariant)
@@ -610,7 +610,7 @@ internal fun StitchShell(library:MusicLibrary,lyrics:Lyrics,initialUsb:Boolean,o
                     }
                     items(ranked.size) { i ->
                         val song=ranked[i]
-                        Row(Modifier.fillMaxWidth().clickable { library.playNow(song) }.padding(horizontal=18.dp),
+                        Row(Modifier.fillMaxWidth().clickable { library.playNow(song,ranked) }.padding(horizontal=18.dp),
                             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                             Text((i+1).toString(),style=MonoSmStyle,color=colors.primary)
                             StitchTrackArtwork(song.uri,song.title,Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)))
@@ -658,7 +658,7 @@ internal fun StitchShell(library:MusicLibrary,lyrics:Lyrics,initialUsb:Boolean,o
                         else {
                             DefaultLibraryView(layout,filtered,index,{selected=it},{song ->
                                 selected=filtered.indexOfFirst { it.primaryTrack.uri==song.uri }.coerceAtLeast(0)
-                                library.playNow(song)
+                                library.playNow(song,filtered.map {it.primaryTrack})
                             },
                                 {reversed=!reversed;selected=0},{},Modifier.fillMaxWidth().weight(1f))
                             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
