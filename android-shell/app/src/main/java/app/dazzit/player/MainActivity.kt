@@ -129,7 +129,7 @@ class MainActivity : ComponentActivity() {
             button("Gain control · rewrite current") { usbProbe.start(false, 96000, 24, mode = ToneMode.REWRITE_CURRENT) }
             button("Clear bit-perfect request") { append(probe.clear()) }
         setContent {
-            StitchShell(statusLine.value,log.value,actions,Playback.tuning,equalizer.isOn,equalizer::switchEq) {
+            StitchShell(library,statusLine.value,log.value,actions,Playback.tuning,equalizer.isOn,equalizer::switchEq) {
                 if(active!=null) append("Stop before changing tuning.")
                 else { Playback.tuning=!Playback.tuning; renderPlayback() }
             }

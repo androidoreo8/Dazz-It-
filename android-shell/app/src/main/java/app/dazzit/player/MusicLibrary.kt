@@ -23,7 +23,7 @@ internal class MusicLibrary(
 
     private val prefs = host.getSharedPreferences("library", Activity.MODE_PRIVATE)
     private val resolver = host.contentResolver
-    private data class Song(val uri: Uri, val title: String, val detail: String, val file: String) {
+    data class Song(val uri: Uri, val title: String, val detail: String, val file: String) {
         override fun toString() = if (detail.isBlank()) title else "$title\n$detail"
     }
 
@@ -71,7 +71,9 @@ internal class MusicLibrary(
         }
     }
 
-    fun show(query: String = "") {
+    fun observe(listener:android.content.SharedPreferences.OnSharedPreferenceChangeListener) = prefs.registerOnSharedPreferenceChangeListener(listener)
+    fun forget(listener:android.content.SharedPreferences.OnSharedPreferenceChangeListener) = prefs.unregisterOnSharedPreferenceChangeListener(listener)
+    fun loadSongs(done:(List<Song>)->Unit) {
         SavedQueue.io.execute {
             val songs = prefs.all.mapNotNull { (key, value) ->
                 runCatching {
@@ -79,7 +81,13 @@ internal class MusicLibrary(
                     Song(Uri.parse(key), row.getString("title"), row.getString("detail"), row.getString("file"))
                 }.getOrNull()
             }.sortedBy { it.title.lowercase() }
-            ui {
+            ui { done(songs) }
+        }
+    }
+
+    fun show(query:String="") {
+        loadSongs { songs ->
+            run {
                 if (songs.isEmpty()) report("Use Index music files to start your library.")
                 else browse(songs, query)
             }
@@ -122,7 +130,7 @@ internal class MusicLibrary(
         dialog.window?.setLayout(-1, (host.resources.displayMetrics.heightPixels * 0.8).toInt())
     }
 
-    private fun actions(song: Song, query: String) {
+    fun actions(song: Song, query: String?=null) {
         AlertDialog.Builder(host).setTitle(song.file)
             .setItems(arrayOf("Play · Android", "Play · TP65 −36 dB", "Add to saved queue", "Remove from library")) { _, i ->
                 when (i) {
@@ -133,10 +141,10 @@ internal class MusicLibrary(
                             if (!queue.contains(song.uri)) runCatching {
                                 resolver.releasePersistableUriPermission(song.uri, SavedQueue.READ)
                             }
-                            show(query)
+                            if(query!=null) show(query) else ui { report("Removed from library") }
                         } else ui { report("Library update failed.") }
                     }
                 }
-            }.setNegativeButton("Back") { _, _ -> show(query) }.show()
+            }.setNegativeButton("Back") { _, _ -> if(query!=null) show(query) }.show()
     }
 }

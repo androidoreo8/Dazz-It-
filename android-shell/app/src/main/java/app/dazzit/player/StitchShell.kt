@@ -14,6 +14,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.activity.compose.BackHandler
 
 // Navigation and design tokens from the repository's Compose UI (8b81f2e).
 enum class PrimaryNavTab(val label: String) {
@@ -153,76 +164,399 @@ fun StitchPrimaryNavIcon(
 
 
 @Composable
-fun StitchShell(status:String, history:String, actions: Map<String,()->Unit>, tuning:Boolean, eqOn:Boolean, switchEq:(Boolean)->Unit, toggle:()->Unit) {
+private fun Cover(description:String,modifier:Modifier) {
+    Image(androidx.compose.ui.res.painterResource(R.drawable.dac_cover),description,
+        modifier,contentScale=androidx.compose.ui.layout.ContentScale.Crop)
+}
+
+@Composable
+private fun SeamlessHeroCard(
+
+    artworkContentDescription: String,
+    watermark: String,
+    title: String,
+    subtitle: String,
+    primaryLabel: String,
+    primaryIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    primaryTag: String,
+    onPrimaryClick: () -> Unit,
+    secondaryLabel: String,
+    secondaryIcon: androidx.compose.ui.graphics.vector.ImageVector?,
+    secondaryTag: String,
+    onSecondaryClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 384.dp),
+    ) {
+        Cover(artworkContentDescription,Modifier.matchParentSize())
+
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.5f to MaterialTheme.colorScheme.surface.copy(alpha = 0.42f),
+                        1.0f to MaterialTheme.colorScheme.surface,
+                    ),
+                ),
+        )
+
+        XmbVerticalGuideArcs(
+            modifier = Modifier.matchParentSize(),
+
+        )
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(top = 120.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = watermark,
+                fontFamily = SuseFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 86.sp,
+                lineHeight = 88.sp,
+                letterSpacing = (-3).sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f),
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Row(
+                modifier = Modifier.padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 44.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                        .clickable(onClick = onPrimaryClick)
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                        .testTag(primaryTag),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = primaryLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Icon(
+                        imageVector = primaryIcon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 44.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable(onClick = onSecondaryClick)
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                        .testTag(secondaryTag),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (secondaryIcon != null) {
+                        Icon(
+                            imageVector = secondaryIcon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Text(
+                        text = secondaryLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun XmbVerticalGuideArcs(modifier: Modifier = Modifier) {
+    val primary = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+    val secondary = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f)
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val p1 = Path().apply {
+            moveTo(w * 0.28f, -h * 0.02f)
+            cubicTo(w * 0.63f, h * 0.27f, w * 0.63f, h * 0.72f, w * 0.28f, h * 1.02f)
+        }
+        val p2 = Path().apply {
+            moveTo(w * 0.22f, -h * 0.02f)
+            cubicTo(w * 0.56f, h * 0.27f, w * 0.56f, h * 0.72f, w * 0.22f, h * 1.02f)
+        }
+        drawPath(p1, primary, style = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(p2, secondary, style = Stroke(width = 0.75.dp.toPx(), cap = StrokeCap.Round))
+    }
+}
+
+@Composable
+private fun EmptyLibraryStage(onAddFiles: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Default.PlayArrow,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(48.dp),
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = "No matching tracks",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Open FLAC, WAV or ALAC files from device storage.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Surface(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onAddFiles)
+                .testTag("empty_library_add_button"),
+            color = MaterialTheme.colorScheme.primary,
+        ) {
+            Text(
+                text = "Open Audio Files",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsNavRow(
+    icon: ImageVector,
+    title: String,
+    value: String,
+    onClick: () -> Unit,
+    tag: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 52.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = value,
+            style = MonoSmStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Icon(
+            imageVector = Icons.Default.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+internal fun StitchShell(library:MusicLibrary,status:String,history:String,actions:Map<String,()->Unit>,tuning:Boolean,eqOn:Boolean,switchEq:(Boolean)->Unit,toggle:()->Unit) {
     var tab by rememberSaveable { mutableStateOf(PrimaryNavTab.HOME) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     var diagnostics by rememberSaveable { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var songs by remember { mutableStateOf(emptyList<MusicLibrary.Song>()) }
+    DisposableEffect(library) {
+        fun reload()=library.loadSongs { songs=it }
+        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,_->reload() }
+        library.observe(listener)
+        reload()
+        onDispose { library.forget(listener) }
+    }
+    fun action(prefix:String)=actions.entries.first { it.key.startsWith(prefix) }.value
+    val active=Playback.active!=null
+    val paused=Playback.paused
+    val tracks=Playback.tracks
+    val title=when(tracks.size) {
+        0 -> "Dazz-It"
+        1 -> songs.find {it.uri==tracks.first()}?.title ?: tracks.first().lastPathSegment?.substringAfterLast('/') ?: "Local audio"
+        else -> "Queue · ${tracks.size} tracks"
+    }
+    LaunchedEffect(active) { if(!active) expanded=false }
+    BackHandler(expanded || tab!=PrimaryNavTab.HOME) {
+        if(expanded) expanded=false else tab=PrimaryNavTab.HOME
+    }
     DazzitTheme {
         val colors=MaterialTheme.colorScheme
+        @Composable fun control() {
+            IconButton(onClick=if(active) action("Pause / resume") else action("Saved queue")) {
+                if(active && !paused) Text("Ⅱ",style=MaterialTheme.typography.titleLarge,modifier=Modifier.semantics { contentDescription="Pause" })
+                else Icon(Icons.Default.PlayArrow,if(active) "Resume" else "Open queue")
+            }
+        }
+        @Composable fun eq() {
+            Text("EQ",style=MaterialTheme.typography.labelMedium)
+            Switch(checked=eqOn,onCheckedChange=switchEq,modifier=Modifier.semantics {contentDescription="Toggle EQ"})
+        }
         Scaffold(bottomBar={
-            Surface(tonalElevation=4.dp) {
-                Column(Modifier.navigationBarsPadding().padding(horizontal=18.dp)) {
-                    Row(verticalAlignment=Alignment.CenterVertically) {
-                        Text(status,Modifier.weight(1f),color=colors.primary, style=MaterialTheme.typography.labelLarge)
-                        Text("EQ",style=MaterialTheme.typography.labelMedium)
-                        Switch(checked=eqOn,onCheckedChange=switchEq,modifier=Modifier.semantics {contentDescription="Toggle EQ"})
-                        TextButton(onClick=actions.getValue("Pause / resume")) { Text(if(status.contains("Paused")) "Resume" else "Pause") }
-                        TextButton(onClick=actions.getValue("Stop music")) { Text("Stop") }
+            if(!expanded) Surface(tonalElevation=4.dp) {
+                Column(Modifier.navigationBarsPadding().padding(horizontal=14.dp)) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.surfaceContainer).padding(6.dp),
+                        verticalAlignment=Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f).clickable { if(active) expanded=true else action("Saved queue")() },
+                            verticalAlignment=Alignment.CenterVertically) {
+                            Cover("Player",Modifier.size(46.dp).clip(RoundedCornerShape(6.dp)))
+                            Column(Modifier.weight(1f).padding(horizontal=8.dp)) {
+                                Text(title,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                Text(status,style=MonoSmStyle,color=colors.primary,maxLines=2)
+                            }
+                        }
+                        eq()
+                        control()
+                        if(active) IconButton(onClick=action("Stop music")) {Icon(Icons.Default.Close,"Stop")}
                     }
                     StitchPrimaryNavBar(tab,{tab=it})
                 }
             }
-        }) { padding ->
-            key(tab) {
-                Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(22.dp),
-                    verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                    Text("DAZZ-IT    /    ${tab.label.uppercase()}",color=colors.primary,style=MaterialTheme.typography.labelLarge)
-                    fun action(prefix:String)=actions.entries.first { it.key.startsWith(prefix) }
-                    @Composable fun tile(prefix:String,title:String,subtitle:String) {
-                        Surface(onClick=action(prefix).value,shape=RoundedCornerShape(16.dp),color=colors.surfaceContainer,
-                            modifier=Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(18.dp)) {
-                                Text(title,style=MaterialTheme.typography.titleMedium)
-                                Text(subtitle,color=colors.onSurfaceVariant,style=MaterialTheme.typography.bodyMedium)
+        }) { insets ->
+            val body=Modifier.fillMaxSize().padding(insets)
+            if(expanded) {
+                Box(body) {
+                    XmbVerticalGuideArcs(Modifier.fillMaxSize())
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+                        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(18.dp)) {
+                        TextButton(onClick={expanded=false},modifier=Modifier.align(Alignment.Start)) {Text("⌄   Now playing")}
+                        Cover("Dazz-It",Modifier.widthIn(max=440.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp)))
+                        Text(title,style=MaterialTheme.typography.headlineMedium)
+                        Text(status,color=colors.primary,style=MonoSmStyle)
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(18.dp)) {
+                            control()
+                            TextButton(onClick=action("Stop music")) {Text("Stop")}
+                            eq()
+                        }
+                        SettingsNavRow(Icons.Default.Settings,"Equalizer","EQ",action("Parametric"),"player_eq")
+                        SettingsNavRow(Icons.Default.Star,"Sound effects","Tube · Vinyl",action("Sound effects"),"player_fx")
+                    }
+                }
+            } else when(tab) {
+                PrimaryNavTab.HOME -> LazyColumn(body,verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    item {
+                        SeamlessHeroCard("Dazz-It","Hi-Fi",title,if(active) status else "Local music · ${songs.size} indexed",
+                            if(active) "Playing" else "Open files",Icons.Default.PlayArrow,"home_play",
+                            { if(active) expanded=true else action("Android mixer")() },
+                            "Library",null,"home_library",{tab=PrimaryNavTab.LIBRARY})
+                    }
+                    item { Column(Modifier.padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        SettingsNavRow(Icons.Default.PlayArrow,"Direct USB","TP65 · −36 dB",action("Direct TP65"),"home_usb")
+                        SettingsNavRow(Icons.Default.List,"Saved queue","Edit & play",action("Saved queue"),"home_queue")
+                        SettingsNavRow(Icons.Default.Settings,"Equalizer","AutoEQ",action("Parametric"),"home_eq")
+                        SettingsNavRow(Icons.Default.Star,"Sound effects","Tube · Vinyl",action("Sound effects"),"home_fx")
+                        if(songs.isNotEmpty()) Text("From your library",style=MaterialTheme.typography.titleLarge)
+                    } }
+                    item { androidx.compose.foundation.lazy.LazyRow(contentPadding=PaddingValues(horizontal=18.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                        items(songs.take(20)) { song ->
+                            Column(Modifier.width(126.dp).clickable { library.actions(song) }) {
+                                Cover(song.title,Modifier.size(126.dp).clip(RoundedCornerShape(12.dp)))
+                                Text(song.title,maxLines=2,overflow=TextOverflow.Ellipsis)
+                            }
+                        }
+                    } }
+                    item { Text(history.trim().substringAfterLast("\n").take(140),Modifier.padding(16.dp),style=MonoSmStyle) }
+                }
+                PrimaryNavTab.LIBRARY -> Box(body) {
+                    XmbVerticalGuideArcs(Modifier.fillMaxSize())
+                    Column(Modifier.fillMaxSize().padding(horizontal=18.dp)) {
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Text("Library",Modifier.weight(1f),style=MaterialTheme.typography.headlineMedium)
+                            Text("${songs.size} tracks",style=MonoSmStyle)
+                            IconButton(onClick=action("Index")) {Icon(Icons.Default.Add,"Index music files")}
+                        }
+                        OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),label={Text("Search music")},singleLine=true)
+                        Row { TextButton(onClick=action("Saved queue")) {Text("Saved queue")}
+                            TextButton(onClick=action("Add music")) {Text("Add to queue")} }
+                        val filtered=remember(search,songs){songs.filter { it.toString().contains(search,true)||it.file.contains(search,true) }}
+                        if(filtered.isEmpty()) EmptyLibraryStage(action("Index"))
+                        else LazyColumn(Modifier.weight(1f)) {
+                            items(filtered,key={it.uri.toString()}) { song ->
+                                ListItem(headlineContent={Text(song.title)},supportingContent={Text(song.detail)},
+                                    leadingContent={Icon(Icons.Default.PlayArrow,null)},
+                                    modifier=Modifier.clickable {library.actions(song)})
                             }
                         }
                     }
-                    when(tab) {
-                        PrimaryNavTab.HOME -> {
-                            Text("Listen",style=MaterialTheme.typography.headlineLarge)
-                            tile("Saved queue","Saved queue","Edit the order or choose an output")
-                            tile("Direct TP65","Direct USB","TP65 · select files · −36 dB ceiling")
-                            tile("Android mixer","Android mixer","Select local audio files")
-                            tile("Parametric","Equalizer","Graphic · Parametric · AutoEQ")
-                            tile("Sound effects","Sound effects","Tube · Vinyl")
-                            Text(history.trim().takeLast(420),style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                }
+                PrimaryNavTab.SETTINGS -> Column(body.verticalScroll(rememberScrollState()).padding(18.dp),
+                    verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Text("Settings",style=MaterialTheme.typography.headlineLarge)
+                    Text("Output status",style=MaterialTheme.typography.titleMedium)
+                    Text(status,color=colors.primary,style=MonoSmStyle)
+                    SettingsNavRow(Icons.Default.Settings,"Equalizer","Graphic / PEQ",action("Parametric"),"eq")
+                    SettingsNavRow(Icons.Default.Star,"Sound effects","Tube · Vinyl",action("Sound effects"),"fx")
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("A=432 Hz · 54/55 speed",Modifier.weight(1f))
+                        Switch(checked=tuning,onCheckedChange={toggle()})
+                    }
+                    SettingsNavRow(Icons.Default.Add,"Import EQ",".txt",action("Import EQ"),"peq_file")
+                    SettingsNavRow(Icons.Default.List,"AutoEQ targets","Saved",action("Local targets"),"targets")
+                    SettingsNavRow(Icons.Default.Add,"Import measurement","REW / CSV",action("Import measurement"),"measurement")
+                    SettingsNavRow(Icons.Default.Info,"Credits & licenses","",action("Credits"),"credits")
+                    OutlinedButton(onClick={diagnostics=!diagnostics}) {Text("Diagnostics")}
+                    if(diagnostics) {
+                        actions.entries.dropWhile { !it.key.startsWith("Copy report") }.forEach { entry ->
+                            TextButton(onClick=entry.value){Text(entry.key)}
                         }
-                        PrimaryNavTab.LIBRARY -> {
-                            Text("Your music",style=MaterialTheme.typography.headlineLarge)
-                            tile("Music library","Browse library","Search by title, artist, album or filename")
-                            tile("Index","Index music files","Choose documents to add or refresh")
-                            tile("Saved queue","Saved queue","View, reorder and play")
-                            tile("Add music","Add to queue","Select up to 32 tracks")
-                        }
-                        PrimaryNavTab.SETTINGS -> {
-                            Text("Sound",style=MaterialTheme.typography.headlineLarge)
-                            tile("Parametric","Equalizer","Graphic · Parametric · AutoEQ")
-                            tile("Sound effects","Sound effects","Tube · Vinyl")
-                            Row(verticalAlignment=Alignment.CenterVertically) {
-                                Text("A=432 Hz · 54/55 speed",Modifier.weight(1f))
-                                Switch(checked=tuning,onCheckedChange={toggle()})
-                            }
-                            tile("Import EQ","Import EQ","APO-compatible parametric text")
-                            tile("Local targets","AutoEQ targets","Import .txt or choose a saved curve")
-                            tile("Import measurement","Import measurement","REW text or CSV")
-                            tile("Credits","Credits & licenses","Software and measurement sources")
-                            OutlinedButton(onClick={diagnostics=!diagnostics}) {Text("Diagnostics")}
-                            if(diagnostics) {
-                                actions.entries.dropWhile { !it.key.startsWith("Copy report") }.forEach { entry ->
-                                    TextButton(onClick=entry.value){Text(entry.key)}
-                                }
-                                Text(history,style=MaterialTheme.typography.bodySmall)
-                            }
-                        }
+                        Text(history,style=MaterialTheme.typography.bodySmall)
                     }
                 }
             }

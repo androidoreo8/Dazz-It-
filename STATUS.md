@@ -14,6 +14,9 @@ Local draft: saved graph colors, shuffle and reset. Result defaults to orange. G
 
 Graph Scale aligns measured, target and predicted curves independently at the selected Hz and dB. Defaults to 1 kHz at 0 dB. Display falls back to 1 kHz when the anchor is outside measured coverage. Disable alignment for the preamp-inclusive preview. Drag the left axis to change dB per division. No change to the Rust gain guard, fit or output.
 
+## Stitch UI integration
+Adapted HomeScreen hero, LibraryScreen guide arcs and empty state, SettingsScreen navigation rows and DAC artwork from main 8b81f2e. Compose library reads the existing index and updates after additions and removals. Mini player opens playback controls. Artwork is a placeholder until embedded covers are supported. Now Playing is partial. No seek, playback rankings or Smart DJ yet. No tablet control or verification for this build.
+
 ## Sound effects
 Separate live PCM controls, off by default. Tube uses asymmetric soft saturation with adjustable drive and hiss. Vinyl softens treble and adds adjustable surface noise and sporadic ticks. The EQ switch is independent. Both effects use the Rust processing path, shared transition ramp and Processing status. No historical hardware emulation claim. Select Off to bypass.
 
