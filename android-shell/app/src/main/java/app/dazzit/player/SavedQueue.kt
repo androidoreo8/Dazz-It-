@@ -76,7 +76,7 @@ internal class SavedQueue(private val host: Activity, private val report: (Strin
                         }
                         .setNegativeButton("Close", null)
                         .setNeutralButton("Android") { _, _ -> play(rows.map { it.uri }, false) }
-                        .setPositiveButton("TP65 · −36 dB") { _, _ -> play(rows.map { it.uri }, true) }
+                        .setPositiveButton("TP65 · DAC gain") { _, _ -> play(rows.map { it.uri }, true) }
                         .show()
                 }
             }

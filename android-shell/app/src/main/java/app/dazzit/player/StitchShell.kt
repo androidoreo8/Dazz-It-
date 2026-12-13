@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.sync.withPermit
 
 // Navigation and design tokens from the repository's Compose UI (8b81f2e).
 enum class PrimaryNavTab(val label: String) {
@@ -411,7 +412,10 @@ private fun SettingsNavRow(
 }
 
 @Composable
-internal fun StitchShell(library:MusicLibrary,status:String,history:String,actions:Map<String,()->Unit>,tuning:Boolean,eqOn:Boolean,switchEq:(Boolean)->Unit,toggle:()->Unit) {
+internal fun StitchShell(library:MusicLibrary,initialUsb:Boolean,onUsb:(Boolean)->Unit,status:String,history:String,actions:Map<String,()->Unit>,tuning:Boolean,eqOn:Boolean,switchEq:(Boolean)->Unit,toggle:()->Unit) {
+    val prefs=androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("design",0)
+    var layout by remember { mutableStateOf(DefaultLibraryStyle.entries.find { it.name==prefs.getString("orbit","") } ?: DefaultLibraryStyle.LEFT_ARC) }
+    var useUsb by remember { mutableStateOf(initialUsb) }
     var tab by rememberSaveable { mutableStateOf(PrimaryNavTab.HOME) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var diagnostics by rememberSaveable { mutableStateOf(false) }
@@ -456,7 +460,7 @@ internal fun StitchShell(library:MusicLibrary,status:String,history:String,actio
                         verticalAlignment=Alignment.CenterVertically) {
                         Row(Modifier.weight(1f).clickable { if(active) expanded=true else action("Saved queue")() },
                             verticalAlignment=Alignment.CenterVertically) {
-                            Cover("Player",Modifier.size(46.dp).clip(RoundedCornerShape(6.dp)))
+                            StitchTrackArtwork(tracks.firstOrNull(),"Player",Modifier.size(46.dp).clip(RoundedCornerShape(6.dp)))
                             Column(Modifier.weight(1f).padding(horizontal=8.dp)) {
                                 Text(title,maxLines=1,overflow=TextOverflow.Ellipsis)
                                 Text(status,style=MonoSmStyle,color=colors.primary,maxLines=2)
@@ -477,7 +481,7 @@ internal fun StitchShell(library:MusicLibrary,status:String,history:String,actio
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
                         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(18.dp)) {
                         TextButton(onClick={expanded=false},modifier=Modifier.align(Alignment.Start)) {Text("⌄   Now playing")}
-                        Cover("Dazz-It",Modifier.widthIn(max=440.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp)))
+                        StitchTrackArtwork(tracks.firstOrNull(),"Dazz-It",Modifier.widthIn(max=440.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp)))
                         Text(title,style=MaterialTheme.typography.headlineMedium)
                         Text(status,color=colors.primary,style=MonoSmStyle)
                         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(18.dp)) {
@@ -490,48 +494,66 @@ internal fun StitchShell(library:MusicLibrary,status:String,history:String,actio
                     }
                 }
             } else when(tab) {
-                PrimaryNavTab.HOME -> LazyColumn(body,verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                PrimaryNavTab.HOME -> Box(Modifier.fillMaxSize()) {
+                    XmbSilkWaveBackdrop(Modifier.fillMaxSize())
+                    LazyColumn(body,verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     item {
                         SeamlessHeroCard("Dazz-It","Hi-Fi",title,if(active) status else "Local music · ${songs.size} indexed",
                             if(active) "Playing" else "Open files",Icons.Default.PlayArrow,"home_play",
-                            { if(active) expanded=true else action("Android mixer")() },
+                            { if(active) expanded=true else if(useUsb) action("Direct TP65")() else action("Android mixer")() },
                             "Library",null,"home_library",{tab=PrimaryNavTab.LIBRARY})
                     }
                     item { Column(Modifier.padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        SettingsNavRow(Icons.Default.PlayArrow,"Direct USB","TP65 · −36 dB",action("Direct TP65"),"home_usb")
-                        SettingsNavRow(Icons.Default.List,"Saved queue","Edit & play",action("Saved queue"),"home_queue")
-                        SettingsNavRow(Icons.Default.Settings,"Equalizer","AutoEQ",action("Parametric"),"home_eq")
-                        SettingsNavRow(Icons.Default.Star,"Sound effects","Tube · Vinyl",action("Sound effects"),"home_fx")
                         if(songs.isNotEmpty()) Text("From your library",style=MaterialTheme.typography.titleLarge)
                     } }
                     item { androidx.compose.foundation.lazy.LazyRow(contentPadding=PaddingValues(horizontal=18.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                         items(songs.take(20)) { song ->
-                            Column(Modifier.width(126.dp).clickable { library.actions(song) }) {
-                                Cover(song.title,Modifier.size(126.dp).clip(RoundedCornerShape(12.dp)))
+                            Column(Modifier.width(126.dp).clickable { library.playNow(song) }) {
+                                StitchTrackArtwork(song.uri,song.title,Modifier.size(126.dp).clip(RoundedCornerShape(12.dp)))
                                 Text(song.title,maxLines=2,overflow=TextOverflow.Ellipsis)
                             }
                         }
                     } }
-                    item { Text(history.trim().substringAfterLast("\n").take(140),Modifier.padding(16.dp),style=MonoSmStyle) }
+                    item { SettingsNavRow(Icons.Default.List,"Saved queue","Edit & play",action("Saved queue"),"home_queue") }
+                    }
                 }
                 PrimaryNavTab.LIBRARY -> Box(body) {
                     XmbVerticalGuideArcs(Modifier.fillMaxSize())
                     Column(Modifier.fillMaxSize().padding(horizontal=18.dp)) {
-                        Row(verticalAlignment=Alignment.CenterVertically) {
-                            Text("Library",Modifier.weight(1f),style=MaterialTheme.typography.headlineMedium)
-                            Text("${songs.size} tracks",style=MonoSmStyle)
-                            IconButton(onClick=action("Index")) {Icon(Icons.Default.Add,"Index music files")}
+                        var searchOpen by rememberSaveable { mutableStateOf(false) }
+                        var menu by remember { mutableStateOf(false) }
+                        var reversed by rememberSaveable { mutableStateOf(false) }
+                        val filtered=remember(search,songs,reversed){
+                            val rows=songs.filter { it.toString().contains(search,true)||it.file.contains(search,true) }
+                                .sortedBy { it.title.lowercase() }.map(::LibraryBrowserItem)
+                            if(reversed) rows.reversed() else rows
                         }
-                        OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),label={Text("Search music")},singleLine=true)
-                        Row { TextButton(onClick=action("Saved queue")) {Text("Saved queue")}
-                            TextButton(onClick=action("Add music")) {Text("Add to queue")} }
-                        val filtered=remember(search,songs){songs.filter { it.toString().contains(search,true)||it.file.contains(search,true) }}
+                        var selected by rememberSaveable(search) { mutableIntStateOf(0) }
+                        val index=selected.coerceIn(0,filtered.lastIndex.coerceAtLeast(0))
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Text("${filtered.size} Tracks",Modifier.weight(1f),style=MaterialTheme.typography.headlineMedium,maxLines=1)
+                            IconButton(onClick={searchOpen=!searchOpen;if(!searchOpen) search=""}) { Icon(Icons.Default.Search,"Search") }
+                            IconButton(onClick=action("Index")) { Icon(Icons.Default.Add,"Index music files") }
+                            IconButton(onClick={menu=true}) { Icon(Icons.Default.List,"Library layout") }
+                            DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
+                                DefaultLibraryStyle.entries.forEach { option ->
+                                    DropdownMenuItem(text={Text(option.label)},onClick={
+                                        layout=option
+                                        prefs.edit().putString("orbit",option.name).apply()
+                                        menu=false
+                                    })
+                                }
+                            }
+                        }
+                        if(searchOpen) OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),label={Text("Search music")},singleLine=true)
                         if(filtered.isEmpty()) EmptyLibraryStage(action("Index"))
-                        else LazyColumn(Modifier.weight(1f)) {
-                            items(filtered,key={it.uri.toString()}) { song ->
-                                ListItem(headlineContent={Text(song.title)},supportingContent={Text(song.detail)},
-                                    leadingContent={Icon(Icons.Default.PlayArrow,null)},
-                                    modifier=Modifier.clickable {library.actions(song)})
+                        else {
+                            DefaultLibraryView(layout,filtered,index,{selected=it},library::playNow,
+                                {reversed=!reversed;selected=0},{},Modifier.fillMaxWidth().weight(1f))
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                TextButton(onClick=action("Saved queue")) {Text("Queue")}
+                                Text(layout.label,Modifier.weight(1f),textAlign=TextAlign.Center,style=MonoSmStyle,color=colors.primary)
+                                IconButton(onClick={library.actions(filtered[index].primaryTrack)}) {Icon(Icons.Default.MoreVert,"Track options")}
                             }
                         }
                     }
@@ -539,6 +561,13 @@ internal fun StitchShell(library:MusicLibrary,status:String,history:String,actio
                 PrimaryNavTab.SETTINGS -> Column(body.verticalScroll(rememberScrollState()).padding(18.dp),
                     verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     Text("Settings",style=MaterialTheme.typography.headlineLarge)
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Direct TP65")
+                            Text("Uses DAC gain. Lower it first. Android volume may be bypassed.",style=MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked=useUsb,onCheckedChange={useUsb=it;onUsb(it)})
+                    }
                     Text("Output status",style=MaterialTheme.typography.titleMedium)
                     Text(status,color=colors.primary,style=MonoSmStyle)
                     SettingsNavRow(Icons.Default.Settings,"Equalizer","Graphic / PEQ",action("Parametric"),"eq")
@@ -563,3 +592,82 @@ internal fun StitchShell(library:MusicLibrary,status:String,history:String,actio
         }
     }
 }
+
+private val covers = object: android.util.LruCache<String,android.graphics.Bitmap>(16*1024*1024) {
+    override fun sizeOf(key:String, value:android.graphics.Bitmap) = value.allocationByteCount
+}
+private val artworkWorkers = kotlinx.coroutines.sync.Semaphore(2)
+
+@Composable
+internal fun StitchTrackArtwork(uri:android.net.Uri?, contentDescription:String?, modifier:Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val bitmap by produceState<android.graphics.Bitmap?>(null,uri) {
+        value = null
+        if(uri == null) return@produceState
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            artworkWorkers.withPermit {
+                covers.get(uri.toString()) ?: runCatching {
+                    val reader = android.media.MediaMetadataRetriever()
+                    val data = try {
+                        reader.setDataSource(context,uri)
+                        reader.embeddedPicture
+                    } finally { reader.release() } ?: return@runCatching null
+                    val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                    android.graphics.BitmapFactory.decodeByteArray(data,0,data.size,options)
+                    while(maxOf(options.outWidth,options.outHeight)/options.inSampleSize > 800) options.inSampleSize *= 2
+                    options.inJustDecodeBounds=false
+                    android.graphics.BitmapFactory.decodeByteArray(data,0,data.size,options)?.also { covers.put(uri.toString(),it) }
+                }.getOrNull()
+            }
+        }
+    }
+    val picture = bitmap
+    if(picture == null) Cover(contentDescription.orEmpty(),modifier)
+    else Image(picture.asImageBitmap(),contentDescription,modifier,contentScale=androidx.compose.ui.layout.ContentScale.Crop)
+}
+
+@Composable
+fun XmbSilkWaveBackdrop(
+    modifier: Modifier = Modifier,
+    alpha: Float = 0.24f,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val outline = MaterialTheme.colorScheme.outlineVariant
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+
+        fun wavePath(yOffset: Float, amp: Float): Path = Path().apply {
+            moveTo(-w * 0.05f, h * yOffset)
+            cubicTo(
+                w * 0.22f, h * (yOffset - amp),
+                w * 0.48f, h * (yOffset + amp * 1.1f),
+                w * 0.72f, h * (yOffset - amp * 0.35f),
+            )
+            cubicTo(
+                w * 0.86f, h * (yOffset - amp * 0.9f),
+                w * 0.95f, h * (yOffset - amp * 0.2f),
+                w * 1.05f, h * (yOffset - amp * 0.45f),
+            )
+        }
+
+        drawPath(
+            path = wavePath(0.46f, 0.16f),
+            color = primary.copy(alpha = alpha),
+            style = Stroke(width = 3.2f, cap = StrokeCap.Round),
+        )
+        drawPath(
+            path = wavePath(0.55f, 0.13f),
+            color = secondary.copy(alpha = alpha * 0.75f),
+            style = Stroke(width = 2.0f, cap = StrokeCap.Round),
+        )
+        drawPath(
+            path = wavePath(0.64f, 0.10f),
+            color = outline.copy(alpha = alpha * 0.65f),
+            style = Stroke(width = 1.5f, cap = StrokeCap.Round),
+        )
+    }
+}
+

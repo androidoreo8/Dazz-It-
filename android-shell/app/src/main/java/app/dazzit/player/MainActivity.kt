@@ -32,11 +32,13 @@ class MainActivity : ComponentActivity() {
         log.value = Playback.history.toString()
     }
 
-    private val library by lazy { MusicLibrary(this, saved, ::append, ::route) }
+    private val library by lazy { MusicLibrary(this, saved, ::append, ::route) { uri -> play(listOf(uri), preferUsb && usbProbe.ready()) } }
+
+    private var preferUsb = false
 
     private fun route(tracks: List<android.net.Uri>, direct: Boolean) {
-        if (direct) usbProbe.start(direct = { play(tracks, true) })
-        else play(tracks, false)
+        if (direct && !usbProbe.ready()) usbProbe.start(direct = { play(tracks, true) })
+        else play(tracks, direct)
     }
 
     private val saved by lazy { SavedQueue(this, ::append) }
@@ -74,7 +76,7 @@ class MainActivity : ComponentActivity() {
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                 }, 71)
             }
-            button("Direct TP65 · choose tracks · −36 dB ceiling") {
+            button("Direct TP65 · choose tracks · current DAC gain") {
                 usbProbe.start(direct = {
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
@@ -84,7 +86,7 @@ class MainActivity : ComponentActivity() {
                 })
             }
             button("Pause / resume") { Playback.pause(!Playback.paused) }
-            button("Stop music") { active?.stop() }
+            button("Stop music") { Playback.stop() }
             button("Sound effects") { SoundEffects.show(this,player,::append) }
             button("Parametric EQ") { equalizer.open() }
             button("Import EQ · APO / Poweramp-style PEQ .txt") {
@@ -128,8 +130,10 @@ class MainActivity : ComponentActivity() {
             button("Gain control · quieter source") { usbProbe.start(false, 96000, 24, mode = ToneMode.QUIET_SOURCE) }
             button("Gain control · rewrite current") { usbProbe.start(false, 96000, 24, mode = ToneMode.REWRITE_CURRENT) }
             button("Clear bit-perfect request") { append(probe.clear()) }
+        if (savedInstanceState == null) usbProbe.requestAtLaunch()
+        preferUsb = savedInstanceState?.getBoolean("usb") == true
         setContent {
-            StitchShell(library,statusLine.value,log.value,actions,Playback.tuning,equalizer.isOn,equalizer::switchEq) {
+            StitchShell(library,preferUsb,{ enabled -> preferUsb=enabled; if(enabled) usbProbe.requestAtLaunch() },statusLine.value,log.value,actions,Playback.tuning,equalizer.isOn,equalizer::switchEq) {
                 if(active!=null) append("Stop before changing tuning.")
                 else { Playback.tuning=!Playback.tuning; renderPlayback() }
             }
@@ -186,8 +190,12 @@ class MainActivity : ComponentActivity() {
 
     private fun play(uris: List<android.net.Uri>, direct: Boolean) {
         if (uris.size !in 1..32) return append("Select 1–32 tracks.")
-        if (!UsbProbe.busy.compareAndSet(false, true)) return append("Audio busy.")
-        Playback.start(this, uris, direct)
+        Playback.select(this, uris, direct)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("usb", preferUsb)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {

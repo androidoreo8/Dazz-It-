@@ -72,12 +72,8 @@ impl Volume<'_> {
         {
             return Err(error("Unsupported volume range or current level"));
         }
-        // Never raise either channel. Music can peak 30 dB above the probe tone.
-        let drop = if music {
-            (old + 36 * 256).max(0)
-        } else {
-            6 * 256
-        };
+        // Music uses the listener's existing hardware level.
+        let drop = if music { 0 } else { 6 * 256 };
         let target = old - ((drop + step - 1) / step) * step;
         if target < min || target <= i16::MIN as i32 {
             return Err(error("Insufficient volume range for attenuation"));
@@ -87,6 +83,7 @@ impl Volume<'_> {
 }
 
 pub(super) fn verify_music(
+    before: [i16; 2],
     info: &UsbDacInfo,
     mut transfer: impl FnMut(&UsbControlRequest, &mut [u8]) -> Result<usize, PlayerError>,
 ) -> Result<(), PlayerError> {
@@ -97,9 +94,9 @@ pub(super) fn verify_music(
         index: u16::from_be_bytes([unit, info.audio_control_interface]),
         transfer: &mut transfer,
     };
-    for ch in [1, 2] {
-        if v.read(ch)? > -36 * 256 {
-            return Err(error("Music gain exceeded ceiling after format change"));
+    for (ch, level) in [1, 2].into_iter().zip(before) {
+        if v.read(ch)? > level {
+            return Err(error("DAC gain increased after format change"));
         }
     }
     Ok(())
@@ -109,7 +106,7 @@ pub(super) fn with_volume(
     info: &UsbDacInfo,
     mode: Option<ToneMode>,
     mut transfer: impl FnMut(&UsbControlRequest, &mut [u8]) -> Result<usize, PlayerError>,
-    play: impl FnOnce() -> Result<String, PlayerError>,
+    play: impl FnOnce([i16; 2]) -> Result<String, PlayerError>,
 ) -> Result<String, PlayerError> {
     if info.volume_channels != [1, 2] {
         return Err(error("Need writable stereo volume"));
@@ -122,8 +119,8 @@ pub(super) fn with_volume(
         transfer: &mut transfer,
     };
     let (mut l, mut r) = (v.plan(1, mode.is_none())?, v.plan(2, mode.is_none())?);
-    if mode == Some(ToneMode::QuietSource) {
-        let report = play()?;
+    if mode.is_none() || mode == Some(ToneMode::QuietSource) {
+        let report = play([l.0, r.0])?;
         let after = (v.read(1)?, v.read(2)?);
         return Ok(format!(
             "{report}No volume writes. L/R before {:?}, after {after:?} (1/256 dB)\n",
@@ -139,7 +136,7 @@ pub(super) fn with_volume(
         v.write(1, l.1)?;
         right = true;
         v.write(2, r.1)?;
-        play()
+        play([l.1, r.1])
     })();
     // A timed-out SET may have reached the DAC. Attempt both restorations independently.
     let failed = right && v.restore(2, r).is_err();
@@ -162,7 +159,7 @@ mod tests {
     fn refuses_clock_change_that_reset_gain() {
         let info = crate::usb::descriptors::parse_hex(include_str!("fixtures/tp65.hex")).unwrap();
         for level in [-9216i16, 0] {
-            let check = verify_music(&info, |r, b| {
+            let check = verify_music([-9216, -9216], &info, |r, b| {
                 let db = if r.value == 0x201 { -9216 } else { level };
                 b.copy_from_slice(&db.to_le_bytes());
                 Ok(2)
@@ -171,8 +168,8 @@ mod tests {
         }
     }
     #[test]
-    fn music_caps_full_scale_without_raising_quieter_channels() {
-        for (old, expected) in [(0i16, -9216), (-256, -9216), (-12032, -12032)] {
+    fn music_preserves_existing_gain() {
+        for (old, expected) in [(0i16, 0), (-256, -256), (-12032, -12032)] {
             let mut v = Volume {
                 index: 0xa01,
                 transfer: &mut |req, b| {
@@ -202,7 +199,11 @@ mod tests {
     #[test]
     fn source_controls_preserve_asymmetric_levels_and_only_rewrite_on_request() {
         let info = crate::usb::descriptors::parse_hex(include_str!("fixtures/tp65.hex")).unwrap();
-        for mode in [Some(ToneMode::QuietSource), Some(ToneMode::RewriteCurrent)] {
+        for mode in [
+            None,
+            Some(ToneMode::QuietSource),
+            Some(ToneMode::RewriteCurrent),
+        ] {
             let mut writes = vec![];
             with_volume(
                 &info,
@@ -220,10 +221,13 @@ mod tests {
                     }
                     Ok(b.len())
                 },
-                || Ok(String::new()),
+                |levels| {
+                    assert_eq!(levels, [-256, -512]);
+                    Ok(String::new())
+                },
             )
             .unwrap();
-            if mode == Some(ToneMode::QuietSource) {
+            if mode != Some(ToneMode::RewriteCurrent) {
                 assert!(writes.is_empty());
             } else {
                 assert_eq!(writes, [0x201, 0x202]);
@@ -262,7 +266,7 @@ mod tests {
                     }
                     Ok(b.len())
                 },
-                || {
+                |_| {
                     played = true;
                     if fail == 2 {
                         Err(error("stream"))

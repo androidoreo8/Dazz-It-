@@ -23,6 +23,25 @@ internal object Playback : PlaybackObserver {
     var service: PlaybackService? = null
     private var label = "IDLE"
 
+    private var replacement: Pair<List<Uri>, Boolean>? = null
+
+    fun select(context: Context, uris: List<Uri>, usb: Boolean) {
+        val session = active
+        if (session != null) {
+            replacement = uris.toList() to usb
+            session.stop()
+        } else if (UsbProbe.busy.compareAndSet(false, true)) {
+            start(context, uris, usb)
+        } else append("Audio busy.")
+    }
+
+    fun stop() {
+        replacement = null
+        active?.stop()
+    }
+
+    fun takeReplacement() = replacement.also { replacement = null }
+
     fun start(context: Context, uris: List<Uri>, usb: Boolean) {
         tracks = uris.toList()
         direct = usb
@@ -100,16 +119,16 @@ class PlaybackService : Service() {
     private var wake: PowerManager.WakeLock? = null
     private var current: LocalSession? = null
     private var title = ""
-    private val timeout = Runnable { current?.stop() }
+    private val timeout = Runnable { Playback.stop() }
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (!Playback.direct && intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) current?.stop()
+            if (!Playback.direct && intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) Playback.stop()
         }
     }
     private val controls = object : MediaSession.Callback() {
         override fun onPlay() = Playback.pause(false)
         override fun onPause() = Playback.pause(true)
-        override fun onStop() { current?.stop() }
+        override fun onStop() { Playback.stop() }
         override fun onCustomAction(action: String, extras: Bundle?) {
             if (action == "stop") onStop()
         }
@@ -230,8 +249,11 @@ class PlaybackService : Service() {
         media?.release()
         media = null
         stopForeground(STOP_FOREGROUND_REMOVE)
+        val next = Playback.takeReplacement()
         Playback.clear()
         stopSelf()
+        // Restart only after the old stream released USB and audio focus.
+        if (next != null) Playback.select(applicationContext, next.first, next.second)
     }
 
     override fun onDestroy() {

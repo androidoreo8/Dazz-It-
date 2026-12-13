@@ -135,6 +135,15 @@ class UsbProbe(private val ctx: Context, private val onReport: (String) -> Unit)
         }
     }
 
+    fun requestAtLaunch() {
+        val device = tp65() ?: return
+        if (!usb.hasPermission(device) && !busy.get()) start(direct = {
+            onReport("TP65 permission granted.")
+        })
+    }
+
+    fun ready() = tp65()?.let { usb.hasPermission(it) } == true
+
     private fun tp65() = usb.deviceList.values.singleOrNull {
         it.vendorId == 0x3302 && it.productId == 0x4325 && isAudio(it)
     }

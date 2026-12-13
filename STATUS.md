@@ -1,5 +1,9 @@
 # Status
 
+## Stitch update — pending hardware verification
+
+Ported the six arc and POV layouts, wave backdrop and bundled fonts from UI build 49057936335 (7a1545f). Font licenses are in Credits. Tap a card to play, use ⋮ for actions. Settings → Direct TP65 uses the current DAC gain for this session. Lower hardware volume first. Launch requests permission without claiming the interface. Android remains the default. Music no longer writes a fixed ceiling. Reject increases across format setup. Tone diagnostics retain their own levels. Check track replacement, USB release, artwork and rotation on device.
+
 [Full roadmap and exit criteria](BRIEF.md) · [Library](https://github.com/androidoreo8/Dazz-It-/pull/6) · [Media](https://github.com/androidoreo8/Dazz-It-/pull/7) · [Studio](https://github.com/androidoreo8/Dazz-It-/pull/8)
 
 - Working on the Y700: local lossless playback, direct TP65 up to 192 kHz, live EQ controls, saved queue and searchable file index.

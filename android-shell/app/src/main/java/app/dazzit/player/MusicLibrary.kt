@@ -14,7 +14,8 @@ internal class MusicLibrary(
     private val host: Activity,
     private val queue: SavedQueue,
     private val report: (String) -> Unit,
-    private val play: (List<Uri>, Boolean) -> Unit
+    private val play: (List<Uri>, Boolean) -> Unit,
+    private val select: (Uri) -> Unit
 ) {
     companion object {
         fun contains(host: Activity, uri: Uri) =
@@ -123,16 +124,18 @@ internal class MusicLibrary(
         list.setOnItemClickListener { _, _, i, _ ->
             val song = rows.getItem(i) ?: return@setOnItemClickListener
             dialog.dismiss()
-            actions(song, search.text.toString())
+            playNow(song)
         }
         refresh()
         dialog.show()
         dialog.window?.setLayout(-1, (host.resources.displayMetrics.heightPixels * 0.8).toInt())
     }
 
+    fun playNow(song: Song) = select(song.uri)
+
     fun actions(song: Song, query: String?=null) {
         AlertDialog.Builder(host).setTitle(song.file)
-            .setItems(arrayOf("Play · Android", "Play · TP65 −36 dB", "Add to saved queue", "Remove from library")) { _, i ->
+            .setItems(arrayOf("Play · Android", "Play · TP65 at DAC gain", "Add to saved queue", "Remove from library")) { _, i ->
                 when (i) {
                     0, 1 -> play(listOf(song.uri), i == 1)
                     2 -> queue.add(listOf(song.uri))

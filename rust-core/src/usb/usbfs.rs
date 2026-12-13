@@ -441,7 +441,7 @@ pub fn play_test_tone(
     )
 }
 
-/// None selects the stricter hardware volume policy for full-scale music.
+/// None keeps the existing DAC levels for music.
 pub(super) fn play_source(
     fd: i32,
     raw_descriptors: &[u8],
@@ -487,7 +487,7 @@ pub(super) fn play_source(
             });
         }
         report.push_str(&format!(
-            "Direct TP65 · {rate} Hz · {bits}-bit stereo · alt {} · hardware ceiling −36 dB\n",
+            "Direct TP65 · {rate} Hz · {bits}-bit stereo · alt {} · current DAC volume\n",
             alt.alt_setting
         ));
     }
@@ -505,7 +505,7 @@ pub(super) fn play_source(
         control::parse_current_rate(&b[..n])
     };
     let original = read_clock()?;
-    let play = || {
+    let play = |levels| {
         // 1. ask the clock for this rate, then read it back
         let (req, payload) = control::set_rate_request(&info, rate)?;
         let mut buf = payload;
@@ -555,7 +555,7 @@ pub(super) fn play_source(
         set_interface(fd, alt.interface_number, alt.alt_setting)?;
         let stream_start = started.elapsed().as_millis();
         let gain = if test.is_none() {
-            super::volume::verify_music(&info, |req, b| control_transfer(fd, req, b))
+            super::volume::verify_music(levels, &info, |req, b| control_transfer(fd, req, b))
         } else {
             Ok(())
         };
@@ -611,8 +611,8 @@ pub(super) fn play_source(
         &info,
         test.map(|(mode, _)| mode),
         |r, b| control_transfer(fd, r, b),
-        || {
-            let mut result = play();
+        |levels| {
+            let mut result = play(levels);
             if paired {
                 if let Ok(s) = &mut result {
                     sleep(Duration::from_secs(2));

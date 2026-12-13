@@ -1,5 +1,5 @@
 package app.dazzit.player
-// Adapted from the main Compose theme at 8b81f2e. Use system fonts.
+// Adapted from the main Compose theme at 8b81f2e.
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -136,11 +136,23 @@ private val DazzitLightColors: ColorScheme = lightColorScheme(
     outlineVariant = LightOutlineVariant,
 )
 
-val SuseFontFamily = FontFamily.SansSerif
+val SuseFontFamily = FontFamily(
+    Font(R.font.suse, FontWeight.Normal),
+    Font(R.font.suse, FontWeight.SemiBold),
+    Font(R.font.suse, FontWeight.Bold),
+)
 
-val UbuntuSansFontFamily = FontFamily.SansSerif
+val UbuntuSansFontFamily = FontFamily(
+    Font(R.font.ubuntu_sans, FontWeight.Normal),
+    Font(R.font.ubuntu_sans, FontWeight.Medium),
+    Font(R.font.ubuntu_sans, FontWeight.Bold),
+)
 
-val SourceCodeProFontFamily = FontFamily.Monospace
+val SourceCodeProFontFamily = FontFamily(
+    Font(R.font.source_code_pro, FontWeight.Normal),
+    Font(R.font.source_code_pro, FontWeight.Medium),
+    Font(R.font.source_code_pro, FontWeight.SemiBold),
+)
 
 val DazzitTypography = Typography(
     displayLarge = TextStyle(
