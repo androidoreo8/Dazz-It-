@@ -163,6 +163,10 @@ class LocalAudioEngine(
     fun playUri(
         uri: Uri,
         fadeInMs: Long = 0L,
+        tierABitPerfectEncoding: Int? = null,
+        tierASampleRate: Int = 0,
+        tierAChannels: Int = 0,
+        onTierChanged: (isBitPerfect: Boolean, androidEncoding: Int, sampleRate: Int, channels: Int) -> Unit = { _, _, _, _ -> },
         onPosition: (positionMs: Long, durationMs: Long) -> Unit,
         onCompleted: () -> Unit,
         onError: (String) -> Unit,
@@ -211,15 +215,32 @@ class LocalAudioEngine(
                 var lastEqRef: PeqPreset? = eqPresetRef.get()
                 var peqProcessor: PeqProcessor? = lastEqRef?.takeIf { PeqEngine.changesAudio(it) }
                     ?.let { PeqProcessor(it, sampleRate, channels) }
+                var activeBitPerfectReported: Boolean? = null
 
-                fun ensureAudioTrack(sr: Int, ch: Int, enc: Int): AudioTrack {
+                fun canUseTierABitPerfect(sr: Int, ch: Int, decodedEnc: Int): Boolean {
+                    val targetEnc = tierABitPerfectEncoding ?: return false
+                    if (sr != tierASampleRate || ch != tierAChannels) return false
+                    if (decodedEnc == AndroidFormat.ENCODING_PCM_FLOAT) return false
+                    val eqChanges = eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } == true
+                    if (eqChanges) return false
+                    val volBypassed = volumeRef.get() >= 0.995f && duckGainTargetRef.get() >= 0.995f
+                    if (!volBypassed) return false
+                    return fadeInMs <= 0L
+                }
+
+                fun ensureAudioTrack(sr: Int, ch: Int, outEnc: Int, bitPerfectMode: Boolean): AudioTrack {
                     track?.let {
-                        if (it.sampleRate == sr && it.channelCount == ch && it.audioFormat == enc) return it
+                        if (it.sampleRate == sr && it.channelCount == ch && it.audioFormat == outEnc) {
+                            if (activeBitPerfectReported != bitPerfectMode) {
+                                activeBitPerfectReported = bitPerfectMode
+                                onTierChanged(bitPerfectMode, outEnc, sr, ch)
+                            }
+                            return it
+                        }
                         it.stop()
                         it.release()
                     }
                     val chMask = if (ch == 1) AndroidFormat.CHANNEL_OUT_MONO else AndroidFormat.CHANNEL_OUT_STEREO
-                    val outEnc = AndroidFormat.ENCODING_PCM_FLOAT
                     val minBuf = AudioTrack.getMinBufferSize(sr, chMask, outEnc).coerceAtLeast(8192)
                     val created = AudioTrack.Builder()
                         .setAudioAttributes(
@@ -248,6 +269,10 @@ class LocalAudioEngine(
                     }
                     created.play()
                     track = created
+                    if (activeBitPerfectReported != bitPerfectMode) {
+                        activeBitPerfectReported = bitPerfectMode
+                        onTierChanged(bitPerfectMode, outEnc, sr, ch)
+                    }
                     return created
                 }
 
@@ -302,35 +327,53 @@ class LocalAudioEngine(
                         outIdx >= 0 -> {
                             val outBuf = mc.getOutputBuffer(outIdx)
                             if (outBuf != null && bufferInfo.size > 0) {
-                                val outTrack = ensureAudioTrack(sampleRate, channels, AndroidFormat.ENCODING_PCM_FLOAT)
                                 outBuf.position(bufferInfo.offset)
                                 outBuf.limit(bufferInfo.offset + bufferInfo.size)
                                 outBuf.order(ByteOrder.LITTLE_ENDIAN)
 
-                                val floatSamples = toFloatSamples(outBuf, bufferInfo.size, pcmEncoding)
-                                val currentEq = eqPresetRef.get()
-                                if (currentEq !== lastEqRef) {
-                                    lastEqRef = currentEq
-                                    peqProcessor = currentEq?.takeIf { PeqEngine.changesAudio(it) }
-                                        ?.let { PeqProcessor(it, sampleRate, channels) }
-                                }
-                                peqProcessor?.processInterleaved(floatSamples)
-
-                                val fadeInFrames = ((fadeInMs / 1000.0) * sampleRate).toLong().coerceAtLeast(1L)
-                                val fadeInEnv = if (fadeInMs > 0L && playedFrames < fadeInFrames) {
-                                    (playedFrames.toFloat() / fadeInFrames.toFloat()).coerceIn(0.05f, 1f)
-                                } else {
-                                    1f
-                                }
-                                val targetGain = volumeRef.get() * duckGainTargetRef.get() * fadeInEnv
-                                if (currentSmoothedGain < 0.999f || targetGain < 0.999f) {
-                                    for (i in floatSamples.indices) {
-                                        currentSmoothedGain += (targetGain - currentSmoothedGain) * 0.0025f
-                                        floatSamples[i] *= currentSmoothedGain
+                                val useTierA = canUseTierABitPerfect(sampleRate, channels, pcmEncoding) &&
+                                    (pcmEncoding == tierABitPerfectEncoding)
+                                if (useTierA && tierABitPerfectEncoding != null) {
+                                    val outTrack = ensureAudioTrack(sampleRate, channels, tierABitPerfectEncoding, bitPerfectMode = true)
+                                    val bytesPerSample = when (pcmEncoding) {
+                                        AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 3
+                                        AndroidFormat.ENCODING_PCM_32BIT -> 4
+                                        else -> 2
                                     }
+                                    playedFrames += (bufferInfo.size / (bytesPerSample * channels.coerceAtLeast(1)))
+                                    outTrack.write(outBuf, bufferInfo.size, AudioTrack.WRITE_BLOCKING)
+                                } else {
+                                    val outTrack = ensureAudioTrack(
+                                        sampleRate,
+                                        channels,
+                                        AndroidFormat.ENCODING_PCM_FLOAT,
+                                        bitPerfectMode = false,
+                                    )
+                                    val floatSamples = toFloatSamples(outBuf, bufferInfo.size, pcmEncoding)
+                                    val currentEq = eqPresetRef.get()
+                                    if (currentEq !== lastEqRef) {
+                                        lastEqRef = currentEq
+                                        peqProcessor = currentEq?.takeIf { PeqEngine.changesAudio(it) }
+                                            ?.let { PeqProcessor(it, sampleRate, channels) }
+                                    }
+                                    peqProcessor?.processInterleaved(floatSamples)
+
+                                    val fadeInFrames = ((fadeInMs / 1000.0) * sampleRate).toLong().coerceAtLeast(1L)
+                                    val fadeInEnv = if (fadeInMs > 0L && playedFrames < fadeInFrames) {
+                                        (playedFrames.toFloat() / fadeInFrames.toFloat()).coerceIn(0.05f, 1f)
+                                    } else {
+                                        1f
+                                    }
+                                    val targetGain = volumeRef.get() * duckGainTargetRef.get() * fadeInEnv
+                                    if (currentSmoothedGain < 0.999f || targetGain < 0.999f) {
+                                        for (i in floatSamples.indices) {
+                                            currentSmoothedGain += (targetGain - currentSmoothedGain) * 0.0025f
+                                            floatSamples[i] *= currentSmoothedGain
+                                        }
+                                    }
+                                    playedFrames += (floatSamples.size / channels.coerceAtLeast(1))
+                                    outTrack.write(floatSamples, 0, floatSamples.size, AudioTrack.WRITE_BLOCKING)
                                 }
-                                playedFrames += (floatSamples.size / channels.coerceAtLeast(1))
-                                outTrack.write(floatSamples, 0, floatSamples.size, AudioTrack.WRITE_BLOCKING)
                             }
                             mc.releaseOutputBuffer(outIdx, false)
 

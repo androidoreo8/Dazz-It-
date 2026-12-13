@@ -85,10 +85,14 @@ fun PeqScreen(
     onRemoveBand: (Int) -> Unit,
     onImportText: (String, String) -> Boolean,
     onExportText: () -> String,
+    onToggleAutoSwitchDeviceEq: (Boolean) -> Unit = {},
+    onPinEqToDevice: () -> Unit = {},
+    onUnpinEqForDevice: () -> Unit = {},
 ) {
     var showImportDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     val sampleRate = uiState.activeTrack?.format?.sampleRate ?: 48_000
+    val pinnedForDevice = uiState.settings.deviceEqBindings[uiState.activeOutputDeviceType.name]
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -158,6 +162,66 @@ fun PeqScreen(
                             onCheckedChange = onToggleEq,
                             modifier = Modifier.testTag("eq_enable_switch"),
                         )
+                    }
+                }
+
+                item {
+                    // Output Device Auto-EQ pinning
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Auto-EQ · ${uiState.activeOutputDeviceName}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    text = if (pinnedForDevice != null) {
+                                        "Pinned: ${pinnedForDevice.presetName} (${if (pinnedForDevice.enabled) "ON" else "OFF"})"
+                                    } else {
+                                        "No preset pinned to this output type"
+                                    },
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = uiState.settings.autoSwitchEqByDevice,
+                                onCheckedChange = onToggleAutoSwitchDeviceEq,
+                                modifier = Modifier.testTag("eq_autoswitch_switch"),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = onPinEqToDevice,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("eq_pin_device_button"),
+                            ) {
+                                Text("Pin to ${uiState.activeOutputDeviceType.name.replace('_', ' ')}")
+                            }
+                            if (pinnedForDevice != null) {
+                                TextButton(
+                                    onClick = onUnpinEqForDevice,
+                                    modifier = Modifier.testTag("eq_unpin_device_button"),
+                                ) {
+                                    Text("Clear Pin")
+                                }
+                            }
+                        }
                     }
                 }
 

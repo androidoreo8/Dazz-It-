@@ -2,14 +2,19 @@ package app.dazzit.player.ui
 
 import android.app.Application
 import android.content.Context
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.DazzitCorePlayer
 import app.dazzit.player.core.FilterKind
 import app.dazzit.player.core.LocalCodec
+import app.dazzit.player.core.OutputDeviceType
 import app.dazzit.player.core.OutputFacts
 import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.core.PeqBand
@@ -29,6 +34,7 @@ import app.dazzit.player.data.CoverFlowConfig
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.DazzWazzItSummary
 import app.dazzit.player.data.DefaultLibraryStyle
+import app.dazzit.player.data.DeviceEqBinding
 import app.dazzit.player.data.DoorFlipConfig
 import app.dazzit.player.data.LibraryFolderEntry
 import app.dazzit.player.data.LibraryIndexRepository
@@ -58,6 +64,9 @@ import app.dazzit.player.hardware.AudioProbe
 import app.dazzit.player.hardware.LibraryScanner
 import app.dazzit.player.hardware.LocalAudioEngine
 import app.dazzit.player.hardware.LyricsResolver
+import app.dazzit.player.hardware.MediaSessionSnapshot
+import app.dazzit.player.hardware.PlaybackSessionBridge
+import app.dazzit.player.hardware.PlaybackSessionTransport
 import app.dazzit.player.hardware.SmartDjVoice
 import app.dazzit.player.hardware.TrackLyrics
 import app.dazzit.player.hardware.UiSoundEngine
@@ -134,6 +143,8 @@ data class DazzitUiState(
     val scanProgressLabel: String? = null,
     val lastScanEpochMs: Long = 0L,
     val probeLog: String = "",
+    val activeOutputDeviceType: OutputDeviceType = OutputDeviceType.SPEAKER,
+    val activeOutputDeviceName: String = "Device Speaker",
 )
 
 class DazzitViewModel(application: Application) : AndroidViewModel(application) {
@@ -164,6 +175,68 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private var lastTrackedPosMs: Long = 0L
     private var bufferedTrack: LibraryTrack? = null
     private var bufferedListenMs: Long = 0L
+    private var lastAppliedDeviceType: OutputDeviceType? = null
+    private var lastSessionSyncMs: Long = 0L
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            refreshActiveOutputDevice(autoApplyEq = true)
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+            refreshActiveOutputDevice(autoApplyEq = true)
+        }
+    }
+
+    private val sessionTransport = object : PlaybackSessionTransport {
+        override fun onPlayFromSession() {
+            mainHandler.post {
+                val st = _uiState.value
+                if (!st.isPlaying) {
+                    togglePlayPause()
+                }
+            }
+        }
+
+        override fun onPauseFromSession() {
+            mainHandler.post {
+                val st = _uiState.value
+                if (st.isPlaying) {
+                    togglePlayPause()
+                }
+            }
+        }
+
+        override fun onSkipNextFromSession() {
+            mainHandler.post { skipNext() }
+        }
+
+        override fun onSkipPreviousFromSession() {
+            mainHandler.post { skipPrevious() }
+        }
+
+        override fun onSeekToFromSession(positionMs: Long) {
+            mainHandler.post { seekTo(positionMs) }
+        }
+
+        override fun onStopFromSession() {
+            mainHandler.post { stopAndReset() }
+        }
+
+        override fun onAudioFocusDuck(duck: Boolean) {
+            localEngine.setDuckGain(if (duck) 0.25f else 1.0f)
+        }
+
+        override fun onBecomingNoisy() {
+            mainHandler.post {
+                if (_uiState.value.isPlaying) {
+                    togglePlayPause()
+                    setTransientStatus("Paused · Output disconnected")
+                }
+            }
+        }
+    }
 
     private val initialQueue = listOf(
         LibraryTrack(
@@ -217,6 +290,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     init {
         corePlayer.setObserver(observer)
         UiSoundEngine.init(application)
+        PlaybackSessionBridge.registerTransport(sessionTransport)
+        audioManager.registerAudioDeviceCallback(audioDeviceCallback, mainHandler)
+        refreshActiveOutputDevice(autoApplyEq = false)
         viewModelScope.launch {
             settingsRepo.settingsFlow.collect { settings ->
                 PerformanceTelemetry.setEnabled(settings.performanceTelemetryEnabled)
@@ -224,6 +300,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     runCatching { Uri.parse(uriStr) }.getOrNull()?.let { customLrcUris[id] = it }
                 }
                 _uiState.update { it.copy(settings = settings) }
+                val devType = _uiState.value.activeOutputDeviceType
+                if (lastAppliedDeviceType == null && settings.autoSwitchEqByDevice) {
+                    applyDeviceEqBindingIfPresent(devType, settings)
+                }
             }
         }
         viewModelScope.launch {
@@ -263,6 +343,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         flushListeningBuffer()
+        PlaybackSessionBridge.registerTransport(null)
+        PlaybackSessionBridge.stopService(getApplication())
+        runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
         smartDjVoice.release()
         localEngine.stop()
         usbProbe.stop()
@@ -286,7 +369,16 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         } else {
             TrackSource.LocalFile(path = track.uri?.toString() ?: track.title, codec = track.codec)
         }
-        val observedFacts = audioProbe.observeActiveOutputFacts(track.format)
+        val stateSnapshot = _uiState.value
+        val eqChangesAudio = stateSnapshot.eqEnabled && PeqEngine.changesAudio(stateSnapshot.eqPreset)
+        val allowTierA = stateSnapshot.settings.tierABitPerfectEnabled &&
+            track.codec.isLossless() &&
+            !eqChangesAudio &&
+            stateSnapshot.volume >= 0.995f
+        val tierA = if (!track.isReferenceTone) {
+            audioProbe.negotiateTierABitPerfect(track.format, allowTierA)
+        } else null
+        val observedFacts = tierA?.facts ?: audioProbe.observeActiveOutputFacts(track.format)
         corePlayer.loadSource(source, track.format)
         corePlayer.reportOutputFacts(observedFacts)
 
@@ -334,6 +426,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     playbackState = PlaybackState.Stopped,
                 )
             }
+            syncMediaSession(force = true)
         } else if (track.uri != null) {
             _uiState.update {
                 it.copy(
@@ -341,10 +434,29 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     playbackState = PlaybackState.Playing(0L, track.durationMs),
                 )
             }
-            val fadeIn = if (_uiState.value.settings.smartTransitions) 650L else 0L
+            syncMediaSession(force = true)
+            val fadeIn = if (_uiState.value.settings.smartTransitions && tierA == null) 650L else 0L
             localEngine.playUri(
                 uri = track.uri,
                 fadeInMs = fadeIn,
+                tierABitPerfectEncoding = tierA?.androidEncoding,
+                tierASampleRate = tierA?.negotiatedFormat?.sampleRate ?: 0,
+                tierAChannels = tierA?.negotiatedFormat?.channels ?: 0,
+                onTierChanged = { isBitPerfect, encoding, _, _ ->
+                    val freshFacts = audioProbe.observeActiveOutputFacts(
+                        activeFormat = track.format,
+                        hardwareVolumeBypassed = isBitPerfect,
+                        tierAActiveEncoding = if (isBitPerfect) encoding else null,
+                    )
+                    corePlayer.reportOutputFacts(freshFacts)
+                    _uiState.update { st ->
+                        st.copy(
+                            outputFacts = freshFacts,
+                            outputStatus = corePlayer.currentStatus(),
+                        )
+                    }
+                    syncMediaSession(force = true)
+                },
                 onPosition = { pos, dur ->
                     if (lastTrackedTrackId == track.id) {
                         val delta = pos - lastTrackedPosMs
@@ -364,6 +476,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                             playbackState = PlaybackState.Playing(pos, effectiveDur),
                         )
                     }
+                    syncMediaSession(force = false)
                 },
                 onCompleted = { onTrackFinished() },
                 onError = { msg ->
@@ -375,6 +488,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                             transientStatus = msg,
                         )
                     }
+                    syncMediaSession(force = true)
                 },
             )
         }
@@ -995,6 +1109,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     playbackState = PlaybackState.Paused(it.positionMs),
                 )
             }
+            syncMediaSession(force = true)
         } else {
             if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone) {
                 localEngine.resume()
@@ -1004,6 +1119,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                         playbackState = PlaybackState.Playing(it.positionMs, it.durationMs),
                     )
                 }
+                syncMediaSession(force = true)
             } else {
                 selectTrackAndPlay(track, recordInHistory = false)
             }
@@ -1113,6 +1229,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         lastTrackedPosMs = clamped
         localEngine.seekTo(clamped)
         _uiState.update { it.copy(positionMs = clamped) }
+        syncMediaSession(force = true)
     }
 
     fun stopAndReset() {
@@ -1128,6 +1245,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 transientStatus = "Stopped",
             )
         }
+        PlaybackSessionBridge.stopService(getApplication())
     }
 
     fun restartTrack() {
@@ -1333,6 +1451,103 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 outputStatus = corePlayer.currentStatus(),
             )
         }
+        syncMediaSession(force = true)
+    }
+
+    fun setAutoSwitchEqByDevice(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setAutoSwitchEqByDevice(enabled) }
+    }
+
+    fun setTierABitPerfectEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setTierABitPerfectEnabled(enabled) }
+    }
+
+    fun pinCurrentEqToActiveDevice() {
+        val st = _uiState.value
+        val deviceKey = st.activeOutputDeviceType.name
+        val binding = DeviceEqBinding(
+            presetName = st.eqPreset.name,
+            apoText = PeqEngine.toText(st.eqPreset),
+            enabled = st.eqEnabled,
+        )
+        viewModelScope.launch {
+            settingsRepo.saveDeviceEqBinding(deviceKey, binding)
+            _uiState.update {
+                it.copy(transientStatus = "Pinned ${st.eqPreset.name} to ${st.activeOutputDeviceName}")
+            }
+        }
+    }
+
+    fun unpinEqForActiveDevice() {
+        val st = _uiState.value
+        val deviceKey = st.activeOutputDeviceType.name
+        viewModelScope.launch {
+            settingsRepo.removeDeviceEqBinding(deviceKey)
+            _uiState.update {
+                it.copy(transientStatus = "Cleared EQ pin for ${st.activeOutputDeviceName}")
+            }
+        }
+    }
+
+    private fun refreshActiveOutputDevice(autoApplyEq: Boolean) {
+        val info = audioProbe.activeOutputDeviceInfo()
+        val prevType = lastAppliedDeviceType
+        lastAppliedDeviceType = info.deviceType
+        val activeFmt = _uiState.value.activeTrack?.format
+        val freshFacts = audioProbe.observeActiveOutputFacts(activeFmt)
+        if (_uiState.value.activeTrack != null) {
+            corePlayer.reportOutputFacts(freshFacts)
+        }
+        _uiState.update { st ->
+            st.copy(
+                activeOutputDeviceType = info.deviceType,
+                activeOutputDeviceName = info.displayName,
+                outputFacts = if (st.activeTrack != null) freshFacts else st.outputFacts,
+                outputStatus = if (st.activeTrack != null) corePlayer.currentStatus() else st.outputStatus,
+            )
+        }
+        val settings = _uiState.value.settings
+        if (autoApplyEq && settings.autoSwitchEqByDevice && prevType != info.deviceType) {
+            applyDeviceEqBindingIfPresent(info.deviceType, settings)
+        }
+    }
+
+    private fun applyDeviceEqBindingIfPresent(deviceType: OutputDeviceType, settings: UserSettings) {
+        val binding = settings.deviceEqBindings[deviceType.name] ?: return
+        val parsed = runCatching {
+            PeqEngine.parseText(binding.presetName, binding.apoText)
+        }.getOrNull() ?: return
+        val applied = if (binding.enabled) parsed else null
+        corePlayer.setEq(applied)
+        localEngine.setEqPreset(applied)
+        _uiState.update {
+            it.copy(
+                eqEnabled = binding.enabled,
+                eqPreset = parsed,
+                eqError = null,
+                outputStatus = corePlayer.currentStatus(),
+                transientStatus = "Auto-EQ · ${binding.presetName}",
+            )
+        }
+        syncMediaSession(force = true)
+    }
+
+    private fun syncMediaSession(force: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastSessionSyncMs) < 900L) return
+        lastSessionSyncMs = now
+        val st = _uiState.value
+        PlaybackSessionBridge.updateSnapshot(
+            context = getApplication(),
+            snapshot = MediaSessionSnapshot(
+                track = st.activeTrack,
+                isPlaying = st.isPlaying,
+                isPaused = st.playbackState is PlaybackState.Paused,
+                positionMs = st.positionMs,
+                durationMs = st.durationMs,
+                outputStatus = st.outputStatus,
+            ),
+        )
     }
 
     // ---- Settings ----

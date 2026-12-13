@@ -375,85 +375,21 @@ object EmbeddedArtCache {
         }
         if (misses.contains(rawUriKey)) return null
         PerformanceTelemetry.recordArtCacheAccess(hit = false)
-        val startNs = System.nanoTime()
 
-        val result = withContext(Dispatchers.IO) {
-            val retriever = MediaMetadataRetriever()
-            try {
-                retriever.setDataSource(context, uri)
-                val bytes = retriever.embeddedPicture ?: return@withContext null
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                val srcMax = maxOf(bounds.outWidth, bounds.outHeight)
-                val sampleSize = if (maxDimPx > 0 && srcMax > maxDimPx) {
-                    var s = 1
-                    while (srcMax / (s * 2) >= maxDimPx) {
-                        s *= 2
-                    }
-                    s.coerceAtLeast(2)
-                } else {
-                    1
-                }
-                val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return@withContext null
-                val sampledAccent = sampleBitmapAccent(bmp)
-                bmp.asImageBitmap() to sampledAccent
-            } catch (_: Exception) {
-                null
-            } finally {
-                try {
-                    retriever.release()
-                } catch (_: Exception) {
-                }
-            }
-        }
-        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000f
+        val result = app.dazzit.player.hardware.ArtworkLoader.loadBitmapWithAccent(
+            context = context,
+            uri = uri,
+            maxDimPx = maxDimPx,
+        )
         if (result != null) {
-            PerformanceTelemetry.recordOperation("Artwork Decode (${maxDimPx}px)", elapsedMs)
-            cache.put(key, result.first)
-            result.second?.let { accentCache.put(rawUriKey, it) }
-            return result.first
+            val img = result.bitmap.asImageBitmap()
+            cache.put(key, img)
+            result.accent?.let { accentCache.put(rawUriKey, it) }
+            return img
         } else {
             misses.add(rawUriKey)
             return null
         }
-    }
-
-    private fun sampleBitmapAccent(bitmap: android.graphics.Bitmap): Color? {
-        val w = bitmap.width
-        val h = bitmap.height
-        if (w <= 0 || h <= 0) return null
-        val stepX = (w / 6).coerceAtLeast(1)
-        val stepY = (h / 6).coerceAtLeast(1)
-        var rSum = 0L
-        var gSum = 0L
-        var bSum = 0L
-        var weightSum = 0L
-        var y = stepY / 2
-        while (y < h) {
-            var x = stepX / 2
-            while (x < w) {
-                val px = bitmap.getPixel(x, y)
-                val r = (px shr 16) and 0xFF
-                val g = (px shr 8) and 0xFF
-                val b = px and 0xFF
-                val maxC = maxOf(r, maxOf(g, b))
-                val minC = minOf(r, minOf(g, b))
-                val satWeight = (1 + (maxC - minC) / 16).toLong()
-                rSum += r * satWeight
-                gSum += g * satWeight
-                bSum += b * satWeight
-                weightSum += satWeight
-                x += stepX
-            }
-            y += stepY
-        }
-        if (weightSum <= 0L) return null
-        return Color(
-            red = (rSum / weightSum).toInt().coerceIn(0, 255),
-            green = (gSum / weightSum).toInt().coerceIn(0, 255),
-            blue = (bSum / weightSum).toInt().coerceIn(0, 255),
-        )
     }
 }
 

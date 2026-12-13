@@ -850,5 +850,43 @@ class DazzitCoreTests {
         assertEquals(2, parsedYrc.lines.first().words.size)
         assertEquals("Hello world", parsedYrc.lines.first().text)
     }
+
+    @Test
+    fun peqSoftLimiterProtectsAboveZeroDbfsWhilePreservingBelowKnee() {
+        assertEquals(0.5f, PeqProcessor.softLimitSample(0.5f), 0.0001f)
+        assertEquals(-0.98f, PeqProcessor.softLimitSample(-0.98f), 0.0001f)
+        val hotPos = PeqProcessor.softLimitSample(2.5f)
+        val hotNeg = PeqProcessor.softLimitSample(-3.2f)
+        assertTrue("Expected positive peak bounded < 1.0f, got $hotPos", hotPos in 0.98f..0.9999f)
+        assertTrue("Expected negative peak bounded > -1.0f, got $hotNeg", hotNeg in -0.9999f..-0.98f)
+        assertEquals(0f, PeqProcessor.softLimitSample(Float.NaN), 0.0001f)
+    }
+
+    @Test
+    fun tierAFidelityAndDeviceEqDefaultsAreAccurate() {
+        val defaults = app.dazzit.player.data.UserSettings()
+        assertTrue(defaults.autoSwitchEqByDevice)
+        assertTrue(defaults.tierABitPerfectEnabled)
+        assertTrue(defaults.deviceEqBindings.isEmpty())
+
+        assertEquals(
+            OutputStatus.PROCESSING,
+            FidelityEngine.compute(
+                flac(),
+                fmt96(),
+                goodFacts().copy(volumeMode = VolumeMode.SOFTWARE),
+                softwareDsp = false,
+            ),
+        )
+        assertEquals(
+            OutputStatus.BIT_PERFECT,
+            FidelityEngine.compute(
+                flac(),
+                fmt96(),
+                goodFacts(),
+                softwareDsp = false,
+            ),
+        )
+    }
 }
 

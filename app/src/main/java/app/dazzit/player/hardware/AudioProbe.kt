@@ -22,6 +22,19 @@ class AudioProbe(private val am: AudioManager) {
 
     data class Result(val report: String, val facts: OutputFacts?)
 
+    data class ActiveOutputDeviceInfo(
+        val deviceId: Int,
+        val deviceType: OutputDeviceType,
+        val displayName: String,
+    )
+
+    data class TierANegotiation(
+        val granted: Boolean,
+        val androidEncoding: Int,
+        val negotiatedFormat: AudioFormat,
+        val facts: OutputFacts,
+    )
+
     private val musicAttrs: AudioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -34,7 +47,39 @@ class AudioProbe(private val am: AudioManager) {
 
     fun usbAudioDevice(): AudioDeviceInfo? = outputDevices().firstOrNull { isUsb(it) }
 
-    fun observeActiveOutputFacts(activeFormat: AudioFormat?): OutputFacts {
+    fun activeOutputDeviceInfo(): ActiveOutputDeviceInfo {
+        val devices = outputDevices()
+        val preferred = devices.firstOrNull { isUsb(it) }
+            ?: devices.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET
+            }
+            ?: devices.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            }
+            ?: devices.firstOrNull()
+        val devType = preferred?.let { coreType(it.type) } ?: OutputDeviceType.SPEAKER
+        val fallbackLabel = when (devType) {
+            OutputDeviceType.USB_DAC -> "USB DAC"
+            OutputDeviceType.BLUETOOTH -> "Bluetooth Audio"
+            OutputDeviceType.HEADSET -> "Wired Headphones"
+            OutputDeviceType.SPEAKER -> "Device Speaker"
+            OutputDeviceType.OTHER -> "Audio Output"
+        }
+        val product = preferred?.productName?.toString()?.trim()?.takeIf { it.isNotBlank() }
+        return ActiveOutputDeviceInfo(
+            deviceId = preferred?.id ?: -1,
+            deviceType = devType,
+            displayName = product ?: fallbackLabel,
+        )
+    }
+
+    fun observeActiveOutputFacts(
+        activeFormat: AudioFormat?,
+        hardwareVolumeBypassed: Boolean = false,
+        tierAActiveEncoding: Int? = null,
+    ): OutputFacts {
         val usb = usbAudioDevice()
         val target = usb ?: outputDevices().firstOrNull()
         val devType = target?.let { coreType(it.type) } ?: OutputDeviceType.SPEAKER
@@ -42,10 +87,11 @@ class AudioProbe(private val am: AudioManager) {
         var verification = Verification.ASSUMED
         var actualFmt = activeFormat
 
-        if (bitPerfectSupported && target != null && isUsb(target)) {
+        if (bitPerfectSupported && target != null && isUsb(target) && tierAActiveEncoding != null) {
             val preferred = am.getPreferredMixerAttributes(musicAttrs, target)
             if (preferred != null &&
-                preferred.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
+                preferred.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT &&
+                preferred.format.encoding == tierAActiveEncoding
             ) {
                 grantedBehavior = MixerBehavior.BIT_PERFECT
                 verification = Verification.VERIFIED
@@ -64,12 +110,60 @@ class AudioProbe(private val am: AudioManager) {
             mixerBehaviorGranted = grantedBehavior,
             actualFormat = actualFmt,
             effectsActive = false,
-            volumeMode = if (grantedBehavior == MixerBehavior.BIT_PERFECT) {
-                VolumeMode.UNKNOWN
+            volumeMode = if (grantedBehavior == MixerBehavior.BIT_PERFECT && hardwareVolumeBypassed) {
+                VolumeMode.HARDWARE
             } else {
                 VolumeMode.SOFTWARE
             },
             verification = verification,
+        )
+    }
+
+    fun negotiateTierABitPerfect(
+        wantFormat: AudioFormat,
+        allowBitPerfect: Boolean,
+    ): TierANegotiation? {
+        if (!bitPerfectSupported || !allowBitPerfect) return null
+        val dev = usbAudioDevice() ?: return null
+        val supported = runCatching { am.getSupportedMixerAttributes(dev) }.getOrNull().orEmpty()
+            .filter { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
+        if (supported.isEmpty()) return null
+
+        val matchingRateAndCh = supported.filter {
+            it.format.sampleRate == wantFormat.sampleRate &&
+                Integer.bitCount(it.format.channelMask) == wantFormat.channels
+        }
+        val pool = matchingRateAndCh.ifEmpty { return null }
+        val pick = pool.firstOrNull { bitsOf(it.format.encoding) == wantFormat.bitDepth }
+            ?: pool.filter { bitsOf(it.format.encoding) >= wantFormat.bitDepth }
+                .minByOrNull { bitsOf(it.format.encoding) }
+            ?: return null
+
+        val setOk = runCatching { am.setPreferredMixerAttributes(musicAttrs, dev, pick) }.getOrDefault(false)
+        val back = runCatching { am.getPreferredMixerAttributes(musicAttrs, dev) }.getOrNull()
+        val granted = setOk && back != null && back.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
+        if (!granted) return null
+
+        val pf = back!!.format
+        val negotiatedFmt = AudioFormat(
+            sampleRate = pf.sampleRate,
+            bitDepth = bitsOf(pf.encoding),
+            channels = Integer.bitCount(pf.channelMask).coerceAtLeast(1),
+        )
+        val facts = OutputFacts(
+            deviceId = dev.id,
+            deviceType = coreType(dev.type),
+            mixerBehaviorGranted = MixerBehavior.BIT_PERFECT,
+            actualFormat = negotiatedFmt,
+            effectsActive = false,
+            volumeMode = VolumeMode.HARDWARE,
+            verification = Verification.VERIFIED,
+        )
+        return TierANegotiation(
+            granted = true,
+            androidEncoding = pf.encoding,
+            negotiatedFormat = negotiatedFmt,
+            facts = facts,
         )
     }
 

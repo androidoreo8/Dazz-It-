@@ -1,0 +1,496 @@
+package app.dazzit.player.hardware
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState as AndroidPlaybackState
+import android.os.Build
+import android.os.IBinder
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import app.dazzit.player.MainActivity
+import app.dazzit.player.R
+import app.dazzit.player.core.OutputStatus
+import app.dazzit.player.ui.LibraryTrack
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+interface PlaybackSessionTransport {
+    fun onPlayFromSession()
+    fun onPauseFromSession()
+    fun onSkipNextFromSession()
+    fun onSkipPreviousFromSession()
+    fun onSeekToFromSession(positionMs: Long)
+    fun onStopFromSession()
+    fun onAudioFocusDuck(duck: Boolean)
+    fun onBecomingNoisy()
+}
+
+data class MediaSessionSnapshot(
+    val track: LibraryTrack?,
+    val isPlaying: Boolean,
+    val isPaused: Boolean,
+    val positionMs: Long,
+    val durationMs: Long,
+    val outputStatus: OutputStatus,
+)
+
+/**
+ * Coordinates DazzitViewModel playback state with the foreground PlaybackService,
+ * MediaSession, AudioFocus, and headphone/DAC becoming-noisy events.
+ */
+object PlaybackSessionBridge {
+    @Volatile
+    private var transport: PlaybackSessionTransport? = null
+
+    @Volatile
+    private var latestSnapshot: MediaSessionSnapshot = MediaSessionSnapshot(
+        track = null,
+        isPlaying = false,
+        isPaused = false,
+        positionMs = 0L,
+        durationMs = 0L,
+        outputStatus = OutputStatus.IDLE,
+    )
+
+    @Volatile
+    private var activeService: PlaybackService? = null
+
+    fun registerTransport(handler: PlaybackSessionTransport?) {
+        transport = handler
+    }
+
+    fun attachService(service: PlaybackService?) {
+        activeService = service
+        if (service != null) {
+            service.applySnapshot(latestSnapshot)
+        }
+    }
+
+    fun updateSnapshot(context: Context, snapshot: MediaSessionSnapshot) {
+        latestSnapshot = snapshot
+        val service = activeService
+        if (service != null) {
+            service.applySnapshot(snapshot)
+        } else if (snapshot.isPlaying && snapshot.track != null) {
+            val intent = Intent(context, PlaybackService::class.java).apply {
+                action = PlaybackService.ACTION_SYNC
+            }
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun stopService(context: Context) {
+        latestSnapshot = latestSnapshot.copy(isPlaying = false, isPaused = false)
+        activeService?.stopPlaybackForeground()
+            ?: runCatching { context.stopService(Intent(context, PlaybackService::class.java)) }
+    }
+
+    internal fun currentTransport(): PlaybackSessionTransport? = transport
+    internal fun currentSnapshot(): MediaSessionSnapshot = latestSnapshot
+}
+
+class PlaybackService : Service() {
+
+    companion object {
+        const val CHANNEL_ID = "dazzit_playback"
+        const val NOTIFICATION_ID = 4107
+        const val ACTION_SYNC = "app.dazzit.player.action.SYNC"
+        const val ACTION_PLAY_PAUSE = "app.dazzit.player.action.PLAY_PAUSE"
+        const val ACTION_NEXT = "app.dazzit.player.action.NEXT"
+        const val ACTION_PREV = "app.dazzit.player.action.PREV"
+        const val ACTION_STOP = "app.dazzit.player.action.STOP"
+    }
+
+    private lateinit var audioManager: AudioManager
+    private lateinit var notificationManager: NotificationManager
+    private lateinit var mediaSession: MediaSession
+    private var focusRequest: AudioFocusRequest? = null
+    private var hasAudioFocus = false
+    private var resumeOnFocusGain = false
+    private var noisyRegistered = false
+    private var isForegroundStarted = false
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var artworkJob: Job? = null
+    private var cachedArtUriKey: String? = null
+    private var cachedArtBitmap: Bitmap? = null
+
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                PlaybackSessionBridge.currentTransport()?.onBecomingNoisy()
+            }
+        }
+    }
+
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        val transport = PlaybackSessionBridge.currentTransport() ?: return@OnAudioFocusChangeListener
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                hasAudioFocus = true
+                transport.onAudioFocusDuck(false)
+                if (resumeOnFocusGain) {
+                    resumeOnFocusGain = false
+                    transport.onPlayFromSession()
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                transport.onAudioFocusDuck(true)
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                val snap = PlaybackSessionBridge.currentSnapshot()
+                if (snap.isPlaying) {
+                    resumeOnFocusGain = true
+                    transport.onPauseFromSession()
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                hasAudioFocus = false
+                resumeOnFocusGain = false
+                transport.onPauseFromSession()
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        ensureNotificationChannel()
+
+        mediaSession = MediaSession(this, "DazzItMediaSession").apply {
+            setCallback(object : MediaSession.Callback() {
+                override fun onPlay() {
+                    requestAudioFocusIfNeeded()
+                    PlaybackSessionBridge.currentTransport()?.onPlayFromSession()
+                }
+
+                override fun onPause() {
+                    resumeOnFocusGain = false
+                    PlaybackSessionBridge.currentTransport()?.onPauseFromSession()
+                }
+
+                override fun onSkipToNext() {
+                    PlaybackSessionBridge.currentTransport()?.onSkipNextFromSession()
+                }
+
+                override fun onSkipToPrevious() {
+                    PlaybackSessionBridge.currentTransport()?.onSkipPreviousFromSession()
+                }
+
+                override fun onSeekTo(pos: Long) {
+                    PlaybackSessionBridge.currentTransport()?.onSeekToFromSession(pos)
+                }
+
+                override fun onStop() {
+                    resumeOnFocusGain = false
+                    abandonAudioFocus()
+                    PlaybackSessionBridge.currentTransport()?.onStopFromSession()
+                    stopPlaybackForeground()
+                }
+            })
+            isActive = true
+        }
+
+        if (!noisyRegistered) {
+            val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(noisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(noisyReceiver, filter)
+            }
+            noisyRegistered = true
+        }
+
+        PlaybackSessionBridge.attachService(this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_PLAY_PAUSE -> {
+                val snap = PlaybackSessionBridge.currentSnapshot()
+                if (snap.isPlaying) {
+                    resumeOnFocusGain = false
+                    PlaybackSessionBridge.currentTransport()?.onPauseFromSession()
+                } else {
+                    requestAudioFocusIfNeeded()
+                    PlaybackSessionBridge.currentTransport()?.onPlayFromSession()
+                }
+            }
+            ACTION_NEXT -> PlaybackSessionBridge.currentTransport()?.onSkipNextFromSession()
+            ACTION_PREV -> PlaybackSessionBridge.currentTransport()?.onSkipPreviousFromSession()
+            ACTION_STOP -> {
+                resumeOnFocusGain = false
+                abandonAudioFocus()
+                PlaybackSessionBridge.currentTransport()?.onStopFromSession()
+                stopPlaybackForeground()
+            }
+            else -> applySnapshot(PlaybackSessionBridge.currentSnapshot())
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val snap = PlaybackSessionBridge.currentSnapshot()
+        if (!snap.isPlaying) {
+            stopPlaybackForeground()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        PlaybackSessionBridge.attachService(null)
+        artworkJob?.cancel()
+        serviceScope.cancel()
+        if (noisyRegistered) {
+            runCatching { unregisterReceiver(noisyReceiver) }
+            noisyRegistered = false
+        }
+        abandonAudioFocus()
+        runCatching {
+            mediaSession.isActive = false
+            mediaSession.release()
+        }
+        super.onDestroy()
+    }
+
+    fun applySnapshot(snapshot: MediaSessionSnapshot) {
+        val track = snapshot.track
+        if (track == null || (!snapshot.isPlaying && !snapshot.isPaused)) {
+            if (isForegroundStarted) {
+                stopPlaybackForeground()
+            }
+            return
+        }
+
+        if (snapshot.isPlaying) {
+            requestAudioFocusIfNeeded()
+        }
+
+        val uriKey = track.uri?.toString()
+        if (uriKey != cachedArtUriKey) {
+            cachedArtUriKey = uriKey
+            cachedArtBitmap = null
+            artworkJob?.cancel()
+            if (track.uri != null) {
+                artworkJob = serviceScope.launch {
+                    val bmp = ArtworkLoader.loadNotificationBitmap(applicationContext, track.uri, 384)
+                    if (cachedArtUriKey == uriKey) {
+                        cachedArtBitmap = bmp
+                        publishSessionAndNotification(PlaybackSessionBridge.currentSnapshot())
+                    }
+                }
+            }
+        }
+
+        publishSessionAndNotification(snapshot)
+    }
+
+    private fun publishSessionAndNotification(snapshot: MediaSessionSnapshot) {
+        val track = snapshot.track ?: return
+
+        val stateCode = when {
+            snapshot.isPlaying -> AndroidPlaybackState.STATE_PLAYING
+            snapshot.isPaused -> AndroidPlaybackState.STATE_PAUSED
+            else -> AndroidPlaybackState.STATE_STOPPED
+        }
+        val actions = AndroidPlaybackState.ACTION_PLAY or
+            AndroidPlaybackState.ACTION_PAUSE or
+            AndroidPlaybackState.ACTION_PLAY_PAUSE or
+            AndroidPlaybackState.ACTION_SKIP_TO_NEXT or
+            AndroidPlaybackState.ACTION_SKIP_TO_PREVIOUS or
+            AndroidPlaybackState.ACTION_SEEK_TO or
+            AndroidPlaybackState.ACTION_STOP
+
+        mediaSession.setPlaybackState(
+            AndroidPlaybackState.Builder()
+                .setActions(actions)
+                .setState(
+                    stateCode,
+                    snapshot.positionMs.coerceAtLeast(0L),
+                    if (snapshot.isPlaying) 1.0f else 0f,
+                    SystemClock.elapsedRealtime(),
+                )
+                .build()
+        )
+
+        val metaBuilder = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, track.title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, track.artist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, track.album)
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, snapshot.durationMs.coerceAtLeast(track.durationMs))
+        cachedArtBitmap?.let { bmp ->
+            metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, bmp)
+        }
+        mediaSession.setMetadata(metaBuilder.build())
+
+        val notification = buildNotification(snapshot, track)
+        if (snapshot.isPlaying) {
+            if (!isForegroundStarted) {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                    )
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
+                isForegroundStarted = true
+            } else {
+                notificationManager.notify(NOTIFICATION_ID, notification)
+            }
+        } else if (isForegroundStarted) {
+            stopForeground(STOP_FOREGROUND_DETACH)
+            isForegroundStarted = false
+            notificationManager.notify(NOTIFICATION_ID, notification)
+        }
+    }
+
+    fun stopPlaybackForeground() {
+        abandonAudioFocus()
+        if (isForegroundStarted) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            isForegroundStarted = false
+        } else {
+            notificationManager.cancel(NOTIFICATION_ID)
+        }
+        stopSelf()
+    }
+
+    private fun buildNotification(snapshot: MediaSessionSnapshot, track: LibraryTrack): Notification {
+        val openAppIntent = PendingIntent.getActivity(
+            this,
+            1,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val prevPending = servicePendingIntent(2, ACTION_PREV)
+        val playPausePending = servicePendingIntent(3, ACTION_PLAY_PAUSE)
+        val nextPending = servicePendingIntent(4, ACTION_NEXT)
+        val stopPending = servicePendingIntent(5, ACTION_STOP)
+
+        val fidelityTag = when (snapshot.outputStatus) {
+            OutputStatus.BIT_PERFECT -> "Bit-Perfect"
+            OutputStatus.PROCESSING -> "Processing"
+            OutputStatus.LOSSY -> "Lossy"
+            OutputStatus.IDLE -> "Idle"
+        }
+
+        val builder = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle(track.title)
+            .setContentText("${track.artist} · $fidelityTag")
+            .setSubText("${track.codec.name} ${track.format.formatted()}")
+            .setContentIntent(openAppIntent)
+            .setDeleteIntent(stopPending)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOnlyAlertOnce(true)
+            .setOngoing(snapshot.isPlaying)
+            .addAction(
+                Notification.Action.Builder(
+                    android.R.drawable.ic_media_previous,
+                    "Previous",
+                    prevPending,
+                ).build()
+            )
+            .addAction(
+                Notification.Action.Builder(
+                    if (snapshot.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                    if (snapshot.isPlaying) "Pause" else "Play",
+                    playPausePending,
+                ).build()
+            )
+            .addAction(
+                Notification.Action.Builder(
+                    android.R.drawable.ic_media_next,
+                    "Next",
+                    nextPending,
+                ).build()
+            )
+            .setStyle(
+                Notification.MediaStyle()
+                    .setMediaSession(mediaSession.sessionToken)
+                    .setShowActionsInCompactView(0, 1, 2)
+            )
+
+        cachedArtBitmap?.let { builder.setLargeIcon(it) }
+        return builder.build()
+    }
+
+    private fun servicePendingIntent(reqCode: Int, action: String): PendingIntent {
+        val intent = Intent(this, PlaybackService::class.java).apply {
+            this.action = action
+        }
+        return PendingIntent.getService(
+            this,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun ensureNotificationChannel() {
+        val existing = notificationManager.getNotificationChannel(CHANNEL_ID)
+        if (existing != null) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.notification_channel_playback),
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = getString(R.string.notification_channel_playback_desc)
+            setShowBadge(false)
+        }
+        notificationManager.createNotificationChannel(channel)
+    }
+
+    private fun requestAudioFocusIfNeeded() {
+        if (hasAudioFocus) return
+        val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            .setAcceptsDelayedFocusGain(true)
+            .setOnAudioFocusChangeListener(audioFocusListener)
+            .build()
+            .also { focusRequest = it }
+        val res = audioManager.requestAudioFocus(req)
+        hasAudioFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+    }
+
+    private fun abandonAudioFocus() {
+        val req = focusRequest ?: return
+        runCatching { audioManager.abandonAudioFocusRequest(req) }
+        hasAudioFocus = false
+    }
+}

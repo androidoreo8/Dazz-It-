@@ -11,8 +11,16 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+
+@Serializable
+data class DeviceEqBinding(
+    val presetName: String,
+    val apoText: String,
+    val enabled: Boolean = true,
+)
 
 private val Context.dazzitDataStore: DataStore<Preferences> by preferencesDataStore(name = "dazzit_settings")
 
@@ -349,6 +357,9 @@ data class UserSettings(
     val lyricsFontScale: Float = 1.0f,
     val lyricsCenterAligned: Boolean = true,
     val customLrcUris: Map<String, String> = emptyMap(),
+    val autoSwitchEqByDevice: Boolean = true,
+    val deviceEqBindings: Map<String, DeviceEqBinding> = emptyMap(),
+    val tierABitPerfectEnabled: Boolean = true,
 )
 
 private val ConfigJson = Json {
@@ -418,6 +429,9 @@ class SettingsRepository(private val context: Context) {
         val LYRICS_FONT_SCALE = floatPreferencesKey("lyrics_font_scale")
         val LYRICS_CENTER_ALIGNED = booleanPreferencesKey("lyrics_center_aligned")
         val CUSTOM_LRC_URIS_JSON = stringPreferencesKey("custom_lrc_uris_json")
+        val AUTO_SWITCH_EQ_BY_DEVICE = booleanPreferencesKey("auto_switch_eq_by_device")
+        val DEVICE_EQ_BINDINGS_JSON = stringPreferencesKey("device_eq_bindings_json")
+        val TIER_A_BIT_PERFECT_ENABLED = booleanPreferencesKey("tier_a_bit_perfect_enabled")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data.map { prefs ->
@@ -489,6 +503,9 @@ class SettingsRepository(private val context: Context) {
             lyricsFontScale = (prefs[Keys.LYRICS_FONT_SCALE] ?: 1.0f).coerceIn(0.80f, 1.50f),
             lyricsCenterAligned = prefs[Keys.LYRICS_CENTER_ALIGNED] ?: true,
             customLrcUris = decodeOrDefault(prefs[Keys.CUSTOM_LRC_URIS_JSON]) { emptyMap<String, String>() },
+            autoSwitchEqByDevice = prefs[Keys.AUTO_SWITCH_EQ_BY_DEVICE] ?: true,
+            deviceEqBindings = decodeOrDefault(prefs[Keys.DEVICE_EQ_BINDINGS_JSON]) { emptyMap<String, DeviceEqBinding>() },
+            tierABitPerfectEnabled = prefs[Keys.TIER_A_BIT_PERFECT_ENABLED] ?: true,
         )
     }
 
@@ -717,5 +734,29 @@ class SettingsRepository(private val context: Context) {
             current[trackId] = uriString
             prefs[Keys.CUSTOM_LRC_URIS_JSON] = ConfigJson.encodeToString(current)
         }
+    }
+
+    suspend fun setAutoSwitchEqByDevice(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.AUTO_SWITCH_EQ_BY_DEVICE] = enabled }
+    }
+
+    suspend fun saveDeviceEqBinding(deviceTypeKey: String, binding: DeviceEqBinding) {
+        context.dazzitDataStore.edit { prefs ->
+            val current = decodeOrDefault(prefs[Keys.DEVICE_EQ_BINDINGS_JSON]) { emptyMap<String, DeviceEqBinding>() }.toMutableMap()
+            current[deviceTypeKey] = binding
+            prefs[Keys.DEVICE_EQ_BINDINGS_JSON] = ConfigJson.encodeToString(current)
+        }
+    }
+
+    suspend fun removeDeviceEqBinding(deviceTypeKey: String) {
+        context.dazzitDataStore.edit { prefs ->
+            val current = decodeOrDefault(prefs[Keys.DEVICE_EQ_BINDINGS_JSON]) { emptyMap<String, DeviceEqBinding>() }.toMutableMap()
+            current.remove(deviceTypeKey)
+            prefs[Keys.DEVICE_EQ_BINDINGS_JSON] = ConfigJson.encodeToString(current)
+        }
+    }
+
+    suspend fun setTierABitPerfectEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.TIER_A_BIT_PERFECT_ENABLED] = enabled }
     }
 }

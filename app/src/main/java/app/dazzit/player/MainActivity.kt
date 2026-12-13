@@ -1,12 +1,16 @@
 package app.dazzit.player
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -166,6 +170,25 @@ class MainActivity : ComponentActivity() {
                     vm.scanAllStorage(pendingStorageDepth)
                 } else {
                     vm.setTransientStatus("Storage permission denied — try Add Folder")
+                }
+            }
+
+            var notificationPermissionAsked by remember { mutableStateOf(false) }
+            val requestNotificationPermission = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) { _ -> }
+
+            LaunchedEffect(uiState.isPlaying) {
+                if (uiState.isPlaying &&
+                    !notificationPermissionAsked &&
+                    Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermissionAsked = true
+                    requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
 
@@ -567,6 +590,9 @@ class MainActivity : ComponentActivity() {
                                 onRemoveBand = vm::removeBand,
                                 onImportText = vm::importPeqText,
                                 onExportText = vm::exportCurrentPeqText,
+                                onToggleAutoSwitchDeviceEq = vm::setAutoSwitchEqByDevice,
+                                onPinEqToDevice = vm::pinCurrentEqToActiveDevice,
+                                onUnpinEqForDevice = vm::unpinEqForActiveDevice,
                             )
                         }
 

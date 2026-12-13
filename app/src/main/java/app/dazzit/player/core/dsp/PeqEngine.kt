@@ -250,9 +250,27 @@ class PeqProcessor(
                 for (fIdx in filters.indices) {
                     x = chStates[fIdx].process(filters[fIdx], x)
                 }
-                samples[i + ch] = x
+                samples[i + ch] = softLimitSample(x)
             }
             i += channelCount
+        }
+    }
+
+    companion object {
+        private const val KNEE_THRESHOLD = 0.98f
+        private const val KNEE_HEADROOM = 0.02f
+
+        /**
+         * Transparent peak guard: signals within [-0.98, 0.98] pass untouched;
+         * peaks above 0.98 smoothly asymptotically approach 1.0 without hard clipping.
+         */
+        fun softLimitSample(x: Float): Float {
+            if (!x.isFinite()) return 0f
+            val ax = kotlin.math.abs(x)
+            if (ax <= KNEE_THRESHOLD) return x
+            val over = (ax - KNEE_THRESHOLD) / KNEE_HEADROOM
+            val limited = KNEE_THRESHOLD + KNEE_HEADROOM * (over / (1.0f + over))
+            return if (x < 0f) -limited else limited
         }
     }
 }
