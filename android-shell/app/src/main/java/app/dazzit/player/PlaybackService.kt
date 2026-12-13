@@ -24,9 +24,11 @@ internal object Playback : PlaybackObserver {
         private set
     private var counted = false
     var tuning = false
-    var paused = false
+    var paused by androidx.compose.runtime.mutableStateOf(false)
+        private set
     var direct = false
-    var tracks = emptyList<Uri>()
+    var tracks by androidx.compose.runtime.mutableStateOf(emptyList<Uri>())
+        private set
     var service: PlaybackService? = null
     private var label = "IDLE"
 
@@ -144,7 +146,7 @@ internal object Playback : PlaybackObserver {
             duration=cursor.durationMs.toLong()
             val uri=this.uri
             val prefs = service?.getSharedPreferences("plays", Context.MODE_PRIVATE)
-            if (!counted && uri != null && prefs != null && elapsed > 0) {
+            if (!counted && uri != null && prefs != null && elapsed > 0 && duration>0 && !paused) {
                 counted = true
                 val key = uri.toString()
                 prefs.edit().putLong(key, System.currentTimeMillis())
@@ -249,7 +251,7 @@ class PlaybackService : Service() {
                 .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                 .setWillPauseWhenDucked(true)
-                .setOnAudioFocusChangeListener { if (it < 0 && current === token) token.stop() }
+                .setOnAudioFocusChangeListener { if (it < 0 && current === token) Playback.stop() }
                 .build()
             check(manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { "Audio focus unavailable" }
             focus = request

@@ -178,7 +178,7 @@ fn play_group(
         rx,
         stop,
         paused: &session.paused,
-        pause: crate::local::PauseRamp::new(rate),
+        pause: crate::local::PauseRamp::for_start(rate, session),
         lead: rate / 10,
         tail: rate / 10,
         clock: Some(&session.frames),

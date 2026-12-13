@@ -307,6 +307,13 @@ pub(crate) struct PauseRamp {
     pub full: u32,
 }
 impl PauseRamp {
+    pub fn for_start(rate: u32, session: &crate::api::LocalSession) -> Self {
+        let mut ramp = Self::new(rate);
+        if session.offset != 0 || session.paused.load(std::sync::atomic::Ordering::Acquire) {
+            ramp.level = 0;
+        }
+        ramp
+    }
     pub fn new(rate: u32) -> Self {
         let full = (rate / 200).max(1);
         Self { level: full, full }
@@ -532,6 +539,36 @@ mod tests {
         assert_eq!(session.cursor().index, 1);
         assert_eq!(session.cursor().position_ms, 0);
         assert_eq!(session.cursor().duration_ms, 2000);
+    }
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn wav_seek_discards_cached_first_packet() {
+        let mut wav=b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x44\xac\0\0\x88\x58\x01\0\x02\0\x10\0data\x04\0\0\0\0\x40\0\xc0".to_vec();
+        wav.truncate(44);
+        wav[4..8].copy_from_slice(&(36 + 88200u32).to_le_bytes());
+        wav[40..44].copy_from_slice(&88200u32.to_le_bytes());
+        for i in 0..44100i32 {
+            wav.extend_from_slice(&(i as i16).to_le_bytes());
+        }
+        let mut track = Track::<i32>::open(Box::new(Cursor::new(wav))).unwrap();
+        track
+            .seek_ms(501, &std::sync::atomic::AtomicBool::new(false))
+            .unwrap();
+        let block = track.next().unwrap().unwrap();
+        assert_eq!(block[0], 22094 << 16);
+        assert_eq!(block[0], block[1]);
+    }
+    #[test]
+    fn paused_restart_does_not_consume_audio() {
+        let token = crate::api::LocalSession::at_position(0, false);
+        token.set_paused(true);
+        let mut ramp = super::PauseRamp::for_start(48000, &token);
+        assert!(!ramp.advance(true));
+        assert_eq!(ramp.level, 0);
+        assert!(ramp.advance(false));
+        assert_eq!(ramp.level, 1);
+        let seek = crate::api::LocalSession::at_position(900, false);
+        assert_eq!(super::PauseRamp::for_start(44100, &seek).level, 0);
     }
     #[test]
     fn decodes_flac_and_alac_stereo() {

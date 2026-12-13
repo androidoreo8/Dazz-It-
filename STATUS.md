@@ -2,7 +2,7 @@
 
 ## P2 consolidated backend · device verification pending
 
-See [Gemini UI contract](docs/GEMINI-UI.md). Supersedes the read-only timeline below. Rust publishes a per-track cursor for both sinks. Seek reopens the queue suffix, trims decoder preroll and preserves pause. MediaSession and Now Playing expose previous, next and seek. Verify seeking on both routes, media buttons, queue changes across formats, Android handback and background playback before merging. Stable signing and daily-driver acceptance remain open.
+See [Gemini UI contract](docs/GEMINI-UI.md). Supersedes the read-only timeline below. Rust publishes a per-track cursor for both sinks. Paused restarts begin silent. Seek reopens the queue suffix, trims decoder preroll and preserves pause. MediaSession and Now Playing expose previous, next and seek. Verify seeking on both routes, media buttons, queue changes across formats, Android handback and background playback before merging. Stable signing and daily-driver acceptance remain open.
 
 ## Combined Stitch UI — pending tablet testing
 

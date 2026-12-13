@@ -133,7 +133,7 @@ fn play_group(
             cancelled: session.cancelled.clone(),
             fade: StopFade::new(rate),
             paused: session.paused.clone(),
-            ramp: crate::local::PauseRamp::new(rate),
+            ramp: crate::local::PauseRamp::for_start(rate, session),
             stats: stats.clone(),
         })
         .open_stream()
