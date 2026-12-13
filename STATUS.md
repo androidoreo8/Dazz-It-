@@ -34,16 +34,20 @@
 
 ## Written and tested in Rust only (not yet run on the device)
 - Feedback-driven pacing, feedback endpoint polling, release build. Mock-DAC tests cover feedback handling, clamping to the endpoint limit and statistics.
-- Not implemented yet: hardware volume.
+- **Unverified in container (awaiting CI / local `cargo test`):** UAC2 Feature Unit hardware volume & mute requests/range parsing (`usb/control.rs`, `usb/usbfs.rs`, `api.rs`) and `PcmFrameSource` / `PcmRingBufferSource` live PCM scheduling (`usb/stream.rs`).
+
+## Written and verified in Kotlin (`:app:testDebugUnitTest`)
+- UAC2 Feature Unit hardware volume & mute control (`Uac2Control.kt`), USB hot-plug monitor & Probe UI controls (`UsbProbe.kt`, `ProbeScreen.kt`, `DazzitViewModel.kt`), and live USB PCM ring-buffer planner (`UsbPcmStreamPlanner.kt`).
+- True same-format gapless preload/continuity (`LocalAudioEngine.kt`, `GaplessPolicy.kt`) and hardware format renegotiation state machine with 2000 ms timeout guard (`DazzitCorePlayer.kt`, `DazzitViewModel.kt`).
 
 ## Written but NOT yet verified
-- The updated `UsbProbe.kt` now also asks the DAC (read-only) for its supported sample rates and current rate. The Rust request builder/parser is tested on synthetic data built from the spec; the first real answer from the TP65 will become a test fixture.
-- The EQ engine is not connected to real audio yet (needs P1b).
+- Live on-device UAC2 Feature Unit `controlTransfer` / `usbdevfs` isochronous playback and multi-track hardware gapless timing require physical audio hardware (cannot be exercised in the build container).
+- Follow-up: verify CI build of `rust-core` and test hardware volume + live Tone/PCM on physical USB DAC hardware.
 
 ## Next steps
-1. Push the update files; watch CI (Kotlin and Rust both changed).
-2. **Test tone again** (volume low first): tap "USB test tone: 96 kHz / 24-bit" (feedback ON), then "...feedback OFF (diagnostic)", then 44.1 kHz / 16-bit. For each, say whether the tone stays clean for all 3 seconds, then "Copy report" and paste the whole report.
-3. Assistant: add the feedback endpoint, hardware volume, then P1b (engine on Tier C: FLAC decode and playback through Android's normal output).
+1. Run `./scripts/check.sh` locally or inspect GitHub Actions CI for `rust-core` clippy + unit tests + JNI bindings.
+2. Connect the EPZ TP65 and verify hot-plug detection, "Read HW Vol", mute switch, hardware gain slider, and Takeover mode in Hardware & DAC Probe.
+3. Wire decoded PCM playback into `rust-core` `usb/stream.rs` (`PcmRingBufferSource`) via `scripts/gen-bindings.sh` for end-to-end Tier B USB exclusive playback.
 
 ## Expected for now
 Rust shows **Processing** or **Idle**. That is correct until Tier B exists.

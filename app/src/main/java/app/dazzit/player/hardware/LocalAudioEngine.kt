@@ -13,14 +13,17 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.GaplessPolicy
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.PeqPreset
+import app.dazzit.player.core.dsp.DitherMode
+import app.dazzit.player.core.dsp.PcmDither
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PeqProcessor
+import app.dazzit.player.core.dsp.TpdfDitherState
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.roundToInt
 
 data class LoadedTrackInfo(
     val uri: Uri?,
@@ -33,9 +36,21 @@ data class LoadedTrackInfo(
     val bitrateKbps: Int,
 )
 
+data class GaplessTrackCandidate(
+    val trackId: String,
+    val uri: Uri,
+    val format: AudioFormat,
+)
+
+interface GaplessQueueBridge {
+    fun peekNextCandidate(currentTrackId: String): GaplessTrackCandidate?
+    fun onGaplessTransitioned(trackId: String, durationMs: Long)
+}
+
 /**
  * Real Android MediaExtractor + MediaCodec + AudioTrack playback engine
- * with live Parametric EQ DSP processing. Ready to be wired to any UI theme.
+ * with live Parametric EQ DSP processing, TPDF dither, and true zero-gap
+ * playback across consecutive tracks with identical audio format.
  */
 class LocalAudioEngine(
     private val context: Context,
@@ -45,6 +60,7 @@ class LocalAudioEngine(
     private val isPausedFlag = AtomicBoolean(false)
     private val stopRequested = AtomicBoolean(false)
     private val eqPresetRef = AtomicReference<PeqPreset?>(null)
+    private val ditherModeRef = AtomicReference(DitherMode.AUTO)
     private val volumeRef = AtomicReference(0.68f)
     private val duckGainTargetRef = AtomicReference(1.0f)
     private val seekRequestMs = AtomicReference<Long?>(null)
@@ -132,6 +148,10 @@ class LocalAudioEngine(
         eqPresetRef.set(preset)
     }
 
+    fun setDitherMode(mode: DitherMode) {
+        ditherModeRef.set(mode)
+    }
+
     fun setVolume(volume01: Float) {
         volumeRef.set(volume01.coerceIn(0f, 1f))
     }
@@ -160,12 +180,68 @@ class LocalAudioEngine(
         playbackThread = null
     }
 
+    private data class PreloadedSource(
+        val candidate: GaplessTrackCandidate,
+        val extractor: MediaExtractor,
+        val codec: MediaCodec,
+        val durationMs: Long,
+        val sampleRate: Int,
+        val channels: Int,
+        val pcmEncoding: Int,
+    ) {
+        fun releaseQuietly() {
+            runCatching {
+                codec.stop()
+                codec.release()
+            }
+            runCatching {
+                extractor.release()
+            }
+        }
+    }
+
+    private fun openDecoderForUri(targetUri: Uri): Triple<MediaExtractor, MediaCodec, MediaFormat>? {
+        val ext = MediaExtractor()
+        var mc: MediaCodec? = null
+        return try {
+            ext.setDataSource(context, targetUri, null)
+            var audioTrackIndex = -1
+            var inputFormat: MediaFormat? = null
+            for (i in 0 until ext.trackCount) {
+                val fmt = ext.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("audio/")) {
+                    audioTrackIndex = i
+                    inputFormat = fmt
+                    break
+                }
+            }
+            if (audioTrackIndex < 0 || inputFormat == null) {
+                ext.release()
+                return null
+            }
+            ext.selectTrack(audioTrackIndex)
+            val mime = inputFormat.getString(MediaFormat.KEY_MIME)!!
+            mc = MediaCodec.createDecoderByType(mime)
+            mc.configure(inputFormat, null, null, 0)
+            mc.start()
+            Triple(ext, mc, inputFormat)
+        } catch (_: Exception) {
+            runCatching { mc?.stop(); mc?.release() }
+            runCatching { ext.release() }
+            null
+        }
+    }
+
     fun playUri(
         uri: Uri,
+        trackId: String = uri.toString(),
+        sourceFormat: AudioFormat = AudioFormat(44_100, 16, 2),
         fadeInMs: Long = 0L,
         tierABitPerfectEncoding: Int? = null,
         tierASampleRate: Int = 0,
         tierAChannels: Int = 0,
+        gaplessBridge: GaplessQueueBridge? = null,
         onTierChanged: (isBitPerfect: Boolean, androidEncoding: Int, sampleRate: Int, channels: Int) -> Unit = { _, _, _, _ -> },
         onPosition: (positionMs: Long, durationMs: Long) -> Unit,
         onCompleted: () -> Unit,
@@ -178,54 +254,73 @@ class LocalAudioEngine(
 
         playbackThread = Thread {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
-            val extractor = MediaExtractor()
-            var codec: MediaCodec? = null
+            var activeExtractor: MediaExtractor? = null
+            var activeCodec: MediaCodec? = null
+            var preloaded: PreloadedSource? = null
             var track: AudioTrack? = null
             try {
-                extractor.setDataSource(context, uri, null)
-                var audioTrackIndex = -1
-                var inputFormat: MediaFormat? = null
-                for (i in 0 until extractor.trackCount) {
-                    val fmt = extractor.getTrackFormat(i)
-                    val mime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
-                    if (mime.startsWith("audio/")) {
-                        audioTrackIndex = i
-                        inputFormat = fmt
-                        break
-                    }
-                }
-                if (audioTrackIndex < 0 || inputFormat == null) {
+                val opened = openDecoderForUri(uri)
+                if (opened == null) {
                     onError("No audio stream found in selected file.")
                     return@Thread
                 }
-                extractor.selectTrack(audioTrackIndex)
-                val mime = inputFormat.getString(MediaFormat.KEY_MIME)!!
-                val durationMs = if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) {
+                activeExtractor = opened.first
+                activeCodec = opened.second
+                val inputFormat = opened.third
+
+                var activeTrackId = trackId
+                var activeSourceFormat = sourceFormat
+                var durationMs = if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) {
                     inputFormat.getLong(MediaFormat.KEY_DURATION) / 1000L
                 } else 0L
 
-                val mc = MediaCodec.createDecoderByType(mime)
-                codec = mc
-                mc.configure(inputFormat, null, null, 0)
-                mc.start()
-
                 var sampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                 var channels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                var pcmEncoding = AndroidFormat.ENCODING_PCM_16BIT
+                var pcmEncoding = if (inputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                    inputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                } else AndroidFormat.ENCODING_PCM_16BIT
+
                 var lastEqRef: PeqPreset? = eqPresetRef.get()
                 var peqProcessor: PeqProcessor? = lastEqRef?.takeIf { PeqEngine.changesAudio(it) }
                     ?.let { PeqProcessor(it, sampleRate, channels) }
                 var activeBitPerfectReported: Boolean? = null
+                var ditherStates: Array<TpdfDitherState> = PcmDither.buildChannelStates(channels)
+                var ditherByteBuf = ByteArray(0)
 
                 fun canUseTierABitPerfect(sr: Int, ch: Int, decodedEnc: Int): Boolean {
-                    val targetEnc = tierABitPerfectEncoding ?: return false
+                    tierABitPerfectEncoding ?: return false
                     if (sr != tierASampleRate || ch != tierAChannels) return false
                     if (decodedEnc == AndroidFormat.ENCODING_PCM_FLOAT) return false
+                    if (PcmDither.isAudiblyChanging(ditherModeRef.get())) return false
                     val eqChanges = eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } == true
                     if (eqChanges) return false
                     val volBypassed = volumeRef.get() >= 0.995f && duckGainTargetRef.get() >= 0.995f
                     if (!volBypassed) return false
                     return fadeInMs <= 0L
+                }
+
+                fun resolveDitherOutputEncoding(sr: Int, ch: Int, decodedEnc: Int, dspOrGainActive: Boolean): Int {
+                    val srcBits = when (decodedEnc) {
+                        AndroidFormat.ENCODING_PCM_FLOAT,
+                        AndroidFormat.ENCODING_PCM_32BIT,
+                        AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 24
+                        else -> 16
+                    }
+                    val targetBits = PcmDither.resolveTargetBitDepth(
+                        mode = ditherModeRef.get(),
+                        sourceBitDepth = srcBits,
+                        dspActive = dspOrGainActive,
+                    ) ?: return AndroidFormat.ENCODING_PCM_FLOAT
+                    val chMask = if (ch == 1) AndroidFormat.CHANNEL_OUT_MONO else AndroidFormat.CHANNEL_OUT_STEREO
+                    if (targetBits == 24 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val min24 = AudioTrack.getMinBufferSize(sr, chMask, AndroidFormat.ENCODING_PCM_24BIT_PACKED)
+                        if (min24 > 0) return AndroidFormat.ENCODING_PCM_24BIT_PACKED
+                    }
+                    return if (targetBits == 16) {
+                        AndroidFormat.ENCODING_PCM_16BIT
+                    } else {
+                        AndroidFormat.ENCODING_PCM_FLOAT
+                    }
                 }
 
                 fun ensureAudioTrack(sr: Int, ch: Int, outEnc: Int, bitPerfectMode: Boolean): AudioTrack {
@@ -276,37 +371,112 @@ class LocalAudioEngine(
                     return created
                 }
 
+                fun maybePreloadNext() {
+                    val candidate = gaplessBridge?.peekNextCandidate(activeTrackId) ?: return
+                    if (!GaplessPolicy.canStreamGaplessly(activeSourceFormat, candidate.format)) return
+                    val nextOpened = openDecoderForUri(candidate.uri) ?: return
+                    val (nextExt, nextCodec, nextFmt) = nextOpened
+                    val nextSr = if (nextFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                        nextFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    } else sampleRate
+                    val nextCh = if (nextFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                        nextFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    } else channels
+                    val nextEnc = if (nextFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                        nextFmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                    } else AndroidFormat.ENCODING_PCM_16BIT
+
+                    if (nextSr != sampleRate || nextCh != channels || nextEnc != pcmEncoding) {
+                        runCatching { nextCodec.stop(); nextCodec.release() }
+                        runCatching { nextExt.release() }
+                        return
+                    }
+                    val nextDur = if (nextFmt.containsKey(MediaFormat.KEY_DURATION)) {
+                        nextFmt.getLong(MediaFormat.KEY_DURATION) / 1000L
+                    } else 0L
+                    preloaded = PreloadedSource(
+                        candidate = candidate,
+                        extractor = nextExt,
+                        codec = nextCodec,
+                        durationMs = nextDur,
+                        sampleRate = nextSr,
+                        channels = nextCh,
+                        pcmEncoding = nextEnc,
+                    )
+                }
+
                 val bufferInfo = MediaCodec.BufferInfo()
                 var sawInputEos = false
                 var sawOutputEos = false
+                var preloadAttempted = false
                 var lastPosReport = 0L
                 var currentSmoothedGain = if (fadeInMs > 0L) 0.05f else volumeRef.get() * duckGainTargetRef.get()
                 var playedFrames = 0L
 
-                while (!stopRequested.get() && !sawOutputEos) {
+                while (!stopRequested.get()) {
+                    if (sawOutputEos) {
+                        val ready = preloaded
+                        if (ready != null) {
+                            preloaded = null
+                            runCatching {
+                                activeCodec?.stop()
+                                activeCodec?.release()
+                            }
+                            runCatching { activeExtractor?.release() }
+                            activeExtractor = ready.extractor
+                            activeCodec = ready.codec
+                            activeTrackId = ready.candidate.trackId
+                            activeSourceFormat = ready.candidate.format
+                            durationMs = ready.durationMs
+                            sampleRate = ready.sampleRate
+                            channels = ready.channels
+                            pcmEncoding = ready.pcmEncoding
+                            sawInputEos = false
+                            sawOutputEos = false
+                            preloadAttempted = false
+                            playedFrames = 0L
+                            lastPosReport = -1L
+                            gaplessBridge?.onGaplessTransitioned(activeTrackId, durationMs)
+                            onPosition(0L, durationMs)
+                        } else {
+                            break
+                        }
+                    }
+
                     if (isPausedFlag.get()) {
                         Thread.sleep(40)
                         continue
                     }
 
+                    val ext = activeExtractor ?: break
+                    val mc = activeCodec ?: break
+
                     val seekTo = seekRequestMs.getAndSet(null)
                     if (seekTo != null) {
-                        extractor.seekTo(seekTo * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                        preloaded?.releaseQuietly()
+                        preloaded = null
+                        preloadAttempted = false
+                        ext.seekTo(seekTo * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                         mc.flush()
                         sawInputEos = false
+                        sawOutputEos = false
                     }
 
                     if (!sawInputEos) {
                         val inIdx = mc.dequeueInputBuffer(10_000)
                         if (inIdx >= 0) {
                             val inBuf = mc.getInputBuffer(inIdx)!!
-                            val sampleSize = extractor.readSampleData(inBuf, 0)
+                            val sampleSize = ext.readSampleData(inBuf, 0)
                             if (sampleSize < 0) {
                                 mc.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                                 sawInputEos = true
+                                if (!preloadAttempted) {
+                                    preloadAttempted = true
+                                    maybePreloadNext()
+                                }
                             } else {
-                                mc.queueInputBuffer(inIdx, 0, sampleSize, extractor.sampleTime, 0)
-                                extractor.advance()
+                                mc.queueInputBuffer(inIdx, 0, sampleSize, ext.sampleTime, 0)
+                                ext.advance()
                             }
                         }
                     }
@@ -322,6 +492,7 @@ class LocalAudioEngine(
                             } else AndroidFormat.ENCODING_PCM_16BIT
                             peqProcessor = eqPresetRef.get()?.takeIf { PeqEngine.changesAudio(it) }
                                 ?.let { PeqProcessor(it, sampleRate, channels) }
+                            ditherStates = PcmDither.buildChannelStates(channels)
                         }
 
                         outIdx >= 0 -> {
@@ -343,12 +514,6 @@ class LocalAudioEngine(
                                     playedFrames += (bufferInfo.size / (bytesPerSample * channels.coerceAtLeast(1)))
                                     outTrack.write(outBuf, bufferInfo.size, AudioTrack.WRITE_BLOCKING)
                                 } else {
-                                    val outTrack = ensureAudioTrack(
-                                        sampleRate,
-                                        channels,
-                                        AndroidFormat.ENCODING_PCM_FLOAT,
-                                        bitPerfectMode = false,
-                                    )
                                     val floatSamples = toFloatSamples(outBuf, bufferInfo.size, pcmEncoding)
                                     val currentEq = eqPresetRef.get()
                                     if (currentEq !== lastEqRef) {
@@ -356,6 +521,7 @@ class LocalAudioEngine(
                                         peqProcessor = currentEq?.takeIf { PeqEngine.changesAudio(it) }
                                             ?.let { PeqProcessor(it, sampleRate, channels) }
                                     }
+                                    val eqActive = peqProcessor != null
                                     peqProcessor?.processInterleaved(floatSamples)
 
                                     val fadeInFrames = ((fadeInMs / 1000.0) * sampleRate).toLong().coerceAtLeast(1L)
@@ -365,14 +531,56 @@ class LocalAudioEngine(
                                         1f
                                     }
                                     val targetGain = volumeRef.get() * duckGainTargetRef.get() * fadeInEnv
-                                    if (currentSmoothedGain < 0.999f || targetGain < 0.999f) {
+                                    val gainActive = currentSmoothedGain < 0.999f || targetGain < 0.999f
+                                    if (gainActive) {
                                         for (i in floatSamples.indices) {
                                             currentSmoothedGain += (targetGain - currentSmoothedGain) * 0.0025f
                                             floatSamples[i] *= currentSmoothedGain
                                         }
                                     }
+
+                                    val outEnc = resolveDitherOutputEncoding(
+                                        sr = sampleRate,
+                                        ch = channels,
+                                        decodedEnc = pcmEncoding,
+                                        dspOrGainActive = eqActive || gainActive,
+                                    )
+                                    val outTrack = ensureAudioTrack(
+                                        sampleRate,
+                                        channels,
+                                        outEnc,
+                                        bitPerfectMode = false,
+                                    )
                                     playedFrames += (floatSamples.size / channels.coerceAtLeast(1))
-                                    outTrack.write(floatSamples, 0, floatSamples.size, AudioTrack.WRITE_BLOCKING)
+                                    when (outEnc) {
+                                        AndroidFormat.ENCODING_PCM_16BIT -> {
+                                            val needed = floatSamples.size * 2
+                                            if (ditherByteBuf.size < needed) ditherByteBuf = ByteArray(needed)
+                                            val writtenBytes = PcmDither.floatToPcm16LeWithTpdf(
+                                                samples = floatSamples,
+                                                sampleCount = floatSamples.size,
+                                                channels = channels,
+                                                channelStates = ditherStates,
+                                                outBytes = ditherByteBuf,
+                                            )
+                                            outTrack.write(ditherByteBuf, 0, writtenBytes, AudioTrack.WRITE_BLOCKING)
+                                        }
+                                        AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
+                                            val needed = floatSamples.size * 3
+                                            if (ditherByteBuf.size < needed) ditherByteBuf = ByteArray(needed)
+                                            val writtenBytes = PcmDither.floatToPcm24PackedLeWithTpdf(
+                                                samples = floatSamples,
+                                                sampleCount = floatSamples.size,
+                                                channels = channels,
+                                                channelStates = ditherStates,
+                                                outBytes = ditherByteBuf,
+                                            )
+                                            outTrack.write(ditherByteBuf, 0, writtenBytes, AudioTrack.WRITE_BLOCKING)
+                                        }
+                                        else -> {
+                                            outTrack.write(floatSamples, 0, floatSamples.size, AudioTrack.WRITE_BLOCKING)
+                                        }
+                                    }
                                 }
                             }
                             mc.releaseOutputBuffer(outIdx, false)
@@ -398,18 +606,19 @@ class LocalAudioEngine(
                 }
             } finally {
                 isPlayingFlag.set(false)
+                preloaded?.releaseQuietly()
                 try {
                     track?.stop()
                     track?.release()
                 } catch (_: Exception) {
                 }
                 try {
-                    codec?.stop()
-                    codec?.release()
+                    activeCodec?.stop()
+                    activeCodec?.release()
                 } catch (_: Exception) {
                 }
                 try {
-                    extractor.release()
+                    activeExtractor?.release()
                 } catch (_: Exception) {
                 }
             }
@@ -427,6 +636,20 @@ class LocalAudioEngine(
                 val ints = IntArray(count)
                 buf.asIntBuffer().get(ints)
                 FloatArray(count) { ints[it] / Int.MAX_VALUE.toFloat() }
+            }
+            AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
+                val count = byteCount / 3
+                val out = FloatArray(count)
+                val startPos = buf.position()
+                for (i in 0 until count) {
+                    val idx = startPos + i * 3
+                    val b0 = buf.get(idx).toInt() and 0xFF
+                    val b1 = buf.get(idx + 1).toInt() and 0xFF
+                    val b2 = buf.get(idx + 2).toInt()
+                    val sample24 = (b2 shl 16) or (b1 shl 8) or b0
+                    out[i] = sample24 / 8388608.0f
+                }
+                out
             }
             else -> {
                 val count = byteCount / 2

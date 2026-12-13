@@ -25,7 +25,11 @@ object PeqEngine {
         val idx = tokens.indexOfFirst { it.equals(key, ignoreCase = true) }
         if (idx == -1) return null
         val raw = tokens.getOrNull(idx + 1) ?: err("missing value after $key")
-        return raw.replace(',', '.').toFloatOrNull()
+        val cleaned = raw
+            .replace("Hz", "", ignoreCase = true)
+            .replace("dB", "", ignoreCase = true)
+            .replace(',', '.')
+        return cleaned.toFloatOrNull()
             ?: err("bad number after $key: $raw")
     }
 
@@ -52,10 +56,15 @@ object PeqEngine {
             val lower = line.lowercase(Locale.US)
 
             if (lower.startsWith("preamp")) {
-                val tokens = line.split(whitespaceRegex).filter { it.isNotEmpty() }
-                val value = tokens.getOrNull(1) ?: err("line $lineno: missing preamp value")
-                preampDb = value.replace(',', '.').toFloatOrNull()
-                    ?: err("line $lineno: bad preamp value $value")
+                val afterColon = line.substringAfter(':', line)
+                val tokens = afterColon.trim().split(whitespaceRegex).filter { it.isNotEmpty() }
+                val rawNum = if (tokens.firstOrNull()?.lowercase(Locale.US)?.startsWith("preamp") == true) {
+                    tokens.getOrNull(1)
+                } else {
+                    tokens.firstOrNull()
+                } ?: err("line $lineno: missing preamp value")
+                preampDb = rawNum.replace("dB", "", ignoreCase = true).replace(',', '.').toFloatOrNull()
+                    ?: err("line $lineno: bad preamp value $rawNum")
                 if (!preampDb.isFinite() || abs(preampDb) > MAX_ABS_GAIN_DB) {
                     err("line $lineno: preamp out of range")
                 }

@@ -189,6 +189,15 @@ data class RateRange(
     val stepHz: Long,
 )
 
+data class Uac2VolumeRange(
+    val minRaw: Int,
+    val maxRaw: Int,
+    val stepRaw: Int,
+    val minDb: Float,
+    val maxDb: Float,
+    val stepDb: Float,
+)
+
 sealed class DazzitException(override val message: String) : Exception(message) {
     class Decode(msg: String) : DazzitException("decode error: $msg")
     class Output(msg: String) : DazzitException("output error: $msg")

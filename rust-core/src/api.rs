@@ -238,6 +238,17 @@ pub struct RateRange {
     pub step_hz: u32,
 }
 
+/// Hardware volume range reported by a UAC2 Feature Unit (1/256 dB fixed-point units).
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct VolumeRange {
+    pub min_raw: i16,
+    pub max_raw: i16,
+    pub step_raw: u16,
+    pub min_db: f32,
+    pub max_db: f32,
+    pub step_db: f32,
+}
+
 // ---------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------
@@ -388,6 +399,81 @@ pub fn usb_play_test_tone(
             seconds,
             use_feedback,
         );
+        Err(PlayerError::UsbHardware {
+            msg: "direct USB audio needs Linux or Android".into(),
+        })
+    }
+}
+
+#[uniffi::export]
+pub fn uac2_get_volume_range_request(
+    info: UsbDacInfo,
+    channel: u8,
+    length: u16,
+) -> Result<UsbControlRequest, PlayerError> {
+    crate::usb::control::get_volume_range_request(&info, channel, length)
+}
+
+#[uniffi::export]
+pub fn uac2_get_volume_request(
+    info: UsbDacInfo,
+    channel: u8,
+) -> Result<UsbControlRequest, PlayerError> {
+    crate::usb::control::get_volume_request(&info, channel)
+}
+
+#[uniffi::export]
+pub fn uac2_volume_range_response_length(first_bytes: Vec<u8>) -> Result<u16, PlayerError> {
+    crate::usb::control::volume_range_response_length(&first_bytes)
+}
+
+#[uniffi::export]
+pub fn uac2_parse_volume_ranges(bytes: Vec<u8>) -> Result<Vec<VolumeRange>, PlayerError> {
+    crate::usb::control::parse_volume_ranges(&bytes)
+}
+
+#[uniffi::export]
+pub fn uac2_parse_volume_db(bytes: Vec<u8>) -> Result<f32, PlayerError> {
+    crate::usb::control::parse_volume_db(&bytes)
+}
+
+#[uniffi::export]
+pub fn uac2_db_to_raw_q8(gain_db: f32) -> i16 {
+    crate::usb::control::db_to_raw_q8(gain_db)
+}
+
+#[uniffi::export]
+pub fn usb_set_hardware_volume(
+    fd: i32,
+    raw_descriptors: Vec<u8>,
+    gain_db: f32,
+) -> Result<(), PlayerError> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        crate::usb::usbfs::set_hardware_volume(fd, &raw_descriptors, gain_db)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        let _ = (fd, raw_descriptors, gain_db);
+        Err(PlayerError::UsbHardware {
+            msg: "direct USB audio needs Linux or Android".into(),
+        })
+    }
+}
+
+#[uniffi::export]
+pub fn usb_set_hardware_mute(
+    fd: i32,
+    raw_descriptors: Vec<u8>,
+    muted: bool,
+) -> Result<(), PlayerError> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        crate::usb::usbfs::set_hardware_mute(fd, &raw_descriptors, muted)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        let _ = (fd, raw_descriptors, muted);
         Err(PlayerError::UsbHardware {
             msg: "direct USB audio needs Linux or Android".into(),
         })

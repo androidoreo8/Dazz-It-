@@ -108,6 +108,41 @@ fun FidelityStatusPill(
     }
 }
 
+@Composable
+fun RenegotiationStatusPill(
+    playbackState: app.dazzit.player.core.PlaybackState,
+    modifier: Modifier = Modifier,
+) {
+    val target = (playbackState as? app.dazzit.player.core.PlaybackState.RenegotiatingHardware)?.targetFormat
+        ?: return
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f))
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f),
+                RoundedCornerShape(999.dp),
+            )
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .testTag("renegotiation_status_pill"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Tune,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = "LOCK ${target.sampleRate / 1000}k/${target.bitDepth}b",
+            style = MonoSmStyle,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+    }
+}
+
 /**
  * Sony XrossMediaBar / PSP Go inspired multi-strand flowing silk ribbon wallpaper.
  * Smoothly shifts phase horizontally as the user moves between pages.

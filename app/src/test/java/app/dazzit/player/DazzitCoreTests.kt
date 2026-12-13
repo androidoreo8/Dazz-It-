@@ -5,6 +5,7 @@ import app.dazzit.player.core.DazzitCorePlayer
 import app.dazzit.player.core.DazzitException
 import app.dazzit.player.core.FidelityEngine
 import app.dazzit.player.core.FilterKind
+import app.dazzit.player.core.GaplessPolicy
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.MixerBehavior
 import app.dazzit.player.core.OutputDeviceType
@@ -14,17 +15,28 @@ import app.dazzit.player.core.PlaybackObserver
 import app.dazzit.player.core.PlaybackState
 import app.dazzit.player.core.RenegotiationStateMachine
 import app.dazzit.player.core.TrackSource
+import app.dazzit.player.core.TrackTransitionPlan
 import app.dazzit.player.core.Verification
 import app.dazzit.player.core.VolumeMode
 import app.dazzit.player.core.dsp.Biquad
+import app.dazzit.player.core.dsp.DitherMode
+import app.dazzit.player.core.dsp.DspChainComposer
+import app.dazzit.player.core.dsp.DspToneAndGraphicState
+import app.dazzit.player.core.dsp.PcmDither
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PeqProcessor
+import app.dazzit.player.core.dsp.TpdfDitherState
 import app.dazzit.player.core.usb.PacketSizer
 import app.dazzit.player.core.usb.PcmPacker
 import app.dazzit.player.core.usb.ToneGen
 import app.dazzit.player.core.usb.Uac2Control
 import app.dazzit.player.core.usb.UsbDescriptors
 import app.dazzit.player.core.usb.UsbFormat
+import app.dazzit.player.core.usb.UsbIsoCompletion
+import app.dazzit.player.core.usb.UsbIsoTransport
+import app.dazzit.player.core.usb.UsbPcmRingBufferSource
+import app.dazzit.player.core.usb.UsbPcmStreamPlanner
+import app.dazzit.player.core.usb.UsbStreamParams
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -887,6 +899,256 @@ class DazzitCoreTests {
                 softwareDsp = false,
             ),
         )
+    }
+
+    @Test
+    fun tpdfDitherQuantizes16And24BitWithZeroDcBiasAndBoundedAmplitude() {
+        val dither = TpdfDitherState()
+        var sum = 0.0
+        val samples = 4096
+        for (i in 0 until samples) {
+            val n = dither.nextTriangularLsb()
+            assertTrue("Expected TPDF sample in (-1, 1), got $n", n > -1.0f && n < 1.0f)
+            sum += n
+        }
+        val mean = (sum / samples).toFloat()
+        assertTrue("Expected near-zero DC bias, got $mean", abs(mean) < 0.05f)
+
+        val silence = FloatArray(128) { 0.0f }
+        val states16 = PcmDither.buildChannelStates(2)
+        val bytes16 = ByteArray(silence.size * 2)
+        val written16 = PcmDither.floatToPcm16LeWithTpdf(silence, silence.size, 2, states16, bytes16)
+        assertEquals(silence.size * 2, written16)
+        for (i in 0 until silence.size) {
+            val lo = bytes16[i * 2].toInt() and 0xFF
+            val hi = bytes16[i * 2 + 1].toInt()
+            val s = (hi shl 8) or lo
+            assertTrue("Silent 16-bit dithered sample out of [-1, 1]: $s", s in -1..1)
+        }
+
+        val fullScale = floatArrayOf(1.0f, -1.0f, 0.0f, 0.5f)
+        val states24 = PcmDither.buildChannelStates(2)
+        val bytes24 = ByteArray(fullScale.size * 3)
+        val written24 = PcmDither.floatToPcm24PackedLeWithTpdf(fullScale, fullScale.size, 2, states24, bytes24)
+        assertEquals(fullScale.size * 3, written24)
+
+        assertNull(PcmDither.resolveTargetBitDepth(DitherMode.AUTO, 24, dspActive = false))
+        assertEquals(16, PcmDither.resolveTargetBitDepth(DitherMode.AUTO, 16, dspActive = true))
+        assertEquals(24, PcmDither.resolveTargetBitDepth(DitherMode.AUTO, 24, dspActive = true))
+        assertEquals(16, PcmDither.resolveTargetBitDepth(DitherMode.TPDF_16BIT, 24, dspActive = false))
+        assertEquals(24, PcmDither.resolveTargetBitDepth(DitherMode.TPDF_24BIT, 16, dspActive = false))
+    }
+
+    @Test
+    fun dspChainComposerCombinesPeqGraphicEqAndToneAndPreservesFidelityTruth() {
+        val flatPeq = PeqEngine.builtInPresets.first()
+        val offExtras = DspToneAndGraphicState(
+            graphicEqEnabled = false,
+            toneEnabled = false,
+            ditherMode = DitherMode.AUTO,
+        )
+        assertFalse(DspChainComposer.changesAudio(false, flatPeq, offExtras))
+        assertNull(DspChainComposer.composeEffectivePreset(false, flatPeq, offExtras))
+
+        val graphicBands = MutableList(10) { 0f }.apply { this[5] = 4.0f } // 1 kHz +4 dB
+        val graphicOn = offExtras.copy(graphicEqEnabled = true, graphicEqBandsDb = graphicBands)
+        assertTrue(DspChainComposer.changesAudio(false, flatPeq, graphicOn))
+        val composedGraphic = DspChainComposer.composeEffectivePreset(false, flatPeq, graphicOn)
+        assertNotNull(composedGraphic)
+        val db1k = PeqEngine.responseDb(composedGraphic!!, 48_000, 1000f)
+        assertEquals(4.0f, db1k, 0.35f)
+
+        val toneOn = offExtras.copy(toneEnabled = true, bassDb = 3.5f, trebleDb = -2.5f)
+        assertTrue(DspChainComposer.changesAudio(false, flatPeq, toneOn))
+        val composedTone = DspChainComposer.composeEffectivePreset(false, flatPeq, toneOn)!!
+        assertTrue(PeqEngine.responseDb(composedTone, 48_000, 35f) > 2.0f)
+        assertTrue(PeqEngine.responseDb(composedTone, 48_000, 16_000f) < -1.5f)
+
+        val core = DazzitCorePlayer()
+        core.loadSource(flac(), fmt96())
+        core.reportOutputFacts(goodFacts())
+        assertEquals(OutputStatus.BIT_PERFECT, core.currentStatus())
+        core.setDitherActive(true)
+        assertEquals(OutputStatus.PROCESSING, core.currentStatus())
+        core.setDitherActive(false)
+        assertEquals(OutputStatus.BIT_PERFECT, core.currentStatus())
+    }
+
+    @Test
+    fun peqParserHandlesGluedUnitsAndPowerampStyleApoText() {
+        val apo = """
+            Preamp: -3.5dB
+            Filter 1: ON PK Fc 1000Hz Gain 2.5dB Q 1.41
+            Filter 2: ON LSC Fc 105Hz Gain 3.0dB Q 0.71
+        """.trimIndent()
+        val parsed = PeqEngine.parseText("GluedUnits", apo)
+        assertEquals(-3.5f, parsed.preampDb, 0.01f)
+        assertEquals(2, parsed.bands.size)
+        assertEquals(1000f, parsed.bands[0].freqHz, 0.01f)
+        assertEquals(2.5f, parsed.bands[0].gainDb, 0.01f)
+        assertEquals(FilterKind.LOW_SHELF, parsed.bands[1].kind)
+    }
+
+    @Test
+    fun uac2HardwareVolumeAndMuteRequestsMatchTp65FeatureUnitAndSpec() {
+        val info = UsbDescriptors.parseHex(UsbDescriptors.TP65_DESCRIPTOR_HEX)
+        assertTrue(info.hasHardwareVolume)
+        assertFalse(info.hasHardwareMute)
+        assertNotNull(info.featureUnitId)
+        assertEquals(listOf(1, 2), Uac2Control.effectiveVolumeChannels(info))
+
+        val fu = info.featureUnitId!!
+        val expectedIndex = (fu shl 8) or info.audioControlInterface
+        val rangeReq = Uac2Control.getVolumeRangeRequest(info, channel = 1, length = 2)
+        assertEquals(0xA1, rangeReq.requestType)
+        assertEquals(0x02, rangeReq.request)
+        assertEquals((0x02 shl 8) or 1, rangeReq.value)
+        assertEquals(expectedIndex, rangeReq.index)
+
+        // 1 subrange: min=-32512 (-127.0 dB), max=0 (0.0 dB), res=128 (0.5 dB)
+        val rangeHeader = byteArrayOf(0x01, 0x00)
+        assertEquals(8, Uac2Control.volumeRangeResponseLength(rangeHeader))
+        val rangeBytes = byteArrayOf(
+            0x01, 0x00,
+            0x00, 0x81.toByte(),
+            0x00, 0x00,
+            0x80.toByte(), 0x00,
+        )
+        val parsedRanges = Uac2Control.parseVolumeRanges(rangeBytes)
+        assertEquals(1, parsedRanges.size)
+        val range = parsedRanges.first()
+        assertEquals(-127.0f, range.minDb, 0.01f)
+        assertEquals(0.0f, range.maxDb, 0.01f)
+        assertEquals(0.5f, range.stepDb, 0.001f)
+
+        val setVols = Uac2Control.setVolumeDbRequests(info, gainDb = -12.3f, range = range)
+        assertEquals(2, setVols.size)
+        assertEquals((0x02 shl 8) or 1, setVols[0].first.value)
+        assertEquals((0x02 shl 8) or 2, setVols[1].first.value)
+        // -12.3 dB snaps to -12.5 dB (-3200 in Q8.8 = 0xF380)
+        assertEquals(-12.5f, Uac2Control.parseVolumeDb(setVols[0].second), 0.01f)
+
+        val muteCapable = info.copy(hasHardwareMute = true)
+        val setMutes = Uac2Control.setMuteRequests(muteCapable, muted = true)
+        assertEquals(2, setMutes.size)
+        assertEquals(0x21, setMutes[0].first.requestType)
+        assertEquals((0x01 shl 8) or 1, setMutes[0].first.value)
+        assertEquals(1, setMutes[0].second[0].toInt())
+    }
+
+    @Test
+    fun usbPcmStreamPlannerStreamsRingBufferWithFeedbackPacingAndClamping() {
+        val ring = UsbPcmRingBufferSource(channels = 2)
+        val totalFrames = 2_000
+        val interleaved = IntArray(totalFrames * 2) { idx ->
+            if (idx % 2 == 0) 0x12345600 else -0x12345600
+        }
+        ring.pushInterleaved(interleaved)
+        ring.markEof()
+
+        val params = UsbStreamParams(
+            rate = 96_000,
+            channels = 2,
+            slotBytes = 3,
+            slots = 2,
+            packetsPerUrb = 8,
+            maxPacket = 84, // 14 frames/packet max (6 bytes/frame)
+        )
+
+        var maxObservedPacketBytes = 0
+        val pendingSlots = ArrayDeque<Int>()
+        var reapTicks = 0
+        val transport = object : UsbIsoTransport {
+            override fun submit(slot: Int, packetLengths: IntArray, data: ByteArray) {
+                for (len in packetLengths) {
+                    if (len > maxObservedPacketBytes) maxObservedPacketBytes = len
+                    assertTrue("Packet exceeded maxPacket: $len > ${params.maxPacket}", len <= params.maxPacket)
+                }
+                pendingSlots.addLast(slot)
+            }
+
+            override fun reap(): UsbIsoCompletion {
+                reapTicks++
+                if (reapTicks == 2) {
+                    // Feedback above nominal (e.g. 98 kHz -> 12.25 frames/microframe in Q16.16)
+                    return UsbIsoCompletion.Feedback(q16 = (12L shl 16) + (1L shl 14))
+                }
+                if (reapTicks == 4) {
+                    // Extreme feedback requesting > maxFrames: planner must clamp safely
+                    return UsbIsoCompletion.Feedback(q16 = 30L shl 16)
+                }
+                val slot = pendingSlots.removeFirst()
+                return UsbIsoCompletion.Data(slot = slot, packetErrors = 0)
+            }
+        }
+
+        val stats = UsbPcmStreamPlanner.runStream(transport, params, ring)
+        assertEquals(totalFrames.toLong(), stats.framesSent)
+        assertEquals(totalFrames.toLong() * 2L * 3L, stats.bytesSent)
+        assertEquals(0L, stats.packetErrors)
+        assertEquals(2L, stats.feedbackCount)
+        assertTrue(stats.urbsSubmitted > 0)
+        assertEquals(stats.urbsSubmitted, stats.urbsCompleted)
+        assertTrue(maxObservedPacketBytes in 6..params.maxPacket)
+    }
+
+    @Test
+    fun gaplessPolicyAndCorePlayerRenegotiationFollowBriefTransitionRules() {
+        val f44 = AudioFormat(44_100, 16, 2)
+        val f96 = AudioFormat(96_000, 24, 2)
+        val f96Mono = AudioFormat(96_000, 24, 1)
+
+        assertEquals(TrackTransitionPlan.GAPLESS_SAME_FORMAT, GaplessPolicy.planTransition(f44, AudioFormat(44_100, 16, 2)))
+        assertEquals(TrackTransitionPlan.RENEGOTIATE_FORMAT, GaplessPolicy.planTransition(f44, f96))
+        assertEquals(TrackTransitionPlan.RENEGOTIATE_FORMAT, GaplessPolicy.planTransition(f96, f96Mono))
+        assertEquals(TrackTransitionPlan.STOP, GaplessPolicy.planTransition(f44, null))
+        assertTrue(GaplessPolicy.canStreamGaplessly(f96, AudioFormat(96_000, 24, 2)))
+        assertFalse(GaplessPolicy.canStreamGaplessly(f44, f96))
+
+        val events = mutableListOf<PlaybackState>()
+        val statuses = mutableListOf<OutputStatus>()
+        val core = DazzitCorePlayer()
+        core.setObserver(object : PlaybackObserver {
+            override fun onStateChanged(state: PlaybackState) { events += state }
+            override fun onTrackEnded() = Unit
+            override fun onOutputStatusChanged(status: OutputStatus) { statuses += status }
+            override fun onStreamStats(bufferMs: Int, underruns: Int) = Unit
+            override fun onError(message: String) = Unit
+        })
+
+        core.loadSource(flac(), f44)
+        core.reportOutputFacts(goodFacts().copy(actualFormat = f44))
+        core.updatePlaybackState(PlaybackState.Playing(1000L, 5000L))
+        assertEquals(OutputStatus.BIT_PERFECT, core.currentStatus())
+
+        val begin = core.beginFormatRenegotiation(f96)
+        assertEquals(PlaybackState.RenegotiatingHardware(f96), begin.next)
+        assertTrue(core.currentPlaybackState() is PlaybackState.RenegotiatingHardware)
+
+        core.loadSource(flac(), f96)
+        val lock = core.completeHardwareLock(goodFacts().copy(actualFormat = f96))
+        assertTrue(lock.next is PlaybackState.Playing)
+        assertEquals(OutputStatus.BIT_PERFECT, core.currentStatus())
+
+        // Simulate fallback when hardware lock fails for 192kHz
+        val f192 = AudioFormat(192_000, 24, 2)
+        core.beginFormatRenegotiation(f192)
+        core.loadSource(flac(), f192)
+        val fallbackFacts = goodFacts().copy(
+            mixerBehaviorGranted = MixerBehavior.DEFAULT,
+            volumeMode = VolumeMode.SOFTWARE,
+            actualFormat = f96,
+        )
+        val failed = core.failHardwareRenegotiation(fallbackAvailable = true, fallbackFacts = fallbackFacts)
+        assertTrue(failed.next is PlaybackState.Playing)
+        assertEquals(OutputStatus.PROCESSING, core.currentStatus())
+
+        // Simulate abort during renegotiation
+        core.beginFormatRenegotiation(f44)
+        val aborted = core.abortRenegotiation()
+        assertEquals(PlaybackState.Stopped, aborted.next)
+        assertEquals(OutputStatus.IDLE, core.currentStatus())
+        assertTrue(events.any { it is PlaybackState.RenegotiatingHardware })
     }
 }
 

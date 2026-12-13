@@ -23,7 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -32,10 +35,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,7 +54,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.components.FidelityStatusPill
+import app.dazzit.player.ui.components.RenegotiationStatusPill
 import app.dazzit.player.ui.theme.MonoSmStyle
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,6 +70,10 @@ fun ProbeScreen(
     onReadUsbDescriptors: (Boolean) -> Unit,
     onPlayUsbTestTone: (Int, Int, Boolean) -> Unit,
     onParseTp65Fixture: () -> Unit,
+    onSetUsbTakeoverEnabled: (Boolean) -> Unit = {},
+    onReadUsbHardwareVolume: () -> Unit = {},
+    onSetUsbHardwareVolumeDb: (Float) -> Unit = {},
+    onSetUsbHardwareMute: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -77,6 +93,10 @@ fun ProbeScreen(
                     Text("Hardware & DAC Probe", style = MaterialTheme.typography.headlineSmall)
                 },
                 actions = {
+                    RenegotiationStatusPill(
+                        playbackState = uiState.playbackState,
+                        modifier = Modifier.padding(end = 6.dp),
+                    )
                     FidelityStatusPill(
                         status = uiState.outputStatus,
                         modifier = Modifier.padding(end = 8.dp),
@@ -152,21 +172,188 @@ fun ProbeScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(
                             onClick = { onReadUsbDescriptors(false) },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("probe_usb_read_safe_button"),
                         ) {
                             Text("USB: Read DAC Descriptors (Safe)")
                         }
                         FilledTonalButton(
                             onClick = { onReadUsbDescriptors(true) },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("probe_usb_takeover_button"),
                         ) {
                             Text("USB: Take Over DAC & Read Rates")
                         }
                         OutlinedButton(
                             onClick = onParseTp65Fixture,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("probe_tp65_fixture_button"),
                         ) {
                             Text("Parse Bundled EPZ TP65 Capture Fixture")
+                        }
+                    }
+                }
+
+                item {
+                    val volRange = uiState.usbHardwareVolumeRange
+                    val minDb = volRange?.minDb ?: -60f
+                    val maxDb = (volRange?.maxDb ?: 0f).coerceAtLeast(minDb + 1f)
+                    var draftDb by remember(uiState.usbHardwareVolumeDb, minDb, maxDb) {
+                        mutableFloatStateOf(uiState.usbHardwareVolumeDb.coerceIn(minDb, maxDb))
+                    }
+                    val dacInfo = uiState.usbDacInfo
+                    val hasRealUsbConnected = uiState.usbDacName != null &&
+                        uiState.usbDacName != "EPZ TP65 (Fixture)"
+
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Usb,
+                                        contentDescription = "USB DAC",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Column {
+                                        Text(
+                                            text = "USB DAC HARDWARE VOLUME (UAC2)",
+                                            style = MonoSmStyle,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        Text(
+                                            text = uiState.usbDacName ?: "No USB Audio DAC connected",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                                FilledTonalButton(
+                                    onClick = onReadUsbHardwareVolume,
+                                    modifier = Modifier.testTag("probe_usb_read_vol_button"),
+                                ) {
+                                    Text("Read HW Vol")
+                                }
+                            }
+
+                            if (dacInfo != null) {
+                                val chDesc = if (dacInfo.volumeChannels.isEmpty()) "Master (ch 0)"
+                                else "ch ${dacInfo.volumeChannels.joinToString(", ")}"
+                                Text(
+                                    text = "UAC ${dacInfo.uacVersion}.0 · FU ${dacInfo.featureUnitId ?: "-"} · $chDesc · " +
+                                        "HW Vol=${dacInfo.hasHardwareVolume} · Mute=${dacInfo.hasHardwareMute}",
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Force Takeover for HW Controls",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    Text(
+                                        text = "Detach Android USB audio driver during UAC2 control requests",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = uiState.usbTakeoverEnabled,
+                                    onCheckedChange = onSetUsbTakeoverEnabled,
+                                    modifier = Modifier.testTag("probe_usb_takeover_switch"),
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (uiState.usbHardwareMuted) {
+                                            Icons.AutoMirrored.Outlined.VolumeOff
+                                        } else {
+                                            Icons.AutoMirrored.Outlined.VolumeUp
+                                        },
+                                        contentDescription = if (uiState.usbHardwareMuted) "Muted" else "Volume",
+                                        tint = if (uiState.usbHardwareMuted) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                    Text(
+                                        text = String.format(Locale.US, "HW Gain: %+.2f dB", draftDb),
+                                        style = MonoSmStyle,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text("Mute", style = MaterialTheme.typography.bodyMedium)
+                                    Switch(
+                                        checked = uiState.usbHardwareMuted,
+                                        onCheckedChange = onSetUsbHardwareMute,
+                                        enabled = hasRealUsbConnected && (dacInfo?.hasHardwareMute != false),
+                                        modifier = Modifier.testTag("probe_usb_mute_switch"),
+                                    )
+                                }
+                            }
+
+                            Slider(
+                                value = draftDb,
+                                onValueChange = { draftDb = it },
+                                onValueChangeFinished = { onSetUsbHardwareVolumeDb(draftDb) },
+                                valueRange = minDb..maxDb,
+                                enabled = hasRealUsbConnected && (dacInfo?.hasHardwareVolume != false),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("probe_usb_vol_slider"),
+                            )
+                            Text(
+                                text = if (volRange != null) {
+                                    String.format(
+                                        Locale.US,
+                                        "Range: %.2f dB to %.2f dB (step %.3f dB)",
+                                        volRange.minDb,
+                                        volRange.maxDb,
+                                        volRange.stepDb,
+                                    )
+                                } else {
+                                    "Connect a USB DAC and tap Read HW Vol to query its dB range"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }

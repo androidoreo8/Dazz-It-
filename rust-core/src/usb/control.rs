@@ -4,13 +4,15 @@
 //! actual USB control transfer for now (it owns the open connection).
 //! Only READ requests live here so far; nothing changes the DAC's state.
 
-use crate::api::{PlayerError, RateRange, UsbControlRequest, UsbDacInfo};
+use crate::api::{PlayerError, RateRange, UsbControlRequest, UsbDacInfo, VolumeRange};
 
 const REQ_TYPE_GET_CLASS_INTERFACE: u8 = 0xA1; // device-to-host, class, interface
 const REQ_TYPE_SET_CLASS_INTERFACE: u8 = 0x21; // host-to-device, class, interface
 const REQ_CUR: u8 = 0x01;
 const REQ_RANGE: u8 = 0x02;
 const CS_SAM_FREQ_CONTROL: u16 = 0x01;
+const FU_MUTE_CONTROL: u16 = 0x01;
+const FU_VOLUME_CONTROL: u16 = 0x02;
 const MAX_SUBRANGES: usize = 128;
 
 /// Rates worth reporting when a DAC advertises a continuous range.
@@ -124,6 +126,180 @@ fn allows(r: &RateRange, rate: u32) -> bool {
         return false;
     }
     r.step_hz == 0 || (rate - r.min_hz).is_multiple_of(r.step_hz)
+}
+
+fn feature_request(
+    info: &UsbDacInfo,
+    control_selector: u16,
+    channel: u8,
+    request: u8,
+    length: u16,
+    is_set: bool,
+) -> Result<UsbControlRequest, PlayerError> {
+    let fu = info
+        .feature_unit_id
+        .ok_or_else(|| err("this DAC has no feature unit descriptor"))?;
+    Ok(UsbControlRequest {
+        request_type: if is_set {
+            REQ_TYPE_SET_CLASS_INTERFACE
+        } else {
+            REQ_TYPE_GET_CLASS_INTERFACE
+        },
+        request,
+        value: (control_selector << 8) | channel as u16,
+        index: ((fu as u16) << 8) | info.audio_control_interface as u16,
+        length,
+    })
+}
+
+/// Target channels for hardware volume/mute: uses explicit volume channels when
+/// present (e.g. Left=1, Right=2 on TP65), falling back to master (channel 0).
+pub fn effective_volume_channels(info: &UsbDacInfo) -> Vec<u8> {
+    if !info.volume_channels.is_empty() {
+        info.volume_channels.clone()
+    } else if info.has_hardware_volume {
+        vec![0]
+    } else {
+        Vec::new()
+    }
+}
+
+pub fn get_volume_range_request(
+    info: &UsbDacInfo,
+    channel: u8,
+    length: u16,
+) -> Result<UsbControlRequest, PlayerError> {
+    feature_request(info, FU_VOLUME_CONTROL, channel, REQ_RANGE, length, false)
+}
+
+pub fn get_volume_request(info: &UsbDacInfo, channel: u8) -> Result<UsbControlRequest, PlayerError> {
+    feature_request(info, FU_VOLUME_CONTROL, channel, REQ_CUR, 2, false)
+}
+
+pub fn set_volume_request(
+    info: &UsbDacInfo,
+    channel: u8,
+    raw_q8: i16,
+) -> Result<(UsbControlRequest, [u8; 2]), PlayerError> {
+    let req = feature_request(info, FU_VOLUME_CONTROL, channel, REQ_CUR, 2, true)?;
+    Ok((req, raw_q8.to_le_bytes()))
+}
+
+pub fn set_volume_db_requests(
+    info: &UsbDacInfo,
+    gain_db: f32,
+) -> Result<Vec<(UsbControlRequest, [u8; 2])>, PlayerError> {
+    if !info.has_hardware_volume {
+        return Err(err("this DAC does not expose hardware volume"));
+    }
+    let raw = db_to_raw_q8(gain_db);
+    effective_volume_channels(info)
+        .into_iter()
+        .map(|ch| set_volume_request(info, ch, raw))
+        .collect()
+}
+
+pub fn get_mute_request(info: &UsbDacInfo, channel: u8) -> Result<UsbControlRequest, PlayerError> {
+    feature_request(info, FU_MUTE_CONTROL, channel, REQ_CUR, 1, false)
+}
+
+pub fn set_mute_requests(
+    info: &UsbDacInfo,
+    muted: bool,
+) -> Result<Vec<(UsbControlRequest, [u8; 1])>, PlayerError> {
+    if !info.has_hardware_mute {
+        return Err(err("this DAC does not expose hardware mute"));
+    }
+    let byte = [u8::from(muted)];
+    let channels = if info.volume_channels.is_empty() {
+        vec![0]
+    } else {
+        info.volume_channels.clone()
+    };
+    channels
+        .into_iter()
+        .map(|ch| {
+            feature_request(info, FU_MUTE_CONTROL, ch, REQ_CUR, 1, true).map(|req| (req, byte))
+        })
+        .collect()
+}
+
+/// For 2-byte parameter GET_RANGE responses: `2 + wNumSubRanges * 6` bytes.
+pub fn volume_range_response_length(first_bytes: &[u8]) -> Result<u16, PlayerError> {
+    if first_bytes.len() < 2 {
+        return Err(err("volume range answer too short"));
+    }
+    let count = u16::from_le_bytes([first_bytes[0], first_bytes[1]]) as usize;
+    if count == 0 {
+        return Err(err("DAC reported zero volume ranges"));
+    }
+    if count > MAX_SUBRANGES {
+        return Err(err(format!("implausible volume range count: {count}")));
+    }
+    Ok((2 + count * 6) as u16)
+}
+
+pub fn parse_volume_ranges(bytes: &[u8]) -> Result<Vec<VolumeRange>, PlayerError> {
+    let total = volume_range_response_length(bytes)? as usize;
+    if bytes.len() < total {
+        return Err(err("volume range answer truncated"));
+    }
+    let count = (total - 2) / 6;
+    let mut out = Vec::with_capacity(count);
+    for n in 0..count {
+        let at = 2 + n * 6;
+        let min_raw = i16::from_le_bytes([bytes[at], bytes[at + 1]]);
+        let max_raw = i16::from_le_bytes([bytes[at + 2], bytes[at + 3]]);
+        let step_raw = u16::from_le_bytes([bytes[at + 4], bytes[at + 5]]);
+        if min_raw > max_raw {
+            return Err(err("volume range has min above max"));
+        }
+        out.push(VolumeRange {
+            min_raw,
+            max_raw,
+            step_raw,
+            min_db: raw_q8_to_db(min_raw),
+            max_db: raw_q8_to_db(max_raw),
+            step_db: step_raw as f32 / 256.0,
+        });
+    }
+    Ok(out)
+}
+
+pub fn parse_volume_db(bytes: &[u8]) -> Result<f32, PlayerError> {
+    if bytes.len() < 2 {
+        return Err(err("current volume answer too short"));
+    }
+    let raw = i16::from_le_bytes([bytes[0], bytes[1]]);
+    Ok(raw_q8_to_db(raw))
+}
+
+pub fn raw_q8_to_db(raw: i16) -> f32 {
+    if raw == i16::MIN {
+        f32::NEG_INFINITY
+    } else {
+        raw as f32 / 256.0
+    }
+}
+
+pub fn db_to_raw_q8(gain_db: f32) -> i16 {
+    if !gain_db.is_finite() {
+        return 0;
+    }
+    (gain_db * 256.0)
+        .round()
+        .clamp((i16::MIN + 1) as f32, i16::MAX as f32) as i16
+}
+
+pub fn clamp_volume_raw(raw: i16, range: &VolumeRange) -> i16 {
+    let clamped = raw.clamp(range.min_raw, range.max_raw);
+    if range.step_raw == 0 {
+        return clamped;
+    }
+    let step = range.step_raw as i32;
+    let delta = clamped as i32 - range.min_raw as i32;
+    let snapped = range.min_raw as i32 + ((delta + step / 2) / step) * step;
+    snapped.clamp(range.min_raw as i32, range.max_raw as i32) as i16
 }
 
 #[cfg(test)]
@@ -262,5 +438,32 @@ mod tests {
         // Android hid 44.1 kHz and anything above 384 kHz; the DAC has them.
         assert!(ranges.iter().any(|r| r.min_hz == 44_100));
         assert!(ranges.iter().any(|r| r.min_hz == 768_000));
+    }
+
+    #[test]
+    fn builds_and_parses_tp65_hardware_volume_and_mute_requests() {
+        let info = tp65();
+        let reqs = set_volume_db_requests(&info, -6.0).unwrap();
+        assert_eq!(reqs.len(), info.volume_channels.len().max(1));
+        for (idx, (r, payload)) in reqs.iter().enumerate() {
+            assert_eq!(r.request_type, 0x21);
+            assert_eq!(r.request, 0x01);
+            assert_eq!(r.value & 0xFF00, 0x0200);
+            assert_eq!((r.value & 0x00FF) as u8, info.volume_channels[idx]);
+            assert_eq!(*payload, (-1536i16).to_le_bytes());
+        }
+
+        // Range: [-60.0 dB, 0.0 dB, 0.5 dB step] => [-15360, 0, 128]
+        let mut range_bytes = 1u16.to_le_bytes().to_vec();
+        range_bytes.extend((-15360i16).to_le_bytes());
+        range_bytes.extend(0i16.to_le_bytes());
+        range_bytes.extend(128u16.to_le_bytes());
+        assert_eq!(volume_range_response_length(&range_bytes[..2]).unwrap(), 8);
+        let parsed = parse_volume_ranges(&range_bytes).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert!((parsed[0].min_db - (-60.0)).abs() < 0.01);
+        assert!((parsed[0].max_db - 0.0).abs() < 0.01);
+        assert!((parsed[0].step_db - 0.5).abs() < 0.01);
+        assert_eq!(clamp_volume_raw(-190, &parsed[0]), -256);
     }
 }

@@ -5,10 +5,93 @@
 //! scheduling logic is tested here against a simulated DAC; the real transport
 //! (Linux usbfs) lives in `usbfs.rs`.
 
+use std::collections::VecDeque;
+
 use crate::api::PlayerError;
 use crate::usb::pacing::PacketSizer;
 use crate::usb::pcm;
 use crate::usb::tone::ToneGen;
+
+/// Source of interleaved MSB-justified `i32` PCM frames for the USB isochronous scheduler.
+pub trait PcmFrameSource {
+    /// How many frames are currently available (`None` means bounded/unknown).
+    fn remaining_frames(&self) -> Option<u64>;
+    /// Append up to `frames * channels` interleaved `i32` samples to `out`.
+    /// Returns the number of frames actually produced (`0` means end of stream).
+    fn read_interleaved_frames(&mut self, frames: usize, channels: u8, out: &mut Vec<i32>) -> usize;
+}
+
+impl PcmFrameSource for ToneGen {
+    fn remaining_frames(&self) -> Option<u64> {
+        Some(self.remaining())
+    }
+
+    fn read_interleaved_frames(&mut self, frames: usize, channels: u8, out: &mut Vec<i32>) -> usize {
+        let mut produced = 0usize;
+        for _ in 0..frames {
+            let Some(sample) = self.next_frame() else {
+                break;
+            };
+            for _ in 0..channels {
+                out.push(sample);
+            }
+            produced += 1;
+        }
+        produced
+    }
+}
+
+/// Bounded PCM ring-buffer frame source for live decoded audio streams.
+pub struct PcmRingBufferSource {
+    channels: u8,
+    samples: VecDeque<i32>,
+    eof: bool,
+}
+
+impl PcmRingBufferSource {
+    pub fn new(channels: u8, capacity_frames: usize) -> Self {
+        let ch = channels.max(1) as usize;
+        PcmRingBufferSource {
+            channels: channels.max(1),
+            samples: VecDeque::with_capacity(capacity_frames * ch),
+            eof: false,
+        }
+    }
+
+    pub fn push_interleaved(&mut self, interleaved: &[i32]) {
+        self.samples.extend(interleaved.iter().copied());
+    }
+
+    pub fn mark_eof(&mut self) {
+        self.eof = true;
+    }
+
+    pub fn queued_frames(&self) -> usize {
+        self.samples.len() / self.channels as usize
+    }
+}
+
+impl PcmFrameSource for PcmRingBufferSource {
+    fn remaining_frames(&self) -> Option<u64> {
+        if self.eof {
+            Some(self.queued_frames() as u64)
+        } else {
+            None
+        }
+    }
+
+    fn read_interleaved_frames(&mut self, frames: usize, channels: u8, out: &mut Vec<i32>) -> usize {
+        let ch = channels.max(1) as usize;
+        let available_frames = self.samples.len() / ch;
+        let to_read = frames.min(available_frames);
+        for _ in 0..(to_read * ch) {
+            if let Some(s) = self.samples.pop_front() {
+                out.push(s);
+            }
+        }
+        to_read
+    }
+}
 
 pub enum Completion {
     /// A data transfer finished. `packet_errors` = packets that reported an error.
@@ -75,10 +158,10 @@ fn err(msg: impl Into<String>) -> PlayerError {
     PlayerError::Output { msg: msg.into() }
 }
 
-/// Build the next transfer, or None when the tone is finished.
-fn build_urb(
+/// Build the next transfer, or None when the source is finished.
+fn build_urb<S: PcmFrameSource>(
     sizer: &mut PacketSizer,
-    gen: &mut ToneGen,
+    src: &mut S,
     p: &StreamParams,
     frames_sent: &mut u64,
 ) -> Option<(Vec<u32>, Vec<u8>)> {
@@ -87,23 +170,25 @@ fn build_urb(
     let mut data = Vec::new();
     let mut samples: Vec<i32> = Vec::new();
     for _ in 0..p.packets_per_urb {
-        if gen.remaining() == 0 {
+        if src.remaining_frames() == Some(0) {
             break;
         }
         let max_frames = (p.max_packet / (p.channels as u32 * p.slot_bytes as u32)) as u64;
-        let frames = (sizer.next_frames() as u64)
-            .min(gen.remaining())
-            .min(max_frames);
+        let mut target_frames = (sizer.next_frames() as u64).min(max_frames);
+        if let Some(rem) = src.remaining_frames() {
+            target_frames = target_frames.min(rem);
+        }
+        if target_frames == 0 {
+            break;
+        }
         samples.clear();
-        for _ in 0..frames {
-            let s = gen.next_frame()?;
-            for _ in 0..p.channels {
-                samples.push(s);
-            }
+        let produced = src.read_interleaved_frames(target_frames as usize, p.channels, &mut samples);
+        if produced == 0 {
+            break;
         }
         pcm::pack(&samples, p.slot_bytes, &mut data);
-        lengths.push(frames as u32 * frame_bytes);
-        *frames_sent += frames;
+        lengths.push(produced as u32 * frame_bytes);
+        *frames_sent += produced as u64;
     }
     if lengths.is_empty() {
         None
@@ -112,10 +197,10 @@ fn build_urb(
     }
 }
 
-pub fn run_stream<T: IsoTransport>(
+pub fn run_stream<T: IsoTransport, S: PcmFrameSource>(
     t: &mut T,
     p: &StreamParams,
-    gen: &mut ToneGen,
+    src: &mut S,
 ) -> Result<StreamStats, PlayerError> {
     let frame_bytes = p.channels as u32 * p.slot_bytes as u32;
     // Largest possible packet: nominal frames + 1 of headroom.
@@ -132,7 +217,7 @@ pub fn run_stream<T: IsoTransport>(
     let mut inflight = 0usize;
 
     for slot in 0..p.slots {
-        match build_urb(&mut sizer, gen, p, &mut stats.frames_sent) {
+        match build_urb(&mut sizer, src, p, &mut stats.frames_sent) {
             Some((lengths, data)) => {
                 stats.bytes_sent += data.len() as u64;
                 t.submit(slot, &lengths, &data)?;
@@ -166,7 +251,7 @@ pub fn run_stream<T: IsoTransport>(
                 inflight -= 1;
                 stats.urbs_completed += 1;
                 stats.packet_errors += packet_errors as u64;
-                if let Some((lengths, data)) = build_urb(&mut sizer, gen, p, &mut stats.frames_sent)
+                if let Some((lengths, data)) = build_urb(&mut sizer, src, p, &mut stats.frames_sent)
                 {
                     stats.bytes_sent += data.len() as u64;
                     t.submit(slot, &lengths, &data)?;
@@ -371,5 +456,17 @@ mod tests {
         let mut m = Mock::new(64);
         let stats = run_stream(&mut m, &params(48_000, 2, 64), &mut gen).unwrap();
         assert_eq!(stats.frames_sent, total);
+    }
+
+    #[test]
+    fn ring_buffer_source_streams_arbitrary_interleaved_pcm_frames() {
+        let mut ring = PcmRingBufferSource::new(2, 1024);
+        let samples: Vec<i32> = (0..1024).flat_map(|i| [i << 8, -(i << 8)]).collect();
+        ring.push_interleaved(&samples);
+        ring.mark_eof();
+        let mut m = Mock::new(8);
+        let stats = run_stream(&mut m, &params(48_000, 3, 8), &mut ring).unwrap();
+        assert_eq!(stats.frames_sent, 1024);
+        assert_eq!(stats.bytes_sent, 1024 * 2 * 3);
     }
 }

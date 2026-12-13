@@ -25,14 +25,44 @@ import app.dazzit.player.core.usb.UsbDescriptors
 import app.dazzit.player.core.usb.UsbFormat
 import java.util.Locale
 
+data class UsbHardwareVolumeSnapshot(
+    val dacInfo: UsbDacInfo,
+    val deviceName: String,
+    val range: app.dazzit.player.core.Uac2VolumeRange?,
+    val currentDb: Float?,
+    val muted: Boolean,
+    val report: String,
+)
+
 /**
- * USB audio device probe: reads descriptors, queries UAC2 clock rates,
+ * USB audio device probe: monitors USB DAC hot-plug events, reads descriptors,
+ * queries UAC2 clock rates and Feature Unit hardware volume/mute,
  * validates format selection/packet pacing, and plays the -30 dBFS 1 kHz test tone.
  */
 class UsbProbe(
     private val ctx: Context,
     private val onReport: (String) -> Unit,
+    private val onHotPlugChange: ((attached: Boolean, deviceName: String?, info: UsbDacInfo?) -> Unit)? = null,
 ) {
+    private sealed interface PendingUsbAction {
+        data object ProbeOrTone : PendingUsbAction
+        data class ReadHwVolume(
+            val takeover: Boolean,
+            val onComplete: (UsbHardwareVolumeSnapshot?, String) -> Unit,
+        ) : PendingUsbAction
+        data class SetHwVolume(
+            val gainDb: Float,
+            val range: app.dazzit.player.core.Uac2VolumeRange?,
+            val takeover: Boolean,
+            val onComplete: (Float?, String) -> Unit,
+        ) : PendingUsbAction
+        data class SetHwMute(
+            val muted: Boolean,
+            val takeover: Boolean,
+            val onComplete: (Boolean?, String) -> Unit,
+        ) : PendingUsbAction
+    }
+
     private val usb = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
     private val action = "${ctx.packageName}.USB_PERMISSION"
     private var registered = false
@@ -40,13 +70,38 @@ class UsbProbe(
     private var toneRate: Int? = null
     private var toneBits = 24
     private var toneFeedback = true
+    private var pendingAction: PendingUsbAction = PendingUsbAction.ProbeOrTone
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            if (i.action != action) return
-            val dev = deviceFrom(i)
-            val granted = i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-            if (dev != null && granted) act(dev) else onReport("USB permission was denied.")
+            when (i.action) {
+                action -> {
+                    val dev = deviceFrom(i)
+                    val granted = i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                    if (dev != null && granted) {
+                        executePendingAction(dev)
+                    } else {
+                        onReport("USB permission was denied.")
+                    }
+                }
+                UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
+                    val dev = deviceFrom(i) ?: return
+                    if (isAudio(dev)) {
+                        val name = dev.productName ?: dev.deviceName
+                        val info = tryReadInfoIfPermitted(dev)
+                        onReport("USB DAC attached: $name (VID 0x%04x PID 0x%04x)".format(Locale.US, dev.vendorId, dev.productId))
+                        onHotPlugChange?.invoke(true, name, info)
+                    }
+                }
+                UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    val dev = deviceFrom(i) ?: return
+                    if (isAudio(dev)) {
+                        val name = dev.productName ?: dev.deviceName
+                        onReport("USB DAC detached: $name")
+                        onHotPlugChange?.invoke(false, name, null)
+                    }
+                }
+            }
         }
     }
 
@@ -58,6 +113,80 @@ class UsbProbe(
     private fun isAudio(d: UsbDevice): Boolean =
         (0 until d.interfaceCount).any { d.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_AUDIO }
 
+    private fun ensureReceiverRegistered() {
+        if (registered) return
+        val filter = IntentFilter().apply {
+            addAction(action)
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            ctx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            ctx.registerReceiver(receiver, filter)
+        }
+        registered = true
+    }
+
+    fun startHotPlugMonitor() {
+        ensureReceiverRegistered()
+        val dev = usb.deviceList.values.firstOrNull { isAudio(it) }
+        if (dev != null) {
+            val info = tryReadInfoIfPermitted(dev)
+            onHotPlugChange?.invoke(true, dev.productName ?: dev.deviceName, info)
+        }
+    }
+
+    private fun tryReadInfoIfPermitted(dev: UsbDevice): UsbDacInfo? {
+        if (!usb.hasPermission(dev)) return null
+        val conn = usb.openDevice(dev) ?: return null
+        return try {
+            UsbDescriptors.parse(conn.rawDescriptors)
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn.close()
+        }
+    }
+
+    private fun requestAudioDeviceOrRun(
+        pending: PendingUsbAction,
+        onNoDevice: ((String) -> Unit)? = null,
+    ) {
+        ensureReceiverRegistered()
+        pendingAction = pending
+        val dev = usb.deviceList.values.firstOrNull { isAudio(it) }
+        if (dev == null) {
+            val msg = "No USB audio device found. Plug in the DAC and try again.\n" +
+                "USB devices seen: ${usb.deviceList.keys}\n" +
+                "Tip: Use 'Parse TP65 Fixture' below to test UAC2 descriptor & rate parsing offline."
+            onNoDevice?.invoke(msg) ?: onReport(msg)
+            return
+        }
+        if (usb.hasPermission(dev)) {
+            executePendingAction(dev)
+        } else {
+            val pi = PendingIntent.getBroadcast(
+                ctx,
+                0,
+                Intent(action).setPackage(ctx.packageName),
+                PendingIntent.FLAG_MUTABLE,
+            )
+            usb.requestPermission(dev, pi)
+            onReport("Asking Android for permission to access ${dev.deviceName}. Tap Allow.")
+        }
+    }
+
+    private fun executePendingAction(dev: UsbDevice) {
+        when (val p = pendingAction) {
+            is PendingUsbAction.ProbeOrTone -> act(dev)
+            is PendingUsbAction.ReadHwVolume -> performReadHardwareVolume(dev, p.takeover, p.onComplete)
+            is PendingUsbAction.SetHwVolume -> performSetHardwareVolume(dev, p.gainDb, p.range, p.takeover, p.onComplete)
+            is PendingUsbAction.SetHwMute -> performSetHardwareMute(dev, p.muted, p.takeover, p.onComplete)
+        }
+    }
+
     fun start(
         takeover: Boolean = false,
         toneRate: Int? = null,
@@ -68,40 +197,12 @@ class UsbProbe(
         this.toneRate = toneRate
         this.toneBits = toneBits
         this.toneFeedback = useFeedback
-        if (!registered) {
-            val filter = IntentFilter(action)
-            if (Build.VERSION.SDK_INT >= 33) {
-                ctx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                @Suppress("UnspecifiedRegisterReceiverFlag")
-                ctx.registerReceiver(receiver, filter)
-            }
-            registered = true
-        }
-        val dev = usb.deviceList.values.firstOrNull { isAudio(it) }
-        if (dev == null) {
-            onReport(
-                "No USB audio device found. Plug in the DAC and try again.\n" +
-                    "USB devices seen: ${usb.deviceList.keys}\n" +
-                    "Tip: Use 'Parse TP65 Fixture' below to test UAC2 descriptor & rate parsing offline."
-            )
-            return
-        }
-        if (usb.hasPermission(dev)) {
-            act(dev)
-        } else {
-            val pi = PendingIntent.getBroadcast(
-                ctx,
-                0,
-                Intent(action).setPackage(ctx.packageName),
-                PendingIntent.FLAG_MUTABLE,
-            )
-            usb.requestPermission(dev, pi)
-            onReport("Asking Android for permission to read ${dev.deviceName}. Tap Allow.")
-        }
+        requestAudioDeviceOrRun(PendingUsbAction.ProbeOrTone)
     }
 
-    fun parseBundledTp65Fixture(): String {
+    fun parseBundledTp65Fixture(): String = parseBundledTp65FixtureDetails().second
+
+    fun parseBundledTp65FixtureDetails(): Pair<UsbDacInfo, String> {
         val sb = StringBuilder()
         val info = UsbDescriptors.parseHex(UsbDescriptors.TP65_DESCRIPTOR_HEX)
         sb.appendLine("EPZ TP65 Real Capture Fixture:")
@@ -119,7 +220,40 @@ class UsbProbe(
         sb.appendLine("  Supported rates: ${rates.joinToString()}")
         val pcm24 = UsbFormat.selectPcmAlt(info, 24, 2)
         sb.appendLine("  Selected alt for 24-bit/2ch: alt ${pcm24?.altSetting} (${pcm24?.subslotBytes}-byte slots)")
-        return sb.toString()
+        return info to sb.toString()
+    }
+
+    fun readHardwareVolume(
+        takeover: Boolean = false,
+        onComplete: (UsbHardwareVolumeSnapshot?, String) -> Unit,
+    ) {
+        requestAudioDeviceOrRun(
+            pending = PendingUsbAction.ReadHwVolume(takeover, onComplete),
+            onNoDevice = { msg -> onComplete(null, msg) },
+        )
+    }
+
+    fun setHardwareVolumeDb(
+        gainDb: Float,
+        range: app.dazzit.player.core.Uac2VolumeRange? = null,
+        takeover: Boolean = false,
+        onComplete: (Float?, String) -> Unit,
+    ) {
+        requestAudioDeviceOrRun(
+            pending = PendingUsbAction.SetHwVolume(gainDb, range, takeover, onComplete),
+            onNoDevice = { msg -> onComplete(null, msg) },
+        )
+    }
+
+    fun setHardwareMute(
+        muted: Boolean,
+        takeover: Boolean = false,
+        onComplete: (Boolean?, String) -> Unit,
+    ) {
+        requestAudioDeviceOrRun(
+            pending = PendingUsbAction.SetHwMute(muted, takeover, onComplete),
+            onNoDevice = { msg -> onComplete(null, msg) },
+        )
     }
 
     fun playTestToneFallback(rate: Int, bits: Int, useFeedback: Boolean) {
@@ -322,6 +456,8 @@ class UsbProbe(
         val sb = StringBuilder("\nDazz It!'s reading of this DAC:\n")
         try {
             val info = UsbDescriptors.parse(raw)
+            val name = d.productName ?: d.deviceName
+            onHotPlugChange?.invoke(true, name, info)
             sb.appendLine("  USB Audio Class ${info.uacVersion}.0")
             sb.appendLine("  clock rate writable by the host: ${info.clockRateWritable}")
             sb.appendLine("  hardware volume: ${info.hasHardwareVolume} (channels ${info.volumeChannels.joinToString()}), hardware mute: ${info.hasHardwareMute}")
@@ -354,9 +490,230 @@ class UsbProbe(
         return Reply(n, buf.copyOf(maxOf(n, 0)))
     }
 
+    private fun transferOut(conn: UsbDeviceConnection, r: UsbControlRequest, payload: ByteArray): Int =
+        conn.controlTransfer(r.requestType, r.request, r.value, r.index, payload, payload.size, 1000)
+
     private fun show(r: UsbControlRequest): String =
         "type 0x%02x req 0x%02x value 0x%04x index 0x%04x len %d"
             .format(Locale.US, r.requestType, r.request, r.value, r.index, r.length)
+
+    private inline fun <T> withAudioControlInterface(
+        d: UsbDevice,
+        info: UsbDacInfo,
+        takeover: Boolean,
+        block: (conn: UsbDeviceConnection, claimed: Boolean, note: String?) -> T,
+    ): T {
+        val conn = usb.openDevice(d) ?: throw IllegalStateException("Could not open USB device")
+        var claimedIface: UsbInterface? = null
+        var note: String? = null
+        try {
+            if (takeover) {
+                val iface = (0 until d.interfaceCount).map { d.getInterface(it) }
+                    .firstOrNull { it.id == info.audioControlInterface }
+                if (iface == null) {
+                    note = "Audio control interface ${info.audioControlInterface} not found"
+                } else if (conn.claimInterface(iface, true)) {
+                    claimedIface = iface
+                } else {
+                    note = "Could not claim interface ${iface.id}"
+                }
+            }
+            return block(conn, claimedIface != null, note)
+        } finally {
+            claimedIface?.let { conn.releaseInterface(it) }
+            conn.close()
+        }
+    }
+
+    private fun performReadHardwareVolume(
+        d: UsbDevice,
+        takeover: Boolean,
+        onComplete: (UsbHardwareVolumeSnapshot?, String) -> Unit,
+    ) {
+        val conn = usb.openDevice(d)
+        if (conn == null) {
+            onComplete(null, "Could not open ${d.productName ?: d.deviceName}.")
+            return
+        }
+        val raw = conn.rawDescriptors
+        conn.close()
+
+        val info = try {
+            UsbDescriptors.parse(raw)
+        } catch (e: Exception) {
+            onComplete(null, "Could not understand this DAC: ${e.message}")
+            return
+        }
+
+        val name = d.productName ?: d.deviceName
+        if (!info.hasHardwareVolume && !info.hasHardwareMute) {
+            onComplete(
+                UsbHardwareVolumeSnapshot(
+                    dacInfo = info,
+                    deviceName = name,
+                    range = null,
+                    currentDb = null,
+                    muted = false,
+                    report = "$name exposes no UAC2 Feature Unit hardware volume or mute.",
+                ),
+                "$name exposes no UAC2 hardware volume or mute.",
+            )
+            return
+        }
+
+        val sb = StringBuilder("UAC2 Feature Unit query ($name):\n")
+        try {
+            val snapshot = withAudioControlInterface(d, info, takeover) { ctrlConn, claimed, claimNote ->
+                if (claimNote != null) sb.appendLine("  $claimNote")
+                val channels = Uac2Control.effectiveVolumeChannels(info)
+                val primaryCh = channels.firstOrNull() ?: 0
+                var parsedRange: app.dazzit.player.core.Uac2VolumeRange? = null
+                var currentDb: Float? = null
+                var muted = false
+
+                if (info.hasHardwareVolume) {
+                    val headReq = Uac2Control.getVolumeRangeRequest(info, primaryCh, 2)
+                    val head = transfer(ctrlConn, headReq)
+                    sb.appendLine("  GET_RANGE ch $primaryCh header -> code ${head.code}")
+                    if (head.code >= 2) {
+                        val totalLen = Uac2Control.volumeRangeResponseLength(head.data)
+                        val full = transfer(ctrlConn, Uac2Control.getVolumeRangeRequest(info, primaryCh, totalLen))
+                        if (full.code >= totalLen) {
+                            val ranges = Uac2Control.parseVolumeRanges(full.data)
+                            parsedRange = ranges.firstOrNull()
+                            parsedRange?.let { r ->
+                                sb.appendLine(
+                                    "  volume range: %.2f dB to %.2f dB (step %.3f dB)"
+                                        .format(Locale.US, r.minDb, r.maxDb, r.stepDb)
+                                )
+                            }
+                        }
+                    }
+
+                    val cur = transfer(ctrlConn, Uac2Control.getCurrentVolumeRequest(info, primaryCh))
+                    sb.appendLine("  GET_CUR volume ch $primaryCh -> code ${cur.code}")
+                    if (cur.code >= 2) {
+                        currentDb = Uac2Control.parseVolumeDb(cur.data)
+                        sb.appendLine("  current hardware volume: %.2f dB".format(Locale.US, currentDb))
+                    } else if (!takeover && !claimed) {
+                        sb.appendLine("  (transfer blocked while Android owns DAC; enable Takeover to force claim)")
+                    }
+                }
+
+                if (info.hasHardwareMute) {
+                    val muteCh = if (info.volumeChannels.isEmpty()) 0 else info.volumeChannels.first()
+                    val muteReply = transfer(ctrlConn, Uac2Control.getMuteRequest(info, muteCh))
+                    sb.appendLine("  GET_CUR mute ch $muteCh -> code ${muteReply.code}")
+                    if (muteReply.code >= 1) {
+                        muted = muteReply.data[0].toInt() != 0
+                        sb.appendLine("  hardware mute: $muted")
+                    }
+                }
+
+                UsbHardwareVolumeSnapshot(
+                    dacInfo = info,
+                    deviceName = name,
+                    range = parsedRange,
+                    currentDb = currentDb,
+                    muted = muted,
+                    report = sb.toString().trimEnd(),
+                )
+            }
+            onComplete(snapshot, snapshot.report)
+        } catch (e: Exception) {
+            onComplete(null, "UAC2 hardware volume query failed: ${e.message}")
+        }
+    }
+
+    private fun performSetHardwareVolume(
+        d: UsbDevice,
+        gainDb: Float,
+        range: app.dazzit.player.core.Uac2VolumeRange?,
+        takeover: Boolean,
+        onComplete: (Float?, String) -> Unit,
+    ) {
+        val conn = usb.openDevice(d)
+        if (conn == null) {
+            onComplete(null, "Could not open ${d.productName ?: d.deviceName}.")
+            return
+        }
+        val raw = conn.rawDescriptors
+        conn.close()
+
+        val info = try {
+            UsbDescriptors.parse(raw)
+        } catch (e: Exception) {
+            onComplete(null, "Could not understand DAC descriptors: ${e.message}")
+            return
+        }
+
+        try {
+            val requests = Uac2Control.setVolumeDbRequests(info, gainDb, range)
+            val result = withAudioControlInterface(d, info, takeover) { ctrlConn, _, _ ->
+                var allOk = true
+                val codes = mutableListOf<Int>()
+                for ((req, payload) in requests) {
+                    val code = transferOut(ctrlConn, req, payload)
+                    codes += code
+                    if (code < payload.size) allOk = false
+                }
+                val appliedDb = requests.firstOrNull()?.second?.let { Uac2Control.parseVolumeDb(it) } ?: gainDb
+                val msg = if (allOk) {
+                    "USB hardware volume set to %.2f dB (ch=%d)".format(Locale.US, appliedDb, requests.size)
+                } else {
+                    "USB volume transfer incomplete (codes=${codes.joinToString()}); try Takeover mode"
+                }
+                Pair(if (allOk) appliedDb else null, msg)
+            }
+            onComplete(result.first, result.second)
+        } catch (e: Exception) {
+            onComplete(null, "Could not set USB hardware volume: ${e.message}")
+        }
+    }
+
+    private fun performSetHardwareMute(
+        d: UsbDevice,
+        muted: Boolean,
+        takeover: Boolean,
+        onComplete: (Boolean?, String) -> Unit,
+    ) {
+        val conn = usb.openDevice(d)
+        if (conn == null) {
+            onComplete(null, "Could not open ${d.productName ?: d.deviceName}.")
+            return
+        }
+        val raw = conn.rawDescriptors
+        conn.close()
+
+        val info = try {
+            UsbDescriptors.parse(raw)
+        } catch (e: Exception) {
+            onComplete(null, "Could not understand DAC descriptors: ${e.message}")
+            return
+        }
+
+        try {
+            val requests = Uac2Control.setMuteRequests(info, muted)
+            val result = withAudioControlInterface(d, info, takeover) { ctrlConn, _, _ ->
+                var allOk = true
+                val codes = mutableListOf<Int>()
+                for ((req, payload) in requests) {
+                    val code = transferOut(ctrlConn, req, payload)
+                    codes += code
+                    if (code < payload.size) allOk = false
+                }
+                val msg = if (allOk) {
+                    "USB hardware mute ${if (muted) "ON" else "OFF"}"
+                } else {
+                    "USB mute transfer incomplete (codes=${codes.joinToString()}); try Takeover mode"
+                }
+                Pair(if (allOk) muted else null, msg)
+            }
+            onComplete(result.first, result.second)
+        } catch (e: Exception) {
+            onComplete(null, "Could not toggle USB hardware mute: ${e.message}")
+        }
+    }
 
     private fun askRates(conn: UsbDeviceConnection, info: UsbDacInfo, d: UsbDevice, takeover: Boolean): String {
         val sb = StringBuilder("\nSample rates (questions to the DAC's clock, read-only):\n")

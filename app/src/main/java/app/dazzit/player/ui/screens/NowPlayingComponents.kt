@@ -623,6 +623,7 @@ fun FileInfoSheet(
         )
         InfoRow("Output", facts?.deviceType?.name ?: "Unprobed")
         InfoRow("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT")
+        InfoRow("Engine State", uiState.playbackState.describe())
         InfoRow("EQ", if (uiState.eqEnabled) uiState.eqPreset.name else "Off")
 
         Row(

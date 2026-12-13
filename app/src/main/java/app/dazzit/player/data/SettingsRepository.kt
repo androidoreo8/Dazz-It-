@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.dazzit.player.core.dsp.DitherMode
+import app.dazzit.player.core.dsp.DspToneAndGraphicState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -360,6 +362,12 @@ data class UserSettings(
     val autoSwitchEqByDevice: Boolean = true,
     val deviceEqBindings: Map<String, DeviceEqBinding> = emptyMap(),
     val tierABitPerfectEnabled: Boolean = true,
+    val graphicEqEnabled: Boolean = false,
+    val graphicEqBandsDb: List<Float> = DspToneAndGraphicState.DEFAULT_GRAPHIC_GAINS,
+    val toneEnabled: Boolean = false,
+    val bassDb: Float = 0.0f,
+    val trebleDb: Float = 0.0f,
+    val ditherMode: DitherMode = DitherMode.AUTO,
 )
 
 private val ConfigJson = Json {
@@ -432,6 +440,12 @@ class SettingsRepository(private val context: Context) {
         val AUTO_SWITCH_EQ_BY_DEVICE = booleanPreferencesKey("auto_switch_eq_by_device")
         val DEVICE_EQ_BINDINGS_JSON = stringPreferencesKey("device_eq_bindings_json")
         val TIER_A_BIT_PERFECT_ENABLED = booleanPreferencesKey("tier_a_bit_perfect_enabled")
+        val GRAPHIC_EQ_ENABLED = booleanPreferencesKey("graphic_eq_enabled")
+        val GRAPHIC_EQ_BANDS_JSON = stringPreferencesKey("graphic_eq_bands_json")
+        val TONE_ENABLED = booleanPreferencesKey("tone_enabled")
+        val BASS_DB = floatPreferencesKey("bass_db")
+        val TREBLE_DB = floatPreferencesKey("treble_db")
+        val DITHER_MODE = stringPreferencesKey("dither_mode")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data.map { prefs ->
@@ -506,6 +520,17 @@ class SettingsRepository(private val context: Context) {
             autoSwitchEqByDevice = prefs[Keys.AUTO_SWITCH_EQ_BY_DEVICE] ?: true,
             deviceEqBindings = decodeOrDefault(prefs[Keys.DEVICE_EQ_BINDINGS_JSON]) { emptyMap<String, DeviceEqBinding>() },
             tierABitPerfectEnabled = prefs[Keys.TIER_A_BIT_PERFECT_ENABLED] ?: true,
+            graphicEqEnabled = prefs[Keys.GRAPHIC_EQ_ENABLED] ?: false,
+            graphicEqBandsDb = decodeOrDefault(prefs[Keys.GRAPHIC_EQ_BANDS_JSON]) { DspToneAndGraphicState.DEFAULT_GRAPHIC_GAINS }
+                .let { list ->
+                    List(DspToneAndGraphicState.GRAPHIC_EQ_FREQS_HZ.size) { idx ->
+                        (list.getOrNull(idx) ?: 0.0f).coerceIn(-12.0f, 12.0f)
+                    }
+                },
+            toneEnabled = prefs[Keys.TONE_ENABLED] ?: false,
+            bassDb = (prefs[Keys.BASS_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
+            trebleDb = (prefs[Keys.TREBLE_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
+            ditherMode = DitherMode.fromStoredName(prefs[Keys.DITHER_MODE]),
         )
     }
 
@@ -758,5 +783,34 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setTierABitPerfectEnabled(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.TIER_A_BIT_PERFECT_ENABLED] = enabled }
+    }
+
+    suspend fun setGraphicEqEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.GRAPHIC_EQ_ENABLED] = enabled }
+    }
+
+    suspend fun setGraphicEqBandsDb(bandsDb: List<Float>) {
+        val clamped = List(DspToneAndGraphicState.GRAPHIC_EQ_FREQS_HZ.size) { idx ->
+            (bandsDb.getOrNull(idx) ?: 0.0f).coerceIn(-12.0f, 12.0f)
+        }
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.GRAPHIC_EQ_BANDS_JSON] = ConfigJson.encodeToString(clamped)
+        }
+    }
+
+    suspend fun setToneEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.TONE_ENABLED] = enabled }
+    }
+
+    suspend fun setBassDb(bassDb: Float) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.BASS_DB] = bassDb.coerceIn(-12.0f, 12.0f) }
+    }
+
+    suspend fun setTrebleDb(trebleDb: Float) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.TREBLE_DB] = trebleDb.coerceIn(-12.0f, 12.0f) }
+    }
+
+    suspend fun setDitherMode(mode: DitherMode) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.DITHER_MODE] = mode.name }
     }
 }

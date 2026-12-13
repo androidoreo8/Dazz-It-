@@ -12,8 +12,10 @@ class DazzitCorePlayer {
     private var source: TrackSource? = null
     private var sourceFormat: AudioFormat? = null
     private var facts: OutputFacts? = null
+    private var playbackState: PlaybackState = PlaybackState.Stopped
     private var lastStatus: OutputStatus? = null
     private var eq: PeqPreset? = null
+    private var ditherActive: Boolean = false
 
     fun helloFromCore(): String = "Dazz It! Engine v1.0.0"
 
@@ -38,6 +40,95 @@ class DazzitCorePlayer {
         }
     }
 
+    fun updatePlaybackState(state: PlaybackState) {
+        synchronized(lock) {
+            this.playbackState = state
+        }
+    }
+
+    fun currentPlaybackState(): PlaybackState = synchronized(lock) { playbackState }
+
+    fun beginFormatRenegotiation(targetFormat: AudioFormat): RenegotiationStateMachine.Transition {
+        val activeState = synchronized(lock) {
+            if (playbackState is PlaybackState.Playing) playbackState
+            else PlaybackState.Playing(0L, 0L)
+        }
+        val transition = RenegotiationStateMachine.transition(
+            state = activeState,
+            event = RenegotiationStateMachine.Event.FormatChange(targetFormat),
+        )
+        val obs = synchronized(lock) {
+            playbackState = transition.next
+            observer
+        }
+        obs?.onStateChanged(transition.next)
+        return transition
+    }
+
+    fun completeHardwareLock(freshFacts: OutputFacts): RenegotiationStateMachine.Transition {
+        val transition = synchronized(lock) {
+            val t = RenegotiationStateMachine.transition(
+                state = playbackState,
+                event = RenegotiationStateMachine.Event.HardwareLocked,
+            )
+            playbackState = t.next
+            facts = freshFacts
+            recomputeLocked()
+            t
+        }
+        val obs = synchronized(lock) { observer }
+        obs?.onStateChanged(transition.next)
+        return transition
+    }
+
+    fun failHardwareRenegotiation(
+        fallbackAvailable: Boolean,
+        fallbackFacts: OutputFacts? = null,
+    ): RenegotiationStateMachine.Transition {
+        val transition = synchronized(lock) {
+            val t = RenegotiationStateMachine.transition(
+                state = playbackState,
+                event = RenegotiationStateMachine.Event.HardwareFailed(fallbackAvailable),
+            )
+            playbackState = t.next
+            if (fallbackAvailable && fallbackFacts != null) {
+                facts = fallbackFacts
+            } else if (!fallbackAvailable) {
+                source = null
+                sourceFormat = null
+                facts = null
+            }
+            recomputeLocked()
+            t
+        }
+        val obs = synchronized(lock) { observer }
+        transition.effects.filterIsInstance<RenegotiationStateMachine.Effect.EmitError>()
+            .forEach { obs?.onError(it.message) }
+        obs?.onStateChanged(transition.next)
+        return transition
+    }
+
+    fun abortRenegotiation(): RenegotiationStateMachine.Transition {
+        val transition = synchronized(lock) {
+            val t = RenegotiationStateMachine.transition(
+                state = playbackState,
+                event = RenegotiationStateMachine.Event.StopOrDisconnect,
+            )
+            if (t.next is PlaybackState.Stopped) {
+                playbackState = PlaybackState.Stopped
+                if (t.effects.any { it is RenegotiationStateMachine.Effect.SetStatusIdle }) {
+                    source = null
+                    sourceFormat = null
+                }
+                recomputeLocked()
+            }
+            t
+        }
+        val obs = synchronized(lock) { observer }
+        obs?.onStateChanged(transition.next)
+        return transition
+    }
+
     fun setEq(preset: PeqPreset?) {
         synchronized(lock) {
             this.eq = preset
@@ -45,10 +136,20 @@ class DazzitCorePlayer {
         }
     }
 
+    fun setDitherActive(active: Boolean) {
+        synchronized(lock) {
+            if (this.ditherActive != active) {
+                this.ditherActive = active
+                recomputeLocked()
+            }
+        }
+    }
+
     fun clearSource() {
         synchronized(lock) {
             this.source = null
             this.sourceFormat = null
+            this.playbackState = PlaybackState.Stopped
             recomputeLocked()
         }
     }
@@ -76,7 +177,8 @@ class DazzitCorePlayer {
         obs?.onOutputStatusChanged(OutputStatus.IDLE)
     }
 
-    private fun dspActiveLocked(): Boolean = eq?.let { PeqEngine.changesAudio(it) } == true
+    private fun dspActiveLocked(): Boolean =
+        ditherActive || (eq?.let { PeqEngine.changesAudio(it) } == true)
 
     private fun recomputeLocked() {
         val status = FidelityEngine.compute(

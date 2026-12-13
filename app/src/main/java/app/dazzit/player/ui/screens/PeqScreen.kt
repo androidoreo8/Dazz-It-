@@ -55,11 +55,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.core.FilterKind
 import app.dazzit.player.core.PeqBand
 import app.dazzit.player.core.PeqPreset
+import app.dazzit.player.core.dsp.DitherMode
+import app.dazzit.player.core.dsp.DspChainComposer
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.components.FidelityStatusPill
@@ -70,6 +76,12 @@ import app.dazzit.player.ui.theme.applePressScale
 import java.util.Locale
 import kotlin.math.ln
 import kotlin.math.pow
+
+private enum class DspSectionTab(val label: String) {
+    PARAMETRIC("Parametric"),
+    GRAPHIC_10("10-Band GEQ"),
+    TONE_DITHER("Tone & Dither"),
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,11 +100,62 @@ fun PeqScreen(
     onToggleAutoSwitchDeviceEq: (Boolean) -> Unit = {},
     onPinEqToDevice: () -> Unit = {},
     onUnpinEqForDevice: () -> Unit = {},
+    onToggleGraphicEq: (Boolean) -> Unit = {},
+    onUpdateGraphicEqBand: (Int, Float) -> Unit = { _, _ -> },
+    onApplyGraphicEqPreset: (List<Float>) -> Unit = {},
+    onToggleToneControls: (Boolean) -> Unit = {},
+    onBassChange: (Float) -> Unit = {},
+    onTrebleChange: (Float) -> Unit = {},
+    onSelectDitherMode: (DitherMode) -> Unit = {},
 ) {
+    val context = LocalContext.current
     var showImportDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
+    var activeTab by remember { mutableStateOf(DspSectionTab.PARAMETRIC) }
+    var importNameDraft by remember { mutableStateOf("Custom AutoEq") }
+    var importTextDraft by remember {
+        mutableStateOf("Preamp: -4.0 dB\nFilter 1: ON PK Fc 1000 Hz Gain 4.0 dB Q 1.41")
+    }
+    val pickApoFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val fileName = runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            }.getOrNull()?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "Imported AutoEq"
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            if (!text.isNullOrBlank()) {
+                importNameDraft = fileName
+                importTextDraft = text
+                if (onImportText(fileName, text)) {
+                    showImportDialog = false
+                } else {
+                    showImportDialog = true
+                }
+            }
+        }
+    }
     val sampleRate = uiState.activeTrack?.format?.sampleRate ?: 48_000
     val pinnedForDevice = uiState.settings.deviceEqBindings[uiState.activeOutputDeviceType.name]
+    val dspExtras = uiState.dspExtras()
+    val effectiveCurvePreset = remember(uiState.eqEnabled, uiState.eqPreset, dspExtras) {
+        DspChainComposer.composeEffectivePreset(
+            peqEnabled = uiState.eqEnabled,
+            peqPreset = uiState.eqPreset,
+            extras = dspExtras,
+        ) ?: PeqPreset(name = "Flat", preampDb = 0f, bands = emptyList())
+    }
+    val anyDspChangesAudio = remember(uiState.eqEnabled, uiState.eqPreset, dspExtras) {
+        DspChainComposer.changesAudio(
+            peqEnabled = uiState.eqEnabled,
+            peqPreset = uiState.eqPreset,
+            extras = dspExtras,
+        )
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -108,7 +171,7 @@ fun PeqScreen(
                 },
                 title = {
                     Column {
-                        Text("Parametric EQ", style = MaterialTheme.typography.headlineSmall)
+                        Text("DSP & Equalizer", style = MaterialTheme.typography.headlineSmall)
                         Text(uiState.eqPreset.name, style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
                     }
                 },
@@ -226,136 +289,201 @@ fun PeqScreen(
                 }
 
                 item {
-                    // Frequency response curve
+                    // Unified Frequency response curve
                     PeqResponseCurve(
-                        preset = uiState.eqPreset,
+                        preset = effectiveCurvePreset,
                         sampleRate = sampleRate,
-                        enabled = uiState.eqEnabled,
+                        enabled = anyDspChangesAudio,
                     )
                 }
 
                 item {
-                    // Preset pills
+                    // Section switcher tabs: Parametric / 10-Band GEQ / Tone & Dither
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        PeqEngine.builtInPresets.forEach { preset ->
-                            val selected = preset.name == uiState.eqPreset.name
+                        DspSectionTab.entries.forEach { tab ->
+                            val selected = activeTab == tab
                             Surface(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .clickable { onSelectPreset(preset) },
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    .clickable { activeTab = tab }
+                                    .testTag("dsp_tab_${tab.name.lowercase(Locale.US)}"),
+                                color = if (selected) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.surfaceContainerHigh,
                             ) {
                                 Text(
-                                    text = preset.name,
+                                    text = tab.label,
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                                 )
                             }
                         }
                     }
                 }
 
-                item {
-                    // Preamp & Import/Export controls
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+                if (activeTab == DspSectionTab.PARAMETRIC) {
+                    item {
+                        // Preset pills
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = String.format(Locale.US, "Preamp: %.1f dB", uiState.eqPreset.preampDb),
-                                style = MonoMdStyle,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            TextButton(onClick = onAutoPreamp) {
-                                Text("Auto Headroom")
-                            }
-                        }
-                        Slider(
-                            value = uiState.eqPreset.preampDb,
-                            onValueChange = onPreampChange,
-                            valueRange = -24f..12f,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            OutlinedButton(
-                                onClick = { showImportDialog = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("eq_import_button"),
-                            ) {
-                                Icon(Icons.Outlined.UploadFile, contentDescription = null)
-                                Spacer(modifier = Modifier.padding(4.dp))
-                                Text("Import AutoEq")
-                            }
-                            OutlinedButton(
-                                onClick = { showExportDialog = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("eq_export_button"),
-                            ) {
-                                Text("Export APO")
-                            }
-                            Button(
-                                onClick = onAddBand,
-                                modifier = Modifier.testTag("eq_add_band_button"),
-                            ) {
-                                Icon(Icons.Outlined.Add, contentDescription = "Add Band")
+                            PeqEngine.builtInPresets.forEach { preset ->
+                                val selected = preset.name == uiState.eqPreset.name
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable { onSelectPreset(preset) },
+                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ) {
+                                    Text(
+                                        text = preset.name,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    )
+                                }
                             }
                         }
                     }
+
+                    item {
+                        // Preamp & Import/Export controls
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = String.format(Locale.US, "Preamp: %.1f dB", uiState.eqPreset.preampDb),
+                                    style = MonoMdStyle,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                TextButton(onClick = onAutoPreamp) {
+                                    Text("Auto Headroom")
+                                }
+                            }
+                            Slider(
+                                value = uiState.eqPreset.preampDb,
+                                onValueChange = onPreampChange,
+                                valueRange = -24f..12f,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = { showImportDialog = true },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("eq_import_button"),
+                                ) {
+                                    Icon(Icons.Outlined.UploadFile, contentDescription = null)
+                                    Spacer(modifier = Modifier.padding(4.dp))
+                                    Text("Import AutoEq")
+                                }
+                                OutlinedButton(
+                                    onClick = { showExportDialog = true },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("eq_export_button"),
+                                ) {
+                                    Text("Export APO")
+                                }
+                                Button(
+                                    onClick = onAddBand,
+                                    modifier = Modifier.testTag("eq_add_band_button"),
+                                ) {
+                                    Icon(Icons.Outlined.Add, contentDescription = "Add Band")
+                                }
+                            }
+                        }
+                    }
+
+                    itemsIndexed(uiState.eqPreset.bands) { index, band ->
+                        PeqBandCard(
+                            index = index,
+                            band = band,
+                            canDelete = uiState.eqPreset.bands.size > 1,
+                            onUpdate = { onUpdateBand(index, it) },
+                            onRemove = { onRemoveBand(index) },
+                        )
+                    }
                 }
 
-                itemsIndexed(uiState.eqPreset.bands) { index, band ->
-                    PeqBandCard(
-                        index = index,
-                        band = band,
-                        canDelete = uiState.eqPreset.bands.size > 1,
-                        onUpdate = { onUpdateBand(index, it) },
-                        onRemove = { onRemoveBand(index) },
-                    )
+                if (activeTab == DspSectionTab.GRAPHIC_10) {
+                    item {
+                        GraphicEqDeckCard(
+                            enabled = uiState.settings.graphicEqEnabled,
+                            bandsDb = uiState.settings.graphicEqBandsDb,
+                            onToggle = onToggleGraphicEq,
+                            onUpdateBand = onUpdateGraphicEqBand,
+                            onApplyPreset = onApplyGraphicEqPreset,
+                        )
+                    }
+                }
+
+                if (activeTab == DspSectionTab.TONE_DITHER) {
+                    item {
+                        ToneAndDitherCard(
+                            toneEnabled = uiState.settings.toneEnabled,
+                            bassDb = uiState.settings.bassDb,
+                            trebleDb = uiState.settings.trebleDb,
+                            ditherMode = uiState.settings.ditherMode,
+                            onToggleTone = onToggleToneControls,
+                            onBassChange = onBassChange,
+                            onTrebleChange = onTrebleChange,
+                            onSelectDitherMode = onSelectDitherMode,
+                        )
+                    }
                 }
             }
         }
     }
 
     if (showImportDialog) {
-        var name by remember { mutableStateOf("Custom AutoEq") }
-        var text by remember {
-            mutableStateOf("Preamp: -4.0 dB\nFilter 1: ON PK Fc 1000 Hz Gain 4.0 dB Q 1.41")
-        }
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
             title = { Text("Import AutoEq / Equalizer APO") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { pickApoFileLauncher.launch(arrayOf("text/*", "*/*")) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("eq_pick_file_button"),
+                    ) {
+                        Icon(Icons.Outlined.UploadFile, contentDescription = null)
+                        Spacer(modifier = Modifier.padding(4.dp))
+                        Text("Pick .txt File")
+                    }
                     OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
+                        value = importNameDraft,
+                        onValueChange = { importNameDraft = it },
                         label = { Text("Preset name") },
                         singleLine = true,
                     )
                     OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
+                        value = importTextDraft,
+                        onValueChange = { importTextDraft = it },
                         label = { Text("APO text") },
                         minLines = 5,
                         maxLines = 10,
@@ -367,7 +495,7 @@ fun PeqScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    if (onImportText(name, text)) showImportDialog = false
+                    if (onImportText(importNameDraft, importTextDraft)) showImportDialog = false
                 }) {
                     Text("Import")
                 }

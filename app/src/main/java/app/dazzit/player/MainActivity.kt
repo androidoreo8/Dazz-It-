@@ -593,6 +593,13 @@ class MainActivity : ComponentActivity() {
                                 onToggleAutoSwitchDeviceEq = vm::setAutoSwitchEqByDevice,
                                 onPinEqToDevice = vm::pinCurrentEqToActiveDevice,
                                 onUnpinEqForDevice = vm::unpinEqForActiveDevice,
+                                onToggleGraphicEq = vm::setGraphicEqEnabled,
+                                onUpdateGraphicEqBand = vm::updateGraphicEqBand,
+                                onApplyGraphicEqPreset = vm::applyGraphicEqPreset,
+                                onToggleToneControls = vm::setToneEnabled,
+                                onBassChange = vm::setBassDb,
+                                onTrebleChange = vm::setTrebleDb,
+                                onSelectDitherMode = vm::setDitherMode,
                             )
                         }
 
@@ -612,6 +619,10 @@ class MainActivity : ComponentActivity() {
                                 onReadUsbDescriptors = vm::readUsbDescriptors,
                                 onPlayUsbTestTone = vm::playUsbTestTone,
                                 onParseTp65Fixture = vm::parseBundledTp65Fixture,
+                                onSetUsbTakeoverEnabled = vm::setUsbTakeoverEnabled,
+                                onReadUsbHardwareVolume = vm::readUsbHardwareVolume,
+                                onSetUsbHardwareVolumeDb = vm::setUsbHardwareVolumeDb,
+                                onSetUsbHardwareMute = vm::setUsbHardwareMute,
                             )
                         }
                     }

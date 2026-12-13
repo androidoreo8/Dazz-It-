@@ -502,6 +502,34 @@ pub fn play_test_tone(
     Ok(report)
 }
 
+/// Apply UAC2 hardware volume (dB) across the DAC's exposed feature-unit channels.
+pub fn set_hardware_volume(
+    fd: i32,
+    raw_descriptors: &[u8],
+    gain_db: f32,
+) -> Result<(), PlayerError> {
+    let info: UsbDacInfo = descriptors::parse(raw_descriptors)?;
+    let reqs = control::set_volume_db_requests(&info, gain_db)?;
+    for (req, mut payload) in reqs {
+        control_transfer(fd, &req, &mut payload)?;
+    }
+    Ok(())
+}
+
+/// Toggle UAC2 hardware mute across the DAC's feature-unit channels.
+pub fn set_hardware_mute(
+    fd: i32,
+    raw_descriptors: &[u8],
+    muted: bool,
+) -> Result<(), PlayerError> {
+    let info: UsbDacInfo = descriptors::parse(raw_descriptors)?;
+    let reqs = control::set_mute_requests(&info, muted)?;
+    for (req, mut payload) in reqs {
+        control_transfer(fd, &req, &mut payload)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
