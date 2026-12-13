@@ -10,6 +10,13 @@
 
 First slice: explicitly add documents to an ordered queue, move/remove tracks and replay via mixer or TP65 after relaunch. Only user-selected documents get persistent read grants. Test variant Dazz-It Queue installs separately. Previously foreground-only. Module split, ViewModels, and full Gemini screen migration remain ahead. P1 queue build 0a12eda passed 115 Rust tests and Android CI. TP65 format matrix passed. Physical bit accuracy remains outstanding. Do not promote the fidelity label.
 
+Local draft: saved graph colors, shuffle and reset. Result defaults to orange. Global search supports category and reviewer filters and punctuation-insensitive matching. Imported display names omit a trailing .txt without renaming files.
+
+Graph Scale aligns measured, target and predicted curves independently at the selected Hz and dB. Defaults to 1 kHz at 0 dB. Display falls back to 1 kHz when the anchor is outside measured coverage. Disable alignment for the preamp-inclusive preview. Drag the left axis to change dB per division. No change to the Rust gain guard, fit or output.
+
+## Dazz-It EQ · AutoEQ and graphic EQ
+Graph above model and target selectors. Auto EQ previews a linked 10-band 20–8000 Hz fit. Gear opens stereo and custom limits. Apply commits edits. Tap band count to resize. Selected channel menu filters unavailable files. Built-in Dazz Da Target! uses the original AIME Target 2026 data by Always In My Ears. Owner confirmed audible EQ and bypass on Catalog. EQ switch restores the last applied parametric pair or graphic preset during this process. Graphic EQ uses 1–64 fixed logarithmic bands with ±12 dB sliders and the existing guard. Apply commits edits. Switching editors discards uncommitted edits. Presets are in memory. The USB ceiling remains −36 dB.
+
 ## Target files
 Build d1d8d6c passed CI but failed on launch due to early preferences access. Superseded by lazy preference initialization in Dazz-It Catalog. CI debug signatures rotate so the new test app installs alongside Search.
 Settings → AutoEQ targets, or Local targets in AutoEQ. Import ascending Hz and dB columns spanning 1 kHz. Use once or Save & use for a private text copy, available after restart. Choose a saved curve to reactivate it. Device-to-device backup and restore is on the P8 roadmap.

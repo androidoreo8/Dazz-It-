@@ -150,35 +150,94 @@ internal class Measurements(private val host: Activity) {
         return data
     }
 
-    private fun global(changed:()->Unit) {
-        val query=EditText(host).apply { hint="Brand or model · KZ Sheen"; setSingleLine() }
+    private var lastQuery=""
+    private var lastFilter="All"
+    private fun searchable(s:String)=s.lowercase().filter { it.isLetterOrDigit() }
+    private fun resultLabel(item:Model):String {
+        val title=when {
+            item.name.equals(item.file,true)->item.name
+            item.file.startsWith(item.name,true)->item.file
+            else->"${item.name} · ${item.file}"
+        }
+        return "$title\n${item.db.name}"
+    }
+
+    fun global(changed:()->Unit) {
+        val query=EditText(host).apply { hint="Search brand, model or reviewer"; setSingleLine(); setText(lastQuery);setSelectAllOnFocus(true);imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH }
         val status=TextView(host).apply {
-            text="First search downloads public catalogs, including Dart. Wi-Fi recommended. Results appear as each source finishes."
+            text="First search downloads catalogs. Wi-Fi recommended."
             setTextColor(0xffd7e8f5.toInt())
         }
-        val submit=Button(host).apply {text="Search all reviewers"}
+        val submit=Button(host).apply {text="Search";isAllCaps=false}
+        val searchBar=LinearLayout(host)
+        searchBar.addView(query,LinearLayout.LayoutParams(0,-2,1f))
+        searchBar.addView(submit)
+        val types=listOf("All","IEMs","Headphones","Earbuds")
+        val type=Spinner(host).apply {
+            adapter=ArrayAdapter(host,android.R.layout.simple_spinner_dropdown_item,types)
+            setSelection(types.indexOf(lastFilter).coerceAtLeast(0))
+        }
+        val filterBar=LinearLayout(host)
+        filterBar.addView(type,LinearLayout.LayoutParams(0,-2,1f))
+        val reviewer=Button(host).apply {text="All reviewers";isAllCaps=false}
+        filterBar.addView(reviewer,LinearLayout.LayoutParams(0,-2,1.5f))
         val panel=LinearLayout(host).apply {orientation=LinearLayout.VERTICAL;setPadding(32,10,32,10)}
         val rows=ArrayAdapter<String>(host,android.R.layout.simple_list_item_1,mutableListOf<String>())
         val list=ListView(host).apply {adapter=rows}
-        panel.addView(query);panel.addView(submit);panel.addView(status)
+        panel.addView(searchBar);panel.addView(filterBar);panel.addView(status)
         panel.addView(list,LinearLayout.LayoutParams(-1,0,1f))
         val dialog=AlertDialog.Builder(host).setTitle("Global measurements").setView(panel)
             .setNegativeButton("Close",null).create()
         val hits=mutableListOf<Model>()
+        val visible=mutableListOf<Model>()
+        var source:Database?=null
+        var progress=""
+        fun refresh() {
+            val category=type.selectedItem.toString()
+            lastFilter=category
+            visible.clear()
+            visible.addAll(hits.filter {
+                (source==null || it.db==source) &&
+                    (category=="All" || it.db.name.substringAfterLast(" · ").equals(category,true))
+            })
+            rows.setNotifyOnChange(false)
+            rows.clear()
+            rows.addAll(visible.map(::resultLabel))
+            rows.notifyDataSetChanged()
+            if(progress.isNotEmpty()) status.text="${visible.size} matches · $progress"
+        }
+        type.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent:AdapterView<*>?) {}
+            override fun onItemSelected(parent:AdapterView<*>?,view:android.view.View?,pos:Int,id:Long)=refresh()
+        }
+        reviewer.setOnClickListener {
+            val choices=hits.map { it.db }.distinct().sortedBy { it.name.lowercase() }
+            val labels=listOf("All reviewers")+choices.map { it.name }
+            AlertDialog.Builder(host).setTitle("Reviewer").setItems(labels.toTypedArray()) { _,i->
+                source=choices.getOrNull(i-1)
+                reviewer.text=labels[i]
+                refresh()
+            }.show()
+        }
+        query.setOnEditorActionListener { _,action,_ ->
+            if(action==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {submit.performClick();true} else false
+        }
         var workers: java.util.concurrent.ExecutorService?=null
         dialog.setOnDismissListener { workers?.shutdownNow() }
         list.setOnItemClickListener { _,_,pos,_ ->
-            val hit=hits[pos]
+            val hit=visible[pos]
             dialog.dismiss()
             select(hit,changed)
         }
         submit.setOnClickListener {
-            val terms=query.text.toString().trim().lowercase().split(Regex("\\s+")).filter {it.isNotEmpty()}
+            val terms=query.text.toString().trim().lowercase().split(Regex("\\s+")).map(::searchable).filter {it.isNotEmpty()}
             if(terms.sumOf {it.length}<2) {status.text="Enter at least two characters";return@setOnClickListener}
             workers?.shutdownNow()
             val pool=java.util.concurrent.Executors.newFixedThreadPool(4)
             workers=pool
-            hits.clear();rows.clear()
+            lastQuery=query.text.toString().trim()
+            source=null;reviewer.text="All reviewers";progress=""
+            hits.clear();visible.clear();rows.clear()
             status.text="Looking up reviewers…"
             val known=sources()
             val loaded=catalogs.values.flatten().groupBy { it.db.path }
@@ -194,7 +253,7 @@ internal class Measurements(private val host: Activity) {
                     for (db in all) pool.execute {
                         val result=runCatching {
                             (loaded[db.path] ?: models(db)).filter { item ->
-                                val label="${item.name} ${item.file} ${item.db.name}".lowercase()
+                                val label=searchable("${item.name} ${item.file} ${item.db.name}")
                                 terms.all { label.contains(it) }
                             }
                         }
@@ -204,10 +263,12 @@ internal class Measurements(private val host: Activity) {
                             if(result.isFailure) failed++
                             val entries=result.getOrDefault(emptyList())
                             hits.addAll(entries)
-                            if(entries.isNotEmpty()) rows.addAll(entries.map { "${it.name} · ${it.file}\n${it.db.name}" })
-                            status.text="${hits.size} matches · $checked/${all.size} checked · $failed unavailable"+
+                            progress="$checked/${all.size} checked"+
+                                (if(failed>0) " · $failed unavailable" else "")+
                                 (if(index.isFailure) " · directory offline" else "")+
-                                (if(checked==all.size && hits.isEmpty()) " · Try fewer words or add a reviewer URL." else "")
+                                (if(checked==all.size && hits.isEmpty()) " · Try fewer words." else "")
+                            if(entries.isNotEmpty() || checked==all.size) refresh()
+                            else status.text="${visible.size} matches · $progress"
                         }
                     }
                     pool.shutdown()
@@ -292,13 +353,29 @@ internal class Measurements(private val host: Activity) {
     }
 
     private fun select(item:Model,changed:()->Unit) {
-            val channels = arrayOf("L","R","L1","R1","Single file")
-            AlertDialog.Builder(host).setTitle(item.file).setItems(channels) { _, i ->
-                val suffix = if (i == channels.lastIndex) "" else " " + channels[i]
-                load({ measurementCurve(get(item.db.path+Uri.encode(item.file+suffix+".txt"))) }) { db ->
-                    current = Curve(item.db.name+" · Squiglink",item.file+suffix,db)
-                    changed()
+        fun path(suffix:String)=item.db.path+Uri.encode(item.file+suffix+".txt")
+        load({
+            val failures=mutableListOf<Exception>()
+            val available=listOf(" L"," R"," L1"," R1","").mapNotNull { suffix ->
+                try {
+                    suffix to measurementCurve(get(path(suffix)))
+                } catch(e:Exception) {
+                    if(e.message!="HTTP 404") failures.add(e)
+                    null
                 }
-            }.show()
+            }
+            if(available.isEmpty()) throw failures.firstOrNull() ?: error("No measurement files found")
+            available
+        }) { available ->
+            fun use(index:Int) {
+                val (suffix,db)=available[index]
+                current=Curve(item.db.name+" · Squiglink",item.file+suffix,db)
+                changed()
+            }
+            if(available.size==1) use(0)
+            else AlertDialog.Builder(host).setTitle(item.file)
+                .setItems(available.map { it.first.trim().ifEmpty { "Single file" } }.toTypedArray()) { _,i -> use(i) }
+                .show()
+        }
     }
 }

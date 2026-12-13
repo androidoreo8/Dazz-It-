@@ -315,6 +315,12 @@ pub fn peq_recommended_preamp_db(preset: PeqPreset, sample_rate: u32) -> f32 {
     crate::dsp::peq::recommended_preamp_db(&preset, sample_rate)
 }
 
+/// Graphic EQ fixes centre frequency and bandwidth. Only the gain is editable.
+#[uniffi::export]
+pub fn graphic_eq(gains: Vec<f32>) -> Result<PeqPreset, PlayerError> {
+    crate::dsp::peq::graphic(&gains)
+}
+
 #[uniffi::export]
 pub fn eq_band_limit() -> u32 {
     crate::dsp::peq::MAX_BANDS as u32

@@ -58,7 +58,7 @@ internal class AutoEq(private val host: Activity) {
             }, LinearLayout.LayoutParams(0,-2,1f))
         }
         box.addView(row)
-        note("Pin each curve, then return to the reviewer picker for the next. Linked mode fits L or current to both ears. Only measured points in range are fitted.")
+        note("Set L and R separately for stereo.")
         val split=check("Independent left and right")
         val advanced=check("Advanced · refine the fit")
         val shelves=check("Allow low and high shelves in Advanced",true)
@@ -70,14 +70,14 @@ internal class AutoEq(private val host: Activity) {
         val cut=field("Maximum cut · 0–40 dB","8")
         val boost=field("Maximum boost · 0–40 dB","5")
         val strength=field("Correction · 1–100%","100")
-        val status=note("48 kHz design · limits per band · review before Apply")
-        val dialog=AlertDialog.Builder(host).setTitle("AutoEQ")
+        val status=note("48 kHz · limits per band")
+        val dialog=AlertDialog.Builder(host).setTitle("AutoEQ settings")
             .setView(ScrollView(host).apply {addView(box)})
             .setNegativeButton("Back",null).setPositiveButton("Fit",null).show()
         fun EditText.number()=text.toString().replace(',','.').toFloatOrNull() ?: Float.NaN
         val fit=dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         fit.setOnClickListener {
-            val l=left?:source
+            val l=if(split.isChecked) left?:source else source
             val r=if(split.isChecked) right else null
             if(split.isChecked && (AutoEq.left==null || r==null || l==r)) {
                 status.text="Pin two distinct L and R measurements first"

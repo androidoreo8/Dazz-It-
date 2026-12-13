@@ -153,7 +153,7 @@ fun StitchPrimaryNavIcon(
 
 
 @Composable
-fun StitchShell(status:String, history:String, actions: Map<String,()->Unit>, tuning:Boolean, toggle:()->Unit) {
+fun StitchShell(status:String, history:String, actions: Map<String,()->Unit>, tuning:Boolean, eqOn:Boolean, switchEq:(Boolean)->Unit, toggle:()->Unit) {
     var tab by rememberSaveable { mutableStateOf(PrimaryNavTab.HOME) }
     var diagnostics by rememberSaveable { mutableStateOf(false) }
     DazzitTheme {
@@ -163,6 +163,8 @@ fun StitchShell(status:String, history:String, actions: Map<String,()->Unit>, tu
                 Column(Modifier.navigationBarsPadding().padding(horizontal=18.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Text(status,Modifier.weight(1f),color=colors.primary, style=MaterialTheme.typography.labelLarge)
+                        Text("EQ",style=MaterialTheme.typography.labelMedium)
+                        Switch(checked=eqOn,onCheckedChange=switchEq,modifier=Modifier.semantics {contentDescription="Toggle EQ"})
                         TextButton(onClick=actions.getValue("Pause / resume")) { Text(if(status.contains("Paused")) "Resume" else "Pause") }
                         TextButton(onClick=actions.getValue("Stop music")) { Text("Stop") }
                     }
@@ -190,7 +192,7 @@ fun StitchShell(status:String, history:String, actions: Map<String,()->Unit>, tu
                             tile("Saved queue","Saved queue","Edit the order or choose an output")
                             tile("Direct TP65","Direct USB","TP65 · select files · −36 dB ceiling")
                             tile("Android mixer","Android mixer","Select local audio files")
-                            tile("Parametric","Equalizer","AutoEQ · measurements · stereo PEQ")
+                            tile("Parametric","Equalizer","Graphic · Parametric · AutoEQ")
                             Text(history.trim().takeLast(420),style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                         }
                         PrimaryNavTab.LIBRARY -> {
@@ -202,7 +204,7 @@ fun StitchShell(status:String, history:String, actions: Map<String,()->Unit>, tu
                         }
                         PrimaryNavTab.SETTINGS -> {
                             Text("Sound",style=MaterialTheme.typography.headlineLarge)
-                            tile("Parametric","Parametric EQ","Adjust bands or fit a reviewer measurement")
+                            tile("Parametric","Equalizer","Graphic · Parametric · AutoEQ")
                             Row(verticalAlignment=Alignment.CenterVertically) {
                                 Text("A=432 Hz · 54/55 speed",Modifier.weight(1f))
                                 Switch(checked=tuning,onCheckedChange={toggle()})

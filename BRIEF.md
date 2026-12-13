@@ -40,7 +40,7 @@ The engine picks the highest available tier per output device and reports the re
 - Combined response for drawing the EQ curve (`peq_response_db`) and a clipping-safe preamp suggestion (`peq_recommended_preamp_db`).
 - `Player::set_eq` feeds the fidelity model: an EQ that changes the audio forces `Processing`; a flat or disabled EQ does not.
 
-Planned on the same engine: graphic EQ (fixed-frequency bands), bass/treble tone controls (shelves), per-output-device preset auto-switching (Kotlin reports the device, the UI picks the preset), preset library and file import through the Android file picker (Kotlin reads the file, Rust parses the text), a headroom/limiter guard, and TPDF dither when converting float to 16 or 24 bit. Wiring the processor into the real-time output path happens in P1.5, after P1 produces audio.
+Graphic EQ uses 1–64 fixed-frequency bands and a separate in-memory preset. Planned on the same engine: bass/treble tone controls (shelves), per-output-device preset auto-switching (Kotlin reports the device, the UI picks the preset), preset library and file import through the Android file picker (Kotlin reads the file, Rust parses the text), a headroom/limiter guard, and TPDF dither when converting float to 16 or 24 bit. Wiring the processor into the real-time output path happens in P1.5, after P1 produces audio.
 
 **DSD (P2.5, after the local player).**
 - DSD files (DSF, DFF) played untouched via **DoP**: each 24-bit PCM word carries 16 DSD bits under an alternating marker byte (0x05, 0xFA), so DSD64 travels as 176.4 kHz PCM, DSD128 as 352.8 kHz. This needs a DAC and path that keep the data exact (Tier A or B). Native DSD over USB is a later option.

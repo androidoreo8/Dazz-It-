@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
             }
             button("Pause / resume") { Playback.pause(!Playback.paused) }
             button("Stop music") { active?.stop() }
-            button("Parametric EQ") { equalizer.show() }
+            button("Parametric EQ") { equalizer.open() }
             button("Import EQ · APO / Poweramp-style PEQ .txt") {
                 if (active != null) append("Stop playback before opening a preset.")
                 else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -128,7 +128,7 @@ class MainActivity : ComponentActivity() {
             button("Gain control · rewrite current") { usbProbe.start(false, 96000, 24, mode = ToneMode.REWRITE_CURRENT) }
             button("Clear bit-perfect request") { append(probe.clear()) }
         setContent {
-            StitchShell(statusLine.value,log.value,actions,Playback.tuning) {
+            StitchShell(statusLine.value,log.value,actions,Playback.tuning,equalizer.isOn,equalizer::switchEq) {
                 if(active!=null) append("Stop before changing tuning.")
                 else { Playback.tuning=!Playback.tuning; renderPlayback() }
             }
@@ -157,13 +157,17 @@ class MainActivity : ComponentActivity() {
                         require(n < buf.size) { "Text file exceeds import limit" }
                         String(buf, 0, n)
                     } ?: error("Cannot read preset")
+                    val displayName=(runCatching {
+                        contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)
+                            ?.use { if(it.moveToFirst()) it.getString(0) else null }
+                    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Imported").eqDisplayName()
                     val curve = if (requestCode == 76) uniffi.dazzit_core.measurementCurve(text) else null
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) runCatching {
                             if (curve != null) {
-                                Measurements.current = Measurements.Curve("Local file",uri.lastPathSegment?.substringAfterLast('/') ?: "Imported",curve)
+                                Measurements.current = Measurements.Curve("Local file",displayName,curve)
                                 equalizer.show()
-                            } else equalizer.imported(text)
+                            } else equalizer.imported(text,displayName)
                         }
                             .onFailure { append("EQ import failed: ${it.message}") }
                     }

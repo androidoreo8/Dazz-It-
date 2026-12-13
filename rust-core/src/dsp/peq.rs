@@ -194,6 +194,32 @@ fn designed(preset: &PeqPreset, fs: f64) -> Vec<Biquad> {
         .collect()
 }
 
+/// Log spacing, with adjacent centres one filter bandwidth apart.
+pub fn graphic(gains: &[f32]) -> Result<PeqPreset, PlayerError> {
+    let count = gains.len();
+    if !(1..=MAX_BANDS).contains(&count) || gains.iter().any(|g| !g.is_finite() || g.abs() > 12.) {
+        return Err(err("Use 1–64 graphic bands within ±12 dB"));
+    }
+    let ratio = 1000f64.powf(1. / count as f64);
+    let q = (ratio.sqrt() / (ratio - 1.)).max(0.05) as f32;
+    let bands = gains
+        .iter()
+        .enumerate()
+        .map(|(i, &gain_db)| PeqBand {
+            enabled: true,
+            kind: FilterKind::Peaking,
+            freq_hz: (20. * ratio.powf(i as f64 + 0.5)) as f32,
+            gain_db,
+            q,
+        })
+        .collect();
+    Ok(PeqPreset {
+        name: "Graphic EQ".into(),
+        preamp_db: 0.,
+        bands,
+    })
+}
+
 /// Combined response (preamp + all enabled bands) in dB at `freq_hz`.
 pub fn response_db(preset: &PeqPreset, sample_rate: u32, freq_hz: f32) -> f32 {
     let fs = sample_rate as f64;
@@ -292,6 +318,26 @@ mod tests {
         assert!(buf.as_chunks::<2>().0.iter().all(|p| p[1] == 0.25));
         assert!(buf.as_chunks::<2>().0.iter().any(|p| p[0] != 0.25));
     }
+    #[test]
+    fn graphic_spacing_bypass_and_headroom() {
+        for n in 1..=64 {
+            let p = graphic(&vec![0.; n]).unwrap();
+            assert_eq!(p.bands.len(), n);
+            assert!(!changes_audio(&p));
+            assert!(p.bands.windows(2).all(|b| b[0].freq_hz < b[1].freq_hz));
+            assert!(p
+                .bands
+                .iter()
+                .all(|b| (20.0..20000.).contains(&b.freq_hz) && b.q >= 0.05));
+        }
+        assert!(graphic(&[0.; 65]).is_err());
+        assert!(graphic(&[]).is_err());
+        assert!(graphic(&[f32::NAN]).is_err());
+        assert!(graphic(&[12.1]).is_err());
+        let p = graphic(&[6.; 64]).unwrap();
+        assert!(recommended_preamp_db(&p, 48000) < -5.9);
+    }
+
     const AUTOEQ: &str = "\
 Preamp: -6.2 dB
 Filter 1: ON LSC Fc 105 Hz Gain 5.0 dB Q 0.70

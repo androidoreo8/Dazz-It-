@@ -7,6 +7,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import uniffi.dazzit_core.measurementCurve
 import java.util.UUID
 
+internal fun String.eqDisplayName():String {
+    val trimmed=trim()
+    return (if(trimmed.endsWith(".txt",ignoreCase=true)) trimmed.dropLast(4).trimEnd() else trimmed)
+        .ifEmpty { "Imported" }
+}
+
 /** Android's document picker grants one read. Saving copies only the target text. */
 internal class TargetFiles(private val host: MainActivity) {
     private val names by lazy { host.getSharedPreferences("target_names",0) }
@@ -31,11 +37,11 @@ internal class TargetFiles(private val host: MainActivity) {
     private val picker=host.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if(uri!=null) worker {
             val resolver=host.contentResolver
-            val name=runCatching {
+            val name=(runCatching {
                 resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
                     if(it.moveToFirst()) it.getString(0) else null
                 }
-            }.getOrNull() ?: "Target.txt"
+            }.getOrNull() ?: "Target.txt").eqDisplayName()
             val text=resolver.openInputStream(uri)?.bufferedReader()?.use { input ->
                 val out=StringBuilder()
                 val block=CharArray(8192)
@@ -68,15 +74,22 @@ internal class TargetFiles(private val host: MainActivity) {
     fun show(refresh:()->Unit) {
         changed=refresh
         val list=names.all.entries.sortedBy { it.value.toString().lowercase() }
-        val labels=listOf("Import target .txt","Flat target")+list.map { it.value.toString() }
-        AlertDialog.Builder(host).setTitle("Local targets · Hz and dB")
+        val labels=listOf("Dazz Da Target! · AIME","Flat","Import target .txt")+list.map { it.value.toString().eqDisplayName() }
+        AlertDialog.Builder(host).setTitle("Choose target")
             .setItems(labels.toTypedArray()) { _,i ->
                 when(i) {
-                    0 -> picker.launch(arrayOf("text/*","application/octet-stream"))
+                    0 -> worker {
+                        val db=host.assets.open("aime-2026.txt").bufferedReader().use { measurementCurve(it.readText()) }
+                        ui {
+                            AutoEq.target=Measurements.Curve("AIME Target 2026 · Created by Always In My Ears","Dazz Da Target!",db)
+                            refresh()
+                        }
+                    }
+                    2 -> picker.launch(arrayOf("text/*","application/octet-stream"))
                     1 -> { AutoEq.target=null;refresh() }
                     else -> {
-                        val item=list[i-2]
-                        val name=item.value.toString()
+                        val item=list[i-3]
+                        val name=item.value.toString().eqDisplayName()
                         AlertDialog.Builder(host).setTitle(name)
                             .setPositiveButton("Use") { _,_ ->
                                 worker {
