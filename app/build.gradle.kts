@@ -58,6 +58,7 @@ android {
 }
 
 dependencies {
+    implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     implementation("com.google.android.gms:play-services-auth:21.3.0")
     implementation("net.java.dev.jna:jna:5.17.0@aar")

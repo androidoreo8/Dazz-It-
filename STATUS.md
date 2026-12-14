@@ -8,6 +8,8 @@ Startup uses a silent wave overlay on fresh launches. Libraries and playlists ex
 
 Home uses guest browsing and optional OAuth liked music. Playback prepares the entire song in an app cache before starting. Live provider availability, Google OAuth registration, decoder output, and USB behavior require device verification. The Opus report updates on the first decoded buffer.
 
+See [P4 playback checks](docs/p4-playback.md) for provider limits, signing and on-device validation. Local policy and USB checks passed. The first CI build passed. The cloud network rejected live guest discovery.
+
 **P3.5** native DSD. The owner confirmed 44.1 kHz, 16-bit PCM through the USB probe with matching CRC32, no resampling, no DSP, zero packet errors and zero underruns. This verifies the software path for that track.
 
 USB settings default to manual launch, asking on open for Native DSD, and immediate release on pause. Approval happens before playback. Audio interfaces are claimed only when needed. A paused stream drains before its idle claim is released or retained. Automatic launch needs Android USB routing approval. Another app is detected via audio focus. Never automatically retains the claim until manual release, an incompatible route, disconnection or session teardown.

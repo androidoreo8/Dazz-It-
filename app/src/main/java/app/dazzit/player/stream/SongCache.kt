@@ -1,6 +1,8 @@
 package app.dazzit.player.stream
 
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
@@ -49,7 +51,7 @@ class SongCache(context: Context) {
         require(audio.length() > 0)
         return LibraryTrack("yt:" + dir.name, info.getString("title"), info.getString("artist"),
             info.getString("album"), LocalCodec.valueOf(info.getString("codec")),
-            AudioFormat(info.getInt("rate"), 16, 2), info.getLong("duration"), info.getInt("kbps"),
+            AudioFormat(info.getInt("rate"), 16, info.optInt("channels", 2)), info.getLong("duration"), info.getInt("kbps"),
             Uri.fromFile(audio), videoId = dir.name, coverUrl = info.optString("art"))
     }
 
@@ -87,11 +89,18 @@ class SongCache(context: Context) {
         root.mkdirs()
         val temp = java.nio.file.Files.createTempDirectory(root.toPath(), ".part").toFile()
         try {
-            val stream = options.resolve { resolver ->
+            val (stream, format) = options.resolve { resolver ->
                 job.ensureActive()
                 val result = resolveStream(id, resolver)
                 transfer(result.url, File(temp, "audio"), 256_000_000, job)
-                result
+                val extractor = MediaExtractor()
+                try {
+                    extractor.setDataSource(File(temp, "audio").path)
+                    val audio = (0 until extractor.trackCount).map { extractor.getTrackFormat(it) }
+                        .firstOrNull { it.getString(MediaFormat.KEY_MIME) in setOf("audio/opus", "audio/mp4a-latm") }
+                        ?: throw IOException("Unsupported audio")
+                    result to audio
+                } finally { extractor.release() }
             }
             if (track.coverUrl.isNotBlank()) {
                 try {
@@ -100,9 +109,12 @@ class SongCache(context: Context) {
                         transfer(track.coverUrl, File(temp, "cover"), 4_000_000, job)
                 } catch (_: IOException) { File(temp, "cover").delete() }
             }
+            val duration = if (format.containsKey(MediaFormat.KEY_DURATION))
+                format.getLong(MediaFormat.KEY_DURATION) / 1000L else track.durationMs
             File(temp, "track.json").writeText(JSONObject().put("title", track.title)
                 .put("artist", track.artist).put("album", track.album).put("art", track.coverUrl)
-                .put("duration", track.durationMs).put("rate", stream.rate)
+                .put("duration", duration).put("rate", format.getInteger(MediaFormat.KEY_SAMPLE_RATE))
+                .put("channels", format.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
                 .put("kbps", stream.kbps).put("codec", stream.codec.name).toString())
             synchronized(this) {
                 job.ensureActive()

@@ -19,7 +19,7 @@ The audio engine, streaming protocol, library scanner and YouTube client are wri
 3. **The Rust engine owns the audio path.** Decode (Symphonia), output, sample-rate negotiation, gapless buffering, streaming, the YouTube client and library scanning live in Rust. The honest benefit is deterministic memory behavior with no GC pauses, which prevents buffer underruns. It does not reduce DAC clock jitter, which is a hardware matter. Do not claim otherwise in docs or UI.
 4. **Kotlin owns every Android framework API.** `UsbManager`, AOA transport, Wi-Fi Direct, hotspot and QR, `MediaSession`, foreground service, notification, media buttons, permission flows, and `AudioManager` mixer-attribute queries.
 5. **UniFFI is the boundary.** Defined in Rust first (`rust-core/src/api.rs`); Kotlin is generated from it. No hand-written JNI.
-6. **Prove risk first.** Bit-perfect output on real hardware, USB UAC2 are validated before UI work. Verify Opus and YouTube extraction during P4.1.
+6. **Prove risk first.** Bit-perfect output on real hardware and USB UAC2 are validated before UI work. Verify Opus and YouTube extraction during P4.1.
 
 ## 3. Output strategy: three tiers
 

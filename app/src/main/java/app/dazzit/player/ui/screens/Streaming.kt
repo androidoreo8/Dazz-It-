@@ -37,20 +37,21 @@ import kotlinx.coroutines.withContext
 internal fun playerModel(): DazzitViewModel = viewModel(viewModelStoreOwner = LocalActivity.current as ComponentActivity)
 
 @Composable
-internal fun MusicHome(modifier: Modifier, play: (LibraryTrack) -> Unit, enqueue: (LibraryTrack) -> Unit) {
+internal fun MusicHome(modifier: Modifier, play: (LibraryTrack) -> Unit, enqueue: (LibraryTrack) -> Unit, onRecap: () -> Unit) {
     val vm = playerModel()
     val activity = LocalActivity.current as ComponentActivity
     val keyboard = LocalSoftwareKeyboardController.current
     var input by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
-    var page by rememberSaveable { mutableStateOf("Discover") }
-    var token by remember { mutableStateOf<String?>(null) }
+    var page by remember { mutableStateOf("Discover") }
+    var token by remember { mutableStateOf(vm.musicAccessToken) }
     var results by remember { mutableStateOf(emptyList<LibraryTrack>()) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var reload by remember { mutableIntStateOf(0) }
     val client = remember(activity) { Identity.getAuthorizationClient(activity) }
     fun authorized(access: String?) {
+        vm.musicAccessToken = access
         token = access
         if (access == null) message = "Sign-in unavailable" else page = "Liked"
     }
@@ -90,6 +91,7 @@ internal fun MusicHome(modifier: Modifier, play: (LibraryTrack) -> Unit, enqueue
                 Text("YouTube Music", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                 TextButton(onClick = {
                     if (token != null) {
+                        vm.musicAccessToken = null
                         token = null
                         page = "Discover"
                     } else {
@@ -117,6 +119,7 @@ internal fun MusicHome(modifier: Modifier, play: (LibraryTrack) -> Unit, enqueue
                     }, { Text(name) })
                 }
             }
+            TextButton(onClick = onRecap) { Text("Listening recap") }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (message.isNotEmpty()) {
                 Text(message)
@@ -126,6 +129,15 @@ internal fun MusicHome(modifier: Modifier, play: (LibraryTrack) -> Unit, enqueue
         items(results, key = { it.id }) { song ->
             Row(Modifier.fillMaxWidth().clickable { play(song) }.padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
+                if (song.coverUrl.isNotBlank()) {
+                    coil.compose.AsyncImage(
+                        model = if (page == "Saved") java.io.File(activity.cacheDir, "songs/${song.videoId}/cover")
+                            else song.coverUrl,
+                        contentDescription = null,
+                        modifier = Modifier.padding(end = 12.dp).size(52.dp),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    )
+                }
                 Column(Modifier.weight(1f)) {
                     Text(song.title, style = MaterialTheme.typography.titleMedium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)

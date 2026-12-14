@@ -92,6 +92,9 @@ jobs:
             fi
           fi
 
+      - name: Show Android OAuth fingerprint
+        run: keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android | grep SHA1
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Assemble Debug APK

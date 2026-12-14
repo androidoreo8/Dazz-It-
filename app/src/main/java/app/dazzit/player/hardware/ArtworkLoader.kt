@@ -56,7 +56,7 @@ object ArtworkLoader {
         if (uri.scheme == "file" && uri.lastPathSegment == "audio" && uri.path?.startsWith(context.cacheDir.path + "/songs/") == true) {
             val cover = File(File(uri.path!!).parentFile, "cover")
             if (!cover.isFile) return@withContext null
-            val bmp = decodeDownsampled(cover.readBytes(), maxDimPx) ?: return@withContext null
+            val bmp = runCatching { decodeDownsampled(cover.readBytes(), maxDimPx) }.getOrNull() ?: return@withContext null
             return@withContext DecodedArtwork(bmp, sampleBitmapAccent(bmp))
         }
         val diskFile = diskCacheFile(context, uri, maxDimPx)

@@ -361,6 +361,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    internal var musicAccessToken: String? = null
     val songs = SongCache(application)
     private val _uiState = MutableStateFlow(
         DazzitUiState(
@@ -689,7 +690,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         streamJob?.cancel()
         streamJob = viewModelScope.launch {
             val alternate = withContext(Dispatchers.IO) {
-                if (current.videoId != null) localMatch(current)
+                if (current.videoId != null) localMatch(current.copy(durationMs = _uiState.value.durationMs))
                 else {
                     val target = current.recording()
                     songs.saved().firstOrNull { target.matches(it.recording()) }
@@ -727,7 +728,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             val prepared = try {
                 withContext(Dispatchers.IO) {
                     val local = if (options.preferLocal && !switching) localMatch(track) else null
-                    local ?: songs.prepare(track, options, coroutineContext)
+                    local ?: songs.prepare(track, options, coroutineContext).let { ready ->
+                        if (options.preferLocal && !switching && track.durationMs <= 0)
+                            localMatch(ready) ?: ready else ready
+                    }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -931,7 +935,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         bufferedListenMs = 0L
         val playHour = LocalTime.now().hour
         val playDate = LocalDate.now().toString()
-        statsPersistScope.launch {
+        if (track.videoId == null || _uiState.value.settings.mergeListeningStats) statsPersistScope.launch {
             statsRepo.recordPlayStart(track, playHour, playDate)
         }
 
@@ -1076,7 +1080,13 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     syncMediaSession(force = false)
                 },
-                onCompleted = { mainHandler.post { onTrackFinished() } },
+                onCompleted = { mainHandler.post {
+                    if (streamJob?.isActive == true) {
+                        corePlayer.updatePlaybackState(PlaybackState.Stopped)
+                        _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
+                        syncMediaSession(force = true)
+                    } else onTrackFinished()
+                } },
                 onError = { msg ->
                     mainHandler.post {
                         appendProbeLog("Playback error: $msg")
@@ -1955,6 +1965,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
         if (!state.smartDjActive && state.upNextQueue.isNotEmpty()) {
             val next = state.upNextQueue.first()
+            if (next.videoId != null) {
+                corePlayer.updatePlaybackState(PlaybackState.Stopped)
+                _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
+                syncMediaSession(force = true)
+            }
             val tail = state.upNextQueue.drop(1)
             _uiState.update { it.copy(upNextQueue = tail, smartDjUpcoming = tail) }
             selectTrackAndPlay(next)
@@ -2546,7 +2561,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         val track = bufferedTrack ?: return
         val delta = bufferedListenMs
         bufferedListenMs = 0L
-        if (delta <= 0L) return
+        if (delta <= 0L || (track.videoId != null && !_uiState.value.settings.mergeListeningStats)) return
         val dateIso = LocalDate.now().toString()
         statsPersistScope.launch {
             statsRepo.recordListeningDuration(track, delta, dateIso)

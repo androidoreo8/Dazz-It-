@@ -365,6 +365,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         composable<HomeRoute> {
                             HomeScreen(
+                                onRecap = { navController.navigate(DazzWazzItRoute) },
                                 uiState = uiState,
                                 onOpenNowPlaying = { navController.navigate(NowPlayingRoute) },
                                 onNavigateTab = ::navigateTopLevel,
