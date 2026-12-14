@@ -1,5 +1,7 @@
 # Status
 
+The PCM fallback now uses a streaming Rust anti-alias filter. The DSD64 reference quiet section measured about -107 dBFS RMS after filtering versus -44.5 dBFS in a numerical reproduction of the old converter. The owner’s files and physical outputs still need a retest. File Info shows the active path and the probe log retains USB transfer checks. See tools/dsd/README.md.
+
 **Current phase** P3.5 native DSD. The owner confirmed 44.1 kHz, 16-bit PCM through the USB probe with matching CRC32, no resampling, no DSP, zero packet errors and zero underruns. This verifies the software path for that track.
 
 The regular player now tries direct stereo DSD on compatible UAC2 DACs. Enable Direct USB and Force USB Takeover with USB permission. Lower hardware volume first. Direct playback requires full app volume and no processing. Enable Allow DoP fallback only for a DoP-capable DAC. Unsupported routes fall back to PCM. A transfer failure during playback stops the stream.

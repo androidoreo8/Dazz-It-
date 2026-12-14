@@ -166,6 +166,7 @@ data class DazzitUiState(
     val usbHardwareMuted: Boolean = false,
     val allowDopFallback: Boolean = false,
     val directDsdPath: String? = null,
+    val dsdReport: String? = null,
     val usbTakeoverEnabled: Boolean = false,
     val usbSupportedRatesHz: List<Int> = emptyList(),
     val usbLockedRateHz: Int? = null,
@@ -778,7 +779,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             val current = _uiState.value
             val directDsd = track.codec.isDsd() && current.settings.tierBUsbExclusiveEnabled &&
                 current.usbTakeoverEnabled && current.settings.dsdOutputMode != DsdOutputMode.PCM_DECIMATE
-            _uiState.update { it.copy(directDsdPath = null) }
+            _uiState.update { it.copy(directDsdPath = null, dsdReport = null) }
             val fadeIn = if (current.settings.smartTransitions && tierA == null && !directDsd) 650L else 0L
             localEngine.playUri(
                 uri = track.uri,
@@ -788,7 +789,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 dsdOutputMode = current.settings.dsdOutputMode,
                 directDsd = directDsd,
                 allowDop = current.allowDopFallback,
+                onDsdReport = { report ->
+                    appendProbeLog("DSD · ${track.title} · $report")
+                    _uiState.update { if (it.activeTrack?.id == track.id) it.copy(dsdReport = report) else it }
+                },
                 onUsbDsd = { path, rate, bits ->
+                    appendProbeLog("$path · ${track.format.sampleRate} Hz source · $rate Hz USB clock · $bits bit")
                     val facts = observedFacts.copy(
                         deviceType = app.dazzit.player.core.OutputDeviceType.USB_DAC,
                         mixerBehaviorGranted = app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT,
@@ -799,7 +805,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     )
                     corePlayer.setDsdDecimating(false)
                     corePlayer.reportOutputFacts(facts)
-                    _uiState.update { it.copy(directDsdPath = path, usbLockedRateHz = rate,
+                    _uiState.update { it.copy(directDsdPath = "$path · $rate Hz USB", dsdReport = "Checking USB packets…", usbLockedRateHz = rate,
                         usbSelectedAltSummary = path, outputFacts = facts, outputStatus = corePlayer.currentStatus(),
                         transientStatus = "$path · $rate Hz") }
                 },
@@ -809,7 +815,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 tierAChannels = tierA?.negotiatedFormat?.channels ?: 0,
                 gaplessBridge = gaplessBridge,
                 onDsdPathSelected = { decimating, transportFmt ->
-                    _uiState.update { it.copy(directDsdPath = null, usbLockedRateHz = null, usbSelectedAltSummary = null) }
+                    val route = if (decimating) "Filtered PCM" else "Android DoP"
+                    val details = "$route · ${transportFmt.sampleRate} Hz"
+                    appendProbeLog("DSD · ${track.title} · $details · Android output")
+                    _uiState.update { it.copy(directDsdPath = details, dsdReport = "Android · USB CRC unavailable",
+                        usbLockedRateHz = null, usbSelectedAltSummary = null) }
                     corePlayer.setDsdDecimating(decimating)
                     val freshFacts = audioProbe.observeActiveOutputFacts(
                         activeFormat = transportFmt,
