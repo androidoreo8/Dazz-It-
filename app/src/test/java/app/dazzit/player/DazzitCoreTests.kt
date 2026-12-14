@@ -1360,7 +1360,7 @@ class DazzitCoreTests {
     }
 
     @Test
-    fun dopPackerBlockReaderAndDecimatorProduceBitExactDopAndCleanPcm() {
+    fun dopPackingAndDsfBitOrder() {
         // Bit reversal LUT checks: DSF LSB-first byte 0x80 -> MSB-first 0x01; 0xB1 (10110001) -> 0x8D (10001101)
         assertEquals(0x01, app.dazzit.player.core.dsd.DopPacker.BIT_REVERSE_LUT[0x80].toInt() and 0xFF)
         assertEquals(0x8D, app.dazzit.player.core.dsd.DopPacker.BIT_REVERSE_LUT[0xB1].toInt() and 0xFF)
@@ -1389,18 +1389,11 @@ class DazzitCoreTests {
         // Frame 1 Ch0 marker byte (offset 6 + 2) must be 0xFA
         assertEquals(0xFA.toByte(), out24[8])
 
-        // Decimator on DSD silence pattern (0x55 = alternating 01010101 bits) must yield near-zero DC & bounded output
-        val decimator = app.dazzit.player.core.dsd.DsdToPcmDecimator(dsdSampleRateHz = 2_822_400, channels = 2)
-        assertEquals(88_200, decimator.outputSampleRateHz)
-        val dsdSilenceCh = ByteArray(256) { 0x55 }
-        val pcmOut = decimator.decimateToInterleavedFloat(arrayOf(dsdSilenceCh, dsdSilenceCh.copyOf()), 256)
-        assertTrue(pcmOut.isNotEmpty())
-        var maxAbs = 0f
-        for (sample in pcmOut) {
-            assertTrue("Decimated sample out of range: $sample", sample in -0.55f..0.55f)
-            maxAbs = maxOf(maxAbs, abs(sample))
+        // Conversion and spectral tests run in Rust against the real filter.
+        for (byte in 0..255) {
+            val reversed = app.dazzit.player.core.dsd.DopPacker.BIT_REVERSE_LUT[byte]
+            assertEquals(Integer.reverse(byte) ushr 24, reversed.toInt() and 255)
         }
-        assertTrue("Expected near-zero DC on 0x55 DSD silence, maxAbs=$maxAbs", maxAbs < 0.05f)
     }
 
     @Test

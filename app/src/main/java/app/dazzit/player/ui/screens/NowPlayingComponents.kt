@@ -13,6 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -587,6 +589,7 @@ fun FileInfoSheet(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 16.dp)
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -610,14 +613,8 @@ fun FileInfoSheet(
         InfoRow("Codec", track?.codec?.name ?: "—")
         InfoRow("Format", track?.format?.formatted() ?: "—")
         if (track?.codec?.isDsd() == true) {
-            val dsdTransport = uiState.directDsdPath ?: facts?.actualFormat?.let { act ->
-                if (act.sampleRate == track.format.sampleRate / 16 && (act.bitDepth == 24 || act.bitDepth == 32)) {
-                    "DoP v1.1 (${act.bitDepth}-bit / ${act.sampleRate / 1000.0} kHz)"
-                } else {
-                    "PCM Decimated (${act.formatted()})"
-                }
-            } ?: uiState.settings.dsdOutputMode.title
-            InfoRow("DSD Path", dsdTransport)
+            InfoRow("DSD Path", uiState.directDsdPath ?: "Awaiting playback")
+            uiState.dsdReport?.let { InfoRow("Integrity", it) }
         }
         InfoRow("Bitrate", track?.let { "${it.bitrateKbps} kbps" } ?: "—")
         InfoRow("Duration", track?.let { formatDurationMs(it.durationMs) } ?: "—")
