@@ -44,16 +44,22 @@ internal fun MusicHome(modifier: Modifier, play: (LibraryTrack) -> Unit, enqueue
     var input by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
     var page by remember { mutableStateOf("Discover") }
-    var token by remember { mutableStateOf(vm.musicAccessToken) }
+    val token = vm.musicLogin.token
+    val authError = vm.musicLogin.error
     var results by remember { mutableStateOf(emptyList<LibraryTrack>()) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var reload by remember { mutableIntStateOf(0) }
     val client = remember(activity) { Identity.getAuthorizationClient(activity) }
     fun authorized(access: String?) {
-        vm.musicAccessToken = access
-        token = access
-        if (access == null) message = "Sign-in unavailable" else page = "Liked"
+        vm.musicLogin.finish(access, if (access == null) "Sign-in unavailable" else null)
+        if (access != null) page = "Liked"
+    }
+    LaunchedEffect(token) {
+        if (token != null) page = "Liked"
+    }
+    LaunchedEffect(authError) {
+        if (!authError.isNullOrBlank()) message = authError
     }
     val login = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         authorized(runCatching { client.getAuthorizationResultFromIntent(result.data).accessToken }.getOrNull())
@@ -91,9 +97,10 @@ internal fun MusicHome(modifier: Modifier, play: (LibraryTrack) -> Unit, enqueue
                 Text("YouTube Music", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                 TextButton(onClick = {
                     if (token != null) {
-                        vm.musicAccessToken = null
-                        token = null
+                        vm.musicLogin.finish(null)
                         page = "Discover"
+                    } else if (app.dazzit.player.BuildConfig.AUTH_ORIGIN.isNotBlank()) {
+                        vm.musicLogin.openBrowser(activity)
                     } else {
                         val request = AuthorizationRequest.builder().setRequestedScopes(
                             listOf(Scope("https://www.googleapis.com/auth/youtube.readonly"))).build()

@@ -122,12 +122,14 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        player.musicLogin.handle(intent.data)
         player.setAppVisible(true)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        player.musicLogin.handle(intent?.data)
         setContent {
             val vm = player
             val uiState by vm.uiState.collectAsStateWithLifecycle()
