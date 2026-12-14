@@ -11,16 +11,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Library mode reads the types out of a compiled library, so build one
-# for your computer first (it is only used to read the type info).
-cargo build -p dazzit-core
-
-case "$(uname -s)" in
-  Darwin) LIB=target/debug/libdazzit_core.dylib ;;
-  *)      LIB=target/debug/libdazzit_core.so ;;
-esac
-
 OUT_MODE="${DAZZIT_OUT:-both}"
+
+# Read types out of the Android .so that build-rust.sh produced.
+LIB="app/src/main/jniLibs/arm64-v8a/libdazzit_core.so"
+if [ ! -f "$LIB" ]; then
+  echo "Missing $LIB — run scripts/build-rust.sh first" >&2
+  exit 1
+fi
 
 generate_to() {
   local out="$1"
@@ -29,7 +27,6 @@ generate_to() {
   mkdir -p "$out"
   cargo run -q -p uniffi-bindgen -- generate \
     --library "$LIB" --language kotlin --out-dir "$out"
-  echo "  Generated Kotlin in $out"
 }
 
 case "$OUT_MODE" in
