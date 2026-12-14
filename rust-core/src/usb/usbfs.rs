@@ -642,11 +642,7 @@ pub fn set_hardware_volume(
 }
 
 /// Toggle UAC2 hardware mute across the DAC's feature-unit channels.
-pub fn set_hardware_mute(
-    fd: i32,
-    raw_descriptors: &[u8],
-    muted: bool,
-) -> Result<(), PlayerError> {
+pub fn set_hardware_mute(fd: i32, raw_descriptors: &[u8], muted: bool) -> Result<(), PlayerError> {
     let info: UsbDacInfo = descriptors::parse(raw_descriptors)?;
     let reqs = control::set_mute_requests(&info, muted)?;
     for (req, mut payload) in reqs {
