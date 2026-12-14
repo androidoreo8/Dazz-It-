@@ -1,6 +1,6 @@
 # Status
 
-The PCM fallback now uses a streaming Rust anti-alias filter. The DSD64 reference quiet section measured about -107 dBFS RMS after filtering versus -44.5 dBFS in a numerical reproduction of the old converter. The owner’s files and physical outputs still need a retest. File Info shows the active path and the probe log retains USB transfer checks. See tools/dsd/README.md.
+Startup uses a silent wave overlay on fresh launches. Libraries and playlists exclude the old built-in track. Manual probe tones remain available.
 
 **Current phase** P3.5 native DSD. The owner confirmed 44.1 kHz, 16-bit PCM through the USB probe with matching CRC32, no resampling, no DSP, zero packet errors and zero underruns. This verifies the software path for that track.
 

@@ -30,7 +30,9 @@ class PlaylistRepository(private val context: Context) {
         val file = playlistsFile
         if (!file.exists()) return@withContext emptyList()
         return@withContext try {
-            json.decodeFromString<List<CustomPlaylist>>(file.readText())
+            json.decodeFromString<List<CustomPlaylist>>(file.readText()).map { playlist ->
+                playlist.copy(trackIds = playlist.trackIds.filterNot { it == LEGACY_TONE_ID })
+            }
         } catch (_: Exception) {
             emptyList()
         }

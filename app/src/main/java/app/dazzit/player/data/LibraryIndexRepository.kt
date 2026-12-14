@@ -86,6 +86,8 @@ data class LibraryIndexState(
     val tracks: List<PersistedLibraryTrack> = emptyList(),
 )
 
+internal const val LEGACY_TONE_ID = "ref-tone-96"
+
 class LibraryIndexRepository(private val context: Context) {
 
     private val json = Json {
@@ -100,7 +102,9 @@ class LibraryIndexRepository(private val context: Context) {
         val file = indexFile
         if (!file.exists()) return@withContext LibraryIndexState()
         return@withContext try {
-            json.decodeFromString<LibraryIndexState>(file.readText())
+            val saved = json.decodeFromString<LibraryIndexState>(file.readText())
+            val tracks = saved.tracks.filterNot { it.isReferenceTone || it.id == LEGACY_TONE_ID }
+            saved.copy(tracks = tracks)
         } catch (_: Exception) {
             LibraryIndexState()
         }
