@@ -19,7 +19,7 @@ The audio engine, streaming protocol, library scanner and YouTube client are wri
 3. **The Rust engine owns the audio path.** Decode (Symphonia), output, sample-rate negotiation, gapless buffering, streaming, the YouTube client and library scanning live in Rust. The honest benefit is deterministic memory behavior with no GC pauses, which prevents buffer underruns. It does not reduce DAC clock jitter, which is a hardware matter. Do not claim otherwise in docs or UI.
 4. **Kotlin owns every Android framework API.** `UsbManager`, AOA transport, Wi-Fi Direct, hotspot and QR, `MediaSession`, foreground service, notification, media buttons, permission flows, and `AudioManager` mixer-attribute queries.
 5. **UniFFI is the boundary.** Defined in Rust first (`rust-core/src/api.rs`); Kotlin is generated from it. No hand-written JNI.
-6. **Prove risk first.** Bit-perfect output on real hardware, USB UAC2 and Opus/YouTube extraction are validated in thin spikes before UI work.
+6. **Prove risk first.** Bit-perfect output on real hardware, USB UAC2 are validated before UI work. Verify Opus and YouTube extraction during P4.1.
 
 ## 3. Output strategy: three tiers
 
@@ -149,7 +149,7 @@ Payload is interleaved PCM at the track's native rate and depth. Payload length 
 - **Metadata:** `ytmusicapi` (11philip22) or direct InnerTube. Cookie auth for library, playlists, likes, history.
 - **Stream resolution:** needs signature/cipher solving (`rquickjs` in Rust or NewPipeExtractor in Kotlin) behind a `StreamResolver` trait so it can be swapped or disabled.
 - **Fragility and policy:** extractors break when YouTube changes, and this sits in a terms-of-service gray zone. Keep it off the critical path, make failure a non-event, consider an optional module.
-- **Opus gate:** streams are typically Opus or AAC. Symphonia does not natively include an Opus decoder (verify). Evaluate a libopus binding or an Android `MediaCodec` bridge in a standalone spike. **P4 does not start until that spike passes.**
+- **Opus gate:** streams are typically Opus or AAC. Symphonia does not natively include an Opus decoder (verify). Evaluate a libopus binding or an Android `MediaCodec` bridge in a standalone spike. Verify the first decoded Opus buffer during P4.1.
 - **Labeling:** every YT track is `Lossy`. `fidelity.rs` already makes `BitPerfect` unreachable for `YouTubeMusic`, enforced by a unit test.
 
 ## 9. Roadmap
@@ -165,7 +165,7 @@ Each phase produces something runnable. Fidelity is proven before UI work.
 - **P2, library and Flick UI.** Scanner (lofty), queue, ViewModels, Flick shell, `PlaybackService`, `MediaSession`, notification. **Exit:** a usable daily-driver local player.
 - **P3, Tier B production hardening:** clock and feedback endpoint handling, hardware volume, hot-plug, gapless across rate changes. **Exit:** bit-perfect where Tier A fails, or an explicit decision in `STATUS.md` to drop Tier B.
 - **P3.5, DSD.** DoP playback, then optional PCM-to-DSD.
-- **P4, YouTube Music** (after the Opus gate).
+- **P4, YouTube Music** (including Opus verification).
 - **P5, streaming receiver.** **Exit:** a peer streams native-rate PCM and this device plays it bit-perfect.
 - **P6, streaming sender.** **Exit:** two devices, bit-perfect end to end over USB and Wi-Fi.
 - **P7, extra themes** (Watch grid, JRiver D-pad), theme choice in DataStore.
@@ -191,7 +191,7 @@ No "Bit-Perfect" claim ships without evidence.
 | OEM builds disable or limit Android's USB bit-perfect path | P1 | **Confirmed on the owner's TB321FU (P1a).** Tier B promoted to P1c; Tier C is the fallback |
 | Vendor audio stacks alter output regardless of API | P1 | Facts-based status that degrades to `Processing` |
 | YouTube extractor breakage and ToS exposure | P4 | `StreamResolver` isolation, optional module |
-| Opus decoding missing from Symphonia | P4 | Mandatory spike before P4 |
+| Opus decoding missing from Symphonia | P4 | Verify during P4.1 |
 | Toolchain friction (cargo-ndk, UniFFI, Oboe) | P0 | Hello-world spike and CI from day one |
 | EQ clipping or audible artifacts (gain, denormals, Q extremes) | P1.5 | Headroom guard, dither, range limits in the parser, tests with real AutoEq files |
 | Clock drift and underruns when streaming | P5, P6 | Receiver-master backpressure, `BufferReport` |

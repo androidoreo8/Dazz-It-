@@ -318,6 +318,7 @@ class LocalAudioEngine(
         gaplessBridge: GaplessQueueBridge? = null,
         onTierChanged: (isBitPerfect: Boolean, androidEncoding: Int, sampleRate: Int, channels: Int) -> Unit = { _, _, _, _ -> },
         onDsdPathSelected: (decimatingToPcm: Boolean, transportFormat: AudioFormat) -> Unit = { _, _ -> },
+        onOpusDecoded: (Int) -> Unit = {},
         onStreamStats: (bufferMs: Int, underruns: Int) -> Unit = { _, _ -> },
         onPosition: (positionMs: Long, durationMs: Long) -> Unit,
         onCompleted: () -> Unit,
@@ -370,6 +371,7 @@ class LocalAudioEngine(
                 activeCodec = opened.second
                 val inputFormat = opened.third
 
+                var verifyOpus = inputFormat.getString(MediaFormat.KEY_MIME) == "audio/opus"
                 var activeTrackId = trackId
                 var activeSourceFormat = sourceFormat
                 var durationMs = if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) {
@@ -601,6 +603,10 @@ class LocalAudioEngine(
                         outIdx >= 0 -> {
                             val outBuf = mc.getOutputBuffer(outIdx)
                             if (outBuf != null && bufferInfo.size > 0) {
+                                if (verifyOpus) {
+                                    onOpusDecoded(sampleRate)
+                                    verifyOpus = false
+                                }
                                 outBuf.position(bufferInfo.offset)
                                 outBuf.limit(bufferInfo.offset + bufferInfo.size)
                                 outBuf.order(ByteOrder.LITTLE_ENDIAN)

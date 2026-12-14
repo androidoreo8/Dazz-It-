@@ -700,6 +700,8 @@ fun SettingsScreen(
                     }
 
                     SettingsCategory.AUDIO_DAC -> {
+                        item { SectionHeader("Streaming") }
+                        item { StreamingSettings(uiState.streaming, uiState.opusReport) }
                         item { SectionHeader("Audio & DAC") }
                         item {
                             val realCount = uiState.queue.count { !it.isReferenceTone }

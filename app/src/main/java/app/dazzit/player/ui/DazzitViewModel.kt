@@ -1,5 +1,6 @@
 package app.dazzit.player.ui
 
+import app.dazzit.player.stream.*
 import android.app.Application
 import android.content.ComponentName
 import android.content.pm.PackageManager
@@ -124,9 +125,15 @@ data class LibraryTrack(
     val bitrateKbps: Int,
     val uri: Uri? = null,
     val isReferenceTone: Boolean = false,
+    val videoId: String? = null,
+    val coverUrl: String = "",
 )
 
+private fun LibraryTrack.recording() = Recording(title, artist, album, durationMs)
+
 data class DazzitUiState(
+    val streaming: StreamSettings = StreamSettings(),
+    val opusReport: String = "Awaiting playback",
     val activeTrack: LibraryTrack? = null,
     val queue: List<LibraryTrack> = emptyList(),
     val homePlaylists: List<SmartPlaylist> = emptyList(),
@@ -354,8 +361,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    val songs = SongCache(application)
     private val _uiState = MutableStateFlow(
         DazzitUiState(
+            streaming = songs.settings,
             probeLog = corePlayer.helloFromCore() + "\nReady. Open a local audio file or run a hardware probe.",
         )
     )
@@ -474,7 +483,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         override fun peekNextCandidate(currentTrackId: String): GaplessTrackCandidate? {
             val next = peekNextAutoPlayTrack(currentTrackId) ?: return null
             val uri = next.uri ?: return null
-            if (next.isReferenceTone) return null
+            if (next.isReferenceTone || next.videoId != null) return null
             return GaplessTrackCandidate(
                 trackId = next.id,
                 uri = uri,
@@ -648,7 +657,90 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private var streamJob: Job? = null
+    private var resumeSource: Pair<String, Long>? = null
+
+    fun streamOptions(options: StreamSettings) {
+        songs.settings = options
+        _uiState.update { state ->
+            val anchor = state.activeTrack ?: state.upNextQueue.firstOrNull()
+            val queue = state.upNextQueue.filter { options.mixed || (anchor?.videoId == null) == (it.videoId == null) }
+            state.copy(streaming = options, upNextQueue = queue, smartDjUpcoming = queue)
+        }
+        viewModelScope.launch(Dispatchers.IO) { songs.trim() }
+    }
+
+    fun clearSongs() {
+        streamJob?.cancel()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { songs.trim(0) }
+            _uiState.update { it.copy(transientStatus = "Cache cleared") }
+        }
+    }
+
+    private fun localMatch(track: LibraryTrack): LibraryTrack? {
+        val target = track.recording()
+        return _uiState.value.queue.filter { it.uri != null && target.matches(it.recording()) }
+            .maxByOrNull { if (it.codec.isLossless()) 1 else 0 }
+    }
+
+    fun switchSource() {
+        val current = _uiState.value.activeTrack ?: return
+        streamJob?.cancel()
+        streamJob = viewModelScope.launch {
+            val alternate = withContext(Dispatchers.IO) {
+                if (current.videoId != null) localMatch(current)
+                else {
+                    val target = current.recording()
+                    songs.saved().firstOrNull { target.matches(it.recording()) }
+                        ?: runCatching { catalogue(current.title + " " + current.artist) }
+                            .getOrNull()?.firstOrNull { target.matches(it.recording()) }
+                }
+            }
+            if (_uiState.value.activeTrack?.id != current.id) return@launch
+            if (alternate == null) _uiState.update { it.copy(transientStatus = "No match found") }
+            else choose(alternate, false, true)
+        }
+    }
+
     fun selectTrackAndPlay(track: LibraryTrack, recordInHistory: Boolean = true) {
+        choose(track, recordInHistory, false)
+    }
+
+    private fun choose(track: LibraryTrack, history: Boolean, switching: Boolean) {
+        streamJob?.cancel()
+        resumeSource = null
+        val options = _uiState.value.streaming
+        fun play(chosen: LibraryTrack) {
+            if (switching) resumeSource = chosen.id to _uiState.value.positionMs
+            if (!options.mixed && !switching) {
+                _uiState.update { state ->
+                    val tail = state.upNextQueue.filter { (it.videoId == null) == (track.videoId == null) }
+                    state.copy(upNextQueue = tail, smartDjUpcoming = tail)
+                }
+            }
+            playPrepared(chosen, history)
+        }
+        if (track.videoId == null) return play(track)
+        _uiState.update { it.copy(transientStatus = "Loading song…", smartDjActive = false) }
+        streamJob = viewModelScope.launch {
+            val prepared = try {
+                withContext(Dispatchers.IO) {
+                    val local = if (options.preferLocal && !switching) localMatch(track) else null
+                    local ?: songs.prepare(track, options, coroutineContext)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(transientStatus = "Stream unavailable") }
+                return@launch
+            }
+            _uiState.update { it.copy(transientStatus = if (prepared.videoId == null) "Playing local" else null) }
+            play(prepared)
+        }
+    }
+
+    private fun playPrepared(track: LibraryTrack, recordInHistory: Boolean) {
         permissionGeneration++
         pendingNative = null
         _uiState.update { it.copy(nativePrompt = false) }
@@ -686,7 +778,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
         localEngine.stop()
 
-        val source = TrackSource.LocalFile(path = track.uri?.toString() ?: track.title, codec = track.codec)
+        val source = track.videoId?.let { TrackSource.YouTubeMusic(it) } ?: TrackSource.LocalFile(path = track.uri?.toString() ?: track.title, codec = track.codec)
         corePlayer.loadSource(source, track.format)
 
         val stateSnapshot = _uiState.value
@@ -904,7 +996,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 tierABitPerfectEncoding = tierA?.androidEncoding,
                 tierASampleRate = tierA?.negotiatedFormat?.sampleRate ?: 0,
                 tierAChannels = tierA?.negotiatedFormat?.channels ?: 0,
-                gaplessBridge = gaplessBridge,
+                gaplessBridge = if (track.videoId == null) gaplessBridge else null,
+                onOpusDecoded = { rate ->
+                    _uiState.update { it.copy(opusReport = "Decoded · $rate Hz") }
+                },
                 onDsdPathSelected = { decimating, transportFmt ->
                     val route = if (decimating) "Filtered PCM" else "Android DoP"
                     val details = "$route · ${transportFmt.sampleRate} Hz"
@@ -999,6 +1094,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 },
             )
+            resumeSource?.takeIf { it.first == track.id }?.let { seekTo(it.second) }
+            resumeSource = null
         }
     }
 
@@ -1347,6 +1444,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun playNext(track: LibraryTrack) {
         _uiState.update { state ->
+            val anchor = state.activeTrack ?: state.upNextQueue.firstOrNull()
+            if (!state.streaming.mixed && anchor != null && (anchor.videoId == null) != (track.videoId == null))
+                return@update state.copy(transientStatus = "Enable Mixed Queue")
             val filtered = state.upNextQueue.filterNot { it.id == track.id }
             val nextQueue = listOf(track) + filtered
             state.copy(
@@ -1359,6 +1459,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun enqueueTrack(track: LibraryTrack) {
         _uiState.update { state ->
+            val anchor = state.activeTrack ?: state.upNextQueue.firstOrNull()
+            if (!state.streaming.mixed && anchor != null && (anchor.videoId == null) != (track.videoId == null))
+                return@update state.copy(transientStatus = "Enable Mixed Queue")
             val filtered = state.upNextQueue.filterNot { it.id == track.id }
             val nextQueue = filtered + track
             state.copy(
@@ -1592,6 +1695,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun togglePlayPause() {
+        streamJob?.cancel()
         val state = _uiState.value
         val track = state.activeTrack
         if (track == null) {
@@ -1632,8 +1736,6 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun skipNext() {
         val state = _uiState.value
-        if (state.queue.isEmpty()) return
-
         // Live skip learning: if skipped early in a non-reference track, penalize similar acoustic profiles
         val active = state.activeTrack
         if (active != null && state.durationMs > 25_000L && state.positionMs in 1_000L..18_000L) {
@@ -1649,6 +1751,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
+        if (state.queue.isEmpty() || (active?.videoId != null && !state.streaming.mixed)) return
         when (state.playbackMode) {
             PlaybackMode.SMART_DJ -> advanceSmartDj()
             PlaybackMode.SMART_SHUFFLE -> {
@@ -1678,7 +1781,6 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun skipPrevious() {
         val state = _uiState.value
-        if (state.queue.isEmpty()) return
         if (state.positionMs > 3000L) {
             seekTo(0L)
             return
@@ -1688,6 +1790,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             selectTrackAndPlay(prevFromHistory, recordInHistory = false)
             return
         }
+        if (state.queue.isEmpty() || (state.activeTrack?.videoId != null && !state.streaming.mixed)) return
         val currentIdx = state.queue.indexOfFirst { it.id == state.activeTrack?.id }
         val prevIdx = if (currentIdx <= 0) state.queue.lastIndex else currentIdx - 1
         selectTrackAndPlay(state.queue[prevIdx], recordInHistory = false)
@@ -1737,6 +1840,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun stopAndReset() {
+        streamJob?.cancel()
+        resumeSource = null
         permissionGeneration++
         pendingNative = null
         _uiState.update { it.copy(nativePrompt = false) }
@@ -1853,6 +1958,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             val tail = state.upNextQueue.drop(1)
             _uiState.update { it.copy(upNextQueue = tail, smartDjUpcoming = tail) }
             selectTrackAndPlay(next)
+            return
+        }
+        if (state.activeTrack?.videoId != null && (!state.streaming.mixed || state.queue.isEmpty())) {
+            corePlayer.updatePlaybackState(PlaybackState.Stopped)
+            _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
+            syncMediaSession(force = true)
             return
         }
         when (state.playbackMode) {
