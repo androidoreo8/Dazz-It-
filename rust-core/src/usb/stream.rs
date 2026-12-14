@@ -199,12 +199,16 @@ impl SharedPcmRingBuffer {
 }
 
 pub struct SharedPcmRingConsumer {
+    pub(crate) stop_on_underrun: bool,
     ring: Arc<SharedPcmRingBuffer>,
 }
 
 impl SharedPcmRingConsumer {
     pub fn new(ring: Arc<SharedPcmRingBuffer>) -> Self {
-        Self { ring }
+        Self {
+            ring,
+            stop_on_underrun: false,
+        }
     }
 }
 
@@ -234,6 +238,11 @@ impl PcmFrameSource for SharedPcmRingConsumer {
         let available_frames = guard.samples.len() / ch;
         if available_frames < frames && !guard.eof {
             guard.underruns = guard.underruns.saturating_add(1);
+            // PCM zeros are unsafe in a one-bit stream. Drain and report failure.
+            if self.stop_on_underrun {
+                guard.stopped = true;
+                return 0;
+            }
         }
         let to_read = frames.min(available_frames);
         for _ in 0..(to_read * ch) {
@@ -631,6 +640,18 @@ mod tests {
         let stats = run_stream(&mut m, &params(48_000, 3, 8), &mut ring).unwrap();
         assert_eq!(stats.frames_sent, 1024);
         assert_eq!(stats.bytes_sent, 1024 * 2 * 3);
+    }
+
+    #[test]
+    fn dsd_starvation_never_injects_pcm_zeroes() {
+        let ring = SharedPcmRingBuffer::new(2, 88200, 128);
+        let mut consumer = SharedPcmRingConsumer::new(ring.clone());
+        consumer.stop_on_underrun = true;
+        let mut data = vec![];
+        assert_eq!(consumer.read_interleaved_frames(11, 2, &mut data), 0);
+        assert!(data.is_empty());
+        assert_eq!(ring.underruns(), 1);
+        assert_eq!(consumer.remaining_frames(), Some(0));
     }
 
     #[test]

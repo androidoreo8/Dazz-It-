@@ -265,19 +265,19 @@ pub fn parse_hex(text: &str) -> Result<UsbDacInfo, PlayerError> {
 mod tests {
     use super::*;
 
-    /// Real descriptors captured from an EPZ TP65 (dual CS43198) on 2026-12.
-    const TP65: &str = include_str!("fixtures/tp65.hex");
+    /// Real descriptors captured from a USB DAC on 2026-12.
+    const UAC2_SAMPLE: &str = include_str!("fixtures/uac2.hex");
 
     #[test]
-    fn parses_the_real_tp65() {
-        let i = parse_hex(TP65).unwrap();
+    fn parses_the_real_uac2() {
+        let i = parse_hex(UAC2_SAMPLE).unwrap();
         assert_eq!((i.vendor_id, i.product_id), (0x3302, 0x4325));
         assert_eq!(i.uac_version, 2);
         assert_eq!(i.audio_control_interface, 1);
         assert_eq!(i.clock_source_id, Some(1));
         assert!(i.clock_rate_writable);
         assert_eq!(i.feature_unit_id, Some(0x0A));
-        // The TP65 has volume on channel 1 and 2 individually, not on the master (0).
+        // The UAC2_SAMPLE has volume on channel 1 and 2 individually, not on the master (0).
         assert!(i.has_hardware_volume);
         assert_eq!(i.volume_channels, vec![1, 2]);
         assert!(!i.has_hardware_mute);
@@ -285,8 +285,8 @@ mod tests {
     }
 
     #[test]
-    fn tp65_alt_settings_are_16_24_32_and_raw_dsd() {
-        let i = parse_hex(TP65).unwrap();
+    fn uac2_alt_settings_are_16_24_32_and_raw_dsd() {
+        let i = parse_hex(UAC2_SAMPLE).unwrap();
         let shape: Vec<(u8, u8, u8, bool, bool)> = i
             .alt_settings
             .iter()
@@ -312,8 +312,8 @@ mod tests {
     }
 
     #[test]
-    fn tp65_endpoints_are_async_with_feedback() {
-        let i = parse_hex(TP65).unwrap();
+    fn uac2_endpoints_are_async_with_feedback() {
+        let i = parse_hex(UAC2_SAMPLE).unwrap();
         for a in &i.alt_settings {
             assert_eq!(a.interface_number, 2);
             assert_eq!(a.channels, 2);
@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     fn hex_with_spaces_and_newlines_is_fine() {
-        let spaced: String = TP65
+        let spaced: String = UAC2_SAMPLE
             .chars()
             .filter(|c| c.is_ascii_hexdigit())
             .collect::<Vec<_>>()
@@ -347,7 +347,10 @@ mod tests {
         assert!(parse_hex("123").is_err());
         // every truncation and every single-byte corruption must be handled
         let bytes: Vec<u8> = {
-            let c: String = TP65.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+            let c: String = UAC2_SAMPLE
+                .chars()
+                .filter(|c| c.is_ascii_hexdigit())
+                .collect();
             (0..c.len())
                 .step_by(2)
                 .map(|i| u8::from_str_radix(&c[i..i + 2], 16).unwrap())
@@ -369,7 +372,10 @@ mod tests {
     fn uac1_is_rejected_with_a_clear_message() {
         // flip the audio-control interface protocol 0x20 -> 0x00 (offset 67+7 = 74)
         let mut bytes: Vec<u8> = {
-            let c: String = TP65.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+            let c: String = UAC2_SAMPLE
+                .chars()
+                .filter(|c| c.is_ascii_hexdigit())
+                .collect();
             (0..c.len())
                 .step_by(2)
                 .map(|i| u8::from_str_radix(&c[i..i + 2], 16).unwrap())

@@ -121,7 +121,7 @@ pub fn standard_rates_in(ranges: &[RateRange]) -> Vec<u32> {
     out
 }
 
-fn allows(r: &RateRange, rate: u32) -> bool {
+pub(crate) fn allows(r: &RateRange, rate: u32) -> bool {
     if rate < r.min_hz || rate > r.max_hz {
         return false;
     }
@@ -153,7 +153,7 @@ fn feature_request(
 }
 
 /// Target channels for hardware volume/mute: uses explicit volume channels when
-/// present (e.g. Left=1, Right=2 on TP65), falling back to master (channel 0).
+/// present (e.g. Left=1, Right=2 on UAC2_SAMPLE), falling back to master (channel 0).
 pub fn effective_volume_channels(info: &UsbDacInfo) -> Vec<u8> {
     if !info.volume_channels.is_empty() {
         info.volume_channels.clone()
@@ -310,8 +310,8 @@ mod tests {
     use super::*;
     use crate::usb::descriptors::parse_hex;
 
-    fn tp65() -> UsbDacInfo {
-        parse_hex(include_str!("fixtures/tp65.hex")).unwrap()
+    fn uac2() -> UsbDacInfo {
+        parse_hex(include_str!("fixtures/uac2.hex")).unwrap()
     }
 
     /// Build a GET_RANGE answer the way the spec lays it out.
@@ -326,8 +326,8 @@ mod tests {
     }
 
     #[test]
-    fn requests_are_addressed_to_the_tp65_clock() {
-        let info = tp65(); // clock source 1, audio control interface 1
+    fn requests_are_addressed_to_the_uac2_clock() {
+        let info = uac2(); // clock source 1, audio control interface 1
         let r = get_rate_range_request(&info, 2).unwrap();
         assert_eq!(
             (r.request_type, r.request, r.value, r.index, r.length),
@@ -339,7 +339,7 @@ mod tests {
 
     #[test]
     fn set_rate_request_is_host_to_device_with_a_le_payload() {
-        let (r, payload) = set_rate_request(&tp65(), 44_100).unwrap();
+        let (r, payload) = set_rate_request(&uac2(), 44_100).unwrap();
         assert_eq!(
             (r.request_type, r.request, r.value, r.index, r.length),
             (0x21, 0x01, 0x0100, 0x0101, 4)
@@ -349,7 +349,7 @@ mod tests {
 
     #[test]
     fn dac_without_clock_source_is_an_error() {
-        let mut info = tp65();
+        let mut info = uac2();
         info.clock_source_id = None;
         assert!(get_rate_range_request(&info, 2).is_err());
     }
@@ -419,10 +419,10 @@ mod tests {
         assert!(parse_current_rate(&[1, 2, 3]).is_err());
     }
 
-    /// Real answer from an EPZ TP65 (captured 2026-12): ten fixed rates.
+    /// Real answer from a USB DAC (captured 2026-12): ten fixed rates.
     #[test]
-    fn parses_the_real_tp65_rate_answer() {
-        let hex: String = include_str!("fixtures/tp65_rates.hex")
+    fn parses_the_real_uac2_rate_answer() {
+        let hex: String = include_str!("fixtures/uac2_rates.hex")
             .chars()
             .filter(|c| c.is_ascii_hexdigit())
             .collect();
@@ -444,8 +444,8 @@ mod tests {
     }
 
     #[test]
-    fn builds_and_parses_tp65_hardware_volume_and_mute_requests() {
-        let info = tp65();
+    fn builds_and_parses_uac2_hardware_volume_and_mute_requests() {
+        let info = uac2();
         let reqs = set_volume_db_requests(&info, -6.0).unwrap();
         assert_eq!(reqs.len(), info.volume_channels.len().max(1));
         for (idx, (r, payload)) in reqs.iter().enumerate() {

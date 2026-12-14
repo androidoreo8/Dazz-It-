@@ -281,6 +281,9 @@ class LocalAudioEngine(
         trackId: String = uri.toString(),
         sourceCodec: LocalCodec = LocalCodec.FLAC,
         sourceFormat: AudioFormat = AudioFormat(44_100, 16, 2),
+        directDsd: Boolean = false,
+        allowDop: Boolean = false,
+        onUsbDsd: (String, Int, Int) -> Unit = { _, _, _ -> },
         dsdOutputMode: DsdOutputMode = DsdOutputMode.NATIVE_RAW,
         fadeInMs: Long = 0L,
         tierABitPerfectEncoding: Int? = null,
@@ -305,6 +308,9 @@ class LocalAudioEngine(
             if (sourceCodec.isDsd() || sourceFormat.bitDepth == 1) {
                 playDsdStream(
                     uri = uri,
+                    directDsd = directDsd,
+                    allowDop = allowDop,
+                    onUsbDsd = onUsbDsd,
                     dsdOutputMode = dsdOutputMode,
                     fadeInMs = fadeInMs,
                     tierABitPerfectEncoding = tierABitPerfectEncoding,
@@ -731,6 +737,9 @@ class LocalAudioEngine(
 
     private fun playDsdStream(
         uri: Uri,
+        directDsd: Boolean,
+        allowDop: Boolean,
+        onUsbDsd: (String, Int, Int) -> Unit,
         dsdOutputMode: DsdOutputMode,
         fadeInMs: Long,
         tierABitPerfectEncoding: Int?,
@@ -746,6 +755,12 @@ class LocalAudioEngine(
     ) {
         var stream: java.io.InputStream? = null
         var track: AudioTrack? = null
+        var direct: DirectDsdOutput? = null
+        fun releaseDirect(drain: Boolean) {
+            val active = direct ?: return
+            direct = null
+            active.finish(drain)
+        }
         try {
             val dsd = DsdContainerParser.inspectStream { context.contentResolver.openInputStream(uri) }
             if (dsd == null) {
@@ -805,8 +820,15 @@ class LocalAudioEngine(
                 return created
             }
 
+            val preferNative = dsdOutputMode == DsdOutputMode.NATIVE_RAW
+            val dopConfirmed = allowDop || dsdOutputMode == DsdOutputMode.AUTO_DOP
+            var tryDirect = directDsd && channels == 2 && dsdOutputMode != DsdOutputMode.PCM_DECIMATE
+            fun unchanged() = volumeRef.get() == 1f && duckGainTargetRef.get() == 1f &&
+                !PcmDither.isAudiblyChanging(ditherModeRef.get()) &&
+                eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } != true
+
             fun dopPathAvailableNow(): Pair<Boolean, Int> {
-                if (dsdOutputMode == DsdOutputMode.PCM_DECIMATE) return false to 0
+                if (!dopConfirmed || dsdOutputMode == DsdOutputMode.PCM_DECIMATE) return false to 0
                 if (PcmDither.isAudiblyChanging(ditherModeRef.get())) return false to 0
                 if (eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } == true) return false to 0
                 val usbOk = usbDirectSink != null &&
@@ -826,12 +848,14 @@ class LocalAudioEngine(
 
             while (!stopRequested.get()) {
                 if (isPausedFlag.get()) {
+                    releaseDirect(true)
                     Thread.sleep(40)
                     continue
                 }
 
                 val seekTo = seekRequestMs.getAndSet(null)
                 if (seekTo != null) {
+                    releaseDirect(false)
                     runCatching { stream?.close() }
                     stream = context.contentResolver.openInputStream(uri)
                     if (stream == null) break
@@ -843,6 +867,34 @@ class LocalAudioEngine(
                 }
 
                 val (chBytes, bytesPerCh) = reader.readNextMsbBlock() ?: break
+                if (tryDirect && !unchanged()) {
+                    releaseDirect(false)
+                    tryDirect = false
+                }
+                if (tryDirect && direct == null) {
+                    direct = try {
+                        DirectDsdOutput.open(context, dsd.sampleRateHz, preferNative, dopConfirmed)
+                    } catch (_: Exception) {
+                        null
+                    } catch (_: LinkageError) {
+                        null
+                    }
+                    tryDirect = direct != null
+                    direct?.stream?.let { usb ->
+                        onUsbDsd(if (usb.nativeMode()) "Native DSD" else "DoP", usb.clockHz().toInt(), usb.bits().toInt())
+                    }
+                }
+                val nativeStream = direct?.stream
+                if (nativeStream != null) {
+                    nativeStream.writeBlock(chBytes[0], chBytes[1])
+                    val now = reader.currentPositionMs
+                    if (lastPosReport < 0 || now - lastPosReport >= 200L) {
+                        onPosition(now, dsd.durationMs)
+                        onStreamStats(nativeStream.bufferedMs().toInt(), 0)
+                        lastPosReport = now
+                    }
+                    continue
+                }
                 val (canUseDop, dopEnc) = dopPathAvailableNow()
 
                 if (canUseDop) {
@@ -997,6 +1049,7 @@ class LocalAudioEngine(
                     }
                 }
             }
+            releaseDirect(!stopRequested.get())
             usbDirectSink?.markEndOfStream()
             if (!stopRequested.get()) {
                 onCompleted()
@@ -1006,6 +1059,7 @@ class LocalAudioEngine(
                 onError(e.message ?: "DSD playback error")
             }
         } finally {
+            runCatching { releaseDirect(false) }
             isPlayingFlag.set(false)
             usbDirectSink?.closeQuietly()
             runCatching { stream?.close() }

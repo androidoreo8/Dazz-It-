@@ -920,3 +920,6 @@ impl LocalCheck {
         crate::local::play(self, input_fd, fd, descriptors)
     }
 }
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+mod direct_dsd;

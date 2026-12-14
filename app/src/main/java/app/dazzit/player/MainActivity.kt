@@ -621,7 +621,7 @@ class MainActivity : ComponentActivity() {
                                 onClearBitPerfect = vm::clearBitPerfect,
                                 onReadUsbDescriptors = vm::readUsbDescriptors,
                                 onPlayUsbTestTone = vm::playUsbTestTone,
-                                onParseTp65Fixture = vm::parseBundledTp65Fixture,
+                                onAllowDopFallback = vm::setAllowDopFallback,
                                 onSetUsbTakeoverEnabled = vm::setUsbTakeoverEnabled,
                                 onReadUsbHardwareVolume = vm::readUsbHardwareVolume,
                                 onSetUsbHardwareVolumeDb = vm::setUsbHardwareVolumeDb,

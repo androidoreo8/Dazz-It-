@@ -610,7 +610,7 @@ fun FileInfoSheet(
         InfoRow("Codec", track?.codec?.name ?: "—")
         InfoRow("Format", track?.format?.formatted() ?: "—")
         if (track?.codec?.isDsd() == true) {
-            val dsdTransport = facts?.actualFormat?.let { act ->
+            val dsdTransport = uiState.directDsdPath ?: facts?.actualFormat?.let { act ->
                 if (act.sampleRate == track.format.sampleRate / 16 && (act.bitDepth == 24 || act.bitDepth == 32)) {
                     "DoP v1.1 (${act.bitDepth}-bit / ${act.sampleRate / 1000.0} kHz)"
                 } else {

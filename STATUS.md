@@ -1,14 +1,14 @@
 # Status
 
-**Current phase:** P3 direct USB diagnostics. The owner reports clean playback. The existing Android tone uses AudioTrack, so it does not verify usbdevfs. The library, playlist and DSP code already exists. Earlier phase exit criteria remain unverified.
+**Current phase** P3.5 native DSD. The owner confirmed 44.1 kHz, 16-bit PCM through the USB probe with matching CRC32, no resampling, no DSP, zero packet errors and zero underruns. This verifies the software path for that track.
 
-The USB probe now duplicates the Android picker descriptor to avoid reopening protected paths. Native DSD is the default preference. Explicit choices remain saved and the regular player still uses DoP or PCM where raw output is unavailable. All 101 Rust tests passed. Device retest pending.
+The regular player now tries direct stereo DSD on compatible UAC2 DACs. Enable Direct USB and Force USB Takeover with USB permission. Lower hardware volume first. Direct playback requires full app volume and no processing. Enable Allow DoP fallback only for a DoP-capable DAC. Unsupported routes fall back to PCM. A transfer failure during playback stops the stream.
 
-The Hardware & DAC Probe now has an isolated Rust path for stereo integer WAV, FLAC and ALAC. The ordinary player still uses its existing route. The software check compares decoded PCM with submitted USB payloads using CRC32 and frame counts. The physical DAC output remains unverified. Host tests and ARM64 Rust build passed.
+The Hardware & DAC Probe now has an isolated Rust path for stereo integer WAV, FLAC and ALAC. The software check compares decoded PCM with submitted USB payloads using CRC32 and frame counts. The physical DAC output remains unverified. Host tests and ARM64 Rust build passed.
 
 ## Test hardware
 - Tablet: Lenovo TB321FU (Legion Y700 line), **Android 15 (API 35)** as reported by the probe
-- USB DAC: EPZ TP65 (dual CS43198), UAC 1.0 and 2.0
+- USB DAC: USB DAC, UAC 1.0 and 2.0
 - Bluetooth/speaker: not a target for bit-perfect
 
 ## Done and verified
@@ -18,16 +18,16 @@ The Hardware & DAC Probe now has an isolated Rust path for stereo integer WAV, F
 
 ## Rate query result (verified on the device)
 - Confirmed: control requests fail until the app claims the interface; with the "take over" button they work.
-- The TP65 supports **44.1, 48, 88.2, 96, 176.4, 192, 352.8, 384, 705.6, 768 kHz** (fixed rates). Android hides 44.1 kHz and the rates above 384 kHz. Native 44.1 kHz bit-perfect playback therefore needs our own USB path.
+- The test DAC supports **44.1, 48, 88.2, 96, 176.4, 192, 352.8, 384, 705.6, 768 kHz** (fixed rates). Android hides 44.1 kHz and the rates above 384 kHz. Native 44.1 kHz bit-perfect playback therefore needs our own USB path.
 - The DAC was left at 768 kHz when queried. After the takeover it re-appeared to Android with a new device id.
 - Question for the owner: did normal sound to the DAC come back by itself after the takeover button, or only after unplugging and replugging?
 
 ## P1c-a result (verified on the device)
-- The USB probe worked. The EPZ TP65 is a UAC 2.0 DAC with four alt settings: 16, 24 and 32-bit PCM plus native DSD, async endpoint with feedback endpoint, host-writable clock, hardware volume on the left and right channels.
-- `rust-core/src/usb/descriptors.rs` parses these descriptors, tested against the real captured bytes (`usb/fixtures/tp65.hex`). Shown on the device screen and matches (verified).
+- The USB probe worked. The USB DAC is a UAC 2.0 DAC with four alt settings: 16, 24 and 32-bit PCM plus native DSD, async endpoint with feedback endpoint, host-writable clock, hardware volume on the left and right channels.
+- `rust-core/src/usb/descriptors.rs` parses these descriptors, tested against the real captured bytes (`usb/fixtures/uac2.hex`). Shown on the device screen and matches (verified).
 
 ## P1a result (verified on the device)
-- Android 15 lists the TP65 with 48/88.2/96/176.4/192/352.8/384 kHz at 16, 24 and 32 bit, stereo.
+- Android 15 lists the test DAC with 48/88.2/96/176.4/192/352.8/384 kHz at 16, 24 and 32 bit, stereo.
 - **All formats have behavior DEFAULT; none are BIT_PERFECT.** The system bit-perfect mode (Tier A) is not offered for this DAC on this firmware. Tier B (our own USB path) is the way to bit-perfect here.
 - Getting a bit-perfect label will therefore require P1c.
 
@@ -47,19 +47,19 @@ The Hardware & DAC Probe now has an isolated Rust path for stereo integer WAV, F
 - **P3.5 DSD Playback:** Clean-room Sony DSF & Philips DSDIFF container/ID3/DIIN parsers (`DsdContainerParser.kt`), DoP v1.1 0x05/0xFA alternating marker packer + DSF bit-reversal LUT + two-stage FIR low-pass DSD-to-PCM decimator (`DopPacker.kt`), `FidelityEngine` & `DazzitCorePlayer` DoP/native/decimation truth rules, DSD output mode settings (`AUTO_DOP`, `NATIVE_RAW`, `PCM_DECIMATE`), USB DAC Native DSD/DoP probe badges, and `LibraryScanner` DSD metadata inspection.
 
 ## Written but NOT yet verified
-- Live on-device UAC2 Feature Unit `controlTransfer` / `usbdevfs` isochronous playback, Tier B PCM & DoP / Native Raw DSD streaming over physical USB-OTG (EPZ TP65), physical `.dsf`/`.dff` file playback, and multi-track hardware gapless timing require physical audio hardware (cannot be exercised in the build container).
+- Live on-device UAC2 Feature Unit `controlTransfer` / `usbdevfs` isochronous playback, Tier B PCM & DoP / Native Raw DSD streaming over physical USB-OTG (USB DAC), physical `.dsf`/`.dff` file playback, and multi-track hardware gapless timing require physical audio hardware (cannot be exercised in the build container).
 - Follow-up: regenerate UniFFI bindings (`scripts/gen-bindings.sh`) so Android binds `start_usb_pcm_stream` and tests hardware volume + live Tone/PCM/DSD on physical USB DAC hardware.
 
 ## Next steps
-1. Lower DAC volume, grant USB permission, then run Direct USB with short local tracks at 44.1, 96 and 192 kHz. Save the results and test stop and reconnect.
-2. Connect the EPZ TP65 and verify hot-plug detection, supported sample rate chips, "Read HW Vol", hardware gain slider, live stream buffer/underrun telemetry, Takeover mode, and `.dsf`/`.dff` DoP playback in Hardware & DAC Probe.
+1. Test stereo DSD64 DSF and DFF playback, pause, seek, disconnect and the selected DSD Path. Verify native byte order and clock on hardware.
+2. Connect the USB DAC and verify hot-plug detection, supported sample rate chips, "Read HW Vol", hardware gain slider, live stream buffer/underrun telemetry, Takeover mode, and `.dsf`/`.dff` DoP playback in Hardware & DAC Probe.
 3. Run `scripts/gen-bindings.sh` + `scripts/build-rust.sh` to bundle `libdazzit_core.so` for live `usbdevfs` PCM/DSD playback on device.
 
 ## Expected for now
 Rust shows **Processing** or **Idle**. That is correct until Tier B exists.
 
 ## Decisions log
-- 2026-12: Rate query confirmed the TP65 has 44.1 kHz and 705.6/768 kHz that Android hides. Streaming layer will be Rust over usbdevfs (Android's Java API has no isochronous support).
-- 2026-12: P1a showed Tier A unavailable on the TB321FU + TP65. Tier B promoted from P3 to P1c; Tier C engine (P1b) still comes first so audio plays.
+- 2026-12: Rate query confirmed the test DAC has 44.1 kHz and 705.6/768 kHz that Android hides. Streaming layer will be Rust over usbdevfs (Android's Java API has no isochronous support).
+- 2026-12: P1a showed Tier A unavailable on the TB321FU + test DAC. Tier B promoted from P3 to P1c; Tier C engine (P1b) still comes first so audio plays.
 - 2026-12: V3.4. DSP chain (P1.5) and DSD (P3.5) added. Clean-room policy: no decompiled or proprietary code.
 - 2026-12: P1 split into P1a (probe real hardware first) and P1b (engine), so the riskiest assumption is tested before the engine is built.
