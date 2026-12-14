@@ -64,11 +64,7 @@ pub fn compute(
     }
 }
 
-fn formats_match_for_source(
-    source: &TrackSource,
-    src: &AudioFormat,
-    actual: &AudioFormat,
-) -> bool {
+fn formats_match_for_source(source: &TrackSource, src: &AudioFormat, actual: &AudioFormat) -> bool {
     if src == actual {
         return true;
     }

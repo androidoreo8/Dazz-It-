@@ -546,7 +546,14 @@ pub fn start_usb_pcm_stream(
     }
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
-        let _ = (fd, raw_descriptors, sample_rate, bit_depth, channels, use_feedback);
+        let _ = (
+            fd,
+            raw_descriptors,
+            sample_rate,
+            bit_depth,
+            channels,
+            use_feedback,
+        );
         Err(PlayerError::UsbHardware {
             msg: "direct USB audio needs Linux or Android".into(),
         })
@@ -603,7 +610,7 @@ impl UsbPcmStream {
         #[cfg(any(target_os = "linux", target_os = "android"))]
         {
             let handle = self.inner.lock().unwrap().take();
-            return match handle {
+            match handle {
                 Some(h) => {
                     let (stats, underruns) = h.finish()?;
                     Ok(UsbStreamStats {
@@ -620,7 +627,7 @@ impl UsbPcmStream {
                     })
                 }
                 None => Ok(UsbStreamStats::default()),
-            };
+            }
         }
         #[cfg(not(any(target_os = "linux", target_os = "android")))]
         Ok(UsbStreamStats::default())

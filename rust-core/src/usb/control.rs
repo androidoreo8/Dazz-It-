@@ -172,7 +172,10 @@ pub fn get_volume_range_request(
     feature_request(info, FU_VOLUME_CONTROL, channel, REQ_RANGE, length, false)
 }
 
-pub fn get_volume_request(info: &UsbDacInfo, channel: u8) -> Result<UsbControlRequest, PlayerError> {
+pub fn get_volume_request(
+    info: &UsbDacInfo,
+    channel: u8,
+) -> Result<UsbControlRequest, PlayerError> {
     feature_request(info, FU_VOLUME_CONTROL, channel, REQ_CUR, 2, false)
 }
 
@@ -464,6 +467,8 @@ mod tests {
         assert!((parsed[0].min_db - (-60.0)).abs() < 0.01);
         assert!((parsed[0].max_db - 0.0).abs() < 0.01);
         assert!((parsed[0].step_db - 0.5).abs() < 0.01);
-        assert_eq!(clamp_volume_raw(-190, &parsed[0]), -256);
+        // The midpoint between adjacent half-dB steps is -192.
+        assert_eq!(clamp_volume_raw(-190, &parsed[0]), -128);
+        assert_eq!(clamp_volume_raw(-194, &parsed[0]), -256);
     }
 }

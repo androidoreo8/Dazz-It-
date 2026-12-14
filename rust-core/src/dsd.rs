@@ -25,9 +25,7 @@ impl DsdContainerInfo {
         if self.sample_rate == 0 {
             0
         } else {
-            self.sample_count_per_channel
-                .saturating_mul(1000)
-                / self.sample_rate as u64
+            self.sample_count_per_channel.saturating_mul(1000) / self.sample_rate as u64
         }
     }
 
@@ -302,7 +300,12 @@ pub fn decimate_dsd_msb_bytes_to_f32(msb_bytes: &[u8], decim_bytes: usize) -> Ve
 mod tests {
     use super::*;
 
-    fn build_valid_dsf_header(sample_rate: u32, channels: u32, sample_count: u64, bits: u32) -> Vec<u8> {
+    fn build_valid_dsf_header(
+        sample_rate: u32,
+        channels: u32,
+        sample_count: u64,
+        bits: u32,
+    ) -> Vec<u8> {
         let mut buf = Vec::new();
         buf.extend_from_slice(b"DSD ");
         buf.extend_from_slice(&28u64.to_le_bytes());
@@ -326,7 +329,12 @@ mod tests {
         buf
     }
 
-    fn build_valid_dff_header(sample_rate: u32, channels: u16, payload_bytes: u64, dst: bool) -> Vec<u8> {
+    fn build_valid_dff_header(
+        sample_rate: u32,
+        channels: u16,
+        payload_bytes: u64,
+        dst: bool,
+    ) -> Vec<u8> {
         let mut prop_body = Vec::new();
         prop_body.extend_from_slice(b"SND ");
         prop_body.extend_from_slice(b"FS  ");
@@ -347,7 +355,9 @@ mod tests {
 
         let mut buf = Vec::new();
         buf.extend_from_slice(b"FRM8");
-        buf.extend_from_slice(&(4u64 + 12 + prop_body.len() as u64 + 12 + payload_bytes).to_be_bytes());
+        buf.extend_from_slice(
+            &(4u64 + 12 + prop_body.len() as u64 + 12 + payload_bytes).to_be_bytes(),
+        );
         buf.extend_from_slice(b"DSD ");
         buf.extend_from_slice(b"PROP");
         buf.extend_from_slice(&(prop_body.len() as u64).to_be_bytes());

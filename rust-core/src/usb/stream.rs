@@ -18,7 +18,8 @@ pub trait PcmFrameSource {
     fn remaining_frames(&self) -> Option<u64>;
     /// Append up to `frames * channels` interleaved `i32` samples to `out`.
     /// Returns the number of frames actually produced (`0` means end of stream).
-    fn read_interleaved_frames(&mut self, frames: usize, channels: u8, out: &mut Vec<i32>) -> usize;
+    fn read_interleaved_frames(&mut self, frames: usize, channels: u8, out: &mut Vec<i32>)
+        -> usize;
 }
 
 impl PcmFrameSource for ToneGen {
@@ -26,7 +27,12 @@ impl PcmFrameSource for ToneGen {
         Some(self.remaining())
     }
 
-    fn read_interleaved_frames(&mut self, frames: usize, channels: u8, out: &mut Vec<i32>) -> usize {
+    fn read_interleaved_frames(
+        &mut self,
+        frames: usize,
+        channels: u8,
+        out: &mut Vec<i32>,
+    ) -> usize {
         let mut produced = 0usize;
         for _ in 0..frames {
             let Some(sample) = self.next_frame() else {
@@ -80,7 +86,12 @@ impl PcmFrameSource for PcmRingBufferSource {
         }
     }
 
-    fn read_interleaved_frames(&mut self, frames: usize, channels: u8, out: &mut Vec<i32>) -> usize {
+    fn read_interleaved_frames(
+        &mut self,
+        frames: usize,
+        channels: u8,
+        out: &mut Vec<i32>,
+    ) -> usize {
         let ch = channels.max(1) as usize;
         let available_frames = self.samples.len() / ch;
         let to_read = frames.min(available_frames);
@@ -209,7 +220,12 @@ impl PcmFrameSource for SharedPcmRingConsumer {
         }
     }
 
-    fn read_interleaved_frames(&mut self, frames: usize, channels: u8, out: &mut Vec<i32>) -> usize {
+    fn read_interleaved_frames(
+        &mut self,
+        frames: usize,
+        channels: u8,
+        out: &mut Vec<i32>,
+    ) -> usize {
         let ch = channels.max(1) as usize;
         let mut guard = self.ring.state.lock().unwrap();
         if guard.stopped {
@@ -323,7 +339,8 @@ fn build_urb<S: PcmFrameSource>(
             break;
         }
         samples.clear();
-        let produced = src.read_interleaved_frames(target_frames as usize, p.channels, &mut samples);
+        let produced =
+            src.read_interleaved_frames(target_frames as usize, p.channels, &mut samples);
         if produced == 0 {
             break;
         }
