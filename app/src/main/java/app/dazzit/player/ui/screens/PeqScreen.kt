@@ -176,6 +176,11 @@ fun PeqScreen(
                     }
                 },
                 actions = {
+                    TextButton(onClick = {
+                        val host = context as? app.dazzit.player.MainActivity ?: return@TextButton
+                        app.dazzit.player.Equalizer(host, uiState.eqPreset, uiState.eqEnabled,
+                            onSelectPreset, onToggleEq).open()
+                    }) { Text("Squig · GEQ") }
                     FidelityStatusPill(
                         status = uiState.outputStatus,
                         modifier = Modifier.padding(end = 12.dp),

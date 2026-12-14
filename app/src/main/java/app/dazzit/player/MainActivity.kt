@@ -108,6 +108,7 @@ object ProbeRoute
 object DazzWazzItRoute
 
 class MainActivity : ComponentActivity() {
+    internal val targetFiles = TargetFiles(this)
 
     // A task can be removed while the media service is still playing.
     // Both a relaunched activity and the transport must see the same queue.

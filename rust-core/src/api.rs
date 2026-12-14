@@ -344,6 +344,68 @@ pub fn peq_recommended_preamp_db(preset: PeqPreset, sample_rate: u32) -> f32 {
     crate::dsp::peq::recommended_preamp_db(&preset, sample_rate)
 }
 
+/// Graphic EQ fixes centre frequency and bandwidth. Only the gain is editable.
+#[uniffi::export]
+pub fn graphic_eq(gains: Vec<f32>) -> Result<PeqPreset, PlayerError> {
+    crate::dsp::peq::graphic(&gains)
+}
+
+#[uniffi::export]
+pub fn eq_band_limit() -> u32 {
+    crate::dsp::peq::MAX_BANDS as u32
+}
+
+#[uniffi::export]
+pub fn measurement_curve(text: String) -> Result<Vec<f32>, PlayerError> {
+    crate::dsp::measurement::curve(&text)
+}
+
+#[derive(Clone, uniffi::Record)]
+pub struct FitOptions {
+    pub advanced: bool,
+    pub shelves: bool,
+    pub bands: u32,
+    pub low_hz: f32,
+    pub high_hz: f32,
+    pub min_q: f32,
+    pub max_q: f32,
+    pub cut_db: f32,
+    pub boost_db: f32,
+    pub strength: f32,
+}
+
+#[derive(uniffi::Record)]
+pub struct FitResult {
+    pub preset: PeqPreset,
+    pub before_db: f32,
+    pub after_db: f32,
+}
+
+#[uniffi::export]
+pub fn fit_equalizer(
+    measured: Vec<f32>,
+    target: Vec<f32>,
+    options: FitOptions,
+) -> Result<FitResult, PlayerError> {
+    crate::dsp::autoeq::fit(&measured, &target, &options)
+}
+
+/// Batch preview for the Android editor. First value is guarded preamp,
+/// followed by 121 evenly log-spaced response samples from 20 Hz to 20 kHz.
+#[uniffi::export]
+pub fn eq_preview(mut preset: PeqPreset) -> Vec<f32> {
+    let rate = 48000;
+    preset.preamp_db = preset
+        .preamp_db
+        .min(crate::dsp::peq::recommended_preamp_db(&preset, rate));
+    let mut points = vec![preset.preamp_db];
+    for step in 0..=120 {
+        let hz = 20. * 10f32.powf(step as f32 / 40.);
+        points.push(crate::dsp::peq::response_db(&preset, rate, hz).clamp(-60., 60.));
+    }
+    points
+}
+
 /// Understand a DAC from the raw USB descriptors Android hands to Kotlin.
 #[uniffi::export]
 pub fn parse_usb_descriptors(raw: Vec<u8>) -> Result<UsbDacInfo, PlayerError> {
