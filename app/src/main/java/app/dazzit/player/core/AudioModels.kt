@@ -84,7 +84,7 @@ enum class DsdOutputMode(
 
     companion object {
         fun fromStoredName(raw: String?): DsdOutputMode =
-            entries.firstOrNull { it.name == raw } ?: NATIVE_RAW
+            entries.firstOrNull { it.name == raw } ?: PCM_DECIMATE
     }
 }
 

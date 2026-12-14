@@ -317,7 +317,7 @@ class DazzitCoreTests {
             app.dazzit.player.data.LibraryScrollMode.LINEAR,
             app.dazzit.player.data.LibraryScrollMode.fromStoredName("LINEAR"),
         )
-        assertEquals("Default", app.dazzit.player.data.LibraryScrollMode.EXPONENTIAL.badge)
+        assertNull(app.dazzit.player.data.LibraryScrollMode.EXPONENTIAL.badge)
     }
 
     @Test
