@@ -376,11 +376,7 @@ fun CanvasLyricsStage(
                                 textAlign = TextAlign.Center,
                             )
                             Text(
-                                text = if (track?.isReferenceTone == true) {
-                                    "1 kHz Reference Signal"
-                                } else {
-                                    "No lyrics found"
-                                },
+                                text = "No lyrics found",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,

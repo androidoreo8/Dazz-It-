@@ -354,24 +354,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private val initialQueue = listOf(
-        LibraryTrack(
-            id = "ref-tone-96",
-            title = "1 kHz Reference Tone (-30 dBFS)",
-            artist = "Reference Signal",
-            album = "Hardware Verification Signal",
-            codec = LocalCodec.FLAC,
-            format = AudioFormat(sampleRate = 96_000, bitDepth = 24, channels = 2),
-            durationMs = 3_200L,
-            bitrateKbps = 4608,
-            isReferenceTone = true,
-        )
-    )
-
     private val _uiState = MutableStateFlow(
         DazzitUiState(
-            queue = initialQueue,
-            homePlaylists = SmartAudioEngine.generateHomePlaylists(initialQueue),
             probeLog = corePlayer.helloFromCore() + "\nReady. Open a local audio file or run a hardware probe.",
         )
     )
@@ -448,10 +432,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val loaded = libraryIndexRepo.load()
             indexState = loaded
-            val restoredTracks = loaded.tracks.map { it.toLibraryTrack() }.let { list ->
-                val hasRef = list.any { it.isReferenceTone }
-                if (hasRef) list else list + initialQueue
-            }
+            val restoredTracks = loaded.tracks.map { it.toLibraryTrack() }
             _uiState.update {
                 it.copy(
                     queue = restoredTracks,
@@ -705,11 +686,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
         localEngine.stop()
 
-        val source = if (track.isReferenceTone) {
-            TrackSource.LocalFile(path = "reference_tone_1khz.flac", codec = track.codec)
-        } else {
-            TrackSource.LocalFile(path = track.uri?.toString() ?: track.title, codec = track.codec)
-        }
+        val source = TrackSource.LocalFile(path = track.uri?.toString() ?: track.title, codec = track.codec)
         corePlayer.loadSource(source, track.format)
 
         val stateSnapshot = _uiState.value
@@ -877,32 +854,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
 
-        if (track.isReferenceTone) {
-            val playingState = PlaybackState.Playing(0L, track.durationMs)
-            corePlayer.updatePlaybackState(playingState)
-            _uiState.update {
-                it.copy(
-                    isPlaying = true,
-                    playbackState = playingState,
-                )
-            }
-            usbProbe.playTestToneFallback(
-                rate = track.format.sampleRate,
-                bits = track.format.bitDepth,
-                useFeedback = true,
-            )
-            statsPersistScope.launch {
-                statsRepo.recordListeningDuration(track, track.durationMs, playDate)
-            }
-            corePlayer.updatePlaybackState(PlaybackState.Stopped)
-            _uiState.update {
-                it.copy(
-                    isPlaying = false,
-                    playbackState = PlaybackState.Stopped,
-                )
-            }
-            syncMediaSession(force = true)
-        } else if (track.uri != null) {
+        if (track.uri != null) {
             val playingState = PlaybackState.Playing(0L, track.durationMs)
             corePlayer.updatePlaybackState(playingState)
             _uiState.update {
@@ -1200,7 +1152,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 val refreshed = kotlinx.coroutines.withContext(Dispatchers.IO) {
                     existingTracks.mapNotNull { rec ->
-                        if (rec.isReferenceTone) return@mapNotNull rec
+                        if (rec.isReferenceTone) return@mapNotNull null
                         val uri = rec.uriString?.let { Uri.parse(it) } ?: return@mapNotNull null
                         val info = localEngine.inspectUri(uri)
                         PersistedLibraryTrack.fromLibraryTrack(
@@ -1220,11 +1172,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     }
                 }
-                val finalRecords = if (refreshed.any { it.isReferenceTone }) {
-                    refreshed
-                } else {
-                    refreshed + initialQueue.map { PersistedLibraryTrack.fromLibraryTrack(it, sourceTag = "builtin") }
-                }
+                val finalRecords = refreshed
                 val now = System.currentTimeMillis()
                 indexState = indexState.copy(lastScanEpochMs = now, tracks = finalRecords)
                 libraryIndexRepo.save(indexState)
@@ -1278,11 +1226,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     feature = "Library Scan (${depth.title})",
                     durationMs = (System.nanoTime() - scanStartNs) / 1_000_000f,
                 )
-                val finalRecords = if (outcome.tracks.any { it.isReferenceTone }) {
-                    outcome.tracks
-                } else {
-                    outcome.tracks + initialQueue.map { PersistedLibraryTrack.fromLibraryTrack(it, sourceTag = "builtin") }
-                }
+                val finalRecords = outcome.tracks
                 val now = System.currentTimeMillis()
                 indexState = indexState.copy(
                     folderEntries = foldersOverride,
@@ -1349,7 +1293,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             val old = prevById[track.id]
             PersistedLibraryTrack.fromLibraryTrack(
                 track = track,
-                sourceTag = old?.sourceTag ?: if (track.isReferenceTone) "builtin" else "manual",
+                sourceTag = old?.sourceTag ?: "manual",
                 lastModifiedMs = old?.lastModifiedMs ?: 0L,
             )
         }
