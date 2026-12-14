@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import androidx.activity.viewModels
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -50,7 +51,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -103,11 +103,29 @@ object DazzWazzItRoute
 
 class MainActivity : ComponentActivity() {
 
+    private val player by viewModels<DazzitViewModel>()
+
+    override fun onStart() {
+        super.onStart()
+        player.setAppVisible(true)
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) player.setAppVisible(false)
+        super.onStop()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        player.setAppVisible(true)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val vm: DazzitViewModel = viewModel()
+            val vm = player
             val uiState by vm.uiState.collectAsStateWithLifecycle()
             val navController = rememberNavController()
             val motion = remember(
@@ -287,7 +305,7 @@ class MainActivity : ComponentActivity() {
                         text = { Text("Lower your DAC volume first. Native DSD bypasses app volume and EQ. Allow for this connection?") },
                         confirmButton = {
                             androidx.compose.material3.TextButton(onClick = { vm.confirmNative(true) }) {
-                                Text("Allow and play")
+                                Text("Allow")
                             }
                         },
                         dismissButton = {
@@ -578,6 +596,8 @@ class MainActivity : ComponentActivity() {
                                 onToggleEq = vm::toggleEqEnabled,
                                 onSetTierABitPerfectEnabled = vm::setTierABitPerfectEnabled,
                                 onSetTierBUsbExclusiveEnabled = vm::setTierBUsbExclusiveEnabled,
+                                onUsbPolicy = vm::setUsbPolicy,
+                                onReleaseUsb = vm::releaseUsb,
                                 onSetDsdOutputMode = vm::setDsdOutputMode,
                                 onOpenEq = { navController.navigate(EqRoute) },
                                 onOpenProbe = { navController.navigate(ProbeRoute) },

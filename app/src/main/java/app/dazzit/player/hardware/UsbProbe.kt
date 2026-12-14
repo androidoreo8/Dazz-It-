@@ -210,6 +210,9 @@ class UsbProbe(
         }
     }?.deviceId
 
+    fun hasPlaybackPermission(id: Int): Boolean =
+        usb.deviceList.values.any { it.deviceId == id && usb.hasPermission(it) }
+
     fun authorizeNative(complete: (Int?) -> Unit) {
         requestAudioDeviceOrRun(PendingUsbAction.Native(complete)) { complete(null) }
     }

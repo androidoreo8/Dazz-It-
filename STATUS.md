@@ -4,6 +4,8 @@ The PCM fallback now uses a streaming Rust anti-alias filter. The DSD64 referenc
 
 **Current phase** P3.5 native DSD. The owner confirmed 44.1 kHz, 16-bit PCM through the USB probe with matching CRC32, no resampling, no DSP, zero packet errors and zero underruns. This verifies the software path for that track.
 
+USB settings default to manual launch, asking on open for Native DSD, and immediate release on pause. Approval happens before playback. Audio interfaces are claimed only when needed. A paused stream drains before its idle claim is released or retained. Automatic launch needs Android USB routing approval. Another app is detected via audio focus. Never automatically retains the claim until manual release, an incompatible route, disconnection or session teardown.
+
 Native DSD requires an exclusive stereo UAC2 raw route. After the user lowers DAC volume and consents for that connection, Android grants access and Rust checks the raw alternate and clock. App gain and EQ are bypassed. An unavailable route stops playback with a reason. Automatic retains optional DoP and PCM fallback. Physical native playback remains unverified.
 
 The Hardware & DAC Probe now has an isolated Rust path for stereo integer WAV, FLAC and ALAC. The software check compares decoded PCM with submitted USB payloads using CRC32 and frame counts. The physical DAC output remains unverified. Host tests and ARM64 Rust build passed.

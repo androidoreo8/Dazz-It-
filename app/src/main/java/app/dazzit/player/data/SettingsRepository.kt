@@ -363,6 +363,7 @@ data class UserSettings(
     val autoSwitchEqByDevice: Boolean = true,
     val deviceEqBindings: Map<String, DeviceEqBinding> = emptyMap(),
     val tierABitPerfectEnabled: Boolean = true,
+    val usbPolicy: UsbPolicy = UsbPolicy(),
     val tierBUsbExclusiveEnabled: Boolean = true,
     val dsdOutputMode: DsdOutputMode = DsdOutputMode.NATIVE_RAW,
     val graphicEqEnabled: Boolean = false,
@@ -444,6 +445,10 @@ class SettingsRepository(private val context: Context) {
         val DEVICE_EQ_BINDINGS_JSON = stringPreferencesKey("device_eq_bindings_json")
         val TIER_A_BIT_PERFECT_ENABLED = booleanPreferencesKey("tier_a_bit_perfect_enabled")
         val TIER_B_USB_EXCLUSIVE_ENABLED = booleanPreferencesKey("tier_b_usb_exclusive_enabled")
+        val USB_AUTO_OPEN = booleanPreferencesKey("usb_auto_open")
+        val USB_ASK_OPEN = booleanPreferencesKey("usb_ask_open")
+        val USB_RELEASE = stringPreferencesKey("usb_release")
+        val USB_DELAY = intPreferencesKey("usb_release_delay")
         val DSD_OUTPUT_MODE = stringPreferencesKey("dsd_output_mode")
         val GRAPHIC_EQ_ENABLED = booleanPreferencesKey("graphic_eq_enabled")
         val GRAPHIC_EQ_BANDS_JSON = stringPreferencesKey("graphic_eq_bands_json")
@@ -526,6 +531,12 @@ class SettingsRepository(private val context: Context) {
             deviceEqBindings = decodeOrDefault(prefs[Keys.DEVICE_EQ_BINDINGS_JSON]) { emptyMap<String, DeviceEqBinding>() },
             tierABitPerfectEnabled = prefs[Keys.TIER_A_BIT_PERFECT_ENABLED] ?: true,
             tierBUsbExclusiveEnabled = prefs[Keys.TIER_B_USB_EXCLUSIVE_ENABLED] ?: true,
+            usbPolicy = UsbPolicy(
+                autoOpen = prefs[Keys.USB_AUTO_OPEN] ?: false,
+                askOnOpen = prefs[Keys.USB_ASK_OPEN] ?: true,
+                release = UsbRelease.entries.find { it.name == prefs[Keys.USB_RELEASE] } ?: UsbRelease.PAUSE,
+                delaySeconds = (prefs[Keys.USB_DELAY] ?: 0).coerceIn(0, 120),
+            ),
             dsdOutputMode = DsdOutputMode.fromStoredName(prefs[Keys.DSD_OUTPUT_MODE]),
             graphicEqEnabled = prefs[Keys.GRAPHIC_EQ_ENABLED] ?: false,
             graphicEqBandsDb = decodeOrDefault(prefs[Keys.GRAPHIC_EQ_BANDS_JSON]) { DspToneAndGraphicState.DEFAULT_GRAPHIC_GAINS }
@@ -794,6 +805,15 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setTierBUsbExclusiveEnabled(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.TIER_B_USB_EXCLUSIVE_ENABLED] = enabled }
+    }
+
+    suspend fun setUsbPolicy(policy: UsbPolicy) {
+        context.dazzitDataStore.edit {
+            it[Keys.USB_AUTO_OPEN] = policy.autoOpen
+            it[Keys.USB_ASK_OPEN] = policy.askOnOpen
+            it[Keys.USB_RELEASE] = policy.release.name
+            it[Keys.USB_DELAY] = policy.delaySeconds
+        }
     }
 
     suspend fun setDsdOutputMode(mode: DsdOutputMode) {
