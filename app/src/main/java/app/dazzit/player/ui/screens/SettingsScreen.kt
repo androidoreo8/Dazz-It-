@@ -737,15 +737,20 @@ fun SettingsScreen(
                                 onToggle = { onUsbPolicy(policy.copy(autoOpen = it)) },
                             )
                         }
+                        item { SectionHeader("USB permission") }
                         item {
-                            SettingsSwitchRow(
+                            SelectableOptionCard(
                                 icon = Icons.Outlined.Usb, title = "Ask on open",
-                                checked = policy.askOnOpen, tag = "usb_ask_open",
-                                onToggle = { onUsbPolicy(policy.copy(askOnOpen = it)) },
+                                badge = null, selected = policy.askOnOpen, tag = "usb_ask_open",
+                                onClick = { onUsbPolicy(policy.copy(askOnOpen = true)) },
                             )
-                            Text(if (policy.askOnOpen) "Request exclusive access when Dazz It! opens."
-                                else "Request exclusive access when playback starts.",
-                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        item {
+                            SelectableOptionCard(
+                                icon = Icons.Outlined.Usb, title = "Prompt only on playback",
+                                badge = null, selected = !policy.askOnOpen, tag = "usb_ask_playback",
+                                onClick = { onUsbPolicy(policy.copy(askOnOpen = false)) },
+                            )
                         }
                         item { SectionHeader("Release USB") }
                         UsbRelease.entries.forEach { rule ->
