@@ -78,6 +78,7 @@ fun ProbeScreen(
     onSetUsbHardwareMute: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val directCheck = rememberDirectCheck(uiState.isPlaying)
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -130,6 +131,9 @@ fun ProbeScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                item {
+                    directCheck()
+                }
                 item {
                     Text("ANDROID AUDIO & TIER A", style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
                 }

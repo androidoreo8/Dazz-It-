@@ -6,6 +6,7 @@ pub mod dsd;
 pub mod dsp;
 pub mod engine;
 pub mod fidelity;
+mod local;
 pub mod usb;
 
 // Generates the glue code UniFFI needs. Must be in the crate root.

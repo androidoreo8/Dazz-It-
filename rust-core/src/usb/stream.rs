@@ -287,6 +287,7 @@ pub const LATE_COMPLETION_US: u64 = 4000;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct StreamStats {
+    pub pcm_crc: u32,
     pub urbs_submitted: u64,
     pub urbs_completed: u64,
     pub frames_sent: u64,
@@ -372,12 +373,14 @@ pub fn run_stream<T: IsoTransport, S: PcmFrameSource>(
 
     let mut sizer = PacketSizer::new(p.rate);
     let mut stats = StreamStats::default();
+    let mut crc = crc32fast::Hasher::new();
     let mut inflight = 0usize;
 
     for slot in 0..p.slots {
         match build_urb(&mut sizer, src, p, &mut stats.frames_sent) {
             Some((lengths, data)) => {
                 stats.bytes_sent += data.len() as u64;
+                crc.update(&data);
                 t.submit(slot, &lengths, &data)?;
                 stats.urbs_submitted += 1;
                 inflight += 1;
@@ -412,6 +415,7 @@ pub fn run_stream<T: IsoTransport, S: PcmFrameSource>(
                 if let Some((lengths, data)) = build_urb(&mut sizer, src, p, &mut stats.frames_sent)
                 {
                     stats.bytes_sent += data.len() as u64;
+                    crc.update(&data);
                     t.submit(slot, &lengths, &data)?;
                     stats.urbs_submitted += 1;
                     inflight += 1;
@@ -419,6 +423,7 @@ pub fn run_stream<T: IsoTransport, S: PcmFrameSource>(
             }
         }
     }
+    stats.pcm_crc = crc.finalize();
     Ok(stats)
 }
 

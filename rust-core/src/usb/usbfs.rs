@@ -510,6 +510,9 @@ pub struct UsbPcmStreamHandle {
 }
 
 impl UsbPcmStreamHandle {
+    pub(crate) fn finished(&self) -> bool {
+        self.worker.as_ref().is_none_or(|w| w.is_finished())
+    }
     pub fn push_pcm_i32(&self, interleaved_msb_i32: &[i32]) -> usize {
         self.ring.push_interleaved(interleaved_msb_i32)
     }

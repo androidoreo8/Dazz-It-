@@ -5,6 +5,7 @@ plugins {
 }
 
 android {
+    sourceSets.getByName("main").kotlin.srcDir("src/generated/kotlin")
     namespace = "app.dazzit.player"
     compileSdk = 36
 
@@ -57,6 +58,7 @@ android {
 }
 
 dependencies {
+    implementation("net.java.dev.jna:jna:5.17.0@aar")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
