@@ -364,8 +364,8 @@ data class UserSettings(
     val deviceEqBindings: Map<String, DeviceEqBinding> = emptyMap(),
     val tierABitPerfectEnabled: Boolean = true,
     val usbPolicy: UsbPolicy = UsbPolicy(),
-    val tierBUsbExclusiveEnabled: Boolean = true,
-    val dsdOutputMode: DsdOutputMode = DsdOutputMode.NATIVE_RAW,
+    val tierBUsbExclusiveEnabled: Boolean = false,
+    val dsdOutputMode: DsdOutputMode = DsdOutputMode.PCM_DECIMATE,
     val graphicEqEnabled: Boolean = false,
     val graphicEqBandsDb: List<Float> = DspToneAndGraphicState.DEFAULT_GRAPHIC_GAINS,
     val toneEnabled: Boolean = false,
@@ -446,6 +446,7 @@ class SettingsRepository(private val context: Context) {
         val TIER_A_BIT_PERFECT_ENABLED = booleanPreferencesKey("tier_a_bit_perfect_enabled")
         val TIER_B_USB_EXCLUSIVE_ENABLED = booleanPreferencesKey("tier_b_usb_exclusive_enabled")
         val USB_AUTO_OPEN = booleanPreferencesKey("usb_auto_open")
+        val USB_PROMPT = stringPreferencesKey("usb_prompt")
         val USB_ASK_OPEN = booleanPreferencesKey("usb_ask_open")
         val USB_RELEASE = stringPreferencesKey("usb_release")
         val USB_DELAY = intPreferencesKey("usb_release_delay")
@@ -530,10 +531,10 @@ class SettingsRepository(private val context: Context) {
             autoSwitchEqByDevice = prefs[Keys.AUTO_SWITCH_EQ_BY_DEVICE] ?: true,
             deviceEqBindings = decodeOrDefault(prefs[Keys.DEVICE_EQ_BINDINGS_JSON]) { emptyMap<String, DeviceEqBinding>() },
             tierABitPerfectEnabled = prefs[Keys.TIER_A_BIT_PERFECT_ENABLED] ?: true,
-            tierBUsbExclusiveEnabled = prefs[Keys.TIER_B_USB_EXCLUSIVE_ENABLED] ?: true,
+            tierBUsbExclusiveEnabled = prefs[Keys.TIER_B_USB_EXCLUSIVE_ENABLED] ?: false,
             usbPolicy = UsbPolicy(
                 autoOpen = prefs[Keys.USB_AUTO_OPEN] ?: false,
-                askOnOpen = prefs[Keys.USB_ASK_OPEN] ?: true,
+                prompt = UsbPrompt.stored(prefs[Keys.USB_PROMPT], prefs[Keys.USB_ASK_OPEN]),
                 release = UsbRelease.entries.find { it.name == prefs[Keys.USB_RELEASE] } ?: UsbRelease.PAUSE,
                 delaySeconds = (prefs[Keys.USB_DELAY] ?: 0).coerceIn(0, 120),
             ),
@@ -810,7 +811,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setUsbPolicy(policy: UsbPolicy) {
         context.dazzitDataStore.edit {
             it[Keys.USB_AUTO_OPEN] = policy.autoOpen
-            it[Keys.USB_ASK_OPEN] = policy.askOnOpen
+            it[Keys.USB_PROMPT] = policy.prompt.name
             it[Keys.USB_RELEASE] = policy.release.name
             it[Keys.USB_DELAY] = policy.delaySeconds
         }

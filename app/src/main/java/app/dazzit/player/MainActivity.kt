@@ -117,12 +117,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
+        player.musicLogin.handle(intent.data)
+        if (intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED) player.onUsbLaunch()
         player.setAppVisible(true)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null && intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED) {
+            player.onUsbLaunch()
+        }
+        if (savedInstanceState == null) player.musicLogin.handle(intent.data)
         enableEdgeToEdge()
         setContent {
             val vm = player
@@ -365,18 +370,36 @@ class MainActivity : ComponentActivity() {
                     ) {
                         composable<HomeRoute> {
                             HomeScreen(
-                                onRecap = { navController.navigate(DazzWazzItRoute) },
                                 uiState = uiState,
                                 onOpenNowPlaying = { navController.navigate(NowPlayingRoute) },
+                                onOpenDazzWazzIt = { navController.navigate(DazzWazzItRoute) },
                                 onNavigateTab = ::navigateTopLevel,
                                 onSelectTrack = vm::selectTrackAndPlay,
+                                onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
+                                onAddFolder = ::launchAddFolder,
+                                onScanLibrary = vm::scanLibrary,
+                                onScanAllStorage = ::launchScanAllStorage,
+                                onRemoveFolder = vm::removeFolderFromLibrary,
+                                onShareDazzWazzIt = ::shareDazzWazzItSummary,
+                                onEnableMergeStats = { vm.setMergeListeningStats(true) },
                                 onTogglePlayPause = vm::togglePlayPause,
                                 onSkipNext = vm::skipNext,
                                 onSkipPrevious = vm::skipPrevious,
                                 onShufflePlay = vm::shufflePlay,
+                                onPlayPlaylist = { playlist -> vm.playPlaylist(playlist) },
+                                onStartSmartDj = { tracks ->
+                                    vm.startSmartDj(tracks)
+                                    navController.navigate(NowPlayingRoute)
+                                },
                                 onDismissMiniplayer = vm::dismissMiniplayer,
                                 onRestoreMiniplayer = vm::showMiniplayer,
+                                onPlayNext = vm::playNext,
                                 onEnqueueTrack = vm::enqueueTrack,
+                                onCreatePlaylist = vm::createPlaylist,
+                                onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                onRemoveTrackFromLibrary = vm::removeTrackFromLibrary,
+                                onNavigateEq = { navController.navigate(EqRoute) },
+                                onNavigateProbe = { navController.navigate(ProbeRoute) },
                             )
                         }
 

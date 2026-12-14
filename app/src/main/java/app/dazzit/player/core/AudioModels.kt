@@ -72,7 +72,7 @@ enum class DsdOutputMode(
     NATIVE_RAW(
         title = "Native DSD",
         subtitle = "Use exclusive USB or stop if unavailable.",
-        badge = "Default",
+        badge = null,
     ),
     AUTOMATIC(
         title = "Automatic",
@@ -82,13 +82,13 @@ enum class DsdOutputMode(
     PCM_DECIMATE(
         title = "PCM Decimation",
         subtitle = "Convert to PCM for EQ.",
-        badge = "DSP",
+        badge = "Default",
     ),
     ;
 
     companion object {
         fun fromStoredName(raw: String?): DsdOutputMode =
-            entries.firstOrNull { it.name == raw } ?: NATIVE_RAW
+            entries.firstOrNull { it.name == raw } ?: PCM_DECIMATE
     }
 }
 

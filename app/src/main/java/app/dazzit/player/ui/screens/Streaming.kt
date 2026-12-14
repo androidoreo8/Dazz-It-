@@ -5,14 +5,17 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import app.dazzit.player.BuildConfig
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.MusicNote
+import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.theme.MonoSmStyle
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.dazzit.player.stream.*
@@ -37,26 +39,70 @@ import kotlinx.coroutines.withContext
 internal fun playerModel(): DazzitViewModel = viewModel(viewModelStoreOwner = LocalActivity.current as ComponentActivity)
 
 @Composable
-internal fun MusicHome(modifier: Modifier, play: (LibraryTrack) -> Unit, enqueue: (LibraryTrack) -> Unit, onRecap: () -> Unit) {
+internal fun HomeArtwork(track: LibraryTrack, contentDescription: String, modifier: Modifier) {
+    if (track.videoId == null || track.coverUrl.isBlank()) {
+        StitchTrackArtwork(track.uri, contentDescription, modifier)
+    } else {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val cover = remember(track.videoId, track.uri) {
+            java.io.File(context.cacheDir, "songs/${track.videoId}/cover").takeIf { it.isFile }
+        }
+        coil.compose.AsyncImage(model = cover ?: track.coverUrl, contentDescription = contentDescription,
+            modifier = modifier, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+    }
+}
+
+@Composable
+internal fun MusicHome(row: @Composable (Int, LibraryTrack) -> Unit) {
     val vm = playerModel()
     val activity = LocalActivity.current as ComponentActivity
     val keyboard = LocalSoftwareKeyboardController.current
     var input by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
     var page by remember { mutableStateOf("Discover") }
-    var token by remember { mutableStateOf(vm.musicAccessToken) }
+    val account = vm.musicLogin
+    val token = account.token
+    LaunchedEffect(token) { if (token != null) page = "Liked" }
     var results by remember { mutableStateOf(emptyList<LibraryTrack>()) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var reload by remember { mutableIntStateOf(0) }
     val client = remember(activity) { Identity.getAuthorizationClient(activity) }
+    fun failed(error: Exception) {
+        val status = (error as? com.google.android.gms.common.api.ApiException)?.statusCode
+        account.finish(null, when (status) {
+            8 -> "Google Play services reported an internal error (8). Update Play services and try again. If it persists, check this build’s OAuth registration."
+            10 -> "Google sign-in needs this build’s package and signing certificate registered."
+            16, 12501 -> "Sign-in cancelled."
+            null -> "Google sign-in failed. Check your connection and Google Play services."
+            else -> "Google sign-in failed (error $status)."
+        })
+    }
     fun authorized(access: String?) {
-        vm.musicAccessToken = access
-        token = access
-        if (access == null) message = "Sign-in unavailable" else page = "Liked"
+        account.finish(access, if (access == null) "Google didn’t grant YouTube access." else null)
     }
     val login = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        authorized(runCatching { client.getAuthorizationResultFromIntent(result.data).accessToken }.getOrNull())
+        if (result.resultCode == android.app.Activity.RESULT_CANCELED && result.data == null) {
+            account.finish(null, "Sign-in cancelled.")
+            return@rememberLauncherForActivityResult
+        }
+        try {
+            authorized(client.getAuthorizationResultFromIntent(result.data).accessToken)
+        } catch (e: Exception) { failed(e) }
+    }
+    fun authorize(retry: Boolean = true) {
+        val request = AuthorizationRequest.builder().setRequestedScopes(
+            listOf(Scope("https://www.googleapis.com/auth/youtube.readonly"))).build()
+        client.authorize(request).addOnSuccessListener(activity) { auth ->
+            val intent = auth.pendingIntent
+            if (intent == null) authorized(auth.accessToken)
+            else login.launch(IntentSenderRequest.Builder(intent).build())
+        }.addOnFailureListener(activity) { error ->
+            // Retry only an internal failure before Google shows any consent UI.
+            if (retry && (error as? com.google.android.gms.common.api.ApiException)?.statusCode == 8) {
+                authorize(retry = false)
+            } else failed(error)
+        }
     }
     fun search() {
         keyboard?.hide()
@@ -81,117 +127,111 @@ internal fun MusicHome(modifier: Modifier, play: (LibraryTrack) -> Unit, enqueue
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
-            message = "Music unavailable"
+            message = if (page == "Liked") "Couldn’t load liked music. Check YouTube access or sign in again."
+                else "Music unavailable"
         } finally { busy = false }
     }
-    LazyColumn(modifier.statusBarsPadding(), contentPadding = PaddingValues(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("YouTube Music", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+    val tiny = LocalDazzitAdaptive.current.isTinyScreen
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("YouTube Music", Modifier.weight(1f),
+            style = if (tiny) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurface)
+        TextButton(onClick = {
+            if (token != null) {
+                account.finish(null)
+                page = "Discover"
+            } else if (BuildConfig.AUTH_ORIGIN.isNotEmpty()) {
+                account.openBrowser(activity)
+            } else {
+                account.finish(null)
+                authorize()
+            }
+        }) { Text(if (token == null) "Sign in" else "Use guest") }
+    }
+    account.error?.let { error ->
+        Text(error, style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (BuildConfig.AUTH_ORIGIN.isEmpty()) {
+            val fingerprint = remember(activity) {
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    val cert = activity.packageManager.getPackageInfo(activity.packageName,
+                        android.content.pm.PackageManager.GET_SIGNATURES).signatures!!.first()
+                    java.security.MessageDigest.getInstance("SHA-1").digest(cert.toByteArray())
+                        .joinToString(":") { "%02X".format(it) }
+                }.getOrNull()
+            }
+            if (fingerprint != null) {
                 TextButton(onClick = {
-                    if (token != null) {
-                        vm.musicAccessToken = null
-                        token = null
-                        page = "Discover"
-                    } else {
-                        val request = AuthorizationRequest.builder().setRequestedScopes(
-                            listOf(Scope("https://www.googleapis.com/auth/youtube.readonly"))).build()
-                        client.authorize(request).addOnSuccessListener(activity) { auth ->
-                            val intent = auth.pendingIntent
-                            if (intent == null) authorized(auth.accessToken)
-                            else login.launch(IntentSenderRequest.Builder(intent).build())
-                        }.addOnFailureListener(activity) { authorized(null) }
-                    }
-                }) { Text(if (token == null) "Sign in" else "Use guest") }
-            }
-            OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), singleLine = true,
-                placeholder = { Text("Search songs") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { search() }),
-                trailingIcon = { IconButton(onClick = { search() }) { Icon(Icons.Default.Search, "Search") } })
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (name in listOfNotNull("Discover", "Saved", if (token != null) "Liked" else null)) {
-                    FilterChip(page == name, {
-                        page = name
-                        if (name == "Discover") { input = ""; query = "" }
-                        reload++
-                    }, { Text(name) })
-                }
-            }
-            TextButton(onClick = onRecap) { Text("Listening recap") }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (message.isNotEmpty()) {
-                Text(message)
-                TextButton(onClick = { reload++ }) { Text("Retry") }
+                    val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(
+                        "Android OAuth", "${activity.packageName}\nSHA-1 $fingerprint"))
+                }) { Text("Copy OAuth package and SHA-1") }
             }
         }
-        items(results, key = { it.id }) { song ->
-            Row(Modifier.fillMaxWidth().clickable { play(song) }.padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (song.coverUrl.isNotBlank()) {
-                    coil.compose.AsyncImage(
-                        model = if (page == "Saved") java.io.File(activity.cacheDir, "songs/${song.videoId}/cover")
-                            else song.coverUrl,
-                        contentDescription = null,
-                        modifier = Modifier.padding(end = 12.dp).size(52.dp),
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    )
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(song.title, style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(song.artist, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                IconButton(onClick = { enqueue(song) }) { Icon(Icons.Default.Add, "Add to queue") }
-            }
+    }
+    OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium,
+        placeholder = { Text("Search songs", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { search() }),
+        trailingIcon = { IconButton(onClick = { search() }) { Icon(Icons.Default.Search, "Search") } })
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(listOfNotNull("Discover", "Saved", if (token != null) "Liked" else null)) { name ->
+            FilterChip(page == name, {
+                page = name
+                if (name == "Discover") { input = ""; query = "" }
+                reload++
+            }, { Text(name, style = MaterialTheme.typography.labelLarge) })
         }
+    }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (message.isNotEmpty()) {
+        Text(message, style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = { reload++ }) { Text("Retry") }
+    }
+    var shown by remember(results) { mutableIntStateOf(8) }
+    results.take(shown).forEachIndexed { index, song -> key(song.id) { row(index, song) } }
+    if (shown < results.size) {
+        TextButton(onClick = { shown += 8 }) { Text("Show more") }
     }
 }
 
 @Composable
 internal fun StreamingSettings(options: StreamSettings, report: String) {
     val vm = playerModel()
+    val icon = Icons.Outlined.MusicNote
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Playback Buffer", style = MaterialTheme.typography.titleMedium)
+        SectionHeader("Playback Buffer")
         CacheMode.entries.forEach { mode ->
-            Row(Modifier.fillMaxWidth().clickable { vm.streamOptions(options.copy(mode = mode)) },
-                verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(options.mode == mode, null)
-                Column(Modifier.padding(12.dp)) {
-                    Text(mode.label)
-                    Text(mode.hint, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            SelectableOptionCard(icon, mode.label, null, options.mode == mode, "buffer_$mode", mode.hint) {
+                vm.streamOptions(options.copy(mode = mode))
             }
         }
-        Text("Stream Resolver", style = MaterialTheme.typography.titleMedium)
+        SectionHeader("Stream Resolver")
         Resolver.entries.forEach { resolver ->
-            Row(Modifier.fillMaxWidth().clickable { vm.streamOptions(options.copy(preferred = resolver)) },
-                verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(options.preferred == resolver, null)
-                Text(resolver.name, Modifier.padding(12.dp))
+            SelectableOptionCard(icon, resolver.name, null, options.preferred == resolver, "resolver_$resolver") {
+                vm.streamOptions(options.copy(preferred = resolver))
             }
         }
-        @Composable fun setting(label: String, enabled: Boolean, change: (Boolean) -> StreamSettings) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label, Modifier.weight(1f))
-                Switch(enabled, { vm.streamOptions(change(it)) })
-            }
+        SettingsSwitchRow(icon, "Auto Fallback", options.fallback, "stream_fallback") {
+            vm.streamOptions(options.copy(fallback = it))
         }
-        setting("Auto Fallback", options.fallback) { options.copy(fallback = it) }
-        setting("Mixed Queue", options.mixed) { options.copy(mixed = it) }
-        setting("Prefer Local", options.preferLocal) { options.copy(preferLocal = it) }
-        Text("Opus · $report")
-        Text("Storage", style = MaterialTheme.typography.titleMedium)
-        Text("Cache Limit")
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(1, 2, 5, 10).forEach { n ->
+        SettingsSwitchRow(icon, "Mixed Queue", options.mixed, "stream_mixed") {
+            vm.streamOptions(options.copy(mixed = it))
+        }
+        SettingsSwitchRow(icon, "Prefer Local", options.preferLocal, "stream_local") {
+            vm.streamOptions(options.copy(preferLocal = it))
+        }
+        Text("Opus · $report", style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SectionHeader("Storage")
+        Text("Cache Limit", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(listOf(1, 2, 5, 10)) { n ->
                 FilterChip(options.limitGb == n, { vm.streamOptions(options.copy(limitGb = n)) }, { Text("$n GB") })
             }
         }
-        Text("Includes songs, artwork and metadata.", style = MaterialTheme.typography.bodySmall)
+        Text("Includes songs, artwork and metadata.", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onClick = vm::clearSongs) { Text("Clear Cache") }
     }
 }
