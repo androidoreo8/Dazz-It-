@@ -2,6 +2,8 @@
 
 **Current phase:** P3 direct USB diagnostics. The owner reports clean playback. The existing Android tone uses AudioTrack, so it does not verify usbdevfs. The library, playlist and DSP code already exists. Earlier phase exit criteria remain unverified.
 
+The USB probe now duplicates the Android picker descriptor to avoid reopening protected paths. Native DSD is the default preference. Explicit choices remain saved and the regular player still uses DoP or PCM where raw output is unavailable. All 101 Rust tests passed. Device retest pending.
+
 The Hardware & DAC Probe now has an isolated Rust path for stereo integer WAV, FLAC and ALAC. The ordinary player still uses its existing route. The software check compares decoded PCM with submitted USB payloads using CRC32 and frame counts. The physical DAC output remains unverified. Host tests and ARM64 Rust build passed.
 
 ## Test hardware

@@ -38,12 +38,12 @@ enum class LibraryTheme(
 ) {
     DEFAULT(
         title = "Default",
-        subtitle = "Curved XMB track wheel with quick-jump rail & angle views",
+        subtitle = "Curved track wheel",
         badge = "Default",
     ),
     CARD_DECK(
         title = "Card Deck",
-        subtitle = "Stacked physical deck with peel-away shuffle",
+        subtitle = "Stacked shuffle cards",
         badge = "Tactile",
     ),
     CLUSTER(
@@ -53,17 +53,17 @@ enum class LibraryTheme(
     ),
     DOOR_FLIP(
         title = "Door Flip",
-        subtitle = "1-point perspective hallway with hinged doors",
+        subtitle = "Hinged album doors",
         badge = "3D",
     ),
     WALL_3D(
         title = "3D Wall",
-        subtitle = "Clean spatial album wall with track details & pinch zoom",
+        subtitle = "Zoomable album wall",
         badge = "Showroom",
     ),
     COVER_FLOW(
         title = "Cover Flow",
-        subtitle = "Horizontal 3D album stage with floor reflection",
+        subtitle = "Reflective album carousel",
         badge = "Stage",
     );
 
@@ -91,32 +91,32 @@ enum class DefaultLibraryStyle(
 ) {
     RIGHT_ARC(
         title = "Default",
-        subtitle = "Mirrored vertical right-anchored curve",
+        subtitle = "Right-side curve",
         badge = "Default",
     ),
     LEFT_ARC(
         title = "Left Arc",
-        subtitle = "Vertical left-anchored curve with right A–Z rail",
+        subtitle = "Left-side curve",
         badge = "Variant",
     ),
     TOP_ARC(
         title = "Top Arc",
-        subtitle = "Horizontal carousel curved downward from top",
+        subtitle = "Downward curve",
         badge = "Variant",
     ),
     BOTTOM_ARC(
         title = "Bottom Arc",
-        subtitle = "Horizontal carousel curved upward from bottom",
+        subtitle = "Upward curve",
         badge = "Variant",
     ),
     POV_HORIZONTAL(
         title = "POV Azimuth",
-        subtitle = "First-person 360° concave horizontal cylinder",
+        subtitle = "Horizontal panorama",
         badge = "Variant",
     ),
     POV_VERTICAL(
         title = "POV Pitch",
-        subtitle = "First-person 360° concave vertical drum",
+        subtitle = "Vertical panorama",
         badge = "Variant",
     );
 
@@ -137,12 +137,12 @@ enum class SeekbarStyle(
 ) {
     CENTERED_WAVE(
         title = "Centered Playhead",
-        subtitle = "Fixed center playhead; the waveform seekbar scrolls underneath it",
+        subtitle = "Scrolling waveform",
         badge = "Default",
     ),
     CLASSIC_LINEAR(
         title = "Classic Linear",
-        subtitle = "Standard left-to-right progress track with moving thumb",
+        subtitle = "Moving playhead",
         badge = "Standard",
     ),
 }
@@ -157,31 +157,31 @@ enum class PlaySwipeAction(
 ) {
     UNASSIGNED(
         title = "Unassigned",
-        subtitle = "No action on vertical swipe",
+        subtitle = "Ignore vertical swipes",
     ),
     TOGGLE_LYRICS(
         title = "Toggle Lyrics",
-        subtitle = "Switch between artwork and synced lyrics view",
+        subtitle = "Artwork or lyrics",
     ),
     STOP_AND_RESET(
         title = "Stop & Reset",
-        subtitle = "Stop playback and rewind to 00:00",
+        subtitle = "Stop and rewind",
     ),
     RESTART_TRACK(
         title = "Restart Track",
-        subtitle = "Jump back to 00:00",
+        subtitle = "Return to start",
     ),
     OPEN_LIBRARY(
         title = "Open Library",
-        subtitle = "Jump to the track library & queue",
+        subtitle = "Tracks and queue",
     ),
     OPEN_EQ(
         title = "Open Equalizer",
-        subtitle = "Open Parametric EQ controls",
+        subtitle = "Parametric EQ",
     ),
     CYCLE_MODE(
         title = "Cycle Mode",
-        subtitle = "Advance Shuffle / Repeat playback mode",
+        subtitle = "Shuffle or repeat",
     ),
 }
 
@@ -195,15 +195,15 @@ enum class ModeSwipeAction(
 ) {
     UNASSIGNED(
         title = "Unassigned",
-        subtitle = "No action on horizontal swipe",
+        subtitle = "Ignore horizontal swipes",
     ),
     PREVIOUS_TRACK(
         title = "Previous Track",
-        subtitle = "Skip to the previous track",
+        subtitle = "Skip back",
     ),
     NEXT_TRACK(
         title = "Next Track",
-        subtitle = "Skip to the next track",
+        subtitle = "Skip ahead",
     ),
     TOGGLE_PLAY_PAUSE(
         title = "Play / Pause",
@@ -211,27 +211,27 @@ enum class ModeSwipeAction(
     ),
     TOGGLE_LYRICS(
         title = "Toggle Lyrics",
-        subtitle = "Switch between artwork and synced lyrics view",
+        subtitle = "Artwork or lyrics",
     ),
     STOP_AND_RESET(
         title = "Stop & Reset",
-        subtitle = "Stop playback and rewind to 00:00",
+        subtitle = "Stop and rewind",
     ),
     RESTART_TRACK(
         title = "Restart Track",
-        subtitle = "Jump back to 00:00",
+        subtitle = "Return to start",
     ),
     OPEN_LIBRARY(
         title = "Open Library",
-        subtitle = "Jump to the track library & queue",
+        subtitle = "Tracks and queue",
     ),
     OPEN_EQ(
         title = "Open Equalizer",
-        subtitle = "Open Parametric EQ controls",
+        subtitle = "Parametric EQ",
     ),
     OPEN_PROBE(
         title = "Open DAC Probe",
-        subtitle = "Inspect Audio & USB DAC hardware",
+        subtitle = "Inspect USB audio",
     ),
 }
 
@@ -364,7 +364,7 @@ data class UserSettings(
     val deviceEqBindings: Map<String, DeviceEqBinding> = emptyMap(),
     val tierABitPerfectEnabled: Boolean = true,
     val tierBUsbExclusiveEnabled: Boolean = true,
-    val dsdOutputMode: DsdOutputMode = DsdOutputMode.AUTO_DOP,
+    val dsdOutputMode: DsdOutputMode = DsdOutputMode.NATIVE_RAW,
     val graphicEqEnabled: Boolean = false,
     val graphicEqBandsDb: List<Float> = DspToneAndGraphicState.DEFAULT_GRAPHIC_GAINS,
     val toneEnabled: Boolean = false,

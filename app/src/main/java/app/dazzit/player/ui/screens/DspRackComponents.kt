@@ -69,7 +69,7 @@ fun GraphicEqDeckCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("10-Band ISO Graphic EQ", style = MaterialTheme.typography.titleMedium)
+                Text("10-Band Graphic EQ", style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = if (enabled) "31 Hz – 16 kHz octave faders active" else "Bypassed · Zero gain modification",
                     style = MaterialTheme.typography.bodyMedium,
@@ -273,9 +273,9 @@ fun ToneAndDitherCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Bass & Treble Tone Controls", style = MaterialTheme.typography.titleMedium)
+                    Text("Bass and Treble", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "100 Hz Low Shelf & 10 kHz High Shelf",
+                        text = "Shelves at 100 Hz and 10 kHz.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

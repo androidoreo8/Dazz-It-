@@ -281,7 +281,7 @@ class LocalAudioEngine(
         trackId: String = uri.toString(),
         sourceCodec: LocalCodec = LocalCodec.FLAC,
         sourceFormat: AudioFormat = AudioFormat(44_100, 16, 2),
-        dsdOutputMode: DsdOutputMode = DsdOutputMode.AUTO_DOP,
+        dsdOutputMode: DsdOutputMode = DsdOutputMode.NATIVE_RAW,
         fadeInMs: Long = 0L,
         tierABitPerfectEncoding: Int? = null,
         tierASampleRate: Int = 0,

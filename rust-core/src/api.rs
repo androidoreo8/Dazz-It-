@@ -910,13 +910,13 @@ impl LocalCheck {
     pub fn cancel(&self) {
         self.stop.store(true, std::sync::atomic::Ordering::Release);
     }
-    /// Caller keeps the claimed USB connection open until this returns.
+    /// Caller keeps the input descriptor and claimed USB connection open until this returns.
     pub fn play_file(
         &self,
-        path: String,
+        input_fd: i32,
         fd: i32,
         descriptors: Vec<u8>,
     ) -> Result<String, PlayerError> {
-        crate::local::play(self, path, fd, descriptors)
+        crate::local::play(self, input_fd, fd, descriptors)
     }
 }

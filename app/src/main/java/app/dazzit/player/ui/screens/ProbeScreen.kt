@@ -93,7 +93,7 @@ fun ProbeScreen(
                     }
                 },
                 title = {
-                    Text("Hardware & DAC Probe", style = MaterialTheme.typography.headlineSmall)
+                    Text("USB DAC Probe", style = MaterialTheme.typography.headlineSmall)
                 },
                 actions = {
                     RenegotiationStatusPill(
@@ -135,7 +135,7 @@ fun ProbeScreen(
                     directCheck()
                 }
                 item {
-                    Text("ANDROID AUDIO & TIER A", style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
+                    Text("ANDROID AUDIO", style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
                 }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -168,7 +168,7 @@ fun ProbeScreen(
 
                 item {
                     Text(
-                        "USB AUDIO CLASS 2.0 (TIER B)",
+                        "USB AUDIO",
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(top = 6.dp),
@@ -182,7 +182,7 @@ fun ProbeScreen(
                                 .fillMaxWidth()
                                 .testTag("probe_usb_read_safe_button"),
                         ) {
-                            Text("USB: Read DAC Descriptors (Safe)")
+                            Text("Read USB Descriptors")
                         }
                         FilledTonalButton(
                             onClick = { onReadUsbDescriptors(true) },
@@ -190,7 +190,7 @@ fun ProbeScreen(
                                 .fillMaxWidth()
                                 .testTag("probe_usb_takeover_button"),
                         ) {
-                            Text("USB: Take Over DAC & Read Rates")
+                            Text("Claim DAC")
                         }
                         OutlinedButton(
                             onClick = onParseTp65Fixture,
@@ -198,7 +198,7 @@ fun ProbeScreen(
                                 .fillMaxWidth()
                                 .testTag("probe_tp65_fixture_button"),
                         ) {
-                            Text("Parse Bundled EPZ TP65 Capture Fixture")
+                            Text("Parse TP65 Sample")
                         }
                     }
                 }
@@ -240,12 +240,12 @@ fun ProbeScreen(
                                     )
                                     Column {
                                         Text(
-                                            text = "USB DAC HARDWARE VOLUME (UAC2)",
+                                            text = "DAC VOLUME",
                                             style = MonoSmStyle,
                                             color = MaterialTheme.colorScheme.primary,
                                         )
                                         Text(
-                                            text = uiState.usbDacName ?: "No USB Audio DAC connected",
+                                            text = uiState.usbDacName ?: "No DAC connected",
                                             style = MaterialTheme.typography.titleSmall,
                                             color = MaterialTheme.colorScheme.onSurface,
                                         )
@@ -357,11 +357,11 @@ fun ProbeScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Force Takeover for HW Controls",
+                                        text = "Force USB Takeover",
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
                                     Text(
-                                        text = "Detach Android USB audio driver during UAC2 control requests",
+                                        text = "Release Android’s driver for DAC controls.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -435,7 +435,7 @@ fun ProbeScreen(
                                         volRange.stepDb,
                                     )
                                 } else {
-                                    "Connect a USB DAC and tap Read HW Vol to query its dB range"
+                                    "Connect your DAC and select Read HW Vol."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -446,7 +446,7 @@ fun ProbeScreen(
 
                 item {
                     Text(
-                        "REFERENCE TEST TONES (-30 dBFS / 1 kHz)",
+                        "1 kHz · −30 dBFS",
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(top = 6.dp),
@@ -458,19 +458,19 @@ fun ProbeScreen(
                             onClick = { onPlayUsbTestTone(44_100, 16, true) },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Test Tone: 44.1 kHz / 16-bit")
+                            Text("44.1kHz 16-bit")
                         }
                         OutlinedButton(
                             onClick = { onPlayUsbTestTone(96_000, 24, true) },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Test Tone: 96 kHz / 24-bit (Feedback ON)")
+                            Text("96kHz/24-bit Feedback On")
                         }
                         OutlinedButton(
                             onClick = { onPlayUsbTestTone(96_000, 24, false) },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Test Tone: 96 kHz / 24-bit (Feedback OFF)")
+                            Text("96kHz/24-bit Feedback Off")
                         }
                     }
                 }

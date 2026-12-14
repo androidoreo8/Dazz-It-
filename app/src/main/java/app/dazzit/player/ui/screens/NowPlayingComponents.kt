@@ -983,7 +983,7 @@ fun QueueSheet(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Up Next is empty",
+                    text = "Queue empty",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -65,25 +65,25 @@ enum class DsdOutputMode(
     val badge: String?,
 ) {
     AUTO_DOP(
-        title = "Auto (DoP v1.1)",
-        subtitle = "Bit-exact DoP 0x05/0xFA over Tier A/B DACs; decimates to PCM on speakers/BT",
-        badge = "Default",
+        title = "DoP",
+        subtitle = "Use DoP when available.",
+        badge = "USB",
     ),
     NATIVE_RAW(
-        title = "Native Raw DSD",
-        subtitle = "Prefer raw-DSD USB alt-setting when DAC supports it, else DoP",
-        badge = "Direct",
+        title = "Native DSD",
+        subtitle = "Prefer native DSD with DoP or PCM fallback.",
+        badge = "Default",
     ),
     PCM_DECIMATE(
         title = "PCM Decimation",
-        subtitle = "Software 1-bit low-pass decimation to 88.2 kHz PCM (enables EQ; Processing)",
+        subtitle = "Convert to PCM for EQ.",
         badge = "DSP",
     ),
     ;
 
     companion object {
         fun fromStoredName(raw: String?): DsdOutputMode =
-            entries.firstOrNull { it.name == raw } ?: AUTO_DOP
+            entries.firstOrNull { it.name == raw } ?: NATIVE_RAW
     }
 }
 

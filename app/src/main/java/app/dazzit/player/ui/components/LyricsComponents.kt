@@ -325,7 +325,7 @@ fun CanvasLyricsStage(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.UploadFile,
-                                contentDescription = "Load .lrc lyrics file",
+                                contentDescription = "Load LRC lyrics",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),
                             )

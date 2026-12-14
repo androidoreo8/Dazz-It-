@@ -462,7 +462,7 @@ fun PeqScreen(
     if (showImportDialog) {
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
-            title = { Text("Import AutoEq / Equalizer APO") },
+            title = { Text("Import EQ preset") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(

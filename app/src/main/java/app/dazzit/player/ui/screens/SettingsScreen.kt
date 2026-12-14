@@ -710,7 +710,7 @@ fun SettingsScreen(
                         item {
                             SettingsSwitchRow(
                                 icon = Icons.Outlined.Verified,
-                                title = "System Bit-Perfect (Tier A)",
+                                title = "System Bit-Perfect",
                                 checked = settings.tierABitPerfectEnabled,
                                 tag = "settings_tier_a_toggle",
                                 onToggle = onSetTierABitPerfectEnabled,
@@ -719,7 +719,7 @@ fun SettingsScreen(
                         item {
                             SettingsSwitchRow(
                                 icon = Icons.Outlined.Usb,
-                                title = "Direct USB DAC Mode (Tier B)",
+                                title = "Direct USB",
                                 checked = settings.tierBUsbExclusiveEnabled,
                                 tag = "settings_tier_b_toggle",
                                 onToggle = onSetTierBUsbExclusiveEnabled,
@@ -735,7 +735,7 @@ fun SettingsScreen(
                             )
                         }
                         item {
-                            SectionHeader("DSD / DoP Playback", modifier = Modifier.padding(top = 6.dp))
+                            SectionHeader("DSD Output", modifier = Modifier.padding(top = 6.dp))
                         }
                         DsdOutputMode.entries.forEach { mode ->
                             item(key = "dsd_mode_${mode.name}") {
@@ -1023,7 +1023,7 @@ fun SettingsScreen(
                         }
                         if (telemetry.locations.isNotEmpty()) {
                             item {
-                                SectionHeader("Locations · Laggiest First", modifier = Modifier.padding(top = 4.dp))
+                                SectionHeader("Slowest Locations", modifier = Modifier.padding(top = 4.dp))
                             }
                             telemetry.locations.forEach { loc ->
                                 item(key = "diag_loc_${loc.location}") {
@@ -1819,7 +1819,7 @@ private fun DiagnosticsOverviewCard(telemetry: TelemetrySnapshot) {
                 )
             }
         } ?: Text(
-            text = "Navigate Library & Player views to record live frame timings.",
+            text = "Browse to record frame timings.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

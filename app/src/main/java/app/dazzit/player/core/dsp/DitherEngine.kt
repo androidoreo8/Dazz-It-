@@ -15,19 +15,19 @@ enum class DitherMode(
 ) {
     OFF(
         title = "Off (Float)",
-        subtitle = "Keep 32-bit float to Android AudioTrack",
+        subtitle = "32-bit float output",
     ),
     AUTO(
         title = "Auto TPDF",
-        subtitle = "Applies 16/24-bit TPDF dither when DSP is active",
+        subtitle = "Dither when processing.",
     ),
     TPDF_16BIT(
         title = "TPDF 16-bit",
-        subtitle = "Quantize float DSP output to 16-bit PCM with TPDF dither",
+        subtitle = "Dither to 16-bit PCM.",
     ),
     TPDF_24BIT(
         title = "TPDF 24-bit",
-        subtitle = "Quantize float DSP output to 24-bit packed PCM with TPDF dither",
+        subtitle = "Dither to 24-bit PCM.",
     );
 
     companion object {

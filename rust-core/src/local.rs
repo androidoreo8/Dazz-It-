@@ -18,11 +18,8 @@ struct Track {
     expected: Option<u64>,
 }
 impl Track {
-    fn open(path: String) -> Result<Self, PlayerError> {
-        let input = MediaSourceStream::new(
-            Box::new(File::open(&path).map_err(error)?),
-            Default::default(),
-        );
+    fn open(file: File) -> Result<Self, PlayerError> {
+        let input = MediaSourceStream::new(Box::new(file), Default::default());
         let reader = symphonia::default::get_probe()
             .format(
                 &Hint::new(),
@@ -123,15 +120,32 @@ fn reference(samples: &[i32], slot: usize, crc: &mut crc32fast::Hasher) -> Resul
     Ok(())
 }
 
+// Android document providers grant access to the open descriptor. Reopening
+// its /proc path can require unrelated filesystem permissions.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn duplicate_input(input_fd: i32) -> Result<File, PlayerError> {
+    use std::os::fd::FromRawFd;
+    // SAFETY: F_DUPFD_CLOEXEC accepts an integer descriptor and minimum fd.
+    let copy = unsafe { libc::fcntl(input_fd, libc::F_DUPFD_CLOEXEC, 0) };
+    if copy < 0 {
+        return Err(error(format!(
+            "Audio file access failed: {}",
+            std::io::Error::last_os_error()
+        )));
+    }
+    // SAFETY: successful duplication returns a new, exclusively owned fd.
+    Ok(unsafe { File::from_raw_fd(copy) })
+}
+
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn play(
     session: &LocalCheck,
-    path: String,
+    input_fd: i32,
     fd: i32,
     raw: Vec<u8>,
 ) -> Result<String, PlayerError> {
     use crate::usb::{descriptors, format, usbfs};
-    let mut track = Track::open(path)?;
+    let mut track = Track::open(duplicate_input(input_fd)?)?;
     let info = descriptors::parse(&raw)?;
     let alt = format::select_pcm_alt(&info, track.bits, track.channels)
         .ok_or_else(|| error("No lossless USB format"))?;
@@ -194,19 +208,31 @@ pub fn play(
     ))
 }
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
-pub fn play(_: &LocalCheck, _: String, _: i32, _: Vec<u8>) -> Result<String, PlayerError> {
+pub fn play(_: &LocalCheck, _: i32, _: i32, _: Vec<u8>) -> Result<String, PlayerError> {
     Err(error("Requires USB on Android or Linux"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[test]
+    fn granted_descriptor_stays_open() {
+        use std::os::fd::AsRawFd;
+        let original = File::open("tests/audio/tiny.wav").unwrap();
+        let mut track = Track::open(duplicate_input(original.as_raw_fd()).unwrap()).unwrap();
+        assert!(track.next().unwrap().is_some());
+        drop(track);
+        assert!(original.metadata().is_ok());
+        assert!(duplicate_input(-1).is_err());
+    }
+
     #[test]
     fn lossless_formats_match_and_round_trip() {
         let mut expected = None;
         for ext in ["wav", "flac", "m4a"] {
             let path = format!("{}/tests/audio/tiny.{ext}", env!("CARGO_MANIFEST_DIR"));
-            let mut track = Track::open(path).unwrap();
+            let mut track = Track::open(File::open(path).unwrap()).unwrap();
             let mut pcm = vec![];
             while let Some(b) = track.next().unwrap() {
                 pcm.extend(b)
