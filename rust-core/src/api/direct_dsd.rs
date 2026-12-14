@@ -50,16 +50,49 @@ fn candidates(
     routes
 }
 
+// Construct expected wire bytes independently of the i32 packers.
+fn reference(left: &[u8], right: &[u8], raw: bool, slot: u8, first: u64) -> Vec<u8> {
+    let width = if raw { 4 } else { 2 };
+    let mut bytes = Vec::with_capacity(left.len() / width * 2 * slot as usize);
+    for (i, (l, r)) in left
+        .chunks_exact(width)
+        .zip(right.chunks_exact(width))
+        .enumerate()
+    {
+        for ch in [l, r] {
+            if raw {
+                bytes.extend_from_slice(ch)
+            } else {
+                if slot == 4 {
+                    bytes.push(0)
+                }
+                bytes.extend([
+                    ch[1],
+                    ch[0],
+                    if (first + i as u64).is_multiple_of(2) {
+                        0x05
+                    } else {
+                        0xfa
+                    },
+                ]);
+            }
+        }
+    }
+    bytes
+}
+
 struct State {
     worker: Option<usbfs::UsbPcmStreamHandle>,
     odd: bool,
     sent: u64,
+    expected: crc32fast::Hasher,
 }
 
 #[derive(uniffi::Object)]
 pub struct DirectDsd {
     raw: bool,
     bits: u8,
+    slot: u8,
     rate: u32,
     state: Mutex<State>,
 }
@@ -97,11 +130,13 @@ pub fn open_direct_dsd(
             return Ok(Arc::new(DirectDsd {
                 raw: alt.is_raw_dsd,
                 bits: alt.bit_resolution,
+                slot: alt.subslot_bytes,
                 rate,
                 state: Mutex::new(State {
                     worker: Some(worker),
                     odd: false,
                     sent: 0,
+                    expected: crc32fast::Hasher::new(),
                 }),
             }));
         }
@@ -138,6 +173,8 @@ impl DirectDsd {
         let size = left.len().next_multiple_of(width);
         left.resize(size, 0x69);
         right.resize(size, 0x69);
+        let expected = reference(&left, &right, self.raw, self.slot, state.sent);
+        state.expected.update(&expected);
         let words = if self.raw {
             crate::dsd::raw_stereo(&left, &right)
         } else {
@@ -163,26 +200,50 @@ impl DirectDsd {
         state.sent += words.len() as u64 / 2;
         Ok(())
     }
-    pub fn finish(&self, drain: bool) -> Result<(), PlayerError> {
+    pub fn finish(&self, drain: bool) -> Result<String, PlayerError> {
         let mut state = self.state.lock().unwrap();
         if let Some(w) = state.worker.take() {
             if !drain {
                 w.stop()
             }
             let (stats, underruns) = w.finish()?;
-            if drain
-                && (stats.packet_errors != 0 || underruns != 0 || stats.frames_sent != state.sent)
-            {
-                return Err(err("Incomplete DSD transfer"));
+            if drain {
+                let matched = stats.frames_sent == state.sent
+                    && stats.pcm_crc == state.expected.clone().finalize();
+                let summary = format!(
+                    "USB CRC32 {} · {} packet errors · {} underruns",
+                    if matched { "matched" } else { "mismatch" },
+                    stats.packet_errors,
+                    underruns
+                );
+                if !matched || stats.packet_errors != 0 || underruns != 0 {
+                    return Err(err(&summary));
+                }
+                return Ok(summary);
             }
         }
-        Ok(())
+        Ok("USB check interrupted".into())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dop_reference_checks_marker_phase_and_slot_padding() {
+        for slot in [3, 4] {
+            for first in [0, 1] {
+                let mut words = vec![];
+                let l = [0x80, 2, 3, 4];
+                let r = [5, 6, 7, 8];
+                crate::dsd::pack_dsd_stereo_to_dop_i32(&l, &r, false, first == 1, &mut words);
+                let mut wire = vec![];
+                crate::usb::pcm::pack(&words, slot, &mut wire);
+                assert_eq!(wire, reference(&l, &r, false, slot, first));
+                assert_ne!(wire, reference(&l, &r, false, slot, first + 1));
+            }
+        }
+    }
     #[test]
     fn routes_follow_capabilities() {
         let mut dac = descriptors::parse_hex(include_str!("../usb/fixtures/uac2.hex")).unwrap();

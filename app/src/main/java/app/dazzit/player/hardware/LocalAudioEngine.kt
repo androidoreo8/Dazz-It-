@@ -20,7 +20,7 @@ import app.dazzit.player.core.PeqPreset
 import app.dazzit.player.core.dsd.DopPacker
 import app.dazzit.player.core.dsd.DsdContainerParser
 import app.dazzit.player.core.dsd.DsdFrameBlockReader
-import app.dazzit.player.core.dsd.DsdToPcmDecimator
+import uniffi.dazzit_core.DsdFilter
 import app.dazzit.player.core.dsp.DitherMode
 import app.dazzit.player.core.dsp.PcmDither
 import app.dazzit.player.core.dsp.PeqEngine
@@ -283,6 +283,7 @@ class LocalAudioEngine(
         sourceFormat: AudioFormat = AudioFormat(44_100, 16, 2),
         directDsd: Boolean = false,
         allowDop: Boolean = false,
+        onDsdReport: (String) -> Unit = {},
         onUsbDsd: (String, Int, Int) -> Unit = { _, _, _ -> },
         dsdOutputMode: DsdOutputMode = DsdOutputMode.NATIVE_RAW,
         fadeInMs: Long = 0L,
@@ -311,6 +312,7 @@ class LocalAudioEngine(
                     directDsd = directDsd,
                     allowDop = allowDop,
                     onUsbDsd = onUsbDsd,
+                    onDsdReport = onDsdReport,
                     dsdOutputMode = dsdOutputMode,
                     fadeInMs = fadeInMs,
                     tierABitPerfectEncoding = tierABitPerfectEncoding,
@@ -739,6 +741,7 @@ class LocalAudioEngine(
         uri: Uri,
         directDsd: Boolean,
         allowDop: Boolean,
+        onDsdReport: (String) -> Unit,
         onUsbDsd: (String, Int, Int) -> Unit,
         dsdOutputMode: DsdOutputMode,
         fadeInMs: Long,
@@ -755,11 +758,12 @@ class LocalAudioEngine(
     ) {
         var stream: java.io.InputStream? = null
         var track: AudioTrack? = null
+        var filter: DsdFilter? = null
         var direct: DirectDsdOutput? = null
         fun releaseDirect(drain: Boolean) {
             val active = direct ?: return
             direct = null
-            active.finish(drain)
+            onDsdReport(active.finish(drain))
         }
         try {
             val dsd = DsdContainerParser.inspectStream { context.contentResolver.openInputStream(uri) }
@@ -775,10 +779,12 @@ class LocalAudioEngine(
             var reader = DsdFrameBlockReader(dsd, stream)
             val dopRate = dsd.dopPcmSampleRateHz
             val channels = dsd.channels.coerceAtLeast(1)
-            val decimator = DsdToPcmDecimator(dsd.sampleRateHz, channels)
+            val decimator = DsdFilter(dsd.sampleRateHz.toUInt(), channels.toUByte())
+            filter = decimator
+            val pcmRate = decimator.outputRate().toInt()
             var lastEqRef: PeqPreset? = eqPresetRef.get()
             var peqProcessor: PeqProcessor? = lastEqRef?.takeIf { PeqEngine.changesAudio(it) }
-                ?.let { PeqProcessor(it, decimator.outputSampleRateHz, channels) }
+                ?.let { PeqProcessor(it, pcmRate, channels) }
             var ditherStates = PcmDither.buildChannelStates(channels)
             var outByteBuf = ByteArray(0)
             var dopOddMarker = false
@@ -942,9 +948,12 @@ class LocalAudioEngine(
                         }
                     }
                 } else {
-                    val floatSamples = decimator.decimateToInterleavedFloat(chBytes, bytesPerCh)
+                    val pcm = ByteBuffer.wrap(decimator.convert(chBytes.asList()))
+                        .order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+                    val floatSamples = FloatArray(pcm.remaining())
+                    pcm.get(floatSamples)
                     if (floatSamples.isEmpty()) continue
-                    val outRate = decimator.outputSampleRateHz
+                    val outRate = pcmRate
                     val currentEq = eqPresetRef.get()
                     if (currentEq !== lastEqRef) {
                         lastEqRef = currentEq
@@ -1056,9 +1065,11 @@ class LocalAudioEngine(
             }
         } catch (e: Exception) {
             if (!stopRequested.get()) {
+                onDsdReport(e.message ?: "DSD playback error")
                 onError(e.message ?: "DSD playback error")
             }
         } finally {
+            filter?.close()
             runCatching { releaseDirect(false) }
             isPlayingFlag.set(false)
             usbDirectSink?.closeQuietly()

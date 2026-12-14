@@ -10,3 +10,7 @@ license = "MIT"
 [profile.release]
 opt-level = 3
 debug = false
+
+# Keep real-time DSD filtering optimized in Android debug builds.
+[profile.dev.package.dazzit-core]
+opt-level = 2

@@ -14,9 +14,9 @@ internal class DirectDsdOutput private constructor(
     private val connection: UsbDeviceConnection,
     private val interfaces: List<UsbInterface>,
 ) {
-    fun finish(drain: Boolean) {
+    fun finish(drain: Boolean): String {
         try {
-            stream.finish(drain)
+            return stream.finish(drain)
         } finally {
             try {
                 stream.close()
