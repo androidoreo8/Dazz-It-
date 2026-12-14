@@ -177,7 +177,9 @@ fun PeqScreen(
                 },
                 actions = {
                     TextButton(onClick = {
-                        val host = context as? app.dazzit.player.MainActivity ?: return@TextButton
+                        val host = generateSequence(context) {
+                            (it as? android.content.ContextWrapper)?.baseContext
+                        }.filterIsInstance<app.dazzit.player.MainActivity>().firstOrNull() ?: return@TextButton
                         app.dazzit.player.Equalizer(host, uiState.eqPreset, uiState.eqEnabled,
                             onSelectPreset, onToggleEq).open()
                     }) { Text("Squig · GEQ") }

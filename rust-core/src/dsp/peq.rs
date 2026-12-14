@@ -270,6 +270,17 @@ impl PeqProcessor {
     }
 }
 
+#[test]
+fn studio_graphic_limits() {
+    for count in [1, 10, 32, 64] {
+        let preset = graphic(&vec![0.; count]).unwrap();
+        assert_eq!(preset.bands.len(), count);
+        assert!(!changes_audio(&preset));
+    }
+    assert!(graphic(&[0.; 65]).is_err());
+    assert!(graphic(&[f32::NAN]).is_err());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

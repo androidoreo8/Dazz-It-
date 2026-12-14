@@ -40,6 +40,9 @@ android {
             )
         }
         debug {
+            if (providers.environmentVariable("GITHUB_HEAD_REF").orNull == "codex/session-studio") {
+                applicationIdSuffix = ".bridge"
+            }
             signingConfig = signingConfigs.getByName("debug")
         }
     }
