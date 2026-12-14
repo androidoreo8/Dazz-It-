@@ -296,6 +296,16 @@ pub fn decimate_dsd_msb_bytes_to_f32(msb_bytes: &[u8], decim_bytes: usize) -> Ve
     out
 }
 
+/// Raw USB DSD_U32_BE uses four chronological MSB-first bytes per channel.
+/// The transport writes little-endian words, so preserve byte order here.
+pub(crate) fn raw_stereo(left: &[u8], right: &[u8]) -> Vec<i32> {
+    let mut words = Vec::with_capacity(left.len() / 2);
+    for (l, r) in left.as_chunks::<4>().0.iter().zip(right.as_chunks::<4>().0) {
+        words.push(i32::from_le_bytes(*l));
+        words.push(i32::from_le_bytes(*r));
+    }
+    words
+}
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -169,9 +169,7 @@ class UsbProbe(
         pendingAction = pending
         val dev = usb.deviceList.values.firstOrNull { isAudio(it) }
         if (dev == null) {
-            val msg = "No USB audio device found. Plug in the DAC and try again.\n" +
-                "USB devices seen: ${usb.deviceList.keys}\n" +
-                "Tip: Use 'Parse TP65 Fixture' below to test UAC2 descriptor & rate parsing offline."
+            val msg = "Connect a USB DAC."
             onNoDevice?.invoke(msg) ?: onReport(msg)
             return
         }
@@ -209,32 +207,6 @@ class UsbProbe(
         this.toneBits = toneBits
         this.toneFeedback = useFeedback
         requestAudioDeviceOrRun(PendingUsbAction.ProbeOrTone)
-    }
-
-    fun parseBundledTp65Fixture(): String = parseBundledTp65FixtureDetails().second
-
-    fun parseBundledTp65FixtureDetails(): Pair<UsbDacInfo, String> {
-        val sb = StringBuilder()
-        val info = UsbDescriptors.parseHex(UsbDescriptors.TP65_DESCRIPTOR_HEX)
-        sb.appendLine("EPZ TP65 Real Capture Fixture:")
-        sb.appendLine("  VID 0x%04x PID 0x%04x, UAC %d.0".format(Locale.US, info.vendorId, info.productId, info.uacVersion))
-        sb.appendLine("  Clock source ID: ${info.clockSourceId} (writable=${info.clockRateWritable})")
-        sb.appendLine("  Hardware volume: ${info.hasHardwareVolume} (channels=${info.volumeChannels.joinToString()}), mute=${info.hasHardwareMute}")
-        for (a in info.altSettings) {
-            val kind = if (a.isRawDsd) "native DSD" else if (a.isPcm) "PCM" else "other"
-            val fb = a.feedbackEndpoint?.let { "0x%02x".format(Locale.US, it) } ?: "none"
-            sb.appendLine("  alt ${a.altSetting}: $kind ${a.bitResolution}-bit in ${a.subslotBytes}-byte slots, ${a.channels} ch, ${a.sync}, maxPacket=${a.maxPacketSize}, fb=$fb")
-        }
-        val rateBytes = UsbDescriptors.hexToBytes(Uac2Control.TP65_RATES_HEX)
-        val ranges = Uac2Control.parseRateRanges(rateBytes)
-        val rates = Uac2Control.standardRatesIn(ranges)
-        onRatesDiscovered?.invoke(rates)
-        sb.appendLine("  Supported rates: ${rates.joinToString()}")
-        val pcm24 = UsbFormat.selectPcmAlt(info, 24, 2)
-        val rawDsd = UsbFormat.selectDsdAlt(info, 2)
-        sb.appendLine("  Selected alt for PCM 24-bit/2ch & DoP: alt ${pcm24?.altSetting} (${pcm24?.subslotBytes}-byte slots)")
-        sb.appendLine("  Selected alt for Native Raw DSD/2ch: ${rawDsd?.let { "alt ${it.altSetting} (${it.subslotBytes}-byte slots)" } ?: "none"}")
-        return info to sb.toString()
     }
 
     /**

@@ -147,7 +147,7 @@ class DsdFrameBlockReader(
 
     /**
      * Reads next chunk of DSD data as chronological MSB-first per-channel arrays.
-     * Returned byte count per channel is rounded down to an even number (>= 2) unless EOF remainder < 2.
+     * Preserve any partial final word for transport-specific padding.
      */
     fun readNextMsbBlock(preferredBytesPerChannel: Int = 2048): Pair<Array<ByteArray>, Int>? {
         val remaining = (totalValidBytesPerChannel - bytesReadPerChannel)
@@ -157,10 +157,10 @@ class DsdFrameBlockReader(
             val blockBytes = meta.blockSizePerChannel
             val totalBlock = blockBytes * channels
             val read = DsdContainerParser.readFullyUpTo(input, dsfBlockBuffer, totalBlock)
-            if (read < channels) return null
+            if (read < channels) throw java.io.EOFException("Incomplete DSF block")
             val perChRead = minOf(blockBytes.toLong(), remaining).toInt()
-            // Keep even byte count per channel when possible so DoP 16-bit pairs stay aligned.
-            val usable = if (perChRead >= 2) perChRead and 1.inv() else perChRead
+            require(read >= (channels - 1) * blockBytes + perChRead) { "Truncated DSF channel" }
+            val usable = perChRead
             if (usable <= 0) return null
             val out = Array(channels) { ByteArray(usable) }
             for (c in 0 until channels) {
@@ -178,12 +178,13 @@ class DsdFrameBlockReader(
             return out to usable
         } else {
             val wantPerCh = minOf(preferredBytesPerChannel.toLong(), remaining).toInt()
-            val wantEven = if (wantPerCh >= 2) wantPerCh and 1.inv() else wantPerCh
+            val wantEven = wantPerCh
             if (wantEven <= 0) return null
             val toRead = wantEven * channels
             val read = DsdContainerParser.readFullyUpTo(input, dffInterleavedBuffer, toRead)
             val gotFrames = read / channels
-            val usable = if (gotFrames >= 2) gotFrames and 1.inv() else gotFrames
+            require(read == toRead) { "Truncated DFF channel" }
+            val usable = gotFrames
             if (usable <= 0) return null
             val out = Array(channels) { ByteArray(usable) }
             for (i in 0 until usable) {

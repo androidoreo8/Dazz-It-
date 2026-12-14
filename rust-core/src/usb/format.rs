@@ -33,13 +33,13 @@ mod tests {
     use super::*;
     use crate::usb::descriptors::parse_hex;
 
-    fn tp65() -> UsbDacInfo {
-        parse_hex(include_str!("fixtures/tp65.hex")).unwrap()
+    fn uac2() -> UsbDacInfo {
+        parse_hex(include_str!("fixtures/uac2.hex")).unwrap()
     }
 
     #[test]
     fn each_bit_depth_picks_the_matching_alt() {
-        let info = tp65();
+        let info = uac2();
         assert_eq!(select_pcm_alt(&info, 16, 2).unwrap().alt_setting, 1);
         assert_eq!(select_pcm_alt(&info, 24, 2).unwrap().alt_setting, 2);
         assert_eq!(select_pcm_alt(&info, 32, 2).unwrap().alt_setting, 3);
@@ -47,7 +47,7 @@ mod tests {
 
     #[test]
     fn odd_depths_round_up_never_down() {
-        let info = tp65();
+        let info = uac2();
         assert_eq!(select_pcm_alt(&info, 8, 2).unwrap().alt_setting, 1);
         assert_eq!(select_pcm_alt(&info, 20, 2).unwrap().alt_setting, 2);
         assert_eq!(select_pcm_alt(&info, 17, 2).unwrap().alt_setting, 2);
@@ -55,14 +55,14 @@ mod tests {
 
     #[test]
     fn impossible_requests_return_none() {
-        let info = tp65();
+        let info = uac2();
         assert!(select_pcm_alt(&info, 33, 2).is_none());
         assert!(select_pcm_alt(&info, 16, 6).is_none());
     }
 
     #[test]
     fn dsd_alt_is_never_chosen_for_pcm_and_vice_versa() {
-        let info = tp65();
+        let info = uac2();
         assert_eq!(select_dsd_alt(&info, 2).unwrap().alt_setting, 4);
         assert!(select_pcm_alt(&info, 32, 2).unwrap().alt_setting != 4);
         assert!(select_dsd_alt(&info, 6).is_none());

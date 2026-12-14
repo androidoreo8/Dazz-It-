@@ -164,6 +164,8 @@ data class DazzitUiState(
     val usbHardwareVolumeRange: Uac2VolumeRange? = null,
     val usbHardwareVolumeDb: Float = 0f,
     val usbHardwareMuted: Boolean = false,
+    val allowDopFallback: Boolean = false,
+    val directDsdPath: String? = null,
     val usbTakeoverEnabled: Boolean = false,
     val usbSupportedRatesHz: List<Int> = emptyList(),
     val usbLockedRateHz: Int? = null,
@@ -226,6 +228,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     _uiState.update { st ->
                         st.copy(
                             usbDacName = null,
+                            usbTakeoverEnabled = false,
+                            allowDopFallback = false,
+                            directDsdPath = null,
                             usbDacInfo = null,
                             usbHardwareVolumeRange = null,
                             usbHardwareMuted = false,
@@ -614,7 +619,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     withContext(Dispatchers.IO) {
                         usbProbe.prepareConnectedDacForFormat(
                             wantFormat = track.format,
-                            lockClockWithTakeover = stateSnapshot.usbTakeoverEnabled,
+                            lockClockWithTakeover = stateSnapshot.usbTakeoverEnabled && !isDsdSource,
                             isDsd = isDsdSource,
                             dsdMode = dsdMode,
                         )
@@ -665,7 +670,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         ) {
             val tierBPrep = usbProbe.prepareConnectedDacForFormat(
                 wantFormat = track.format,
-                lockClockWithTakeover = stateSnapshot.usbTakeoverEnabled,
+                lockClockWithTakeover = stateSnapshot.usbTakeoverEnabled && !isDsdSource,
                 isDsd = isDsdSource,
                 dsdMode = dsdMode,
             )
@@ -770,19 +775,41 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
             syncMediaSession(force = true)
-            val fadeIn = if (_uiState.value.settings.smartTransitions && tierA == null) 650L else 0L
+            val current = _uiState.value
+            val directDsd = track.codec.isDsd() && current.settings.tierBUsbExclusiveEnabled &&
+                current.usbTakeoverEnabled && current.settings.dsdOutputMode != DsdOutputMode.PCM_DECIMATE
+            _uiState.update { it.copy(directDsdPath = null) }
+            val fadeIn = if (current.settings.smartTransitions && tierA == null && !directDsd) 650L else 0L
             localEngine.playUri(
                 uri = track.uri,
                 trackId = track.id,
                 sourceCodec = track.codec,
                 sourceFormat = track.format,
-                dsdOutputMode = _uiState.value.settings.dsdOutputMode,
+                dsdOutputMode = current.settings.dsdOutputMode,
+                directDsd = directDsd,
+                allowDop = current.allowDopFallback,
+                onUsbDsd = { path, rate, bits ->
+                    val facts = observedFacts.copy(
+                        deviceType = app.dazzit.player.core.OutputDeviceType.USB_DAC,
+                        mixerBehaviorGranted = app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT,
+                        actualFormat = AudioFormat(rate, bits, 2),
+                        verification = app.dazzit.player.core.Verification.ASSUMED,
+                        volumeMode = app.dazzit.player.core.VolumeMode.HARDWARE,
+                        effectsActive = false,
+                    )
+                    corePlayer.setDsdDecimating(false)
+                    corePlayer.reportOutputFacts(facts)
+                    _uiState.update { it.copy(directDsdPath = path, usbLockedRateHz = rate,
+                        usbSelectedAltSummary = path, outputFacts = facts, outputStatus = corePlayer.currentStatus(),
+                        transientStatus = "$path · $rate Hz") }
+                },
                 fadeInMs = fadeIn,
                 tierABitPerfectEncoding = tierA?.androidEncoding,
                 tierASampleRate = tierA?.negotiatedFormat?.sampleRate ?: 0,
                 tierAChannels = tierA?.negotiatedFormat?.channels ?: 0,
                 gaplessBridge = gaplessBridge,
                 onDsdPathSelected = { decimating, transportFmt ->
+                    _uiState.update { it.copy(directDsdPath = null, usbLockedRateHz = null, usbSelectedAltSummary = null) }
                     corePlayer.setDsdDecimating(decimating)
                     val freshFacts = audioProbe.observeActiveOutputFacts(
                         activeFormat = transportFmt,
@@ -2338,15 +2365,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         usbProbe.start(takeover = false, toneRate = rate, toneBits = bits, useFeedback = useFeedback)
     }
 
-    fun parseBundledTp65Fixture() {
-        val (info, report) = usbProbe.parseBundledTp65FixtureDetails()
-        appendProbeLog(report)
-        _uiState.update {
-            it.copy(
-                usbDacInfo = info,
-                usbDacName = it.usbDacName ?: "EPZ TP65 (Fixture)",
-            )
-        }
+    fun setAllowDopFallback(enabled: Boolean) {
+        _uiState.update { it.copy(allowDopFallback = enabled) }
     }
 
     fun setUsbTakeoverEnabled(enabled: Boolean) {

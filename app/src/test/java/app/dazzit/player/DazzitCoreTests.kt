@@ -49,6 +49,28 @@ import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.sin
 
+    /** Real sample-rate GET_RANGE response captured from a USB DAC. */
+    private const val UAC2_SAMPLE_RATES_HEX: String =
+        "0a0044ac000044ac00000000000080bb000080bb000000000000885801008858010000000000" +
+            "00770100007701000000000010b1020010b102000000000000ee020000ee020000000000" +
+            "20620500206205000000000000dc050000dc05000000000040c40a0040c40a0000000000" +
+            "00b80b0000b80b0000000000"
+
+    /** Real descriptors captured from a USB DAC. */
+    private const val UAC2_SAMPLE_DESCRIPTOR_HEX: String =
+        "12010002ef020140023325430100010203010902570103010080320904000002" +
+            "03000000092100010001224a000705860340000807050503400008080b010201" +
+            "00200009040100000101200009240100020a40000008240a0107070000112402" +
+            "03010100010203000000000000000c2403040203000a010000001224060a0300" +
+            "0000000c0000000c000000000904020000010220000904020102010220001024" +
+            "0103000101000000020300000000062402010210070507050803010825010000" +
+            "0202000705831104000409040202020102200010240103000101000000020300" +
+            "0000000624020103180705070508030108250100000202000705831104000409" +
+            "0402030201022000102401030001010000000203000000000624020104200705" +
+            "0705080301082501000002020007058311040004090402040201022000102401" +
+            "0300010000008002000000000006240201042007050705080301082501000002" +
+            "020007058311040004"
+
 class DazzitCoreTests {
 
     private fun fmt96() = AudioFormat(sampleRate = 96_000, bitDepth = 24, channels = 2)
@@ -158,8 +180,8 @@ class DazzitCoreTests {
     }
 
     @Test
-    fun tp65DescriptorsAndRatesParseAccurately() {
-        val info = UsbDescriptors.parseHex(UsbDescriptors.TP65_DESCRIPTOR_HEX)
+    fun uac2DescriptorsAndRatesParseAccurately() {
+        val info = UsbDescriptors.parseHex(UAC2_SAMPLE_DESCRIPTOR_HEX)
         assertEquals(0x3302, info.vendorId)
         assertEquals(0x4325, info.productId)
         assertEquals(2, info.uacVersion)
@@ -171,7 +193,7 @@ class DazzitCoreTests {
         assertEquals(4, UsbFormat.selectDsdAlt(info, 2)?.altSetting)
         assertNull(UsbFormat.selectPcmAlt(info, 33, 2))
 
-        val rateBytes = UsbDescriptors.hexToBytes(Uac2Control.TP65_RATES_HEX)
+        val rateBytes = UsbDescriptors.hexToBytes(UAC2_SAMPLE_RATES_HEX)
         val ranges = Uac2Control.parseRateRanges(rateBytes)
         val rates = Uac2Control.standardRatesIn(ranges)
         assertEquals(Uac2Control.STANDARD_RATES, rates)
@@ -991,8 +1013,8 @@ class DazzitCoreTests {
     }
 
     @Test
-    fun uac2HardwareVolumeAndMuteRequestsMatchTp65FeatureUnitAndSpec() {
-        val info = UsbDescriptors.parseHex(UsbDescriptors.TP65_DESCRIPTOR_HEX)
+    fun uac2HardwareVolumeAndMuteRequestsMatchSampleDacFeatureUnitAndSpec() {
+        val info = UsbDescriptors.parseHex(UAC2_SAMPLE_DESCRIPTOR_HEX)
         assertTrue(info.hasHardwareVolume)
         assertFalse(info.hasHardwareMute)
         assertNotNull(info.featureUnitId)
@@ -1154,9 +1176,9 @@ class DazzitCoreTests {
 
     @Test
     fun usbPcmStreamSessionConvertsLePcmBitExactlyAndReportsStreamStats() {
-        val tp65 = UsbDescriptors.parseHex(UsbDescriptors.TP65_DESCRIPTOR_HEX)
+        val uac2 = UsbDescriptors.parseHex(UAC2_SAMPLE_DESCRIPTOR_HEX)
         val fmt24 = AudioFormat(96_000, 24, 2)
-        val session = UsbPcmStreamSession.createForDac(tp65, fmt24)!!
+        val session = UsbPcmStreamSession.createForDac(uac2, fmt24)!!
         assertEquals(3, session.altSetting.subslotBytes)
 
         // Two stereo 24-bit packed LE frames (L0=0x123456, R0=-1=0xFFFFFF, L1=0x000102, R1=0x7FFFFF)
@@ -1175,7 +1197,7 @@ class DazzitCoreTests {
         assertEquals(2, session.snapshotHealth().queuedFrames)
 
         // Also test 16-bit LE zero-extension into 32-bit MSB-justified frame
-        val session16 = UsbPcmStreamSession.createForDac(tp65, AudioFormat(44_100, 16, 2))!!
+        val session16 = UsbPcmStreamSession.createForDac(uac2, AudioFormat(44_100, 16, 2))!!
         val raw16 = byteArrayOf(0x34, 0x12, 0x00, 0x80.toByte())
         session16.pushLePcmBuffer(
             java.nio.ByteBuffer.wrap(raw16),

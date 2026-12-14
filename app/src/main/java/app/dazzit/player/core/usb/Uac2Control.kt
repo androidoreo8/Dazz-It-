@@ -25,13 +25,6 @@ object Uac2Control {
         44_100, 48_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000, 705_600, 768_000,
     )
 
-    /** Real sample-rate GET_RANGE response captured from an EPZ TP65. */
-    const val TP65_RATES_HEX: String =
-        "0a0044ac000044ac00000000000080bb000080bb000000000000885801008858010000000000" +
-            "00770100007701000000000010b1020010b102000000000000ee020000ee020000000000" +
-            "20620500206205000000000000dc050000dc05000000000040c40a0040c40a0000000000" +
-            "00b80b0000b80b0000000000"
-
     private fun err(msg: String): Nothing = throw DazzitException.UsbHardware(msg)
 
     private fun request(info: UsbDacInfo, request: Int, length: Int): UsbControlRequest {

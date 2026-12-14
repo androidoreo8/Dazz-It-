@@ -1,6 +1,6 @@
 //! How many audio frames go into each USB microframe (125 microseconds).
 //!
-//! The TP65 is an *asynchronous* DAC: its own clock decides the true speed and
+//! The UAC2_SAMPLE is an *asynchronous* DAC: its own clock decides the true speed and
 //! it reports that through a feedback endpoint. Until feedback arrives we send
 //! the exact nominal rate using integer arithmetic (no floating point drift).
 
@@ -157,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn every_tp65_format_fits_its_776_byte_packet() {
+    fn every_uac2_format_fits_its_776_byte_packet() {
         // alt 3 (32-bit, 4-byte slots) is the widest PCM format
         for rate in RATES {
             for slot in [2u8, 3, 4] {

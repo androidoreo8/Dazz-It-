@@ -71,7 +71,7 @@ fun ProbeScreen(
     onClearBitPerfect: () -> Unit,
     onReadUsbDescriptors: (Boolean) -> Unit,
     onPlayUsbTestTone: (Int, Int, Boolean) -> Unit,
-    onParseTp65Fixture: () -> Unit,
+    onAllowDopFallback: (Boolean) -> Unit = {},
     onSetUsbTakeoverEnabled: (Boolean) -> Unit = {},
     onReadUsbHardwareVolume: () -> Unit = {},
     onSetUsbHardwareVolumeDb: (Float) -> Unit = {},
@@ -192,14 +192,6 @@ fun ProbeScreen(
                         ) {
                             Text("Claim DAC")
                         }
-                        OutlinedButton(
-                            onClick = onParseTp65Fixture,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("probe_tp65_fixture_button"),
-                        ) {
-                            Text("Parse TP65 Sample")
-                        }
                     }
                 }
 
@@ -211,8 +203,7 @@ fun ProbeScreen(
                         mutableFloatStateOf(uiState.usbHardwareVolumeDb.coerceIn(minDb, maxDb))
                     }
                     val dacInfo = uiState.usbDacInfo
-                    val hasRealUsbConnected = uiState.usbDacName != null &&
-                        uiState.usbDacName != "EPZ TP65 (Fixture)"
+                    val hasRealUsbConnected = uiState.usbDacName != null
 
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -269,7 +260,7 @@ fun ProbeScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 val rawDsdAlt = app.dazzit.player.core.usb.UsbFormat.selectDsdAlt(dacInfo, 2)
-                                val dopReady = 176_400 in uiState.usbSupportedRatesHz ||
+                                val dopReady = 176_400 in uiState.usbSupportedRatesHz &&
                                     app.dazzit.player.core.usb.UsbFormat.selectPcmAlt(dacInfo, 24, 2) != null
                                 val dsdCapLabel = buildString {
                                     if (rawDsdAlt != null) {
@@ -278,7 +269,7 @@ fun ProbeScreen(
                                         append("Native DSD: none")
                                     }
                                     append(" · ")
-                                    append(if (dopReady) "DoP Ready (176.4k+)" else "DoP Unavailable")
+                                    append(if (dopReady) "DoP carrier available" else "DoP unconfirmed")
                                 }
                                 Text(
                                     text = dsdCapLabel,
@@ -350,6 +341,15 @@ fun ProbeScreen(
                                 }
                             }
 
+                            if (hasRealUsbConnected && uiState.usbTakeoverEnabled) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Allow DoP fallback")
+                                        Text("Enable only if your DAC supports DoP.", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Switch(checked = uiState.allowDopFallback, onCheckedChange = onAllowDopFallback)
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -361,7 +361,7 @@ fun ProbeScreen(
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
                                     Text(
-                                        text = "Release Android’s driver for DAC controls.",
+                                        text = "Lower DAC volume before using direct DSD at full app volume.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )

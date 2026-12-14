@@ -561,11 +561,33 @@ pub fn start_pcm_stream(
         })?
         .clone();
 
-    let (req, mut payload) = control::set_rate_request(&info, rate)?;
-    control_transfer(fd, &req, &mut payload)?;
-    sleep(Duration::from_millis(60));
+    start_alt(fd, &info, &alt, rate, use_feedback, false)
+}
+
+pub(crate) fn start_alt(
+    fd: i32,
+    info: &UsbDacInfo,
+    alt: &crate::api::UsbAudioAltSetting,
+    rate: u32,
+    use_feedback: bool,
+    dsd: bool,
+) -> Result<UsbPcmStreamHandle, PlayerError> {
+    let channels = alt.channels;
+    if info.clock_rate_writable {
+        let (req, mut payload) = control::set_rate_request(info, rate)?;
+        if control_transfer(fd, &req, &mut payload)? != 4 {
+            return Err(PlayerError::UsbHardware {
+                msg: "Short clock write".into(),
+            });
+        }
+        sleep(Duration::from_millis(60));
+    }
     let mut cur = [0u8; 4];
-    control_transfer(fd, &control::get_current_rate_request(&info)?, &mut cur)?;
+    if control_transfer(fd, &control::get_current_rate_request(info)?, &mut cur)? != 4 {
+        return Err(PlayerError::UsbHardware {
+            msg: "Short clock read".into(),
+        });
+    }
     let actual_rate = control::parse_current_rate(&cur)?;
     if actual_rate != rate {
         return Err(PlayerError::UsbHardware {
@@ -576,7 +598,11 @@ pub fn start_pcm_stream(
     set_interface(fd, alt.interface_number, alt.alt_setting)?;
     sleep(Duration::from_millis(25));
 
-    let ring_capacity_frames = (rate as usize).max(44_100); // ~1 second cushion
+    let ring_capacity_frames = if dsd {
+        rate as usize / 8
+    } else {
+        (rate as usize).max(44_100)
+    };
     let ring = SharedPcmRingBuffer::new(channels, rate, ring_capacity_frames);
     let ring_for_thread = Arc::clone(&ring);
 
@@ -600,9 +626,15 @@ pub fn start_pcm_stream(
     let worker = std::thread::Builder::new()
         .name("dazzit-usbfs-pcm".into())
         .spawn(move || {
-            let cushion_frames = (params.rate as usize / 40).max(512); // ~25 ms cushion
+            // Initial submission queues 48 ms before the first completion.
+            let cushion_frames = if dsd {
+                params.rate as usize / 10
+            } else {
+                (params.rate as usize / 40).max(512)
+            };
             ring_for_thread.wait_for_cushion(cushion_frames, Duration::from_millis(180));
             let mut consumer = SharedPcmRingConsumer::new(Arc::clone(&ring_for_thread));
+            consumer.stop_on_underrun = dsd;
             let mut transport = UsbFsTransport::new(
                 fd,
                 endpoint_addr,
