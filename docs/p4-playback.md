@@ -4,7 +4,22 @@ Guest search and discovery require no Google account. Home uses InnerTube for th
 
 ## Optional sign-in
 
-Enable YouTube Data API v3 in Google Cloud. Configure the consent screen for youtube.readonly, add test users while testing, and create an Android OAuth client for package `com.aistudio.dazzit.kxmpzq` and the SHA-1 of the installed signing certificate. Copy the SHA-1 from the Show Android OAuth fingerprint step of the matching CI run. Use a stable signing key. CI generates a fresh debug key when none is available, so registration for a single CI APK will not carry over to a newly generated certificate.
+Enable YouTube Data API v3 in Google Cloud. Configure the consent screen for youtube.readonly and add test users while testing.
+
+### External browser
+
+Create a Google OAuth **Web application** client with the exact HTTPS redirect URI `https://YOUR_HOST/callback`. Deploy `tools/oauth/server.py` as a WSGI application behind HTTPS on a dedicated host. For example, from `tools/oauth` run `gunicorn server:application` behind the reverse proxy. Set these server environment variables.
+
+- `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from the web client. Never put the secret in Android or the repository.
+- `DAZZIT_AUTH_ORIGIN` set to `https://YOUR_HOST` without a trailing slash.
+
+Disable access logging of query strings and request bodies, limit request sizes, and rate limit these endpoints. Set the same public `DAZZIT_AUTH_ORIGIN` as a GitHub Actions repository variable or local build environment variable before building. Only use a host you control. The service handles the token during exchange.
+
+Tap Sign in and check that the default browser opens. Google returns to HTTPS. The server redirects to Dazz-It with a short-lived code and state. Dazz-It checks state and exchanges the code using the in-memory PKCE verifier. Verify that Liked opens, Use guest clears access, and cancelling or replaying a callback grants no access. Restart sign-in if Android killed the app while the browser was open. Run `python3 -B -m unittest discover -s tools/oauth` for the mocked server tests.
+
+### Android fallback
+
+Builds without the browser origin use Google Play services. Create an Android OAuth client for package `com.aistudio.dazzit.kxmpzq` and the SHA-1 of the installed signing certificate. Copy the SHA-1 from the Show Android OAuth fingerprint step of the matching CI run. Use a stable signing key. For trusted push or manual builds, the optional Actions secret `DAZZIT_DEBUG_KEYSTORE_BASE64` accepts a base64-encoded debug keystore with the standard Android debug alias and passwords. Never supply a release key. CI generates a fresh debug key when none is available, so registration for a single CI APK will not carry over to a newly generated certificate.
 
 Sign in loads music from the first 50 liked YouTube videos. The access token stays in memory and goes only to the official Google endpoint. Use guest drops it. Reauthorize after expiry. Personal YouTube Music recommendations and account playback entitlements are outside this integration.
 

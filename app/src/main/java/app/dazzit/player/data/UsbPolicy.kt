@@ -8,9 +8,20 @@ enum class UsbRelease(val label: String, val hint: String) {
     NEVER("Never automatically", "Hold USB until manual release, disconnect or session end."),
 }
 
+enum class UsbPrompt(val label: String, val tag: String) {
+    OPEN("Ask on open", "usb_ask_open"),
+    CONNECT("Ask on connect", "usb_ask_connect"),
+    PLAYBACK("Prompt only on playback", "usb_ask_playback");
+
+    companion object {
+        fun stored(value: String?, legacyOpen: Boolean?) =
+            entries.find { it.name == value } ?: if (legacyOpen == false) PLAYBACK else OPEN
+    }
+}
+
 data class UsbPolicy(
     val autoOpen: Boolean = false,
-    val askOnOpen: Boolean = true,
+    val prompt: UsbPrompt = UsbPrompt.OPEN,
     val release: UsbRelease = UsbRelease.PAUSE,
     val delaySeconds: Int = 0,
 ) {

@@ -146,7 +146,7 @@ Payload is interleaved PCM at the track's native rate and depth. Payload length 
 
 ## 8. YouTube Music
 
-- **Metadata:** `ytmusicapi` (11philip22) or direct InnerTube. Cookie auth for library, playlists, likes, history.
+- **Metadata:** `ytmusicapi` (11philip22) or direct InnerTube. P4.1 uses optional read-only Google OAuth for liked music. Browser builds use an HTTPS OAuth service with PKCE. Unconfigured builds use Google Play services. See [setup](docs/p4-playback.md).
 - **Stream resolution:** needs signature/cipher solving (`rquickjs` in Rust or NewPipeExtractor in Kotlin) behind a `StreamResolver` trait so it can be swapped or disabled.
 - **Fragility and policy:** extractors break when YouTube changes, and this sits in a terms-of-service gray zone. Keep it off the critical path, make failure a non-event, consider an optional module.
 - **Opus gate:** streams are typically Opus or AAC. Symphonia does not natively include an Opus decoder (verify). Evaluate a libopus binding or an Android `MediaCodec` bridge in a standalone spike. Verify the first decoded Opus buffer during P4.1.

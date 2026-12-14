@@ -1404,7 +1404,7 @@ class DazzitCoreTests {
         assertEquals("DSD256 · 1-bit / 2ch", AudioFormat(11_289_600, 1, 2).formatted())
 
         val defaults = app.dazzit.player.data.UserSettings()
-        assertEquals(app.dazzit.player.core.DsdOutputMode.NATIVE_RAW, defaults.dsdOutputMode)
+        assertEquals(app.dazzit.player.core.DsdOutputMode.PCM_DECIMATE, defaults.dsdOutputMode)
         assertEquals(defaults.dsdOutputMode, app.dazzit.player.core.DsdOutputMode.fromStoredName(null))
         assertEquals(app.dazzit.player.core.DsdOutputMode.AUTO_DOP, app.dazzit.player.core.DsdOutputMode.fromStoredName("AUTO_DOP"))
         assertEquals(LocalCodec.DSF, LocalCodec.fromMimeOrExtension(null, "master.dsf"))

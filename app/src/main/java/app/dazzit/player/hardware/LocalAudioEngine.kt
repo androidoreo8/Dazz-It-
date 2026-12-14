@@ -309,7 +309,7 @@ class LocalAudioEngine(
         allowDop: Boolean = false,
         onDsdReport: (String) -> Unit = {},
         onUsbDsd: (String, Int, Int) -> Unit = { _, _, _ -> },
-        dsdOutputMode: DsdOutputMode = DsdOutputMode.NATIVE_RAW,
+        dsdOutputMode: DsdOutputMode = DsdOutputMode.PCM_DECIMATE,
         fadeInMs: Long = 0L,
         tierABitPerfectEncoding: Int? = null,
         tierASampleRate: Int = 0,

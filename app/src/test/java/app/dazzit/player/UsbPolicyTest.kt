@@ -1,5 +1,6 @@
 package app.dazzit.player
 
+import app.dazzit.player.data.UsbPrompt
 import app.dazzit.player.data.UsbPolicy
 import app.dazzit.player.data.UsbRelease
 import org.junit.Assert.assertFalse
@@ -10,8 +11,16 @@ class UsbPolicyTest {
     @Test fun defaults() {
         val policy = UsbPolicy()
         assertFalse(policy.autoOpen)
-        assertTrue(policy.askOnOpen)
+        assertTrue(policy.prompt == UsbPrompt.OPEN)
         assertTrue(policy.releasePaused(0, null, false))
+    }
+
+    @Test fun permissionTimingMigration() {
+        assertTrue(UsbPrompt.stored(null, null) == UsbPrompt.OPEN)
+        assertTrue(UsbPrompt.stored(null, false) == UsbPrompt.PLAYBACK)
+        assertTrue(UsbPrompt.stored(null, true) == UsbPrompt.OPEN)
+        assertTrue(UsbPrompt.stored("CONNECT", true) == UsbPrompt.CONNECT)
+        for (mode in UsbPrompt.entries) assertTrue(UsbPrompt.stored(mode.name, false) == mode)
     }
 
     @Test fun pauseAndBackgroundTimers() {

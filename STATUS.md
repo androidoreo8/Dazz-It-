@@ -1,8 +1,12 @@
 # Status
 
-USB permission timing now has two mutually exclusive choices. Existing saved preferences are preserved.
+Home restores the pre-streaming layout from a4a740f. YouTube Music uses the same ranked rows and artwork dimensions. Streaming uses shared settings controls. The optional external browser flow requires a deployed HTTPS callback and Google web client. See [setup](docs/p4-playback.md). Actions uploads only the APK. DSD references stay available to tests.
 
-Startup uses a silent wave overlay on fresh launches. Libraries and playlists exclude the old built-in track. Manual probe tones remain available.
+Direct USB permission can be requested on open, on DAC connection, or on playback. Existing saved preferences are preserved. Ask on connect works while the app is visible or on return after an observed connection. Use Open on connect for a cold USB launch. PCM decimation is the default for DSD files. Native DSD still requires separate volume consent.
+
+Android 12+ uses the wave background and a transparent system splash icon. Startup uses a silent wave overlay on fresh launches. Libraries and playlists exclude the old built-in track. Manual probe tones remain available.
+
+Verified the ARM64 debug APK signature and bundled audio library, 48 Android unit tests, 109 Rust tests on rerun, and three mocked OAuth tests. The USB timing test was intermittent during concurrent compilation. Physical DAC, splash appearance and Google account authorization still need device checks.
 
 **Current phase** P4.1 YouTube Music and Opus verification.
 
@@ -12,7 +16,7 @@ See [P4 playback checks](docs/p4-playback.md) for provider limits, signing and o
 
 **P3.5** native DSD. The owner confirmed 44.1 kHz, 16-bit PCM through the USB probe with matching CRC32, no resampling, no DSP, zero packet errors and zero underruns. This verifies the software path for that track.
 
-USB settings default to manual launch, asking on open for Native DSD, and immediate release on pause. Approval happens before playback. Audio interfaces are claimed only when needed. A paused stream drains before its idle claim is released or retained. Automatic launch needs Android USB routing approval. Another app is detected via audio focus. Never automatically retains the claim until manual release, an incompatible route, disconnection or session teardown.
+USB settings default to manual launch, asking on open for Direct USB, and immediate release on pause. Approval happens before playback. Audio interfaces are claimed only when needed. A paused stream drains before its idle claim is released or retained. Automatic launch needs Android USB routing approval. Another app is detected via audio focus. Never automatically retains the claim until manual release, an incompatible route, disconnection or session teardown.
 
 Native DSD requires an exclusive stereo UAC2 raw route. After the user lowers DAC volume and consents for that connection, Android grants access and Rust checks the raw alternate and clock. App gain and EQ are bypassed. An unavailable route stops playback with a reason. Automatic retains optional DoP and PCM fallback. Physical native playback remains unverified.
 

@@ -752,19 +752,14 @@ fun SettingsScreen(
                             )
                         }
                         item { SectionHeader("USB permission") }
-                        item {
-                            SelectableOptionCard(
-                                icon = Icons.Outlined.Usb, title = "Ask on open",
-                                badge = null, selected = policy.askOnOpen, tag = "usb_ask_open",
-                                onClick = { onUsbPolicy(policy.copy(askOnOpen = true)) },
-                            )
-                        }
-                        item {
-                            SelectableOptionCard(
-                                icon = Icons.Outlined.Usb, title = "Prompt only on playback",
-                                badge = null, selected = !policy.askOnOpen, tag = "usb_ask_playback",
-                                onClick = { onUsbPolicy(policy.copy(askOnOpen = false)) },
-                            )
+                        app.dazzit.player.data.UsbPrompt.entries.forEach { timing ->
+                            item(key = timing.tag) {
+                                SelectableOptionCard(
+                                    icon = Icons.Outlined.Usb, title = timing.label,
+                                    badge = null, selected = policy.prompt == timing, tag = timing.tag,
+                                    onClick = { onUsbPolicy(policy.copy(prompt = timing)) },
+                                )
+                            }
                         }
                         item { SectionHeader("Release USB") }
                         UsbRelease.entries.forEach { rule ->
@@ -782,7 +777,7 @@ fun SettingsScreen(
                                 var seconds by androidx.compose.runtime.remember(policy.delaySeconds) {
                                     androidx.compose.runtime.mutableFloatStateOf(policy.delaySeconds.toFloat())
                                 }
-                                Text("Delay · ${seconds.roundToInt()} s")
+                                Text("Delay · ${seconds.roundToInt()} s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Slider(value = seconds, onValueChange = { seconds = it },
                                     valueRange = 0f..120f, steps = 119,
                                     onValueChangeFinished = { onUsbPolicy(policy.copy(delaySeconds = seconds.roundToInt())) })
@@ -1451,7 +1446,7 @@ private fun AnimationSpeedSliderCard(
 }
 
 @Composable
-private fun SelectableOptionCard(
+internal fun SelectableOptionCard(
     icon: ImageVector,
     title: String,
     badge: String?,
@@ -1594,7 +1589,7 @@ private fun FadeTargetChip(
 }
 
 @Composable
-private fun SettingsSwitchRow(
+internal fun SettingsSwitchRow(
     icon: ImageVector,
     title: String,
     checked: Boolean,
@@ -1626,7 +1621,7 @@ private fun SettingsSwitchRow(
 }
 
 @Composable
-private fun SectionHeader(title: String, modifier: Modifier = Modifier) {
+internal fun SectionHeader(title: String, modifier: Modifier = Modifier) {
     Text(
         text = title,
         style = MonoSmStyle,

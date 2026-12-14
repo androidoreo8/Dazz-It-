@@ -263,7 +263,12 @@ fun DazzitTheme(
             colorScheme = if (darkTheme) DazzitDarkColors else DazzitLightColors,
             typography = DazzitTypography,
             shapes = DazzitShapes,
-            content = content,
+            content = {
+                CompositionLocalProvider(
+                    androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+                    content = content,
+                )
+            },
         )
     }
 }
