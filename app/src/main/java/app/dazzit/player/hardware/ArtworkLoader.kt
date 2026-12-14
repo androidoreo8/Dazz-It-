@@ -53,6 +53,12 @@ object ArtworkLoader {
         maxDimPx: Int = 360,
     ): DecodedArtwork? = withContext(Dispatchers.IO) {
         val startNs = System.nanoTime()
+        if (uri.scheme == "file" && uri.lastPathSegment == "audio" && uri.path?.startsWith(context.cacheDir.path + "/songs/") == true) {
+            val cover = File(File(uri.path!!).parentFile, "cover")
+            if (!cover.isFile) return@withContext null
+            val bmp = runCatching { decodeDownsampled(cover.readBytes(), maxDimPx) }.getOrNull() ?: return@withContext null
+            return@withContext DecodedArtwork(bmp, sampleBitmapAccent(bmp))
+        }
         val diskFile = diskCacheFile(context, uri, maxDimPx)
         if (diskFile.exists() && diskFile.length() > 0L) {
             val cachedBmp = runCatching { BitmapFactory.decodeFile(diskFile.absolutePath) }.getOrNull()

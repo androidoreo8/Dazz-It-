@@ -408,9 +408,9 @@ private fun OverviewStoryCard(
                 )
                 Text(
                     text = if (mergedEnabled) {
-                        "Local file stats live here and automatically merge with YouTube Music streams when connected."
+                        "Includes local and streamed plays."
                     } else {
-                        "Local stats are shown separately while YouTube Music Recap stays untouched on its own Home card."
+                        "Only local plays are counted."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

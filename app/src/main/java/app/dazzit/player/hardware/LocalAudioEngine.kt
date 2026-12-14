@@ -266,11 +266,11 @@ class LocalAudioEngine(
         }
     }
 
-    private fun openDecoderForUri(targetUri: Uri): Triple<MediaExtractor, MediaCodec, MediaFormat>? {
+    private fun openDecoderForUri(targetUri: Uri, source: android.media.MediaDataSource? = null): Triple<MediaExtractor, MediaCodec, MediaFormat>? {
         val ext = MediaExtractor()
         var mc: MediaCodec? = null
         return try {
-            ext.setDataSource(context, targetUri, null)
+            if (source == null) ext.setDataSource(context, targetUri, null) else ext.setDataSource(source)
             var audioTrackIndex = -1
             var inputFormat: MediaFormat? = null
             for (i in 0 until ext.trackCount) {
@@ -318,6 +318,8 @@ class LocalAudioEngine(
         gaplessBridge: GaplessQueueBridge? = null,
         onTierChanged: (isBitPerfect: Boolean, androidEncoding: Int, sampleRate: Int, channels: Int) -> Unit = { _, _, _, _ -> },
         onDsdPathSelected: (decimatingToPcm: Boolean, transportFormat: AudioFormat) -> Unit = { _, _ -> },
+        streamSource: android.media.MediaDataSource? = null,
+        onOpusDecoded: (Int) -> Unit = {},
         onStreamStats: (bufferMs: Int, underruns: Int) -> Unit = { _, _ -> },
         onPosition: (positionMs: Long, durationMs: Long) -> Unit,
         onCompleted: () -> Unit,
@@ -361,7 +363,7 @@ class LocalAudioEngine(
             var preloaded: PreloadedSource? = null
             var track: AudioTrack? = null
             try {
-                val opened = openDecoderForUri(uri)
+                val opened = openDecoderForUri(uri, streamSource)
                 if (opened == null) {
                     onError("No audio stream found in selected file.")
                     return@Thread
@@ -370,6 +372,7 @@ class LocalAudioEngine(
                 activeCodec = opened.second
                 val inputFormat = opened.third
 
+                var verifyOpus = inputFormat.getString(MediaFormat.KEY_MIME) == "audio/opus"
                 var activeTrackId = trackId
                 var activeSourceFormat = sourceFormat
                 var durationMs = if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) {
@@ -601,6 +604,10 @@ class LocalAudioEngine(
                         outIdx >= 0 -> {
                             val outBuf = mc.getOutputBuffer(outIdx)
                             if (outBuf != null && bufferInfo.size > 0) {
+                                if (verifyOpus) {
+                                    onOpusDecoded(sampleRate)
+                                    verifyOpus = false
+                                }
                                 outBuf.position(bufferInfo.offset)
                                 outBuf.limit(bufferInfo.offset + bufferInfo.size)
                                 outBuf.order(ByteOrder.LITTLE_ENDIAN)
@@ -744,6 +751,7 @@ class LocalAudioEngine(
                     onError(e.message ?: "Playback error")
                 }
             } finally {
+                streamSource?.close()
                 isPlayingFlag.set(false)
                 usbDirectSink?.closeQuietly()
                 preloaded?.releaseQuietly()

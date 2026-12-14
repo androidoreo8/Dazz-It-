@@ -607,6 +607,12 @@ fun FileInfoSheet(
             FidelityStatusPill(status = uiState.outputStatus)
         }
 
+        if (track != null) {
+            val player = playerModel()
+            androidx.compose.material3.TextButton(onClick = player::switchSource) {
+                Text(if (track.videoId == null) "Switch to Stream" else "Switch to Library")
+            }
+        }
         InfoRow("Title", track?.title ?: "None")
         InfoRow("Artist", track?.artist ?: "—")
         InfoRow("Album", track?.album ?: "—")
