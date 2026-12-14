@@ -613,6 +613,7 @@ fun FileInfoSheet(
         InfoRow("Codec", track?.codec?.name ?: "—")
         InfoRow("Format", track?.format?.formatted() ?: "—")
         if (track?.codec?.isDsd() == true) {
+            InfoRow("DSD Mode", uiState.settings.dsdOutputMode.title)
             InfoRow("DSD Path", uiState.directDsdPath ?: "Awaiting playback")
             uiState.dsdReport?.let { InfoRow("Integrity", it) }
         }

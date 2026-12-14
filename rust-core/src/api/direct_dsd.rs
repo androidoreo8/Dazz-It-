@@ -106,6 +106,14 @@ pub fn open_direct_dsd(
     dop: bool,
 ) -> Result<Arc<DirectDsd>, PlayerError> {
     let info = descriptors::parse(&descriptors)?;
+    let routes = candidates(&info, dsd_hz, native, dop);
+    if routes.is_empty() {
+        return Err(err(if native && !dop {
+            "No compatible raw DSD interface. Select Automatic for fallback."
+        } else {
+            "No compatible DSD interface."
+        }));
+    }
     let mut ranges = vec![];
     if info.clock_rate_writable {
         let mut head = [0; 2];
@@ -122,26 +130,30 @@ pub fn open_direct_dsd(
         )?;
         ranges = control::parse_rate_ranges(&bytes[..read])?;
     }
-    for (alt, rate) in candidates(&info, dsd_hz, native, dop) {
+    let mut last_error = None;
+    for (alt, rate) in routes {
         if info.clock_rate_writable && !ranges.iter().any(|r| control::allows(r, rate)) {
             continue;
         }
-        if let Ok(worker) = usbfs::start_alt(fd, &info, alt, rate, true, true) {
-            return Ok(Arc::new(DirectDsd {
-                raw: alt.is_raw_dsd,
-                bits: alt.bit_resolution,
-                slot: alt.subslot_bytes,
-                rate,
-                state: Mutex::new(State {
-                    worker: Some(worker),
-                    odd: false,
-                    sent: 0,
-                    expected: crc32fast::Hasher::new(),
-                }),
-            }));
+        match usbfs::start_alt(fd, &info, alt, rate, true, true) {
+            Ok(worker) => {
+                return Ok(Arc::new(DirectDsd {
+                    raw: alt.is_raw_dsd,
+                    bits: alt.bit_resolution,
+                    slot: alt.subslot_bytes,
+                    rate,
+                    state: Mutex::new(State {
+                        worker: Some(worker),
+                        odd: false,
+                        sent: 0,
+                        expected: crc32fast::Hasher::new(),
+                    }),
+                }));
+            }
+            Err(e) => last_error = Some(e),
         }
     }
-    Err(err("No compatible DSD route"))
+    Err(last_error.unwrap_or_else(|| err("DAC clock does not support this DSD rate.")))
 }
 
 #[uniffi::export]
@@ -244,6 +256,19 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn strict_native_never_offers_pcm_or_dop() {
+        let mut dac = descriptors::parse_hex(include_str!("../usb/fixtures/uac2.hex")).unwrap();
+        for hz in [2822400, 5644800, 11289600, 22579200] {
+            let choices = candidates(&dac, hz, true, false);
+            assert_eq!(choices.len(), 1);
+            assert!(choices[0].0.is_raw_dsd);
+            assert_eq!(choices[0].1, hz / 32);
+        }
+        dac.alt_settings.retain(|a| a.is_pcm);
+        assert!(candidates(&dac, 2822400, true, false).is_empty());
+    }
+
     #[test]
     fn routes_follow_capabilities() {
         let mut dac = descriptors::parse_hex(include_str!("../usb/fixtures/uac2.hex")).unwrap();

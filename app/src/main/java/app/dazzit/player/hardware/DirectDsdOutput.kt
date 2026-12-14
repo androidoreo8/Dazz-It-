@@ -32,16 +32,17 @@ internal class DirectDsdOutput private constructor(
             conn.close()
         }
 
-        fun open(context: Context, hz: Int, native: Boolean, dop: Boolean): DirectDsdOutput? {
-            val manager = context.getSystemService(UsbManager::class.java) ?: return null
+        fun open(context: Context, hz: Int, native: Boolean, dop: Boolean, approvedDac: Int?): DirectDsdOutput {
+            val manager = context.getSystemService(UsbManager::class.java) ?: error("USB host unavailable.")
             val device = manager.deviceList.values.singleOrNull { d ->
                 (0 until d.interfaceCount).any {
                     val i = d.getInterface(it)
                     i.interfaceClass == UsbConstants.USB_CLASS_AUDIO && i.interfaceSubclass == 2
                 }
-            } ?: return null
-            if (!manager.hasPermission(device)) return null
-            val conn = manager.openDevice(device) ?: return null
+            } ?: error("Connect one USB DAC.")
+            check(approvedDac == null || device.deviceId == approvedDac) { "DAC changed. Retry playback." }
+            check(manager.hasPermission(device)) { "Grant USB access." }
+            val conn = manager.openDevice(device) ?: error("Cannot open DAC.")
             val claimed = mutableListOf<UsbInterface>()
             var opened = false
             try {
@@ -50,8 +51,8 @@ internal class DirectDsdOutput private constructor(
                 val ids = info.altSettings.map { it.interfaceNumber }.toSet() + info.audioControlInterface
                 for (id in ids) {
                     val iface = (0 until device.interfaceCount).map { device.getInterface(it) }
-                        .firstOrNull { it.id == id } ?: return null
-                    if (!conn.claimInterface(iface, true)) return null
+                        .firstOrNull { it.id == id } ?: error("Missing USB interface $id.")
+                    check(conn.claimInterface(iface, true)) { "USB interface $id is busy." }
                     claimed.add(iface)
                 }
                 val worker = openDirectDsd(conn.fileDescriptor, raw, hz.toUInt(), native, dop)

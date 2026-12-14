@@ -71,8 +71,13 @@ enum class DsdOutputMode(
     ),
     NATIVE_RAW(
         title = "Native DSD",
-        subtitle = "Prefer native DSD with DoP or PCM fallback.",
+        subtitle = "Use exclusive USB or stop if unavailable.",
         badge = "Default",
+    ),
+    AUTOMATIC(
+        title = "Automatic",
+        subtitle = "Allow DoP or PCM fallback when native DSD is unavailable.",
+        badge = null,
     ),
     PCM_DECIMATE(
         title = "PCM Decimation",

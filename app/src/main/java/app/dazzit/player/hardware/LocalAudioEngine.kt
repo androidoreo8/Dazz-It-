@@ -281,6 +281,7 @@ class LocalAudioEngine(
         trackId: String = uri.toString(),
         sourceCodec: LocalCodec = LocalCodec.FLAC,
         sourceFormat: AudioFormat = AudioFormat(44_100, 16, 2),
+        approvedDac: Int? = null,
         directDsd: Boolean = false,
         allowDop: Boolean = false,
         onDsdReport: (String) -> Unit = {},
@@ -309,6 +310,7 @@ class LocalAudioEngine(
             if (sourceCodec.isDsd() || sourceFormat.bitDepth == 1) {
                 playDsdStream(
                     uri = uri,
+                    approvedDac = approvedDac,
                     directDsd = directDsd,
                     allowDop = allowDop,
                     onUsbDsd = onUsbDsd,
@@ -739,6 +741,7 @@ class LocalAudioEngine(
 
     private fun playDsdStream(
         uri: Uri,
+        approvedDac: Int?,
         directDsd: Boolean,
         allowDop: Boolean,
         onDsdReport: (String) -> Unit,
@@ -826,8 +829,13 @@ class LocalAudioEngine(
                 return created
             }
 
-            val preferNative = dsdOutputMode == DsdOutputMode.NATIVE_RAW
-            val dopConfirmed = allowDop || dsdOutputMode == DsdOutputMode.AUTO_DOP
+            val strict = dsdOutputMode == DsdOutputMode.NATIVE_RAW
+            val preferNative = strict || dsdOutputMode == DsdOutputMode.AUTOMATIC
+            val dopConfirmed = !strict && (allowDop || dsdOutputMode == DsdOutputMode.AUTO_DOP)
+            if (strict) {
+                check(directDsd && approvedDac != null) { "Exclusive USB access required." }
+                check(channels == 2) { "Native DSD requires stereo." }
+            }
             var tryDirect = directDsd && channels == 2 && dsdOutputMode != DsdOutputMode.PCM_DECIMATE
             fun unchanged() = volumeRef.get() == 1f && duckGainTargetRef.get() == 1f &&
                 !PcmDither.isAudiblyChanging(ditherModeRef.get()) &&
@@ -873,18 +881,23 @@ class LocalAudioEngine(
                 }
 
                 val (chBytes, bytesPerCh) = reader.readNextMsbBlock() ?: break
-                if (tryDirect && !unchanged()) {
+                if (strict) {
+                    check(duckGainTargetRef.get() == 1f) { "Native DSD interrupted by audio focus." }
+                } else if (tryDirect && !unchanged()) {
                     releaseDirect(false)
                     tryDirect = false
                 }
                 if (tryDirect && direct == null) {
                     direct = try {
-                        DirectDsdOutput.open(context, dsd.sampleRateHz, preferNative, dopConfirmed)
-                    } catch (_: Exception) {
+                        DirectDsdOutput.open(context, dsd.sampleRateHz, preferNative, dopConfirmed, approvedDac)
+                    } catch (e: Exception) {
+                        if (strict) throw e
                         null
                     } catch (_: LinkageError) {
+                        if (strict) error("Native library unavailable.")
                         null
                     }
+                    if (strict) check(direct?.stream?.nativeMode() == true) { "Native DSD unavailable." }
                     tryDirect = direct != null
                     direct?.stream?.let { usb ->
                         onUsbDsd(if (usb.nativeMode()) "Native DSD" else "DoP", usb.clockHz().toInt(), usb.bits().toInt())
@@ -901,6 +914,7 @@ class LocalAudioEngine(
                     }
                     continue
                 }
+                check(!strict) { "Native USB disconnected." }
                 val (canUseDop, dopEnc) = dopPathAvailableNow()
 
                 if (canUseDop) {

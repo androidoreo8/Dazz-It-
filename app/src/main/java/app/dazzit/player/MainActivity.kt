@@ -280,6 +280,21 @@ class MainActivity : ComponentActivity() {
                 motionConfig = motion,
                 onUiSoundTick = vm::playUiNavigationTick,
             ) {
+                if (uiState.nativePrompt) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { vm.confirmNative(false) },
+                        title = { Text("Exclusive USB") },
+                        text = { Text("Lower your DAC volume first. Native DSD bypasses app volume and EQ. Allow for this connection?") },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = { vm.confirmNative(true) }) {
+                                Text("Allow and play")
+                            }
+                        },
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(onClick = { vm.confirmNative(false) }) { Text("Cancel") }
+                        },
+                    )
+                }
                 AttachFrameMetricsTelemetry(uiState.settings.performanceTelemetryEnabled)
                 val backStackEntry by navController.currentBackStackEntryAsState()
                 val dest = backStackEntry?.destination
