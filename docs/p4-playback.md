@@ -19,6 +19,8 @@ Tap Sign in and check that the default browser opens. Google returns to HTTPS. T
 
 ### Android fallback
 
+Google Play services error 8 indicates an internal failure. The app retries once before showing consent. If the error persists, update Google Play services and use **Copy OAuth package and SHA-1** to check the installed APK against the Android client in Google Cloud. Pull request builds generate a fresh signing certificate, so a previous build’s registration may no longer match.
+
 Builds without the browser origin use Google Play services. Create an Android OAuth client for package `com.aistudio.dazzit.kxmpzq` and the SHA-1 of the installed signing certificate. Copy the SHA-1 from the Show Android OAuth fingerprint step of the matching CI run. Use a stable signing key. For trusted push or manual builds, the optional Actions secret `DAZZIT_DEBUG_KEYSTORE_BASE64` accepts a base64-encoded debug keystore with the standard Android debug alias and passwords. Never supply a release key. CI generates a fresh debug key when none is available, so registration for a single CI APK will not carry over to a newly generated certificate.
 
 Sign in loads music from the first 50 liked YouTube videos. The access token stays in memory and goes only to the official Google endpoint. Use guest drops it. Reauthorize after expiry. Personal YouTube Music recommendations and account playback entitlements are outside this integration.

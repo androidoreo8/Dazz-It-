@@ -364,7 +364,7 @@ data class UserSettings(
     val deviceEqBindings: Map<String, DeviceEqBinding> = emptyMap(),
     val tierABitPerfectEnabled: Boolean = true,
     val usbPolicy: UsbPolicy = UsbPolicy(),
-    val tierBUsbExclusiveEnabled: Boolean = true,
+    val tierBUsbExclusiveEnabled: Boolean = false,
     val dsdOutputMode: DsdOutputMode = DsdOutputMode.PCM_DECIMATE,
     val graphicEqEnabled: Boolean = false,
     val graphicEqBandsDb: List<Float> = DspToneAndGraphicState.DEFAULT_GRAPHIC_GAINS,
@@ -531,7 +531,7 @@ class SettingsRepository(private val context: Context) {
             autoSwitchEqByDevice = prefs[Keys.AUTO_SWITCH_EQ_BY_DEVICE] ?: true,
             deviceEqBindings = decodeOrDefault(prefs[Keys.DEVICE_EQ_BINDINGS_JSON]) { emptyMap<String, DeviceEqBinding>() },
             tierABitPerfectEnabled = prefs[Keys.TIER_A_BIT_PERFECT_ENABLED] ?: true,
-            tierBUsbExclusiveEnabled = prefs[Keys.TIER_B_USB_EXCLUSIVE_ENABLED] ?: true,
+            tierBUsbExclusiveEnabled = prefs[Keys.TIER_B_USB_EXCLUSIVE_ENABLED] ?: false,
             usbPolicy = UsbPolicy(
                 autoOpen = prefs[Keys.USB_AUTO_OPEN] ?: false,
                 prompt = UsbPrompt.stored(prefs[Keys.USB_PROMPT], prefs[Keys.USB_ASK_OPEN]),

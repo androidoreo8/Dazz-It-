@@ -737,7 +737,7 @@ fun SettingsScreen(
                         item {
                             SettingsSwitchRow(
                                 icon = Icons.Outlined.Usb,
-                                title = "Direct USB",
+                                title = "Direct USB (exclusive)",
                                 checked = settings.tierBUsbExclusiveEnabled,
                                 tag = "settings_tier_b_toggle",
                                 onToggle = onSetTierBUsbExclusiveEnabled,
@@ -751,40 +751,42 @@ fun SettingsScreen(
                                 onToggle = { onUsbPolicy(policy.copy(autoOpen = it)) },
                             )
                         }
-                        item { SectionHeader("USB permission") }
-                        app.dazzit.player.data.UsbPrompt.entries.forEach { timing ->
-                            item(key = timing.tag) {
-                                SelectableOptionCard(
-                                    icon = Icons.Outlined.Usb, title = timing.label,
-                                    badge = null, selected = policy.prompt == timing, tag = timing.tag,
-                                    onClick = { onUsbPolicy(policy.copy(prompt = timing)) },
-                                )
-                            }
-                        }
-                        item { SectionHeader("Release USB") }
-                        UsbRelease.entries.forEach { rule ->
-                            item(key = "release_${rule.name}") {
-                                SelectableOptionCard(
-                                    icon = Icons.Outlined.Usb, title = rule.label, subtitle = rule.hint,
-                                    badge = null, selected = policy.release == rule,
-                                    tag = "usb_release_${rule.name}",
-                                    onClick = { onUsbPolicy(policy.copy(release = rule)) },
-                                )
-                            }
-                        }
-                        if (policy.release == UsbRelease.PAUSE || policy.release == UsbRelease.BACKGROUND) {
-                            item {
-                                var seconds by androidx.compose.runtime.remember(policy.delaySeconds) {
-                                    androidx.compose.runtime.mutableFloatStateOf(policy.delaySeconds.toFloat())
+                        if (settings.tierBUsbExclusiveEnabled) {
+                            item { SectionHeader("USB permission") }
+                            app.dazzit.player.data.UsbPrompt.entries.forEach { timing ->
+                                item(key = timing.tag) {
+                                    SelectableOptionCard(
+                                        icon = Icons.Outlined.Usb, title = timing.label,
+                                        badge = null, selected = policy.prompt == timing, tag = timing.tag,
+                                        onClick = { onUsbPolicy(policy.copy(prompt = timing)) },
+                                    )
                                 }
-                                Text("Delay · ${seconds.roundToInt()} s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Slider(value = seconds, onValueChange = { seconds = it },
-                                    valueRange = 0f..120f, steps = 119,
-                                    onValueChangeFinished = { onUsbPolicy(policy.copy(delaySeconds = seconds.roundToInt())) })
                             }
-                        }
-                        item {
-                            androidx.compose.material3.OutlinedButton(onClick = onReleaseUsb) { Text("Release USB") }
+                            item { SectionHeader("Release USB") }
+                            UsbRelease.entries.forEach { rule ->
+                                item(key = "release_${rule.name}") {
+                                    SelectableOptionCard(
+                                        icon = Icons.Outlined.Usb, title = rule.label, subtitle = rule.hint,
+                                        badge = null, selected = policy.release == rule,
+                                        tag = "usb_release_${rule.name}",
+                                        onClick = { onUsbPolicy(policy.copy(release = rule)) },
+                                    )
+                                }
+                            }
+                            if (policy.release == UsbRelease.PAUSE || policy.release == UsbRelease.BACKGROUND) {
+                                item {
+                                    var seconds by androidx.compose.runtime.remember(policy.delaySeconds) {
+                                        androidx.compose.runtime.mutableFloatStateOf(policy.delaySeconds.toFloat())
+                                    }
+                                    Text("Delay · ${seconds.roundToInt()} s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Slider(value = seconds, onValueChange = { seconds = it },
+                                        valueRange = 0f..120f, steps = 119,
+                                        onValueChangeFinished = { onUsbPolicy(policy.copy(delaySeconds = seconds.roundToInt())) })
+                                }
+                            }
+                            item {
+                                androidx.compose.material3.OutlinedButton(onClick = onReleaseUsb) { Text("Release USB") }
+                            }
                         }
                         item {
                             SettingsNavRow(

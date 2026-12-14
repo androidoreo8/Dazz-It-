@@ -71,6 +71,7 @@ internal fun MusicHome(row: @Composable (Int, LibraryTrack) -> Unit) {
     fun failed(error: Exception) {
         val status = (error as? com.google.android.gms.common.api.ApiException)?.statusCode
         account.finish(null, when (status) {
+            8 -> "Google Play services reported an internal error (8). Update Play services and try again. If it persists, check this build’s OAuth registration."
             10 -> "Google sign-in needs this build’s package and signing certificate registered."
             16, 12501 -> "Sign-in cancelled."
             null -> "Google sign-in failed. Check your connection and Google Play services."
@@ -81,9 +82,27 @@ internal fun MusicHome(row: @Composable (Int, LibraryTrack) -> Unit) {
         account.finish(access, if (access == null) "Google didn’t grant YouTube access." else null)
     }
     val login = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_CANCELED && result.data == null) {
+            account.finish(null, "Sign-in cancelled.")
+            return@rememberLauncherForActivityResult
+        }
         try {
             authorized(client.getAuthorizationResultFromIntent(result.data).accessToken)
         } catch (e: Exception) { failed(e) }
+    }
+    fun authorize(retry: Boolean = true) {
+        val request = AuthorizationRequest.builder().setRequestedScopes(
+            listOf(Scope("https://www.googleapis.com/auth/youtube.readonly"))).build()
+        client.authorize(request).addOnSuccessListener(activity) { auth ->
+            val intent = auth.pendingIntent
+            if (intent == null) authorized(auth.accessToken)
+            else login.launch(IntentSenderRequest.Builder(intent).build())
+        }.addOnFailureListener(activity) { error ->
+            // Retry only an internal failure before Google shows any consent UI.
+            if (retry && (error as? com.google.android.gms.common.api.ApiException)?.statusCode == 8) {
+                authorize(retry = false)
+            } else failed(error)
+        }
     }
     fun search() {
         keyboard?.hide()
@@ -124,17 +143,32 @@ internal fun MusicHome(row: @Composable (Int, LibraryTrack) -> Unit) {
             } else if (BuildConfig.AUTH_ORIGIN.isNotEmpty()) {
                 account.openBrowser(activity)
             } else {
-                val request = AuthorizationRequest.builder().setRequestedScopes(
-                    listOf(Scope("https://www.googleapis.com/auth/youtube.readonly"))).build()
-                client.authorize(request).addOnSuccessListener(activity) { auth ->
-                    val intent = auth.pendingIntent
-                    if (intent == null) authorized(auth.accessToken)
-                    else login.launch(IntentSenderRequest.Builder(intent).build())
-                }.addOnFailureListener(activity) { failed(it) }
+                account.finish(null)
+                authorize()
             }
         }) { Text(if (token == null) "Sign in" else "Use guest") }
     }
-    account.error?.let { Text(it, style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    account.error?.let { error ->
+        Text(error, style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (BuildConfig.AUTH_ORIGIN.isEmpty()) {
+            val fingerprint = remember(activity) {
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    val cert = activity.packageManager.getPackageInfo(activity.packageName,
+                        android.content.pm.PackageManager.GET_SIGNATURES).signatures!!.first()
+                    java.security.MessageDigest.getInstance("SHA-1").digest(cert.toByteArray())
+                        .joinToString(":") { "%02X".format(it) }
+                }.getOrNull()
+            }
+            if (fingerprint != null) {
+                TextButton(onClick = {
+                    val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(
+                        "Android OAuth", "${activity.packageName}\nSHA-1 $fingerprint"))
+                }) { Text("Copy OAuth package and SHA-1") }
+            }
+        }
+    }
     OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium,
         placeholder = { Text("Search songs", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) },
