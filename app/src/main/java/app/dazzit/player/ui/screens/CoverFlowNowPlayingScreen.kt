@@ -696,7 +696,7 @@ private fun CoverFlowStageBody(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Tap to open an audio file",
+                        text = "Open audio file",
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.primary,
                     )

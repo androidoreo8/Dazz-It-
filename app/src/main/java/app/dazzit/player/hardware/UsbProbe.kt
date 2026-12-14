@@ -246,7 +246,7 @@ class UsbProbe(
         wantFormat: app.dazzit.player.core.AudioFormat,
         lockClockWithTakeover: Boolean,
         isDsd: Boolean = false,
-        dsdMode: app.dazzit.player.core.DsdOutputMode = app.dazzit.player.core.DsdOutputMode.AUTO_DOP,
+        dsdMode: app.dazzit.player.core.DsdOutputMode = app.dazzit.player.core.DsdOutputMode.NATIVE_RAW,
     ): UsbRateLockResult? {
         val dev = usb.deviceList.values.firstOrNull { isAudio(it) } ?: return null
         if (!usb.hasPermission(dev)) return null

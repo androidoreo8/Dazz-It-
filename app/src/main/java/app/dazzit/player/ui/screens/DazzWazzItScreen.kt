@@ -183,7 +183,7 @@ fun DazzWazzItScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
-                                contentDescription = "Close Dazz Wazz It!",
+                                contentDescription = "Close recap",
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }
@@ -221,7 +221,7 @@ fun DazzWazzItScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Share,
-                                contentDescription = "Share Dazz Wazz It!",
+                                contentDescription = "Share recap",
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }
@@ -444,7 +444,7 @@ private fun OverviewStoryCard(
         } else {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Tap Next or swipe for Top Artists",
+                text = "Swipe for artists",
                 style = MonoSmStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.clickable(onClick = onNextSlide),
@@ -765,7 +765,7 @@ private fun AudioDnaStoryCard(summary: DazzWazzItSummary) {
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "Signature based on local playback formats and listening clock",
+                    text = "Based on formats and listening times.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

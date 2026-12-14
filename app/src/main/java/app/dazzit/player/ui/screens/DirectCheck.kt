@@ -32,7 +32,7 @@ internal fun rememberDirectCheck(playing: Boolean): @Composable () -> Unit {
                 try {
                     val check = LocalCheck()
                     session = check
-                    report = "Checking direct USB playback… Results appear when the track ends."
+                    report = "Checking USB audio…"
                     report = withContext(Dispatchers.IO) { check.runCheck(context, uri) }
                 } catch (e: LinkageError) {
                     report = "Native USB library unavailable on this device."
@@ -48,12 +48,13 @@ internal fun rememberDirectCheck(playing: Boolean): @Composable () -> Unit {
     return {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Direct USB · sample integrity", style = MaterialTheme.typography.titleMedium)
-                Text("Lower DAC volume first. This bypasses app volume and EQ. Use a short stereo FLAC, WAV or ALAC file.", style = MaterialTheme.typography.bodySmall)
-                if (playing) Text("Pause normal playback first.")
+                Text("USB Integrity Check", style = MaterialTheme.typography.titleMedium)
+                Text("Lower DAC volume first because playback bypasses app volume and EQ.", style = MaterialTheme.typography.bodySmall)
+                Text("Stereo FLAC, WAV or ALAC", style = MaterialTheme.typography.labelMedium)
+                if (playing) Text("Pause playback first.")
                 if (session == null) {
                     Button(enabled = !playing, onClick = { picker.launch(arrayOf("audio/*")) }) {
-                        Text("Choose track and play")
+                        Text("Choose and play")
                     }
                 } else {
                     OutlinedButton(onClick = { session?.cancel() }) { Text("Stop check") }
@@ -75,7 +76,7 @@ private fun LocalCheck.runCheck(context: Context, uri: Uri): String {
         }
     }
     val device = devices.singleOrNull() ?: error("Connect exactly one USB DAC.")
-    check(manager.hasPermission(device)) { "Read USB descriptors below and grant permission first." }
+    check(manager.hasPermission(device)) { "Select Read USB Descriptors to grant access." }
     val file = context.contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot read file")
     file.use {
         val conn = manager.openDevice(device) ?: error("Cannot open DAC")
@@ -88,7 +89,7 @@ private fun LocalCheck.runCheck(context: Context, uri: Uri): String {
                 check(conn.claimInterface(iface, true)) { "DAC interface busy" }
                 claimed.add(iface)
             }
-            return playFile("/proc/self/fd/${file.fd}", conn.fileDescriptor, conn.rawDescriptors)
+            return playFile(file.fd, conn.fileDescriptor, conn.rawDescriptors)
         } finally {
             claimed.asReversed().forEach { runCatching { conn.releaseInterface(it) } }
             conn.close()

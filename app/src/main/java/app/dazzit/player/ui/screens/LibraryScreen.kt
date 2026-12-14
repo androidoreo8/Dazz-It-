@@ -873,7 +873,7 @@ fun LibraryScreen(
         AlertDialog(
             onDismissRequest = { deletingPlaylistId = null },
             title = { Text("Delete Playlist") },
-            text = { Text("Remove this local playlist? Audio files remain in your library.") },
+            text = { Text("Remove playlist only?") },
             confirmButton = {
                 TextButton(
                     onClick = {
