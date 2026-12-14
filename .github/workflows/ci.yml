@@ -30,7 +30,6 @@ jobs:
 
   android:
     name: Build APKs
-    needs: rust
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
