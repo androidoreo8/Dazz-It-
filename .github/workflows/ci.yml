@@ -8,28 +8,23 @@ on:
 
 jobs:
   rust:
-    name: Rust checks
+    name: Rust checks (host)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-
       - uses: Swatinem/rust-cache@v2
-
       - name: Format
         run: cargo fmt --all -- --check
-
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
-
       - name: Test
         run: cargo test --workspace
 
   android:
-    name: Build APKs
+    name: Build APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -59,15 +54,15 @@ jobs:
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
 
-      - name: Build Rust for Android (android-shell)
-        run: bash scripts/build-rust.sh
+      - name: Build Rust for Android
+        run: DAZZIT_OUT=ui bash scripts/build-rust.sh
         env:
-          DAZZIT_DEBUG: "1"   # CI can use debug for speed; change to release later if desired
+          DAZZIT_DEBUG: "1"
 
-      - name: Generate UniFFI Kotlin bindings (android-shell)
-        run: bash scripts/gen-bindings.sh
+      - name: Generate UniFFI Kotlin bindings
+        run: DAZZIT_OUT=ui bash scripts/gen-bindings.sh
 
-      - name: Prepare debug keystore (for root UI app)
+      - name: Prepare debug keystore
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
@@ -87,28 +82,14 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # ---- Build the UI the user wants (root :app) ----
-      - name: Assemble UI Debug APK
+      - name: Assemble Debug APK
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleDebug
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: dazzit-ui-debug-apk
+          name: dazzit-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-
-      # ---- Also keep the original shell APK working ----
-      - name: Assemble android-shell Debug APK
-        working-directory: android-shell
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dazzit-shell-debug-apk
-          path: android-shell/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: warn
-          
