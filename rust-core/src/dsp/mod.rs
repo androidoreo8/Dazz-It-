@@ -4,3 +4,5 @@ pub mod autoeq;
 pub mod biquad;
 pub mod measurement;
 pub mod peq;
+pub mod texture;
+pub mod tuning;
