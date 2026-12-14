@@ -600,13 +600,20 @@ class DazzitCoreTests {
         assertEquals(app.dazzit.player.data.Wall3DConfig(), defaults.wall3DConfig)
         assertEquals(app.dazzit.player.data.CoverFlowConfig(), defaults.coverFlowConfig)
         assertTrue(defaults.doorFlipConfig.cameraShake)
+        assertTrue(defaults.doorFlipConfig.continuousScroll)
         assertFalse(defaults.wall3DConfig.cameraShake)
         assertTrue(defaults.wall3DConfig.showDetailsPanel)
         assertTrue(defaults.wall3DConfig.showFloorReflection)
         assertEquals(3, defaults.wall3DConfig.rows)
         assertEquals(6, defaults.wall3DConfig.columns)
-        assertEquals(36, defaults.wall3DConfig.trackCount)
-        assertEquals(1.32f, defaults.wall3DConfig.tileSpacing, 0.001f)
+        assertEquals(1.28f, defaults.wall3DConfig.tileSpacing, 0.001f)
+        assertEquals(0.68f, defaults.arcConfig.swipeSensitivity, 0.001f)
+        assertEquals(0.68f, defaults.cardDeckConfig.throwSensitivity, 0.001f)
+        assertEquals(0.68f, defaults.clusterConfig.swipeSensitivity, 0.001f)
+        assertEquals(0.68f, defaults.doorFlipConfig.swipeSensitivity, 0.001f)
+        assertEquals(0.68f, defaults.wall3DConfig.swipeSensitivity, 0.001f)
+        assertEquals(0.68f, defaults.coverFlowConfig.swipeSensitivity, 0.001f)
+        assertTrue(defaults.clusterConfig.zoomEnabled)
 
         val clampedArc = app.dazzit.player.data.ArcLibraryConfig(
             curvature = 10f,
@@ -619,6 +626,7 @@ class DazzitCoreTests {
             cardLengthDp = 12f,
             focusScale = 5.0f,
             focusDepthDp = -5f,
+            swipeSensitivity = 9.0f,
         ).clamped()
         assertEquals(2.2f, clampedArc.curvature, 0.001f)
         assertEquals(-80f, clampedArc.offsetXDp, 0.001f)
@@ -626,63 +634,72 @@ class DazzitCoreTests {
         assertEquals(0.45f, clampedArc.horizontalReach, 0.001f)
         assertEquals(1.75f, clampedArc.verticalSpacing, 0.001f)
         assertEquals(0.65f, clampedArc.cardScale, 0.001f)
-        assertEquals(360f, clampedArc.cardWidthDp, 0.001f)
+        assertEquals(380f, clampedArc.cardWidthDp, 0.001f)
         assertEquals(80f, clampedArc.cardLengthDp, 0.001f)
         assertEquals(1.45f, clampedArc.focusScale, 0.001f)
         assertEquals(0f, clampedArc.focusDepthDp, 0.001f)
+        assertEquals(1.80f, clampedArc.swipeSensitivity, 0.001f)
 
         val clampedDeck = app.dazzit.player.data.CardDeckConfig(
             stackLayers = 99,
             throwSensitivity = 0.01f,
         ).clamped()
         assertEquals(14, clampedDeck.stackLayers)
-        assertEquals(0.5f, clampedDeck.throwSensitivity, 0.001f)
+        assertEquals(0.25f, clampedDeck.throwSensitivity, 0.001f)
 
         val clampedCluster = app.dazzit.player.data.ClusterConfig(
-            clusterCount = 500,
+            zoomEnabled = false,
             minZoom = 2.0f,
             maxZoom = 0.5f,
+            swipeSensitivity = 0.01f,
         ).clamped()
-        assertEquals(61, clampedCluster.clusterCount)
+        assertFalse(clampedCluster.zoomEnabled)
         assertTrue(clampedCluster.minZoom < clampedCluster.maxZoom)
         assertEquals(1.0f, clampedCluster.minZoom, 0.001f)
         assertTrue(clampedCluster.maxZoom >= clampedCluster.minZoom + 0.15f)
+        assertEquals(0.25f, clampedCluster.swipeSensitivity, 0.001f)
 
         val clampedDoor = app.dazzit.player.data.DoorFlipConfig(
             hallwayDepth = 12,
             doorWeight = 9f,
             shakeIntensity = 0f,
+            continuousScroll = false,
+            swipeSensitivity = 4.0f,
         ).clamped()
         assertEquals(7, clampedDoor.hallwayDepth)
         assertEquals(2.0f, clampedDoor.doorWeight, 0.001f)
         assertEquals(0.2f, clampedDoor.shakeIntensity, 0.001f)
+        assertFalse(clampedDoor.continuousScroll)
+        assertEquals(1.80f, clampedDoor.swipeSensitivity, 0.001f)
 
         val clampedWall = app.dazzit.player.data.Wall3DConfig(
-            trackCount = 999,
             rows = 99,
             columns = 1,
             tileSpacing = 5.0f,
             minZoom = 3.0f,
             maxZoom = 0.4f,
+            swipeSensitivity = 0.1f,
         ).clamped()
-        assertEquals(144, clampedWall.trackCount)
         assertEquals(8, clampedWall.rows)
         assertEquals(2, clampedWall.columns)
         assertEquals(1.85f, clampedWall.tileSpacing, 0.001f)
         assertTrue(clampedWall.minZoom < clampedWall.maxZoom)
         assertEquals(1.0f, clampedWall.minZoom, 0.001f)
         assertTrue(clampedWall.maxZoom >= clampedWall.minZoom + 0.15f)
+        assertEquals(0.25f, clampedWall.swipeSensitivity, 0.001f)
 
         val clampedCoverFlow = app.dazzit.player.data.CoverFlowConfig(
             coverSizeDp = 999f,
             sideTiltDeg = 5f,
             sideSpacing = 3.0f,
             reflectionAlpha = 2.0f,
+            swipeSensitivity = 3.0f,
         ).clamped()
-        assertEquals(320f, clampedCoverFlow.coverSizeDp, 0.001f)
+        assertEquals(340f, clampedCoverFlow.coverSizeDp, 0.001f)
         assertEquals(20f, clampedCoverFlow.sideTiltDeg, 0.001f)
         assertEquals(1.55f, clampedCoverFlow.sideSpacing, 0.001f)
         assertEquals(0.70f, clampedCoverFlow.reflectionAlpha, 0.001f)
+        assertEquals(1.80f, clampedCoverFlow.swipeSensitivity, 0.001f)
     }
 
     @Test
@@ -692,9 +709,9 @@ class DazzitCoreTests {
         assertEquals(0 to 0, hexCoords.first())
         assertEquals(37, hexCoords.toSet().size)
 
-        val largeHexCoords = app.dazzit.player.ui.screens.buildHexSpiralCoords(61)
-        assertEquals(61, largeHexCoords.size)
-        assertEquals(61, largeHexCoords.toSet().size)
+        val largeHexCoords = app.dazzit.player.ui.screens.buildHexSpiralCoords(350)
+        assertEquals(350, largeHexCoords.size)
+        assertEquals(350, largeHexCoords.toSet().size)
         assertTrue(app.dazzit.player.ui.screens.buildHexSpiralCoords(0).isEmpty())
 
         val (cols, rows) = app.dazzit.player.ui.screens.computeFiniteGridDimensions(totalItems = 25, columns = 8)
@@ -708,23 +725,19 @@ class DazzitCoreTests {
 
         val wallGrid = app.dazzit.player.ui.screens.computeWall3DGrid(
             totalItems = 20,
-            configuredRows = 3,
             configuredColumns = 6,
-            trackLimit = 36,
         )
-        assertEquals(18, wallGrid.visibleCount)
-        assertEquals(3, wallGrid.rows)
+        assertEquals(20, wallGrid.visibleCount)
+        assertEquals(4, wallGrid.rows)
         assertEquals(6, wallGrid.columns)
 
         val sparseWall = app.dazzit.player.ui.screens.computeWall3DGrid(
             totalItems = 5,
-            configuredRows = 3,
             configuredColumns = 6,
-            trackLimit = 36,
         )
         assertEquals(5, sparseWall.visibleCount)
-        assertEquals(3, sparseWall.rows)
-        assertEquals(2, sparseWall.columns)
+        assertEquals(1, sparseWall.rows)
+        assertEquals(5, sparseWall.columns)
     }
 
     @Test
@@ -788,7 +801,7 @@ class DazzitCoreTests {
     @Test
     fun wall3DSkewDefaultsAndClampingHonorBounds() {
         val def = app.dazzit.player.data.Wall3DConfig()
-        assertEquals(12f, def.restingSkewDeg, 0.001f)
+        assertEquals(0f, def.restingSkewDeg, 0.001f)
         assertEquals(1.15f, def.skewIntensity, 0.001f)
 
         val clamped = app.dazzit.player.data.Wall3DConfig(
@@ -797,6 +810,25 @@ class DazzitCoreTests {
         ).clamped()
         assertEquals(32f, clamped.restingSkewDeg, 0.001f)
         assertEquals(1.8f, clamped.skewIntensity, 0.001f)
+    }
+
+    @Test
+    fun startupPageAndPersistenceSettingsDefaultsAreValid() {
+        val defaults = app.dazzit.player.data.UserSettings()
+        assertEquals(app.dazzit.player.data.StartupPageMode.LAST_OPENED, defaults.startupPageMode)
+        assertEquals("HOME", defaults.lastNavTab)
+        assertEquals(
+            app.dazzit.player.data.SettingsCategory.PLAYER_UI,
+            defaults.lastSettingsCategory,
+        )
+        assertEquals(
+            app.dazzit.player.data.StartupPageMode.LIBRARY,
+            app.dazzit.player.data.StartupPageMode.fromStoredName("LIBRARY"),
+        )
+        assertEquals(
+            app.dazzit.player.data.StartupPageMode.LAST_OPENED,
+            app.dazzit.player.data.StartupPageMode.fromStoredName("INVALID"),
+        )
     }
 
     @Test

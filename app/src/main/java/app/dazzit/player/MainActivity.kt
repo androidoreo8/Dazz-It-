@@ -51,7 +51,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -63,8 +65,10 @@ import app.dazzit.player.data.PerformanceTelemetry
 import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.hardware.LibraryScanner
 import app.dazzit.player.ui.DazzitViewModel
+import app.dazzit.player.ui.components.LaunchWave
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.XmbPspGoWallpaper
+import app.dazzit.player.ui.components.rememberXmbWaveState
 import app.dazzit.player.ui.screens.CoverFlowNowPlayingScreen
 import app.dazzit.player.ui.screens.DazzWazzItScreen
 import app.dazzit.player.ui.screens.HomeScreen
@@ -117,17 +121,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        player.musicLogin.handle(intent.data)
-        if (intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED) player.onUsbLaunch()
+        setIntent(intent)
         player.setAppVisible(true)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null && intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED) {
-            player.onUsbLaunch()
-        }
-        if (savedInstanceState == null) player.musicLogin.handle(intent.data)
         enableEdgeToEdge()
         setContent {
             val vm = player
@@ -238,19 +237,15 @@ class MainActivity : ComponentActivity() {
                 }
                 if (alreadyOnTab) return
 
-                when (tab) {
-                    PrimaryNavTab.HOME -> navController.navigate(HomeRoute) {
-                        launchSingleTop = true
-                        popUpTo<HomeRoute> { inclusive = false }
-                    }
-                    PrimaryNavTab.LIBRARY -> navController.navigate(LibraryRoute) {
-                        launchSingleTop = true
-                        popUpTo<HomeRoute> { inclusive = false }
-                    }
-                    PrimaryNavTab.SETTINGS -> navController.navigate(SettingsRoute) {
-                        launchSingleTop = true
-                        popUpTo<HomeRoute> { inclusive = false }
-                    }
+                val targetRoute: Any = when (tab) {
+                    PrimaryNavTab.HOME -> HomeRoute
+                    PrimaryNavTab.LIBRARY -> LibraryRoute
+                    PrimaryNavTab.SETTINGS -> SettingsRoute
+                }
+                val startId = navController.graph.findStartDestination().id
+                navController.navigate(targetRoute) {
+                    launchSingleTop = true
+                    popUpTo(startId) { inclusive = false }
                 }
             }
 
@@ -321,6 +316,17 @@ class MainActivity : ComponentActivity() {
                 AttachFrameMetricsTelemetry(uiState.settings.performanceTelemetryEnabled)
                 val backStackEntry by navController.currentBackStackEntryAsState()
                 val dest = backStackEntry?.destination
+                val activeTopTab = when {
+                    dest?.hasRoute<HomeRoute>() == true -> PrimaryNavTab.HOME
+                    dest?.hasRoute<LibraryRoute>() == true -> PrimaryNavTab.LIBRARY
+                    dest?.hasRoute<SettingsRoute>() == true -> PrimaryNavTab.SETTINGS
+                    else -> null
+                }
+                LaunchedEffect(activeTopTab) {
+                    if (activeTopTab != null) {
+                        vm.recordActiveNavTab(activeTopTab)
+                    }
+                }
                 val xmbPageIndex = when {
                     dest?.hasRoute<HomeRoute>() == true -> 0f
                     dest?.hasRoute<LibraryRoute>() == true -> 1f
@@ -351,55 +357,63 @@ class MainActivity : ComponentActivity() {
                     PerformanceTelemetry.setActiveLocation(activeLocation)
                 }
 
+                val initialStartRoute: Any = remember {
+                    when (vm.initialBootTab) {
+                        PrimaryNavTab.HOME -> HomeRoute
+                        PrimaryNavTab.LIBRARY -> LibraryRoute
+                        PrimaryNavTab.SETTINGS -> SettingsRoute
+                    }
+                }
+                val waveState = rememberXmbWaveState()
+
+                fun tabOrder(destination: NavDestination?): Int = when {
+                    destination?.hasRoute<HomeRoute>() == true -> 0
+                    destination?.hasRoute<LibraryRoute>() == true -> 1
+                    destination?.hasRoute<SettingsRoute>() == true -> 2
+                    else -> -1
+                }
+
                 ProvideDazzitAdaptive {
                 Box(modifier = Modifier.fillMaxSize()) {
                     XmbPspGoWallpaper(
                         pageIndex = xmbPageIndex,
                         darkTheme = uiState.settings.darkTheme,
                         isPlaying = uiState.isPlaying,
+                        waveState = waveState,
                         modifier = Modifier.fillMaxSize(),
                     )
 
                     NavHost(
                         navController = navController,
-                        startDestination = HomeRoute,
-                        enterTransition = { motion.tabEnter() },
-                        exitTransition = { motion.tabExit() },
-                        popEnterTransition = { motion.tabEnter() },
-                        popExitTransition = { motion.tabExit() },
+                        startDestination = initialStartRoute,
+                        enterTransition = {
+                            val from = tabOrder(initialState.destination)
+                            val to = tabOrder(targetState.destination)
+                            val dir = if (from >= 0 && to >= 0 && to != from) (if (to > from) 1 else -1) else 1
+                            motion.tabEnter(dir)
+                        },
+                        exitTransition = {
+                            val from = tabOrder(initialState.destination)
+                            val to = tabOrder(targetState.destination)
+                            val dir = if (from >= 0 && to >= 0 && to != from) (if (to > from) -1 else 1) else -1
+                            motion.tabExit(dir)
+                        },
+                        popEnterTransition = { motion.tabEnter(-1) },
+                        popExitTransition = { motion.tabExit(1) },
                     ) {
                         composable<HomeRoute> {
                             HomeScreen(
+                                onRecap = { navController.navigate(DazzWazzItRoute) },
                                 uiState = uiState,
                                 onOpenNowPlaying = { navController.navigate(NowPlayingRoute) },
-                                onOpenDazzWazzIt = { navController.navigate(DazzWazzItRoute) },
                                 onNavigateTab = ::navigateTopLevel,
                                 onSelectTrack = vm::selectTrackAndPlay,
-                                onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
-                                onAddFolder = ::launchAddFolder,
-                                onScanLibrary = vm::scanLibrary,
-                                onScanAllStorage = ::launchScanAllStorage,
-                                onRemoveFolder = vm::removeFolderFromLibrary,
-                                onShareDazzWazzIt = ::shareDazzWazzItSummary,
-                                onEnableMergeStats = { vm.setMergeListeningStats(true) },
                                 onTogglePlayPause = vm::togglePlayPause,
                                 onSkipNext = vm::skipNext,
                                 onSkipPrevious = vm::skipPrevious,
                                 onShufflePlay = vm::shufflePlay,
-                                onPlayPlaylist = { playlist -> vm.playPlaylist(playlist) },
-                                onStartSmartDj = { tracks ->
-                                    vm.startSmartDj(tracks)
-                                    navController.navigate(NowPlayingRoute)
-                                },
                                 onDismissMiniplayer = vm::dismissMiniplayer,
-                                onRestoreMiniplayer = vm::showMiniplayer,
-                                onPlayNext = vm::playNext,
                                 onEnqueueTrack = vm::enqueueTrack,
-                                onCreatePlaylist = vm::createPlaylist,
-                                onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                onRemoveTrackFromLibrary = vm::removeTrackFromLibrary,
-                                onNavigateEq = { navController.navigate(EqRoute) },
-                                onNavigateProbe = { navController.navigate(ProbeRoute) },
                             )
                         }
 
@@ -526,7 +540,6 @@ class MainActivity : ComponentActivity() {
                                 onSkipPrevious = vm::skipPrevious,
                                 onShufflePlay = vm::shufflePlay,
                                 onDismissMiniplayer = vm::dismissMiniplayer,
-                                onRestoreMiniplayer = vm::showMiniplayer,
                                 onNavigateEq = { navController.navigate(EqRoute) },
                                 onNavigateProbe = { navController.navigate(ProbeRoute) },
                             )
@@ -557,6 +570,8 @@ class MainActivity : ComponentActivity() {
                                 onSetShowRemainingTime = vm::setShowRemainingTime,
                                 onSetShowArtworkWaveOverlay = vm::setShowArtworkWaveOverlay,
                                 onSetPlayerNavButtonTarget = vm::setPlayerNavButtonTarget,
+                                onSelectSettingsCategory = vm::setLastSettingsCategory,
+                                onSetStartupPageMode = vm::setStartupPageMode,
                                 onSetAnimationsEnabled = vm::setAnimationsEnabled,
                                 onSetAnimationSpeed = vm::setAnimationSpeed,
                                 onSetHideStatusBar = vm::setHideStatusBar,
@@ -611,7 +626,6 @@ class MainActivity : ComponentActivity() {
                                 onSkipPrevious = vm::skipPrevious,
                                 onShufflePlay = vm::shufflePlay,
                                 onDismissMiniplayer = vm::dismissMiniplayer,
-                                onRestoreMiniplayer = vm::showMiniplayer,
                             )
                         }
 
@@ -727,7 +741,11 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (savedInstanceState == null) {
-                        app.dazzit.player.ui.components.LaunchWave(uiState.settings.animationsEnabled)
+                        LaunchWave(
+                            enabled = uiState.settings.animationsEnabled,
+                            waveState = waveState,
+                            pageIndex = xmbPageIndex,
+                        )
                     }
                 }
                 }

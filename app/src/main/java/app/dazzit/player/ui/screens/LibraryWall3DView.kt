@@ -98,33 +98,26 @@ internal data class Wall3DGridLayout(
 )
 
 /**
- * Computes a clean, uncluttered finite 3D Wall grid honoring configured [rows], [columns],
- * and [trackCount] without duplicating items.
- * - Uses column-major fill across [rows] so the showcase horizon reads cleanly like an album wall.
+ * Computes a finite 3D Wall grid across all [totalItems] in sorted row-major order without
+ * truncation or duplicate tiles.
  */
 internal fun computeWall3DGrid(
     totalItems: Int,
-    configuredRows: Int,
     configuredColumns: Int,
-    trackLimit: Int,
 ): Wall3DGridLayout {
-    val maxCap = min(totalItems, trackLimit.coerceAtLeast(1))
-    if (maxCap <= 0) return Wall3DGridLayout(visibleCount = 0, rows = 0, columns = 0)
-    val safeRows = configuredRows.coerceIn(1, 8).coerceAtMost(maxCap)
-    val safeCols = configuredColumns.coerceIn(2, 12)
-    val actualCount = min(maxCap, safeRows * safeCols)
-    val actualCols = ceil(actualCount / safeRows.toFloat()).toInt().coerceAtLeast(1)
+    if (totalItems <= 0) return Wall3DGridLayout(visibleCount = 0, rows = 0, columns = 0)
+    val safeCols = configuredColumns.coerceIn(2, 12).coerceAtMost(totalItems)
+    val rows = ceil(totalItems / safeCols.toFloat()).toInt().coerceAtLeast(1)
     return Wall3DGridLayout(
-        visibleCount = actualCount,
-        rows = safeRows,
-        columns = actualCols,
+        visibleCount = totalItems,
+        rows = rows,
+        columns = safeCols,
     )
 }
 
 /**
- * Clean, airy 3D album wall inspired by showcase grids (`rows x columns`, generous gaps,
- * subtle bottom-row reflection, optional left Track Details + Artwork panel triggered on 1st tap
- * unless universal First-Tap Insta-Play is enabled).
+ * Clean, airy 3D album wall displaying every track in sorted order with camera-like 4-way
+ * perspective skew, zoom bounds, subtle bottom-row reflection, and icy deceleration.
  */
 @Composable
 fun Wall3DLibraryStage(
@@ -142,12 +135,10 @@ fun Wall3DLibraryStage(
     modifier: Modifier = Modifier,
 ) {
     val safeConfig = config.clamped()
-    val grid = remember(items.size, safeConfig.rows, safeConfig.columns, safeConfig.trackCount) {
+    val grid = remember(items.size, safeConfig.columns) {
         computeWall3DGrid(
             totalItems = items.size,
-            configuredRows = safeConfig.rows,
             configuredColumns = safeConfig.columns,
-            trackLimit = safeConfig.trackCount,
         )
     }
     val visibleCount = grid.visibleCount
@@ -187,11 +178,12 @@ fun Wall3DLibraryStage(
     ) {
         val useDockedSplit = showLeftSidebar && maxWidth >= 560.dp
 
-        val effectiveTileDp = remember(safeConfig.tileSizeDp, maxWidth, maxHeight, rows, adaptive.isTinyScreen) {
+        val visibleRowTarget = min(rows.coerceAtLeast(1), safeConfig.rows.coerceIn(1, 8))
+        val effectiveTileDp = remember(safeConfig.tileSizeDp, maxWidth, maxHeight, visibleRowTarget, safeConfig.tileSpacing, adaptive.isTinyScreen) {
             val base = safeConfig.tileSizeDp
-            val heightBudget = ((maxHeight.value - 52f) / (rows.coerceAtLeast(1) * safeConfig.tileSpacing)).coerceIn(40f, 132f)
-            val tinyCap = if (adaptive.isTinyScreen) 64f else base
-            min(min(base, tinyCap), heightBudget).coerceAtLeast(42f).dp
+            val heightBudget = ((maxHeight.value - 52f) / (visibleRowTarget * safeConfig.tileSpacing)).coerceIn(48f, 152f)
+            val tinyCap = if (adaptive.isTinyScreen) 76f else base
+            min(min(base, tinyCap), heightBudget).coerceAtLeast(48f).dp
         }
         val cellDp = effectiveTileDp * safeConfig.tileSpacing
         val cellPx = with(density) { cellDp.toPx() }
@@ -199,7 +191,7 @@ fun Wall3DLibraryStage(
         val centerCol = (cols - 1) * 0.5f
         val centerRow = (rows - 1) * 0.5f
         val maxPanX = (centerCol * cellPx + cellPx * 0.38f).coerceAtLeast(1f)
-        val maxPanY = (centerRow * cellPx + cellPx * 0.25f).coerceAtLeast(1f)
+        val maxPanY = (centerRow * cellPx + cellPx * 0.38f).coerceAtLeast(1f)
 
         var panX by remember(visibleCount, rows, cols) { mutableFloatStateOf(0f) }
         var panY by remember(visibleCount, rows, cols) { mutableFloatStateOf(0f) }
@@ -244,10 +236,10 @@ fun Wall3DLibraryStage(
         }
 
         LaunchedEffect(jumpNonce) {
-            if (jumpNonce > 0 && visibleCount > 0 && rows > 0) {
+            if (jumpNonce > 0 && visibleCount > 0 && cols > 0) {
                 val targetIdx = jumpIndex.coerceIn(0, visibleCount - 1)
-                val c = targetIdx / rows
-                val r = targetIdx % rows
+                val r = targetIdx / cols
+                val c = targetIdx % cols
                 vx = 0f
                 vy = 0f
                 oneStepTargetX = (-(c - centerCol) * cellPx).coerceIn(-maxPanX, maxPanX)
@@ -318,47 +310,48 @@ fun Wall3DLibraryStage(
                             }
                         } else {
                             val decayRate = when (mode) {
-                                LibraryScrollMode.EXPONENTIAL -> 4.6f
-                                LibraryScrollMode.LINEAR -> 6.4f
+                                LibraryScrollMode.EXPONENTIAL -> 2.45f
+                                LibraryScrollMode.LINEAR -> 3.60f
                                 LibraryScrollMode.FIXED,
                                 LibraryScrollMode.ONE_STEP,
-                                -> 60f
+                                -> 56f
                             }
                             val frameStep = dt / 0.016f
                             val nextX = panX + vx * frameStep
                             val nextY = panY + vy * frameStep
                             panX = nextX.coerceIn(-maxPanX, maxPanX)
                             panY = nextY.coerceIn(-maxPanY, maxPanY)
-                            if (nextX != panX) vx *= 0.45f
-                            if (nextY != panY) vy *= 0.45f
+                            if (nextX != panX) vx *= 0.40f
+                            if (nextY != panY) vy *= 0.40f
                             val damp = exp(-decayRate * dt)
                             vx *= damp
                             vy *= damp
-                            if (abs(vx) < 0.05f) vx = 0f
-                            if (abs(vy) < 0.05f) vy = 0f
+                            if (abs(vx) < 0.04f) vx = 0f
+                            if (abs(vy) < 0.04f) vy = 0f
                         }
                     }
 
                     val speed = hypot(vx, vy)
-                    val isMoving = isGesturing || speed > 0.35f
+                    val isMoving = isGesturing || speed > 0.25f
 
                     val targetZoomOut = if (isMoving) {
-                        (0.40f + (speed / 30f)).coerceIn(0.40f, 0.90f)
+                        (0.38f + (speed / 28f)).coerceIn(0.38f, 0.92f)
                     } else {
                         0f
                     }
-                    val zoomRate = (if (targetZoomOut > zoomOutAmount) 13f else 5.8f) * latestMotion.clampedSpeed
+                    val zoomRate = (if (targetZoomOut > zoomOutAmount) 14f else 5.2f) * latestMotion.clampedSpeed
                     zoomOutAmount += (targetZoomOut - zoomOutAmount) * (1f - exp(-zoomRate * dt))
-                    motionZoom = 1.0f - zoomOutAmount * 0.16f
+                    motionZoom = 1.0f - zoomOutAmount * 0.14f
 
-                    val skewGate = ((zoomOutAmount - 0.14f) / 0.86f).coerceIn(0f, 1f)
+                    // Immediate camera-follow 4-way perspective tilt: left tilts left, right tilts right, up tilts up, down tilts down
+                    val skewGate = (zoomOutAmount / 0.38f).coerceIn(0f, 1f)
                     val skewFactor = latestConfig.skewIntensity
-                    val expSkewY = sign(vx) * min(26f, (exp(min(abs(vx) * 0.05f, 1.9f)) - 1f) * 4.5f) * skewFactor
-                    val expSkewX = -sign(vy) * min(16f, (exp(min(abs(vy) * 0.05f, 1.7f)) - 1f) * 3.2f) * skewFactor
+                    val expSkewY = sign(vx) * min(28f, (exp(min(abs(vx) * 0.055f, 1.95f)) - 1f) * 4.8f) * skewFactor
+                    val expSkewX = -sign(vy) * min(18f, (exp(min(abs(vy) * 0.055f, 1.75f)) - 1f) * 3.5f) * skewFactor
                     val targetRotY = expSkewY * skewGate
                     val targetRotX = expSkewX * skewGate
 
-                    val rotAlpha = 1f - exp(-10f * latestMotion.clampedSpeed * dt)
+                    val rotAlpha = 1f - exp(-9.5f * latestMotion.clampedSpeed * dt)
                     rotY += (targetRotY - rotY) * rotAlpha
                     rotX += (targetRotX - rotX) * rotAlpha
                     if (!isMoving && abs(rotY) < 0.03f) rotY = 0f
@@ -447,22 +440,23 @@ fun Wall3DLibraryStage(
                                 isGesturing = true
                                 userPinchZoom = (userPinchZoom * zoomChange).coerceIn(latestConfig.minZoom, latestConfig.maxZoom)
                                 val zoomDiv = userPinchZoom.coerceAtLeast(0.35f)
-                                val adjPanX = pan.x / zoomDiv
-                                val adjPanY = pan.y / zoomDiv
+                                val sens = latestConfig.swipeSensitivity
+                                val adjPanX = (pan.x * sens) / zoomDiv
+                                val adjPanY = (pan.y * sens) / zoomDiv
                                 when (latestScrollMode) {
                                     LibraryScrollMode.EXPONENTIAL -> {
                                         val mag = hypot(adjPanX, adjPanY)
                                         val gain = 1f + (exp(min(mag / 26f, 1.85f)) - 1f) * 0.55f
                                         panX = (panX + adjPanX * gain).coerceIn(-maxPanX, maxPanX)
                                         panY = (panY + adjPanY * gain).coerceIn(-maxPanY, maxPanY)
-                                        vx = adjPanX * gain * 0.92f
-                                        vy = adjPanY * gain * 0.92f
+                                        vx = adjPanX * gain * 0.94f
+                                        vy = adjPanY * gain * 0.94f
                                     }
                                     LibraryScrollMode.LINEAR -> {
                                         panX = (panX + adjPanX).coerceIn(-maxPanX, maxPanX)
                                         panY = (panY + adjPanY).coerceIn(-maxPanY, maxPanY)
-                                        vx = adjPanX * 0.85f
-                                        vy = adjPanY * 0.85f
+                                        vx = adjPanX * 0.88f
+                                        vy = adjPanY * 0.88f
                                     }
                                     LibraryScrollMode.FIXED -> {
                                         panX = (panX + adjPanX).coerceIn(-maxPanX, maxPanX)
@@ -544,9 +538,18 @@ fun Wall3DLibraryStage(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
+                    val maxWidthPx = with(density) { this@BoxWithConstraints.maxWidth.toPx() }
+                    val maxHeightPx = with(density) { this@BoxWithConstraints.maxHeight.toPx() }
+                    val cullZoomFloor = (userPinchZoom * motionZoom).coerceAtLeast(safeConfig.minZoom * 0.72f)
+                    val cullHalfW = (maxWidthPx * 0.55f) / cullZoomFloor + cellPx * 2.0f
+                    val cullHalfH = (maxHeightPx * 0.55f) / cullZoomFloor + cellPx * 2.2f
+
                     for (linearIdx in 0 until visibleCount) {
-                        val c = linearIdx / rows
-                        val r = linearIdx % rows
+                        val r = linearIdx / cols
+                        val c = linearIdx % cols
+                        val approxX = (c - centerCol) * cellPx + panX
+                        val approxY = (r - centerRow) * cellPx + panY
+                        if (abs(approxX) > cullHalfW || abs(approxY) > cullHalfH) continue
                         val isBottomRow = r == rows - 1
                         key(linearIdx) {
                             val isSelected = linearIdx == selectedIdx

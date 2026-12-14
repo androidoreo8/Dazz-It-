@@ -47,6 +47,25 @@ object ArtworkLoader {
         maxDimPx: Int = 384,
     ): Bitmap? = loadBitmapWithAccent(context, uri, maxDimPx)?.bitmap
 
+    internal fun resolveSongCacheCoverFile(cacheDir: File, uriPath: String?): File? {
+        if (uriPath.isNullOrBlank()) return null
+        val songsPrefix = File(cacheDir, "songs").path + "/"
+        if (!uriPath.startsWith(songsPrefix)) return null
+        val audioFile = File(uriPath)
+        if (audioFile.name != "audio") return null
+        val parentDir = audioFile.parentFile ?: return null
+        val directCover = File(parentDir, "cover")
+        if (directCover.isFile) return directCover
+        if (parentDir.name.startsWith(".part-")) {
+            val id = parentDir.name.removePrefix(".part-").substringBefore('.').take(11)
+            if (id.matches(Regex("[A-Za-z0-9_-]{11}"))) {
+                val publishedCover = File(File(cacheDir, "songs"), "$id/cover")
+                if (publishedCover.isFile) return publishedCover
+            }
+        }
+        return null
+    }
+
     suspend fun loadBitmapWithAccent(
         context: Context,
         uri: Uri,
@@ -54,8 +73,7 @@ object ArtworkLoader {
     ): DecodedArtwork? = withContext(Dispatchers.IO) {
         val startNs = System.nanoTime()
         if (uri.scheme == "file" && uri.lastPathSegment == "audio" && uri.path?.startsWith(context.cacheDir.path + "/songs/") == true) {
-            val cover = File(File(uri.path!!).parentFile, "cover")
-            if (!cover.isFile) return@withContext null
+            val cover = resolveSongCacheCoverFile(context.cacheDir, uri.path) ?: return@withContext null
             val bmp = runCatching { decodeDownsampled(cover.readBytes(), maxDimPx) }.getOrNull() ?: return@withContext null
             return@withContext DecodedArtwork(bmp, sampleBitmapAccent(bmp))
         }

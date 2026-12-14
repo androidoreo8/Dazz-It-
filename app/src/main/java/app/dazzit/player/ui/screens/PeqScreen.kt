@@ -212,9 +212,9 @@ fun PeqScreen(
                             Text("Enable Parametric EQ", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 text = if (uiState.eqEnabled && PeqEngine.changesAudio(uiState.eqPreset)) {
-                                    "Active DSP · Fidelity label reads Processing"
+                                    "DSP active"
                                 } else {
-                                    "Flat or bypassed · Preserves Bit-Perfect"
+                                    "Bypassed"
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -250,9 +250,9 @@ fun PeqScreen(
                                 )
                                 Text(
                                     text = if (pinnedForDevice != null) {
-                                        "Pinned: ${pinnedForDevice.presetName} (${if (pinnedForDevice.enabled) "ON" else "OFF"})"
+                                        "${pinnedForDevice.presetName} (${if (pinnedForDevice.enabled) "ON" else "OFF"})"
                                     } else {
-                                        "No preset pinned to this output type"
+                                        "None pinned"
                                     },
                                     style = MonoSmStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -62,33 +62,29 @@ enum class LocalCodec {
 enum class DsdOutputMode(
     val title: String,
     val subtitle: String,
-    val badge: String?,
+    val badge: String? = null,
 ) {
     AUTO_DOP(
         title = "DoP",
-        subtitle = "Use DoP when available.",
-        badge = "USB",
+        subtitle = "Send DSD over PCM.",
     ),
     NATIVE_RAW(
         title = "Native DSD",
-        subtitle = "Use exclusive USB or stop if unavailable.",
-        badge = null,
+        subtitle = "Use exclusive USB direct output.",
     ),
     AUTOMATIC(
         title = "Automatic",
-        subtitle = "Allow DoP or PCM fallback when native DSD is unavailable.",
-        badge = null,
+        subtitle = "Allow DoP and PCM fallback.",
     ),
     PCM_DECIMATE(
         title = "PCM Decimation",
         subtitle = "Convert to PCM for EQ.",
-        badge = "Default",
     ),
     ;
 
     companion object {
         fun fromStoredName(raw: String?): DsdOutputMode =
-            entries.firstOrNull { it.name == raw } ?: PCM_DECIMATE
+            entries.firstOrNull { it.name == raw } ?: NATIVE_RAW
     }
 }
 

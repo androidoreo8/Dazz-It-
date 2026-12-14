@@ -145,6 +145,8 @@ import app.dazzit.player.data.PlayerNavButtonTarget
 import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.RescanIntervalUnit
 import app.dazzit.player.data.SeekbarStyle
+import app.dazzit.player.data.SettingsCategory
+import app.dazzit.player.data.StartupPageMode
 import app.dazzit.player.data.TelemetrySnapshot
 import app.dazzit.player.data.UiSoundPreset
 import app.dazzit.player.data.Wall3DConfig
@@ -155,7 +157,6 @@ import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchMiniplayerCard
-import app.dazzit.player.ui.components.StitchMiniplayerReopenPill
 import app.dazzit.player.ui.components.StitchPrimaryNavBar
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.components.StitchPrimaryNavRail
@@ -168,15 +169,6 @@ import app.dazzit.player.ui.theme.applePressScale
 import app.dazzit.player.ui.theme.formatAnimationSpeed
 import java.util.Locale
 import kotlin.math.roundToInt
-
-private enum class SettingsCategory(val label: String) {
-    PLAYER_UI("Player UI"),
-    AUDIO_DAC("Audio"),
-    LIBRARY_UI("Library Interface"),
-    DSP_PEQ("DSP"),
-    ADVANCED("Advanced"),
-    STREAMING("Streaming"),
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -204,6 +196,8 @@ fun SettingsScreen(
     onSetShowRemainingTime: (Boolean) -> Unit,
     onSetShowArtworkWaveOverlay: (Boolean) -> Unit,
     onSetPlayerNavButtonTarget: (PlayerNavButtonTarget) -> Unit,
+    onSelectSettingsCategory: (SettingsCategory) -> Unit = {},
+    onSetStartupPageMode: (StartupPageMode) -> Unit = {},
     onSetAnimationsEnabled: (Boolean) -> Unit,
     onSetAnimationSpeed: (Float) -> Unit,
     onSetHideStatusBar: (Boolean) -> Unit,
@@ -258,9 +252,7 @@ fun SettingsScreen(
     onSkipPrevious: () -> Unit,
     onShufflePlay: () -> Unit,
     onDismissMiniplayer: () -> Unit = {},
-    onRestoreMiniplayer: () -> Unit = {},
 ) {
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var editingSlot by remember { mutableStateOf<GestureSlot?>(null) }
     var editingFadeSlot by remember { mutableStateOf<FadeTimerSlot?>(null) }
     var editingRescanInterval by remember { mutableStateOf(false) }
@@ -268,7 +260,8 @@ fun SettingsScreen(
     var expandedTheme by rememberSaveable {
         mutableStateOf<LibraryTheme?>(uiState.settings.libraryTheme)
     }
-    val activeCategory = SettingsCategory.entries[selectedTab.coerceIn(0, SettingsCategory.entries.lastIndex)]
+    val activeCategory = uiState.settings.lastSettingsCategory
+    val selectedTab = activeCategory.ordinal
     val settings = uiState.settings
     val motion = LocalDazzitMotion.current
     val adaptive = LocalDazzitAdaptive.current
@@ -290,6 +283,7 @@ fun SettingsScreen(
             StitchPrimaryNavRail(
                 activeTab = PrimaryNavTab.SETTINGS,
                 onSelectTab = onNavigateTab,
+                onOpenNowPlaying = onOpenNowPlaying,
             )
         }
 
@@ -373,7 +367,7 @@ fun SettingsScreen(
                                             Icons.Outlined.Album
                                         },
                                         title = playerStyle.title,
-                                        badge = playerStyle.badge,
+                                        badge = null,
                                         selected = settings.playerUiStyle == playerStyle,
                                         tag = "settings_player_ui_style_${playerStyle.name.lowercase()}",
                                         onClick = { onSelectPlayerUiStyle(playerStyle) },
@@ -393,7 +387,7 @@ fun SettingsScreen(
                                             Icons.Outlined.LinearScale
                                         },
                                         title = style.title,
-                                        badge = if (style == SeekbarStyle.CENTERED_WAVE) style.badge else null,
+                                        badge = null,
                                         selected = settings.seekbarStyle == style,
                                         tag = "settings_seekbar_style_${style.name.lowercase()}",
                                         onClick = { onSelectSeekbarStyle(style) },
@@ -541,6 +535,12 @@ fun SettingsScreen(
                                 onToggle = onSetHideStatusBar,
                             )
                         }
+                        item {
+                            StartupPageRow(
+                                selected = settings.startupPageMode,
+                                onSelect = onSetStartupPageMode,
+                            )
+                        }
 
                         item {
                             SectionHeader("Player UI", modifier = Modifier.padding(top = 6.dp))
@@ -620,7 +620,7 @@ fun SettingsScreen(
                                 SelectableOptionCard(
                                     icon = Icons.Outlined.Lyrics,
                                     title = animStyle.title,
-                                    badge = animStyle.badge,
+                                    badge = null,
                                     selected = settings.lyricsAnimationStyle == animStyle,
                                     tag = "settings_lyrics_anim_${animStyle.name.lowercase()}",
                                     onClick = { onSetLyricsAnimationStyle(animStyle) },
@@ -651,7 +651,7 @@ fun SettingsScreen(
                                 SelectableOptionCard(
                                     icon = icon,
                                     title = scrollMode.title,
-                                    badge = scrollMode.badge,
+                                    badge = null,
                                     selected = settings.libraryScrollMode == scrollMode,
                                     tag = "settings_scroll_mode_${scrollMode.name.lowercase()}",
                                     onClick = { onSetLibraryScrollMode(scrollMode) },
@@ -849,14 +849,10 @@ fun SettingsScreen(
                                 }
                                 val isSelected = settings.libraryTheme == theme
                                 val isExpanded = expandedTheme == theme
-                                val badge = when (theme) {
-                                    LibraryTheme.DEFAULT -> settings.defaultLibraryStyle.title
-                                    else -> theme.badge
-                                }
                                 ExpandableLibraryThemeCard(
                                     icon = icon,
                                     title = theme.title,
-                                    badge = badge,
+                                    badge = null,
                                     selected = isSelected,
                                     expanded = isExpanded,
                                     tag = "settings_library_theme_${theme.name.lowercase()}",
@@ -924,9 +920,9 @@ fun SettingsScreen(
                         UiSoundPreset.entries.forEach { preset ->
                             item(key = "ui_sound_${preset.name}") {
                                 val badgeText = if (preset == UiSoundPreset.CUSTOM) {
-                                    settings.customUiSoundName ?: preset.badge
+                                    settings.customUiSoundName
                                 } else {
-                                    preset.badge
+                                    null
                                 }
                                 SelectableOptionCard(
                                     icon = if (preset == UiSoundPreset.CUSTOM) {
@@ -1125,28 +1121,18 @@ fun SettingsScreen(
                     )
                 }
 
-                AnimatedVisibility(
-                    visible = !uiState.isMiniplayerVisible,
-                    enter = motion.expandVerticalEnter(260),
-                    exit = motion.shrinkVerticalExit(200),
-                ) {
-                    StitchMiniplayerReopenPill(
-                        track = uiState.activeTrack ?: uiState.queue.firstOrNull(),
-                        isPlaying = uiState.isPlaying,
-                        onRestoreMiniplayer = onRestoreMiniplayer,
-                        onOpenNowPlaying = onOpenNowPlaying,
-                    )
-                }
-
                 XmbSettingsCategoryBar(
                     selectedIndex = selectedTab,
-                    onSelect = { selectedTab = it },
+                    onSelect = { idx ->
+                        onSelectSettingsCategory(SettingsCategory.entries[idx])
+                    },
                 )
 
                 if (!adaptive.useNavigationRail) {
                     StitchPrimaryNavBar(
                         activeTab = PrimaryNavTab.SETTINGS,
                         onSelectTab = onNavigateTab,
+                        onOpenNowPlaying = onOpenNowPlaying,
                     )
                 }
             }
@@ -1741,6 +1727,85 @@ private fun PlayerNavTargetRow(
                 ) {
                     Text(
                         text = target.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isSelected) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StartupPageRow(
+    selected: StartupPageMode,
+    onSelect: (StartupPageMode) -> Unit,
+) {
+    val motion = LocalDazzitMotion.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Apps,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = "Startup Page",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            StartupPageMode.entries.forEach { mode ->
+                val isSelected = mode == selected
+                val bgColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    else MaterialTheme.colorScheme.surfaceContainer,
+                    animationSpec = motion.tweenSpec(180),
+                    label = "startupChipBg_${mode.name}",
+                )
+                val borderColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    animationSpec = motion.tweenSpec(180),
+                    label = "startupChipBorder_${mode.name}",
+                )
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 40.dp)
+                        .applePressScale(0.95f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(bgColor)
+                        .border(
+                            width = 1.dp,
+                            color = borderColor,
+                            shape = RoundedCornerShape(10.dp),
+                        )
+                        .clickable { onSelect(mode) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("settings_startup_page_${mode.name.lowercase()}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = mode.title,
                         style = MaterialTheme.typography.labelLarge,
                         color = if (isSelected) MaterialTheme.colorScheme.onSurface
                         else MaterialTheme.colorScheme.onSurfaceVariant,

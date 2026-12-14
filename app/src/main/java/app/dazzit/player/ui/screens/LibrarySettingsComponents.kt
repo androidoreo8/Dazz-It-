@@ -244,7 +244,7 @@ internal fun ArcCustomizationPanel(
         label = "Card Width",
         valueText = "${config.cardWidthDp.roundToInt()}dp",
         value = config.cardWidthDp,
-        range = 170f..360f,
+        range = 170f..380f,
         step = 4f,
         tag = "arc_card_width_slider",
         onValueChange = { onUpdateConfig(config.copy(cardWidthDp = it)) },
@@ -253,7 +253,7 @@ internal fun ArcCustomizationPanel(
         label = "Card Length",
         valueText = "${config.cardLengthDp.roundToInt()}dp",
         value = config.cardLengthDp,
-        range = 80f..230f,
+        range = 80f..250f,
         step = 4f,
         tag = "arc_card_length_slider",
         onValueChange = { onUpdateConfig(config.copy(cardLengthDp = it)) },
@@ -275,6 +275,15 @@ internal fun ArcCustomizationPanel(
         step = 1f,
         tag = "arc_focus_depth_slider",
         onValueChange = { onUpdateConfig(config.copy(focusDepthDp = it)) },
+    )
+    ConfigFloatSlider(
+        label = "Swipe Sensitivity",
+        valueText = String.format(Locale.US, "%.2f×", config.swipeSensitivity),
+        value = config.swipeSensitivity,
+        range = 0.25f..1.80f,
+        step = 0.05f,
+        tag = "arc_sensitivity_slider",
+        onValueChange = { onUpdateConfig(config.copy(swipeSensitivity = it)) },
     )
 
     GradientPickerSection(
@@ -313,7 +322,7 @@ internal fun CardDeckCustomizationPanel(
         label = "Card Width",
         valueText = "${config.cardWidthDp.roundToInt()}dp",
         value = config.cardWidthDp,
-        range = 180f..330f,
+        range = 180f..360f,
         step = 4f,
         tag = "deck_width_slider",
         onValueChange = { onUpdateConfig(config.copy(cardWidthDp = it)) },
@@ -322,7 +331,7 @@ internal fun CardDeckCustomizationPanel(
         label = "Card Length",
         valueText = "${config.cardHeightDp.roundToInt()}dp",
         value = config.cardHeightDp,
-        range = 220f..440f,
+        range = 220f..480f,
         step = 4f,
         tag = "deck_height_slider",
         onValueChange = { onUpdateConfig(config.copy(cardHeightDp = it)) },
@@ -344,10 +353,10 @@ internal fun CardDeckCustomizationPanel(
         onValueChange = { onUpdateConfig(config.copy(stackSpread = it)) },
     )
     ConfigFloatSlider(
-        label = "Swipe Weight",
+        label = "Swipe Sensitivity",
         valueText = String.format(Locale.US, "%.2f×", config.throwSensitivity),
         value = config.throwSensitivity,
-        range = 0.5f..2.0f,
+        range = 0.25f..1.80f,
         step = 0.05f,
         tag = "deck_sensitivity_slider",
         onValueChange = { onUpdateConfig(config.copy(throwSensitivity = it)) },
@@ -377,18 +386,11 @@ internal fun ClusterCustomizationPanel(
     onUpdateConfig: (ClusterConfig) -> Unit,
     onReset: () -> Unit,
 ) {
-    ConfigIntSlider(
-        label = "Cluster Count",
-        value = config.clusterCount,
-        range = 7..61,
-        tag = "cluster_count_slider",
-        onValueChange = { onUpdateConfig(config.copy(clusterCount = it)) },
-    )
     ConfigFloatSlider(
         label = "Orb Size",
         valueText = "${config.nodeSizeDp.roundToInt()}dp",
         value = config.nodeSizeDp,
-        range = 56f..136f,
+        range = 56f..148f,
         step = 4f,
         tag = "cluster_size_slider",
         onValueChange = { onUpdateConfig(config.copy(nodeSizeDp = it)) },
@@ -402,24 +404,32 @@ internal fun ClusterCustomizationPanel(
         tag = "cluster_spacing_slider",
         onValueChange = { onUpdateConfig(config.copy(hexSpacing = it)) },
     )
-    ConfigFloatSlider(
-        label = "Min Zoom",
-        valueText = String.format(Locale.US, "%.2f×", config.minZoom),
-        value = config.minZoom,
-        range = 0.30f..1.00f,
-        step = 0.05f,
-        tag = "cluster_min_zoom_slider",
-        onValueChange = { onUpdateConfig(config.copy(minZoom = it).clamped()) },
+    CompactToggleRow(
+        label = "Pinch Zoom",
+        checked = config.zoomEnabled,
+        tag = "cluster_zoom_enabled_toggle",
+        onToggle = { onUpdateConfig(config.copy(zoomEnabled = it)) },
     )
-    ConfigFloatSlider(
-        label = "Max Zoom",
-        valueText = String.format(Locale.US, "%.2f×", config.maxZoom),
-        value = config.maxZoom,
-        range = 1.05f..3.00f,
-        step = 0.05f,
-        tag = "cluster_max_zoom_slider",
-        onValueChange = { onUpdateConfig(config.copy(maxZoom = it).clamped()) },
-    )
+    if (config.zoomEnabled) {
+        ConfigFloatSlider(
+            label = "Min Zoom",
+            valueText = String.format(Locale.US, "%.2f×", config.minZoom),
+            value = config.minZoom,
+            range = 0.30f..1.00f,
+            step = 0.05f,
+            tag = "cluster_min_zoom_slider",
+            onValueChange = { onUpdateConfig(config.copy(minZoom = it).clamped()) },
+        )
+        ConfigFloatSlider(
+            label = "Max Zoom",
+            valueText = String.format(Locale.US, "%.2f×", config.maxZoom),
+            value = config.maxZoom,
+            range = 1.05f..3.00f,
+            step = 0.05f,
+            tag = "cluster_max_zoom_slider",
+            onValueChange = { onUpdateConfig(config.copy(maxZoom = it).clamped()) },
+        )
+    }
     ConfigFloatSlider(
         label = "Fisheye",
         valueText = String.format(Locale.US, "%.2f×", config.fisheyeStrength),
@@ -428,6 +438,15 @@ internal fun ClusterCustomizationPanel(
         step = 0.05f,
         tag = "cluster_fisheye_slider",
         onValueChange = { onUpdateConfig(config.copy(fisheyeStrength = it)) },
+    )
+    ConfigFloatSlider(
+        label = "Swipe Sensitivity",
+        valueText = String.format(Locale.US, "%.2f×", config.swipeSensitivity),
+        value = config.swipeSensitivity,
+        range = 0.25f..1.80f,
+        step = 0.05f,
+        tag = "cluster_sensitivity_slider",
+        onValueChange = { onUpdateConfig(config.copy(swipeSensitivity = it)) },
     )
     GradientPickerSection(
         selected = config.gradientStyle,
@@ -448,17 +467,38 @@ internal fun ClusterCustomizationPanel(
     ResetConfigButton(tag = "cluster_reset_button", onClick = onReset)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DoorFlipCustomizationPanel(
     config: DoorFlipConfig,
     onUpdateConfig: (DoorFlipConfig) -> Unit,
     onReset: () -> Unit,
 ) {
+    PanelSubLabel("Scroll Mode")
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        CompactChoiceChip(
+            label = "Continuous",
+            selected = config.continuousScroll,
+            tag = "door_scroll_continuous",
+            onClick = { onUpdateConfig(config.copy(continuousScroll = true)) },
+        )
+        CompactChoiceChip(
+            label = "One Door",
+            selected = !config.continuousScroll,
+            tag = "door_scroll_one_door",
+            onClick = { onUpdateConfig(config.copy(continuousScroll = false)) },
+        )
+    }
+
     ConfigFloatSlider(
         label = "Door Width",
         valueText = "${config.doorWidthDp.roundToInt()}dp",
         value = config.doorWidthDp,
-        range = 200f..350f,
+        range = 200f..380f,
         step = 4f,
         tag = "door_width_slider",
         onValueChange = { onUpdateConfig(config.copy(doorWidthDp = it)) },
@@ -467,7 +507,7 @@ internal fun DoorFlipCustomizationPanel(
         label = "Door Height",
         valueText = "${config.doorHeightDp.roundToInt()}dp",
         value = config.doorHeightDp,
-        range = 260f..480f,
+        range = 260f..520f,
         step = 4f,
         tag = "door_height_slider",
         onValueChange = { onUpdateConfig(config.copy(doorHeightDp = it)) },
@@ -487,6 +527,15 @@ internal fun DoorFlipCustomizationPanel(
         step = 0.05f,
         tag = "door_weight_slider",
         onValueChange = { onUpdateConfig(config.copy(doorWeight = it)) },
+    )
+    ConfigFloatSlider(
+        label = "Swipe Sensitivity",
+        valueText = String.format(Locale.US, "%.2f×", config.swipeSensitivity),
+        value = config.swipeSensitivity,
+        range = 0.25f..1.80f,
+        step = 0.05f,
+        tag = "door_sensitivity_slider",
+        onValueChange = { onUpdateConfig(config.copy(swipeSensitivity = it)) },
     )
     CompactToggleRow(
         label = "Camera Shake",
@@ -531,7 +580,7 @@ internal fun Wall3DCustomizationPanel(
     onReset: () -> Unit,
 ) {
     ConfigIntSlider(
-        label = "Rows",
+        label = "Visible Rows",
         value = config.rows,
         range = 1..8,
         tag = "wall_rows_slider",
@@ -543,13 +592,6 @@ internal fun Wall3DCustomizationPanel(
         range = 2..12,
         tag = "wall_columns_slider",
         onValueChange = { onUpdateConfig(config.copy(columns = it)) },
-    )
-    ConfigIntSlider(
-        label = "Track Limit",
-        value = config.trackCount,
-        range = 6..144,
-        tag = "wall_track_count_slider",
-        onValueChange = { onUpdateConfig(config.copy(trackCount = it)) },
     )
     ConfigFloatSlider(
         label = "Track Spacing",
@@ -564,7 +606,7 @@ internal fun Wall3DCustomizationPanel(
         label = "Tile Size",
         valueText = "${config.tileSizeDp.roundToInt()}dp",
         value = config.tileSizeDp,
-        range = 48f..128f,
+        range = 56f..148f,
         step = 2f,
         tag = "wall_tile_size_slider",
         onValueChange = { onUpdateConfig(config.copy(tileSizeDp = it)) },
@@ -604,6 +646,15 @@ internal fun Wall3DCustomizationPanel(
         step = 0.05f,
         tag = "wall_skew_slider",
         onValueChange = { onUpdateConfig(config.copy(skewIntensity = it)) },
+    )
+    ConfigFloatSlider(
+        label = "Swipe Sensitivity",
+        valueText = String.format(Locale.US, "%.2f×", config.swipeSensitivity),
+        value = config.swipeSensitivity,
+        range = 0.25f..1.80f,
+        step = 0.05f,
+        tag = "wall_sensitivity_slider",
+        onValueChange = { onUpdateConfig(config.copy(swipeSensitivity = it)) },
     )
     CompactToggleRow(
         label = "Left Details Panel",
@@ -657,7 +708,7 @@ internal fun CoverFlowCustomizationPanel(
         label = "Cover Size",
         valueText = "${config.coverSizeDp.roundToInt()}dp",
         value = config.coverSizeDp,
-        range = 120f..320f,
+        range = 120f..340f,
         step = 4f,
         tag = "coverflow_size_slider",
         onValueChange = { onUpdateConfig(config.copy(coverSizeDp = it)) },
@@ -679,6 +730,15 @@ internal fun CoverFlowCustomizationPanel(
         step = 0.05f,
         tag = "coverflow_spacing_slider",
         onValueChange = { onUpdateConfig(config.copy(sideSpacing = it)) },
+    )
+    ConfigFloatSlider(
+        label = "Swipe Sensitivity",
+        valueText = String.format(Locale.US, "%.2f×", config.swipeSensitivity),
+        value = config.swipeSensitivity,
+        range = 0.25f..1.80f,
+        step = 0.05f,
+        tag = "coverflow_sensitivity_slider",
+        onValueChange = { onUpdateConfig(config.copy(swipeSensitivity = it)) },
     )
     CompactToggleRow(
         label = "Floor Reflection",

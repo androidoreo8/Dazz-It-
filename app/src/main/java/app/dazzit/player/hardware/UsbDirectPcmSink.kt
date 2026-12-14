@@ -1,0 +1,230 @@
+package app.dazzit.player.hardware
+
+import android.content.Context
+import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbDeviceConnection
+import android.hardware.usb.UsbInterface
+import android.hardware.usb.UsbManager
+import android.media.AudioFormat as AndroidFormat
+import app.dazzit.player.core.UsbAudioAltSetting
+import app.dazzit.player.core.usb.PcmPacker
+import app.dazzit.player.core.usb.Uac2Control
+import app.dazzit.player.core.usb.UsbDescriptors
+import app.dazzit.player.core.usb.UsbFormat
+import app.dazzit.player.core.usb.UsbDirectStreamSink
+import app.dazzit.player.core.usb.UsbStreamHealth
+import uniffi.dazzit_core.UsbPcmStream
+import uniffi.dazzit_core.startUsbPcmStream
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Live Tier B USB PCM sink backed by Rust's usbfs isochronous worker (`start_usb_pcm_stream`).
+ * Claims the UAC2 control and streaming interfaces cleanly and releases them back to Android
+ * whenever playback finishes, pauses, or falls back to AudioTrack.
+ */
+internal class UsbDirectPcmSink private constructor(
+    val deviceId: Int,
+    override val activeAltSetting: UsbAudioAltSetting?,
+    override val clockLockedRateHz: Int,
+    private val connection: UsbDeviceConnection,
+    private val claimedInterfaces: List<UsbInterface>,
+    private val stream: UsbPcmStream,
+) : UsbDirectStreamSink {
+
+    sealed interface OpenResult {
+        data class Ready(val sink: UsbDirectPcmSink) : OpenResult
+        data class Unavailable(val reason: String) : OpenResult
+    }
+
+    private val closed = AtomicBoolean(false)
+    @Volatile
+    private var transportHealthy = true
+
+    override val isNativeTransportActive: Boolean
+        get() = !closed.get() && transportHealthy
+
+    override fun writeDecodedPcm(buffer: ByteBuffer, byteCount: Int, pcmEncoding: Int): Boolean {
+        if (!isNativeTransportActive || byteCount <= 0) return false
+        val dup = buffer.duplicate()
+        val base = dup.position()
+        val ints: IntArray = when (pcmEncoding) {
+            AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
+                val count = byteCount / 3
+                IntArray(count) { i ->
+                    val idx = base + i * 3
+                    val b0 = dup.get(idx).toInt() and 0xFF
+                    val b1 = dup.get(idx + 1).toInt() and 0xFF
+                    val b2 = dup.get(idx + 2).toInt() and 0xFF
+                    (b0 shl 8) or (b1 shl 16) or (b2 shl 24)
+                }
+            }
+            AndroidFormat.ENCODING_PCM_32BIT -> {
+                val count = byteCount / 4
+                IntArray(count) { i ->
+                    val idx = base + i * 4
+                    val b0 = dup.get(idx).toInt() and 0xFF
+                    val b1 = dup.get(idx + 1).toInt() and 0xFF
+                    val b2 = dup.get(idx + 2).toInt() and 0xFF
+                    val b3 = dup.get(idx + 3).toInt() and 0xFF
+                    b0 or (b1 shl 8) or (b2 shl 16) or (b3 shl 24)
+                }
+            }
+            else -> {
+                val count = byteCount / 2
+                IntArray(count) { i ->
+                    val idx = base + i * 2
+                    val b0 = dup.get(idx).toInt() and 0xFF
+                    val b1 = dup.get(idx + 1).toInt() and 0xFF
+                    val raw16 = b0 or (b1 shl 8)
+                    PcmPacker.justify(raw16.toShort().toInt(), 16)
+                }
+            }
+        }
+        if (ints.isEmpty()) return true
+        val sampleList = ints.toList()
+        var offset = 0
+        var emptyPushes = 0
+        while (offset < sampleList.size && !closed.get()) {
+            val slice = if (offset == 0) sampleList else sampleList.subList(offset, sampleList.size)
+            val accepted = runCatching { stream.pushPcmI32(slice).toInt() }.getOrElse {
+                transportHealthy = false
+                closeQuietly()
+                return false
+            }
+            if (accepted > 0) {
+                offset += accepted
+                emptyPushes = 0
+            } else {
+                emptyPushes++
+                if (emptyPushes > 600) {
+                    transportHealthy = false
+                    closeQuietly()
+                    return false
+                }
+                try {
+                    Thread.sleep(2)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return false
+                }
+            }
+        }
+        return offset >= sampleList.size
+    }
+
+    override fun health(): UsbStreamHealth {
+        if (closed.get()) return UsbStreamHealth(0, 0, 0, 0L)
+        val ms = runCatching { stream.bufferedMs().toInt() }.getOrDefault(0)
+        val underruns = runCatching { stream.underruns().toInt() }.getOrDefault(0)
+        return UsbStreamHealth(
+            bufferMs = ms,
+            underruns = underruns,
+            queuedFrames = 0,
+            framesConsumed = 0L,
+        )
+    }
+
+    override fun markEndOfStream() {
+        if (!closed.get()) {
+            runCatching { stream.markEof() }
+        }
+    }
+
+    override fun closeQuietly() {
+        if (!closed.compareAndSet(false, true)) return
+        transportHealthy = false
+        runCatching { stream.stop() }
+        runCatching { stream.finishStats() }
+        runCatching { stream.close() }
+        claimedInterfaces.asReversed().forEach { iface ->
+            runCatching { connection.releaseInterface(iface) }
+        }
+        runCatching { connection.close() }
+    }
+
+    companion object {
+        fun open(
+            context: Context,
+            sampleRateHz: Int,
+            bitDepth: Int,
+            channels: Int,
+            useFeedback: Boolean = true,
+        ): OpenResult {
+            val manager = context.getSystemService(UsbManager::class.java)
+                ?: return OpenResult.Unavailable("USB host unavailable")
+            val device: UsbDevice = manager.deviceList.values.firstOrNull { dev ->
+                (0 until dev.interfaceCount).any { idx ->
+                    val iface = dev.getInterface(idx)
+                    iface.interfaceClass == UsbConstants.USB_CLASS_AUDIO && iface.interfaceSubclass == 2
+                }
+            } ?: return OpenResult.Unavailable("No USB DAC attached")
+
+            if (!manager.hasPermission(device)) {
+                return OpenResult.Unavailable("USB permission required")
+            }
+
+            val conn = manager.openDevice(device)
+                ?: return OpenResult.Unavailable("Unable to open USB DAC")
+
+            val claimed = mutableListOf<UsbInterface>()
+            var started = false
+            try {
+                val raw = conn.rawDescriptors
+                val info = UsbDescriptors.parse(raw)
+                val effChannels = channels.coerceIn(1, 8)
+                val effBits = bitDepth.coerceIn(16, 32)
+                val alt = UsbFormat.selectPcmAlt(info, effBits, effChannels)
+                    ?: return OpenResult.Unavailable("Unsupported $effBits-bit/${effChannels}ch format")
+
+                val ifaceIds = (info.altSettings.map { it.interfaceNumber } + info.audioControlInterface).toSet()
+                for (id in ifaceIds) {
+                    val iface = (0 until device.interfaceCount)
+                        .map { device.getInterface(it) }
+                        .firstOrNull { it.id == id }
+                        ?: return OpenResult.Unavailable("Missing USB interface $id")
+                    if (!conn.claimInterface(iface, true)) {
+                        return OpenResult.Unavailable("USB DAC busy")
+                    }
+                    claimed.add(iface)
+                }
+
+                // Program UAC2 clock if writable before starting the isochronous worker.
+                if (info.clockRateWritable) {
+                    val (req, payload) = Uac2Control.setRateRequest(info, sampleRateHz)
+                    conn.controlTransfer(req.requestType, req.request, req.value, req.index, payload, payload.size, 1000)
+                }
+
+                val stream = startUsbPcmStream(
+                    fd = conn.fileDescriptor,
+                    rawDescriptors = raw,
+                    sampleRate = sampleRateHz.toUInt(),
+                    bitDepth = effBits.toUByte(),
+                    channels = effChannels.toUByte(),
+                    useFeedback = useFeedback,
+                )
+                started = true
+                return OpenResult.Ready(
+                    UsbDirectPcmSink(
+                        deviceId = device.deviceId,
+                        activeAltSetting = alt,
+                        clockLockedRateHz = sampleRateHz,
+                        connection = conn,
+                        claimedInterfaces = claimed,
+                        stream = stream,
+                    )
+                )
+            } catch (e: LinkageError) {
+                return OpenResult.Unavailable("Native USB core unavailable")
+            } catch (e: Exception) {
+                return OpenResult.Unavailable(e.message ?: "Clock lock failed")
+            } finally {
+                if (!started) {
+                    claimed.asReversed().forEach { runCatching { conn.releaseInterface(it) } }
+                    runCatching { conn.close() }
+                }
+            }
+        }
+    }
+}

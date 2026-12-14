@@ -1,6 +1,7 @@
 package app.dazzit.player.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -34,37 +35,31 @@ private val Context.dazzitDataStore: DataStore<Preferences> by preferencesDataSt
 enum class LibraryTheme(
     val title: String,
     val subtitle: String,
-    val badge: String,
+    val badge: String? = null,
 ) {
     DEFAULT(
         title = "Default",
-        subtitle = "Curved track wheel",
-        badge = "Default",
+        subtitle = "Curved wheel",
     ),
     CARD_DECK(
         title = "Card Deck",
-        subtitle = "Stacked shuffle cards",
-        badge = "Tactile",
+        subtitle = "Shuffle cards",
     ),
     CLUSTER(
         title = "Cluster",
-        subtitle = "Honeycomb fisheye quick-launcher",
-        badge = "Compact",
+        subtitle = "Hex grid",
     ),
     DOOR_FLIP(
         title = "Door Flip",
-        subtitle = "Hinged album doors",
-        badge = "3D",
+        subtitle = "Album doors",
     ),
     WALL_3D(
         title = "3D Wall",
-        subtitle = "Zoomable album wall",
-        badge = "Showroom",
+        subtitle = "Album wall",
     ),
     COVER_FLOW(
         title = "Cover Flow",
-        subtitle = "Reflective album carousel",
-        badge = "Stage",
+        subtitle = "Album carousel",
     );
 
     companion object {
@@ -87,37 +82,31 @@ enum class LibraryTheme(
 enum class DefaultLibraryStyle(
     val title: String,
     val subtitle: String,
-    val badge: String,
+    val badge: String? = null,
 ) {
     RIGHT_ARC(
         title = "Default",
-        subtitle = "Right-side curve",
-        badge = "Default",
+        subtitle = "Right curve",
     ),
     LEFT_ARC(
         title = "Left Arc",
-        subtitle = "Left-side curve",
-        badge = "Variant",
+        subtitle = "Left curve",
     ),
     TOP_ARC(
         title = "Top Arc",
         subtitle = "Downward curve",
-        badge = "Variant",
     ),
     BOTTOM_ARC(
         title = "Bottom Arc",
         subtitle = "Upward curve",
-        badge = "Variant",
     ),
     POV_HORIZONTAL(
         title = "POV Azimuth",
-        subtitle = "Horizontal panorama",
-        badge = "Variant",
+        subtitle = "Horizontal view",
     ),
     POV_VERTICAL(
         title = "POV Pitch",
-        subtitle = "Vertical panorama",
-        badge = "Variant",
+        subtitle = "Vertical view",
     );
 
     companion object {
@@ -133,17 +122,15 @@ enum class DefaultLibraryStyle(
 enum class SeekbarStyle(
     val title: String,
     val subtitle: String,
-    val badge: String,
+    val badge: String? = null,
 ) {
     CENTERED_WAVE(
         title = "Centered Playhead",
         subtitle = "Scrolling waveform",
-        badge = "Default",
     ),
     CLASSIC_LINEAR(
         title = "Classic Linear",
         subtitle = "Moving playhead",
-        badge = "Standard",
     ),
 }
 
@@ -247,14 +234,44 @@ enum class PlayerNavButtonTarget(val title: String) {
     }
 }
 
+enum class StartupPageMode(val title: String) {
+    LAST_OPENED("Last Opened"),
+    HOME("Home"),
+    LIBRARY("Library"),
+    SETTINGS("Settings"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): StartupPageMode {
+            return entries.firstOrNull { it.name == raw } ?: LAST_OPENED
+        }
+    }
+}
+
+enum class SettingsCategory(val label: String) {
+    PLAYER_UI("Player UI"),
+    AUDIO_DAC("Audio"),
+    LIBRARY_UI("Library Interface"),
+    DSP_PEQ("DSP"),
+    ADVANCED("Advanced"),
+    STREAMING("Streaming"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): SettingsCategory {
+            return entries.firstOrNull { it.name == raw } ?: PLAYER_UI
+        }
+    }
+}
+
 enum class LibraryScrollMode(
     val title: String,
-    val badge: String?,
+    val badge: String? = null,
 ) {
-    EXPONENTIAL(title = "Exponential", badge = "Default"),
-    FIXED(title = "Fixed", badge = null),
-    ONE_STEP(title = "One Step", badge = null),
-    LINEAR(title = "Linear", badge = null),
+    EXPONENTIAL(title = "Exponential"),
+    FIXED(title = "Fixed"),
+    ONE_STEP(title = "One Step"),
+    LINEAR(title = "Linear"),
     ;
 
     companion object {
@@ -328,6 +345,9 @@ data class UserSettings(
     val showRemainingTime: Boolean = false,
     val showArtworkWaveOverlay: Boolean = true,
     val playerNavButtonTarget: PlayerNavButtonTarget = PlayerNavButtonTarget.HOME,
+    val startupPageMode: StartupPageMode = StartupPageMode.LAST_OPENED,
+    val lastNavTab: String = "HOME",
+    val lastSettingsCategory: SettingsCategory = SettingsCategory.PLAYER_UI,
     val animationsEnabled: Boolean = true,
     val animationSpeed: Float = 1.0f,
     val hideStatusBar: Boolean = false,
@@ -409,6 +429,9 @@ class SettingsRepository(private val context: Context) {
         val SHOW_REMAINING_TIME = booleanPreferencesKey("show_remaining_time")
         val SHOW_ARTWORK_WAVE_OVERLAY = booleanPreferencesKey("show_artwork_wave_overlay")
         val PLAYER_NAV_BUTTON_TARGET = stringPreferencesKey("player_nav_button_target")
+        val STARTUP_PAGE_MODE = stringPreferencesKey("startup_page_mode")
+        val LAST_NAV_TAB = stringPreferencesKey("last_nav_tab")
+        val LAST_SETTINGS_CATEGORY = stringPreferencesKey("last_settings_category")
         val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
         val ANIMATION_SPEED = floatPreferencesKey("animation_speed")
         val HIDE_STATUS_BAR = booleanPreferencesKey("hide_status_bar")
@@ -496,6 +519,9 @@ class SettingsRepository(private val context: Context) {
             showRemainingTime = prefs[Keys.SHOW_REMAINING_TIME] ?: false,
             showArtworkWaveOverlay = prefs[Keys.SHOW_ARTWORK_WAVE_OVERLAY] ?: true,
             playerNavButtonTarget = PlayerNavButtonTarget.fromStoredName(prefs[Keys.PLAYER_NAV_BUTTON_TARGET]),
+            startupPageMode = StartupPageMode.fromStoredName(prefs[Keys.STARTUP_PAGE_MODE]),
+            lastNavTab = prefs[Keys.LAST_NAV_TAB] ?: "HOME",
+            lastSettingsCategory = SettingsCategory.fromStoredName(prefs[Keys.LAST_SETTINGS_CATEGORY]),
             animationsEnabled = prefs[Keys.ANIMATIONS_ENABLED] ?: true,
             animationSpeed = (prefs[Keys.ANIMATION_SPEED] ?: 1.0f).coerceIn(0.4f, 2.0f),
             hideStatusBar = prefs[Keys.HIDE_STATUS_BAR] ?: false,
@@ -621,8 +647,44 @@ class SettingsRepository(private val context: Context) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.SHOW_ARTWORK_WAVE_OVERLAY] = enabled }
     }
 
+    private val bootPrefs: SharedPreferences by lazy {
+        context.getSharedPreferences("dazzit_boot_nav", Context.MODE_PRIVATE)
+    }
+
+    fun readInitialBootTabName(): String {
+        val mode = StartupPageMode.fromStoredName(bootPrefs.getString("startup_page_mode", null))
+        return when (mode) {
+            StartupPageMode.LAST_OPENED -> bootPrefs.getString("last_nav_tab", "HOME") ?: "HOME"
+            StartupPageMode.HOME -> "HOME"
+            StartupPageMode.LIBRARY -> "LIBRARY"
+            StartupPageMode.SETTINGS -> "SETTINGS"
+        }
+    }
+
+    fun recordStartupPageModeSync(mode: StartupPageMode) {
+        bootPrefs.edit().putString("startup_page_mode", mode.name).apply()
+    }
+
+    fun recordLastNavTabSync(tabName: String) {
+        bootPrefs.edit().putString("last_nav_tab", tabName).apply()
+    }
+
     suspend fun setPlayerNavButtonTarget(target: PlayerNavButtonTarget) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAYER_NAV_BUTTON_TARGET] = target.name }
+    }
+
+    suspend fun setStartupPageMode(mode: StartupPageMode) {
+        recordStartupPageModeSync(mode)
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.STARTUP_PAGE_MODE] = mode.name }
+    }
+
+    suspend fun setLastNavTab(tabName: String) {
+        recordLastNavTabSync(tabName)
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.LAST_NAV_TAB] = tabName }
+    }
+
+    suspend fun setLastSettingsCategory(category: SettingsCategory) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.LAST_SETTINGS_CATEGORY] = category.name }
     }
 
     suspend fun setAnimationsEnabled(enabled: Boolean) {

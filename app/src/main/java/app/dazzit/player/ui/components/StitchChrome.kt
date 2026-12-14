@@ -7,6 +7,7 @@ import android.net.Uri
 import android.util.LruCache
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,7 +44,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -91,6 +92,7 @@ import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
@@ -387,7 +389,9 @@ object EmbeddedArtCache {
             result.accent?.let { accentCache.put(rawUriKey, it) }
             return img
         } else {
-            misses.add(rawUriKey)
+            if (!rawUriKey.contains("/.part-")) {
+                misses.add(rawUriKey)
+            }
             return null
         }
     }
@@ -614,81 +618,15 @@ fun StitchMiniplayerCard(
     }
 }
 
-@Composable
-fun StitchMiniplayerReopenPill(
-    track: LibraryTrack?,
-    isPlaying: Boolean,
-    onRestoreMiniplayer: () -> Unit,
-    onOpenNowPlaying: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(999.dp))
-            .clickable(onClick = onRestoreMiniplayer)
-            .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
-            .testTag("miniplayer_reopen_pill"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .clickable(onClick = onOpenNowPlaying)
-                .testTag("miniplayer_reopen_artwork"),
-        ) {
-            StitchTrackArtwork(
-                uri = track?.uri,
-                contentDescription = track?.let { "${it.title} artwork" } ?: "Now Playing",
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        Text(
-            text = track?.title ?: "Show Player",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f)
-                .clickable(onClick = onOpenNowPlaying),
-        )
-        Text(
-            text = if (isPlaying) "LIVE" else "PLAYER",
-            style = MonoSmStyle,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .clickable(onClick = onRestoreMiniplayer)
-                .testTag("miniplayer_reopen_button"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.KeyboardArrowUp,
-                contentDescription = "Show Miniplayer",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
-}
-
 /**
  * Shared 3-column icon-only Stitch Primary Navigation Bar: Home | Library | Settings.
+ * On arriving at the selected tab, its icon morphs smoothly into the Player shortcut.
  */
 @Composable
 fun StitchPrimaryNavBar(
     activeTab: PrimaryNavTab,
     onSelectTab: (PrimaryNavTab) -> Unit,
+    onOpenNowPlaying: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalDazzitMotion.current
@@ -701,6 +639,31 @@ fun StitchPrimaryNavBar(
     ) {
         PrimaryNavTab.entries.forEach { tab ->
             val selected = tab == activeTab
+            val morphProgress = remember(tab) { Animatable(0f) }
+            LaunchedEffect(selected, motion.enabled) {
+                if (selected) {
+                    if (motion.enabled) {
+                        if (morphProgress.value < 0.05f) {
+                            delay(motion.duration(110).toLong())
+                        }
+                        morphProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = motion.tweenSpec(520),
+                        )
+                    } else {
+                        morphProgress.snapTo(1f)
+                    }
+                } else {
+                    if (motion.enabled) {
+                        morphProgress.animateTo(
+                            targetValue = 0f,
+                            animationSpec = motion.tweenSpec(260),
+                        )
+                    } else {
+                        morphProgress.snapTo(0f)
+                    }
+                }
+            }
             val tint by animateColorAsState(
                 targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 animationSpec = motion.tweenSpec(220),
@@ -708,7 +671,7 @@ fun StitchPrimaryNavBar(
             )
             val iconScale by animateFloatAsState(
                 targetValue = if (selected) 1.06f else 1f,
-                animationSpec = motion.springSpec(0.78f, 480f),
+                animationSpec = motion.springSpec(0.86f, 360f),
                 label = "navScale_${tab.name}",
             )
             val interactionSource = remember { MutableInteractionSource() }
@@ -717,18 +680,18 @@ fun StitchPrimaryNavBar(
                     .weight(1f)
                     .heightIn(min = adaptive.navBarMinHeight)
                     .clip(RoundedCornerShape(8.dp))
-                    .then(if (!selected) Modifier.applePressScale(0.93f) else Modifier)
+                    .applePressScale(0.93f)
                     .clickable(
                         interactionSource = interactionSource,
-                        indication = if (selected) null else LocalIndication.current,
+                        indication = LocalIndication.current,
                         role = Role.Tab,
                         onClick = {
-                            if (!selected) {
-                                onSelectTab(tab)
-                            }
+                            if (selected) onOpenNowPlaying() else onSelectTab(tab)
                         },
                     )
-                    .semantics { contentDescription = tab.label }
+                    .semantics {
+                        contentDescription = if (selected) "Open Player" else tab.label
+                    }
                     .padding(vertical = if (adaptive.isTinyScreen) 4.dp else 8.dp)
                     .testTag("nav_tab_${tab.name.lowercase()}"),
                 contentAlignment = Alignment.Center,
@@ -737,6 +700,7 @@ fun StitchPrimaryNavBar(
                     tab = tab,
                     tint = tint,
                     strokeWidthDp = if (selected) 1.85f else 1.6f,
+                    morphToPlayer = morphProgress.value,
                     modifier = Modifier.graphicsLayer {
                         scaleX = iconScale
                         scaleY = iconScale
@@ -754,6 +718,7 @@ fun StitchPrimaryNavBar(
 fun StitchPrimaryNavRail(
     activeTab: PrimaryNavTab,
     onSelectTab: (PrimaryNavTab) -> Unit,
+    onOpenNowPlaying: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalDazzitMotion.current
@@ -770,6 +735,31 @@ fun StitchPrimaryNavRail(
     ) {
         PrimaryNavTab.entries.forEach { tab ->
             val selected = tab == activeTab
+            val morphProgress = remember(tab) { Animatable(0f) }
+            LaunchedEffect(selected, motion.enabled) {
+                if (selected) {
+                    if (motion.enabled) {
+                        if (morphProgress.value < 0.05f) {
+                            delay(motion.duration(110).toLong())
+                        }
+                        morphProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = motion.tweenSpec(520),
+                        )
+                    } else {
+                        morphProgress.snapTo(1f)
+                    }
+                } else {
+                    if (motion.enabled) {
+                        morphProgress.animateTo(
+                            targetValue = 0f,
+                            animationSpec = motion.tweenSpec(260),
+                        )
+                    } else {
+                        morphProgress.snapTo(0f)
+                    }
+                }
+            }
             val tint by animateColorAsState(
                 targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 animationSpec = motion.tweenSpec(220),
@@ -782,7 +772,7 @@ fun StitchPrimaryNavRail(
             )
             val iconScale by animateFloatAsState(
                 targetValue = if (selected) 1.08f else 1f,
-                animationSpec = motion.springSpec(0.78f, 480f),
+                animationSpec = motion.springSpec(0.86f, 360f),
                 label = "railScale_${tab.name}",
             )
             val interactionSource = remember { MutableInteractionSource() }
@@ -792,14 +782,16 @@ fun StitchPrimaryNavRail(
                     .defaultMinSize(minHeight = 56.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(bgColor)
-                    .then(if (!selected) Modifier.applePressScale(0.94f) else Modifier)
+                    .applePressScale(0.94f)
                     .clickable(
                         interactionSource = interactionSource,
-                        indication = if (selected) null else LocalIndication.current,
+                        indication = LocalIndication.current,
                         role = Role.Tab,
-                        onClick = { if (!selected) onSelectTab(tab) },
+                        onClick = { if (selected) onOpenNowPlaying() else onSelectTab(tab) },
                     )
-                    .semantics { contentDescription = tab.label }
+                    .semantics {
+                        contentDescription = if (selected) "Open Player" else tab.label
+                    }
                     .padding(vertical = 8.dp, horizontal = 4.dp)
                     .testTag("nav_rail_${tab.name.lowercase()}"),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -809,13 +801,14 @@ fun StitchPrimaryNavRail(
                     tab = tab,
                     tint = tint,
                     strokeWidthDp = if (selected) 1.85f else 1.6f,
+                    morphToPlayer = morphProgress.value,
                     modifier = Modifier.graphicsLayer {
                         scaleX = iconScale
                         scaleY = iconScale
                     },
                 )
                 Text(
-                    text = tab.label,
+                    text = if (selected && morphProgress.value > 0.55f) "Player" else tab.label,
                     style = MonoSmStyle,
                     color = tint,
                     maxLines = 1,
@@ -830,8 +823,10 @@ fun StitchPrimaryNavIcon(
     tab: PrimaryNavTab,
     tint: Color,
     strokeWidthDp: Float = 1.6f,
+    morphToPlayer: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
+    val morph = morphToPlayer.coerceIn(0f, 1f)
     Canvas(modifier = modifier.size(28.dp)) {
         val sx = size.width / 24f
         val sy = size.height / 24f
@@ -840,76 +835,114 @@ fun StitchPrimaryNavIcon(
             cap = StrokeCap.Round,
             join = StrokeJoin.Round,
         )
-        when (tab) {
-            PrimaryNavTab.HOME -> {
-                val roof = Path().apply {
-                    moveTo(3f * sx, 10.5f * sy)
-                    lineTo(12f * sx, 3f * sy)
-                    lineTo(21f * sx, 10.5f * sy)
-                }
-                val body = Path().apply {
-                    moveTo(5.5f * sx, 8.5f * sy)
-                    lineTo(5.5f * sx, 20f * sy)
-                    lineTo(18.5f * sx, 20f * sy)
-                    lineTo(18.5f * sx, 8.5f * sy)
-                }
-                val door = Path().apply {
-                    moveTo(10f * sx, 20f * sy)
-                    lineTo(10f * sx, 14.5f * sy)
-                    lineTo(14f * sx, 14.5f * sy)
-                    lineTo(14f * sx, 20f * sy)
-                }
-                drawPath(roof, tint, style = stroke)
-                drawPath(body, tint, style = stroke)
-                drawPath(door, tint, style = stroke)
-            }
+        val baseAlpha = (1f - morph * 1.38f).coerceIn(0f, 1f)
+        if (baseAlpha > 0.005f) {
+            val baseColor = tint.copy(alpha = tint.alpha * baseAlpha)
+            val baseScale = 1f - 0.20f * morph
+            val baseRotate = -10f * morph
+            withTransform({
+                scale(baseScale, baseScale, pivot = Offset(size.width * 0.5f, size.height * 0.5f))
+                rotate(baseRotate, pivot = Offset(size.width * 0.5f, size.height * 0.5f))
+            }) {
+                when (tab) {
+                    PrimaryNavTab.HOME -> {
+                        val roof = Path().apply {
+                            moveTo(3f * sx, 10.5f * sy)
+                            lineTo(12f * sx, 3f * sy)
+                            lineTo(21f * sx, 10.5f * sy)
+                        }
+                        val body = Path().apply {
+                            moveTo(5.5f * sx, 8.5f * sy)
+                            lineTo(5.5f * sx, 20f * sy)
+                            lineTo(18.5f * sx, 20f * sy)
+                            lineTo(18.5f * sx, 8.5f * sy)
+                        }
+                        val door = Path().apply {
+                            moveTo(10f * sx, 20f * sy)
+                            lineTo(10f * sx, 14.5f * sy)
+                            lineTo(14f * sx, 14.5f * sy)
+                            lineTo(14f * sx, 20f * sy)
+                        }
+                        drawPath(roof, baseColor, style = stroke)
+                        drawPath(body, baseColor, style = stroke)
+                        drawPath(door, baseColor, style = stroke)
+                    }
 
-            PrimaryNavTab.LIBRARY -> {
-                val stem = Path().apply {
-                    moveTo(9f * sx, 18f * sy)
-                    lineTo(9f * sx, 5f * sy)
-                    lineTo(20f * sx, 3f * sy)
-                    lineTo(20f * sx, 16f * sy)
-                }
-                drawPath(stem, tint, style = stroke)
-                drawCircle(
-                    color = tint,
-                    radius = 2.5f * sx,
-                    center = Offset(6.5f * sx, 18f * sy),
-                    style = stroke,
-                )
-                drawCircle(
-                    color = tint,
-                    radius = 2.5f * sx,
-                    center = Offset(17.5f * sx, 16f * sy),
-                    style = stroke,
-                )
-            }
+                    PrimaryNavTab.LIBRARY -> {
+                        val stem = Path().apply {
+                            moveTo(9f * sx, 18f * sy)
+                            lineTo(9f * sx, 5f * sy)
+                            lineTo(20f * sx, 3f * sy)
+                            lineTo(20f * sx, 16f * sy)
+                        }
+                        drawPath(stem, baseColor, style = stroke)
+                        drawCircle(
+                            color = baseColor,
+                            radius = 2.5f * sx,
+                            center = Offset(6.5f * sx, 18f * sy),
+                            style = stroke,
+                        )
+                        drawCircle(
+                            color = baseColor,
+                            radius = 2.5f * sx,
+                            center = Offset(17.5f * sx, 16f * sy),
+                            style = stroke,
+                        )
+                    }
 
-            PrimaryNavTab.SETTINGS -> {
-                val cx = 12f * sx
-                val cy = 12f * sy
-                drawCircle(
-                    color = tint,
-                    radius = 3.1f * sx,
-                    center = Offset(cx, cy),
+                    PrimaryNavTab.SETTINGS -> {
+                        val cx = 12f * sx
+                        val cy = 12f * sy
+                        drawCircle(
+                            color = baseColor,
+                            radius = 3.1f * sx,
+                            center = Offset(cx, cy),
+                            style = stroke,
+                        )
+                        val gear = Path()
+                        val teeth = 8
+                        val outerR = 8.8f * sx
+                        val innerR = 6.3f * sx
+                        val totalSteps = teeth * 4
+                        for (step in 0..totalSteps) {
+                            val angle = (step.toDouble() / totalSteps.toDouble()) * 2.0 * Math.PI - Math.PI / 2.0
+                            val mod = step % 4
+                            val r = if (mod == 0 || mod == 1) outerR else innerR
+                            val px = cx + (r * kotlin.math.cos(angle)).toFloat()
+                            val py = cy + (r * kotlin.math.sin(angle)).toFloat()
+                            if (step == 0) gear.moveTo(px, py) else gear.lineTo(px, py)
+                        }
+                        gear.close()
+                        drawPath(gear, baseColor, style = stroke)
+                    }
+                }
+            }
+        }
+
+        val playerAlpha = ((morph - 0.14f) / 0.86f).coerceIn(0f, 1f)
+        if (playerAlpha > 0.005f) {
+            val playerColor = tint.copy(alpha = tint.alpha * playerAlpha)
+            val playerScale = 0.78f + 0.22f * playerAlpha
+            val frameRadius = (5.2f + (1f - playerAlpha) * 2.0f) * sx
+            withTransform({
+                scale(playerScale, playerScale, pivot = Offset(size.width * 0.5f, size.height * 0.5f))
+                rotate((1f - playerAlpha) * 12f, pivot = Offset(size.width * 0.5f, size.height * 0.5f))
+            }) {
+                drawRoundRect(
+                    color = playerColor,
+                    topLeft = Offset(3.5f * sx, 3.5f * sy),
+                    size = Size(17f * sx, 17f * sy),
+                    cornerRadius = CornerRadius(frameRadius, frameRadius),
                     style = stroke,
                 )
-                val gear = Path()
-                val teeth = 8
-                val outerR = 8.8f * sx
-                val innerR = 6.3f * sx
-                val totalSteps = teeth * 4
-                for (step in 0..totalSteps) {
-                    val angle = (step.toDouble() / totalSteps.toDouble()) * 2.0 * Math.PI - Math.PI / 2.0
-                    val mod = step % 4
-                    val r = if (mod == 0 || mod == 1) outerR else innerR
-                    val px = cx + (r * kotlin.math.cos(angle)).toFloat()
-                    val py = cy + (r * kotlin.math.sin(angle)).toFloat()
-                    if (step == 0) gear.moveTo(px, py) else gear.lineTo(px, py)
+                val playTriangle = Path().apply {
+                    moveTo(9.8f * sx, 8.2f * sy)
+                    lineTo(16.2f * sx, 12.0f * sy)
+                    lineTo(9.8f * sx, 15.8f * sy)
+                    close()
                 }
-                gear.close()
-                drawPath(gear, tint, style = stroke)
+                drawPath(playTriangle, color = playerColor.copy(alpha = playerColor.alpha * 0.22f))
+                drawPath(playTriangle, color = playerColor, style = stroke)
             }
         }
     }

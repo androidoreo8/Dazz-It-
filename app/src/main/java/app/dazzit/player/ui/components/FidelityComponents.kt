@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -144,8 +145,37 @@ fun RenegotiationStatusPill(
 }
 
 /**
+ * Shared wave clock state synchronizing startup wave splash and directional background ribbons.
+ */
+@androidx.compose.runtime.Stable
+class XmbWaveState {
+    var travelPhase by androidx.compose.runtime.mutableFloatStateOf(0f)
+    var directionalVelocity by androidx.compose.runtime.mutableFloatStateOf(0f)
+}
+
+@Composable
+fun rememberXmbWaveState(): XmbWaveState =
+    androidx.compose.runtime.remember { XmbWaveState() }
+
+internal fun sampleXmbRibbonY(
+    u: Float,
+    heightPx: Float,
+    centerFrac: Float,
+    ampFrac: Float,
+    freq: Float,
+    phaseOffset: Float,
+    travelRad: Float,
+): Float {
+    val envelope = 0.65f + 0.35f * kotlin.math.sin(u * kotlin.math.PI.toFloat())
+    val theta = u * freq * 2.0f * kotlin.math.PI.toFloat() + phaseOffset * 2.0f * kotlin.math.PI.toFloat() - travelRad
+    val primarySine = kotlin.math.sin(theta)
+    val secondaryHarmonic = kotlin.math.cos(theta * 0.65f - phaseOffset * 1.4f)
+    return heightPx * centerFrac + (primarySine * 0.72f + secondaryHarmonic * 0.28f) * heightPx * ampFrac * envelope
+}
+
+/**
  * Sony XrossMediaBar / PSP Go inspired multi-strand flowing silk ribbon wallpaper.
- * Smoothly shifts phase horizontally as the user moves between pages.
+ * Shifts phase directionally when moving left or right between primary pages.
  */
 @Composable
 fun XmbPspGoWallpaper(
@@ -153,14 +183,32 @@ fun XmbPspGoWallpaper(
     darkTheme: Boolean,
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
+    waveState: XmbWaveState = rememberXmbWaveState(),
 ) {
     val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
-    val animatedPagePhase by androidx.compose.animation.core.animateFloatAsState(
+    val prevPage = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(pageIndex) }
+
+    androidx.compose.runtime.LaunchedEffect(pageIndex, motion.enabled) {
+        val delta = pageIndex - prevPage.floatValue
+        prevPage.floatValue = pageIndex
+        if (kotlin.math.abs(delta) > 0.01f) {
+            if (motion.enabled) {
+                // Moving left (e.g. Library 1 -> Home 0, delta < 0) injects negative velocity (leftward sweep);
+                // moving right (delta > 0) injects positive velocity (rightward sweep).
+                val impulse = delta.coerceIn(-2.5f, 2.5f) * 2.4f
+                waveState.directionalVelocity = (waveState.directionalVelocity + impulse).coerceIn(-6.5f, 6.5f)
+            } else {
+                waveState.travelPhase += delta * 1.2f
+            }
+        }
+    }
+
+    val animatedPageOffset by androidx.compose.animation.core.animateFloatAsState(
         targetValue = pageIndex,
         animationSpec = if (motion.enabled) {
             androidx.compose.animation.core.tween(
-                durationMillis = motion.duration(760),
-                easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                durationMillis = motion.duration(820),
+                easing = app.dazzit.player.ui.theme.AppleEase,
             )
         } else {
             androidx.compose.animation.core.snap()
@@ -168,7 +216,6 @@ fun XmbPspGoWallpaper(
         label = "xmbPagePhase",
     )
 
-    val driftState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     androidx.compose.runtime.LaunchedEffect(motion.enabled, isPlaying) {
         if (!motion.enabled) return@LaunchedEffect
         var lastNanos = 0L
@@ -176,8 +223,10 @@ fun XmbPspGoWallpaper(
             androidx.compose.runtime.withFrameNanos { now ->
                 if (lastNanos != 0L) {
                     val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    val speed = if (isPlaying) 0.55f else 0.24f
-                    driftState.floatValue = (driftState.floatValue + dt * speed * motion.clampedSpeed) % 62.83185f
+                    val baseSpeed = if (isPlaying) 0.56f else 0.24f
+                    val impulse = waveState.directionalVelocity
+                    waveState.travelPhase = (waveState.travelPhase + (baseSpeed + impulse) * dt * motion.clampedSpeed)
+                    waveState.directionalVelocity = impulse * kotlin.math.exp(-3.1f * dt * motion.clampedSpeed)
                 }
                 lastNanos = now
             }
@@ -220,9 +269,9 @@ fun XmbPspGoWallpaper(
             val h = size.height
             if (w <= 0f || h <= 0f) return@Canvas
 
-            val pageShift = animatedPagePhase * 1.45f
-            val t = driftState.floatValue
-            val samples = 44
+            val travelRad = waveState.travelPhase + animatedPageOffset * 1.15f
+            val flare = (kotlin.math.abs(waveState.directionalVelocity) * 0.055f).coerceAtMost(0.28f)
+            val samples = 48
 
             fun buildRibbonPaths(
                 centerFrac: Float,
@@ -239,11 +288,16 @@ fun XmbPspGoWallpaper(
                 for (i in 0..samples) {
                     val u = i.toFloat() / samples.toFloat()
                     val x = -w * 0.04f + u * (w * 1.08f)
-                    val primarySine = kotlin.math.sin((u * freq + phaseOffset + pageShift + t) * 2.0f * kotlin.math.PI.toFloat())
-                    val secondaryHarmonic = kotlin.math.cos((u * (freq * 0.62f) - phaseOffset * 0.7f + pageShift * 0.6f + t * 0.65f) * kotlin.math.PI.toFloat())
-                    val envelope = 0.65f + 0.35f * kotlin.math.sin(u * kotlin.math.PI.toFloat())
-                    val y = h * centerFrac + (primarySine * 0.72f + secondaryHarmonic * 0.28f) * h * ampFrac * envelope
-                    val localSpread = ribbonThicknessPx * (0.45f + 0.55f * kotlin.math.sin((u * 1.3f + t * 0.3f) * kotlin.math.PI.toFloat()).let { kotlin.math.abs(it) })
+                    val y = sampleXmbRibbonY(
+                        u = u,
+                        heightPx = h,
+                        centerFrac = centerFrac,
+                        ampFrac = ampFrac * (1f + flare),
+                        freq = freq,
+                        phaseOffset = phaseOffset,
+                        travelRad = travelRad,
+                    )
+                    val localSpread = ribbonThicknessPx * (0.45f + 0.55f * kotlin.math.abs(kotlin.math.sin((u * 1.3f + travelRad * 0.14f) * kotlin.math.PI.toFloat())))
                     upperPoints.add(androidx.compose.ui.geometry.Offset(x, y - localSpread))
                     lowerPoints.add(androidx.compose.ui.geometry.Offset(x, y + localSpread))
                     if (i == 0) linePath.moveTo(x, y) else linePath.lineTo(x, y)
@@ -260,10 +314,10 @@ fun XmbPspGoWallpaper(
                 return linePath to fillPath
             }
 
-            val fillAlpha1 = if (darkTheme) 0.10f else 0.20f
-            val fillAlpha2 = if (darkTheme) 0.07f else 0.14f
-            val strokeAlpha1 = if (darkTheme) 0.36f else 0.44f
-            val strokeAlpha2 = if (darkTheme) 0.22f else 0.28f
+            val fillAlpha1 = if (darkTheme) 0.11f else 0.20f
+            val fillAlpha2 = if (darkTheme) 0.08f else 0.14f
+            val strokeAlpha1 = if (darkTheme) 0.38f else 0.45f
+            val strokeAlpha2 = if (darkTheme) 0.24f else 0.29f
 
             val (line1, ribbon1) = buildRibbonPaths(
                 centerFrac = 0.44f,

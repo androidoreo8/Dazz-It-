@@ -55,10 +55,11 @@ data class ArcLibraryConfig(
     val horizontalReach: Float = 1.0f,
     val verticalSpacing: Float = 1.0f,
     val cardScale: Float = 1.0f,
-    val cardWidthDp: Float = 264f,
-    val cardLengthDp: Float = 126f,
+    val cardWidthDp: Float = 282f,
+    val cardLengthDp: Float = 148f,
     val focusScale: Float = 1.08f,
     val focusDepthDp: Float = 14f,
+    val swipeSensitivity: Float = 0.68f,
     val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
     val artResolution: ArtResolution = ArtResolution.BALANCED,
     val showArcPath: Boolean = true,
@@ -71,41 +72,43 @@ data class ArcLibraryConfig(
         horizontalReach = horizontalReach.coerceIn(0.45f, 1.85f),
         verticalSpacing = verticalSpacing.coerceIn(0.55f, 1.75f),
         cardScale = cardScale.coerceIn(0.65f, 1.45f),
-        cardWidthDp = cardWidthDp.coerceIn(170f, 360f),
-        cardLengthDp = cardLengthDp.coerceIn(80f, 230f),
+        cardWidthDp = cardWidthDp.coerceIn(170f, 380f),
+        cardLengthDp = cardLengthDp.coerceIn(80f, 250f),
         focusScale = focusScale.coerceIn(0.85f, 1.45f),
         focusDepthDp = focusDepthDp.coerceIn(0f, 36f),
+        swipeSensitivity = swipeSensitivity.coerceIn(0.25f, 1.80f),
     )
 }
 
 @Serializable
 data class CardDeckConfig(
-    val cardWidthDp: Float = 256f,
-    val cardHeightDp: Float = 352f,
+    val cardWidthDp: Float = 284f,
+    val cardHeightDp: Float = 392f,
     val stackLayers: Int = 8,
     val stackSpread: Float = 1.0f,
-    val throwSensitivity: Float = 1.0f,
+    val throwSensitivity: Float = 0.68f,
     val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
     val artResolution: ArtResolution = ArtResolution.CRISP,
     val showGlow: Boolean = true,
 ) {
     fun clamped(): CardDeckConfig = copy(
-        cardWidthDp = cardWidthDp.coerceIn(180f, 330f),
-        cardHeightDp = cardHeightDp.coerceIn(220f, 440f),
+        cardWidthDp = cardWidthDp.coerceIn(180f, 360f),
+        cardHeightDp = cardHeightDp.coerceIn(220f, 480f),
         stackLayers = stackLayers.coerceIn(1, 14),
         stackSpread = stackSpread.coerceIn(0.4f, 2.0f),
-        throwSensitivity = throwSensitivity.coerceIn(0.5f, 2.0f),
+        throwSensitivity = throwSensitivity.coerceIn(0.25f, 1.80f),
     )
 }
 
 @Serializable
 data class ClusterConfig(
-    val clusterCount: Int = 37,
-    val nodeSizeDp: Float = 96f,
+    val nodeSizeDp: Float = 108f,
     val hexSpacing: Float = 1.0f,
+    val zoomEnabled: Boolean = true,
     val minZoom: Float = 0.55f,
     val maxZoom: Float = 1.85f,
     val fisheyeStrength: Float = 1.0f,
+    val swipeSensitivity: Float = 0.68f,
     val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
     val artResolution: ArtResolution = ArtResolution.BALANCED,
     val showGlow: Boolean = true,
@@ -114,22 +117,24 @@ data class ClusterConfig(
         val safeMin = minZoom.coerceIn(0.30f, 1.0f)
         val safeMax = maxZoom.coerceIn(maxOf(safeMin + 0.15f, 1.05f), 3.0f)
         return copy(
-            clusterCount = clusterCount.coerceIn(7, 61),
-            nodeSizeDp = nodeSizeDp.coerceIn(56f, 136f),
+            nodeSizeDp = nodeSizeDp.coerceIn(56f, 148f),
             hexSpacing = hexSpacing.coerceIn(0.65f, 1.55f),
             minZoom = safeMin,
             maxZoom = safeMax,
             fisheyeStrength = fisheyeStrength.coerceIn(0f, 1.8f),
+            swipeSensitivity = swipeSensitivity.coerceIn(0.25f, 1.80f),
         )
     }
 }
 
 @Serializable
 data class DoorFlipConfig(
-    val doorWidthDp: Float = 304f,
-    val doorHeightDp: Float = 412f,
+    val doorWidthDp: Float = 318f,
+    val doorHeightDp: Float = 440f,
     val hallwayDepth: Int = 4,
     val doorWeight: Float = 1.0f,
+    val continuousScroll: Boolean = true,
+    val swipeSensitivity: Float = 0.68f,
     val cameraShake: Boolean = true,
     val shakeIntensity: Float = 1.0f,
     val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
@@ -137,10 +142,11 @@ data class DoorFlipConfig(
     val showHallwayLines: Boolean = true,
 ) {
     fun clamped(): DoorFlipConfig = copy(
-        doorWidthDp = doorWidthDp.coerceIn(200f, 350f),
-        doorHeightDp = doorHeightDp.coerceIn(260f, 480f),
+        doorWidthDp = doorWidthDp.coerceIn(200f, 380f),
+        doorHeightDp = doorHeightDp.coerceIn(260f, 520f),
         hallwayDepth = hallwayDepth.coerceIn(2, 7),
         doorWeight = doorWeight.coerceIn(0.5f, 2.0f),
+        swipeSensitivity = swipeSensitivity.coerceIn(0.25f, 1.80f),
         shakeIntensity = shakeIntensity.coerceIn(0.2f, 2.0f),
     )
 }
@@ -192,15 +198,15 @@ enum class LyricsAnimationStyle(
 
 @Serializable
 data class Wall3DConfig(
-    val trackCount: Int = 36,
     val rows: Int = 3,
     val columns: Int = 6,
-    val tileSizeDp: Float = 86f,
-    val tileSpacing: Float = 1.32f,
+    val tileSizeDp: Float = 104f,
+    val tileSpacing: Float = 1.28f,
     val minZoom: Float = 0.45f,
     val maxZoom: Float = 2.40f,
-    val restingSkewDeg: Float = 12f,
+    val restingSkewDeg: Float = 0f,
     val skewIntensity: Float = 1.15f,
+    val swipeSensitivity: Float = 0.68f,
     val cameraShake: Boolean = false,
     val shakeIntensity: Float = 0.85f,
     val showDetailsPanel: Boolean = true,
@@ -212,15 +218,15 @@ data class Wall3DConfig(
         val safeMin = minZoom.coerceIn(0.25f, 1.0f)
         val safeMax = maxZoom.coerceIn(maxOf(safeMin + 0.15f, 1.10f), 3.5f)
         return copy(
-            trackCount = trackCount.coerceIn(6, 144),
             rows = rows.coerceIn(1, 8),
             columns = columns.coerceIn(2, 12),
-            tileSizeDp = tileSizeDp.coerceIn(48f, 128f),
+            tileSizeDp = tileSizeDp.coerceIn(56f, 148f),
             tileSpacing = tileSpacing.coerceIn(1.04f, 1.85f),
             minZoom = safeMin,
             maxZoom = safeMax,
             restingSkewDeg = restingSkewDeg.coerceIn(0f, 32f),
             skewIntensity = skewIntensity.coerceIn(0f, 1.8f),
+            swipeSensitivity = swipeSensitivity.coerceIn(0.25f, 1.80f),
             shakeIntensity = shakeIntensity.coerceIn(0.2f, 2.0f),
         )
     }
@@ -228,9 +234,10 @@ data class Wall3DConfig(
 
 @Serializable
 data class CoverFlowConfig(
-    val coverSizeDp: Float = 212f,
+    val coverSizeDp: Float = 244f,
     val sideTiltDeg: Float = 54f,
     val sideSpacing: Float = 1.0f,
+    val swipeSensitivity: Float = 0.68f,
     val reflectionAlpha: Float = 0.34f,
     val showReflection: Boolean = true,
     val showTrackMetadata: Boolean = true,
@@ -239,9 +246,10 @@ data class CoverFlowConfig(
     val showGlow: Boolean = true,
 ) {
     fun clamped(): CoverFlowConfig = copy(
-        coverSizeDp = coverSizeDp.coerceIn(120f, 320f),
+        coverSizeDp = coverSizeDp.coerceIn(120f, 340f),
         sideTiltDeg = sideTiltDeg.coerceIn(20f, 75f),
         sideSpacing = sideSpacing.coerceIn(0.65f, 1.55f),
+        swipeSensitivity = swipeSensitivity.coerceIn(0.25f, 1.80f),
         reflectionAlpha = reflectionAlpha.coerceIn(0f, 0.70f),
     )
 }

@@ -345,7 +345,7 @@ fun ProbeScreen(
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text("Allow DoP fallback")
-                                        Text("Enable only if your DAC supports DoP.", style = MaterialTheme.typography.bodySmall)
+                                        Text("DAC must support DoP.", style = MaterialTheme.typography.bodySmall)
                                     }
                                     Switch(checked = uiState.allowDopFallback, onCheckedChange = onAllowDopFallback)
                                 }
@@ -361,7 +361,7 @@ fun ProbeScreen(
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
                                     Text(
-                                        text = "Lower DAC volume before using direct DSD at full app volume.",
+                                        text = "Lower DAC volume before enabling.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -435,7 +435,7 @@ fun ProbeScreen(
                                         volRange.stepDb,
                                     )
                                 } else {
-                                    "Connect your DAC and select Read HW Vol."
+                                    "Connect DAC to read."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

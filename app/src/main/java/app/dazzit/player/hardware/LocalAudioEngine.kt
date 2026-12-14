@@ -315,6 +315,8 @@ class LocalAudioEngine(
         tierASampleRate: Int = 0,
         tierAChannels: Int = 0,
         usbDirectSink: UsbDirectStreamSink? = null,
+        usbDirectOpener: (() -> UsbDirectStreamSink?)? = null,
+        onUsbFallback: (String) -> Unit = {},
         gaplessBridge: GaplessQueueBridge? = null,
         onTierChanged: (isBitPerfect: Boolean, androidEncoding: Int, sampleRate: Int, channels: Int) -> Unit = { _, _, _, _ -> },
         onDsdPathSelected: (decimatingToPcm: Boolean, transportFormat: AudioFormat) -> Unit = { _, _ -> },
@@ -362,7 +364,12 @@ class LocalAudioEngine(
             var activeCodec: MediaCodec? = null
             var preloaded: PreloadedSource? = null
             var track: AudioTrack? = null
+            var resolvedUsbSink: UsbDirectStreamSink? = usbDirectSink
             try {
+                if (resolvedUsbSink == null && usbDirectOpener != null) {
+                    resolvedUsbSink = usbDirectOpener.invoke()
+                }
+                val effFadeInMs = if (resolvedUsbSink?.isNativeTransportActive == true) 0L else fadeInMs
                 val opened = openDecoderForUri(uri, streamSource)
                 if (opened == null) {
                     onError("No audio stream found in selected file.")
@@ -516,7 +523,7 @@ class LocalAudioEngine(
                 var preloadAttempted = false
                 var lastPosReport = 0L
                 var lastStatsReport = 0L
-                var currentSmoothedGain = if (fadeInMs > 0L) 0.05f else volumeRef.get() * duckGainTargetRef.get()
+                var currentSmoothedGain = if (effFadeInMs > 0L) 0.05f else volumeRef.get() * duckGainTargetRef.get()
                 var playedFrames = 0L
 
                 while (!stopRequested.get()) {
@@ -612,16 +619,21 @@ class LocalAudioEngine(
                                 outBuf.limit(bufferInfo.offset + bufferInfo.size)
                                 outBuf.order(ByteOrder.LITTLE_ENDIAN)
 
-                                val canBypassDspForUsb = usbDirectSink != null &&
-                                    usbDirectSink.isNativeTransportActive &&
-                                    usbDirectSink.clockLockedRateHz == sampleRate &&
+                                val canBypassDspForUsb = resolvedUsbSink != null &&
+                                    resolvedUsbSink.isNativeTransportActive &&
+                                    resolvedUsbSink.clockLockedRateHz == sampleRate &&
                                     pcmEncoding != AndroidFormat.ENCODING_PCM_FLOAT &&
                                     !PcmDither.isAudiblyChanging(ditherModeRef.get()) &&
                                     (eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } != true) &&
-                                    fadeInMs <= 0L
+                                    effFadeInMs <= 0L
                                 val wroteUsbDirect = if (canBypassDspForUsb) {
-                                    usbDirectSink!!.writeDecodedPcm(outBuf, bufferInfo.size, pcmEncoding)
+                                    resolvedUsbSink!!.writeDecodedPcm(outBuf, bufferInfo.size, pcmEncoding)
                                 } else {
+                                    if (resolvedUsbSink != null && resolvedUsbSink.isNativeTransportActive) {
+                                        resolvedUsbSink.closeQuietly()
+                                        onUsbFallback("Direct USB unavailable for decoded format — using AudioTrack")
+                                        activeBitPerfectReported = null
+                                    }
                                     false
                                 }
 
@@ -655,8 +667,8 @@ class LocalAudioEngine(
                                     val eqActive = peqProcessor != null
                                     peqProcessor?.processInterleaved(floatSamples)
 
-                                    val fadeInFrames = ((fadeInMs / 1000.0) * sampleRate).toLong().coerceAtLeast(1L)
-                                    val fadeInEnv = if (fadeInMs > 0L && playedFrames < fadeInFrames) {
+                                    val fadeInFrames = ((effFadeInMs / 1000.0) * sampleRate).toLong().coerceAtLeast(1L)
+                                    val fadeInEnv = if (effFadeInMs > 0L && playedFrames < fadeInFrames) {
                                         (playedFrames.toFloat() / fadeInFrames.toFloat()).coerceIn(0.05f, 1f)
                                     } else {
                                         1f
@@ -723,7 +735,7 @@ class LocalAudioEngine(
                             }
                             if (posMs - lastStatsReport >= 800L || posMs < lastStatsReport) {
                                 lastStatsReport = posMs
-                                val activeUsb = usbDirectSink?.takeIf { it.isNativeTransportActive }
+                                val activeUsb = resolvedUsbSink?.takeIf { it.isNativeTransportActive }
                                 if (activeUsb != null) {
                                     val health = activeUsb.health()
                                     onStreamStats(health.bufferMs, health.underruns)
@@ -742,7 +754,7 @@ class LocalAudioEngine(
                         }
                     }
                 }
-                usbDirectSink?.markEndOfStream()
+                resolvedUsbSink?.markEndOfStream()
                 if (!stopRequested.get()) {
                     onCompleted()
                 }
@@ -753,7 +765,7 @@ class LocalAudioEngine(
             } finally {
                 streamSource?.close()
                 isPlayingFlag.set(false)
-                usbDirectSink?.closeQuietly()
+                resolvedUsbSink?.closeQuietly()
                 preloaded?.releaseQuietly()
                 try {
                     track?.stop()
@@ -822,12 +834,11 @@ class LocalAudioEngine(
             var reader = DsdFrameBlockReader(dsd, stream)
             val dopRate = dsd.dopPcmSampleRateHz
             val channels = dsd.channels.coerceAtLeast(1)
-            val decimator = DsdFilter(dsd.sampleRateHz.toUInt(), channels.toUByte())
-            filter = decimator
-            val pcmRate = decimator.outputRate().toInt()
+            val pcmRate = if (dsd.sampleRateHz % 44_100 == 0) 88_200 else 96_000
+            fun ensureDecimator(): DsdFilter =
+                filter ?: DsdFilter(dsd.sampleRateHz.toUInt(), channels.toUByte()).also { filter = it }
             var lastEqRef: PeqPreset? = eqPresetRef.get()
-            var peqProcessor: PeqProcessor? = lastEqRef?.takeIf { PeqEngine.changesAudio(it) }
-                ?.let { PeqProcessor(it, pcmRate, channels) }
+            var peqProcessor: PeqProcessor? = null
             var ditherStates = PcmDither.buildChannelStates(channels)
             var outByteBuf = ByteArray(0)
             var dopOddMarker = false
@@ -919,7 +930,7 @@ class LocalAudioEngine(
                     if (stream == null) break
                     reader = DsdFrameBlockReader(dsd, stream)
                     reader.seekToMs(seekTo)
-                    decimator.reset()
+                    filter?.reset()
                     dopOddMarker = false
                     lastPosReport = -1L
                 }
@@ -1007,14 +1018,15 @@ class LocalAudioEngine(
                         }
                     }
                 } else {
+                    val decimator = ensureDecimator()
                     val pcm = ByteBuffer.wrap(decimator.convert(chBytes.asList()))
                         .order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
                     val floatSamples = FloatArray(pcm.remaining())
                     pcm.get(floatSamples)
                     if (floatSamples.isEmpty()) continue
-                    val outRate = pcmRate
+                    val outRate = decimator.outputRate().toInt()
                     val currentEq = eqPresetRef.get()
-                    if (currentEq !== lastEqRef) {
+                    if (currentEq !== lastEqRef || (peqProcessor == null && currentEq != null && PeqEngine.changesAudio(currentEq))) {
                         lastEqRef = currentEq
                         peqProcessor = currentEq?.takeIf { PeqEngine.changesAudio(it) }
                             ?.let { PeqProcessor(it, outRate, channels) }

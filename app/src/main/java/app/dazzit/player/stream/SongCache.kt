@@ -95,7 +95,7 @@ class SongCache(context: Context) {
         return options.resolve { resolver ->
             job.ensureActive()
             val stream = resolveStream(id, resolver)
-            val temp = java.nio.file.Files.createTempDirectory(root.toPath(), ".part").toFile()
+            val temp = java.nio.file.Files.createTempDirectory(root.toPath(), ".part-$id.").toFile()
             var reader: ReadAhead? = null
             var handedOff = false
             try {

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -21,82 +23,128 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.dazzit.player.R
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import kotlin.math.sin
 
-/** Startup overlay only. Home loads beneath it and owns the back stack. */
+/**
+ * Transparent launch wave overlay that shares exact phase and ribbon geometry with
+ * [XmbPspGoWallpaper], dissolving directly into the live app wallpaper with zero dark flash.
+ */
 @Composable
-internal fun LaunchWave(enabled: Boolean) {
+internal fun LaunchWave(
+    enabled: Boolean,
+    waveState: XmbWaveState,
+    pageIndex: Float,
+) {
     var finished by remember { mutableStateOf(!enabled) }
     if (finished) return
+    val motion = LocalDazzitMotion.current
     val clock = remember { Animatable(0f) }
+
     LaunchedEffect(enabled) {
-        if (enabled) clock.animateTo(1f, tween(1350, easing = LinearEasing))
+        if (enabled && motion.enabled) {
+            waveState.directionalVelocity = 1.85f
+            clock.animateTo(1f, tween(motion.duration(1350).coerceAtLeast(350), easing = LinearEasing))
+        }
         finished = true
     }
     if (!enabled) return
-    val ink = Color(0xFF041120)
+
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
     val mint = Color(0xFF8FFFF0)
     val sky = Color(0xFF49BFFF)
-    val violet = Color(0xFF9376FF)
+
+    val fadeOut = 1f - ramp(clock.value, 0.58f, 1.0f)
+
     Box(
-        Modifier.fillMaxSize().graphicsLayer {
-            alpha = 1f - ramp(clock.value, .72f, 1f)
-        }.pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) awaitPointerEvent().changes.forEach { it.consume() }
-            }
-        },
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = fadeOut }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val t = clock.value
             val w = size.width
             val h = size.height
+            if (w <= 0f || h <= 0f) return@Canvas
             val unit = size.minDimension
-            val sweep = ramp(t, 0f, .85f)
-            val bloom = sin(t * 3.14159f)
-            val focus = Offset(w * (sweep * 1.4f - .2f), h * .56f)
-            drawRect(ink)
-            drawRect(Brush.radialGradient(listOf(Color(0xFF145879), ink), focus, w * .95f), alpha = bloom)
+            val sweep = ramp(t, 0f, 0.9f)
+            val bloom = sin(t * kotlin.math.PI.toFloat()).coerceIn(0f, 1f)
+            val focus = Offset(w * (sweep * 1.25f - 0.12f), h * 0.50f)
+            val travelRad = waveState.travelPhase + pageIndex * 1.15f
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(sky.copy(alpha = 0.24f), mint.copy(alpha = 0.08f), Color.Transparent),
+                    center = focus,
+                    radius = unit * 0.45f,
+                ),
+                radius = unit * 0.45f,
+                center = focus,
+                alpha = bloom,
+            )
+
             val path = Path()
-            for (band in 0..2) {
+            val specs = listOf(
+                Triple(0.44f, 0.095f, 0.85f) to 0.0f,
+                Triple(0.51f, 0.078f, 1.05f) to 0.28f,
+                Triple(0.58f, 0.060f, 0.72f) to 0.62f,
+            )
+            specs.forEachIndexed { band, (geom, phaseOffset) ->
+                val (centerFrac, ampFrac, freq) = geom
                 val brush = Brush.horizontalGradient(
                     when (band) {
-                        0 -> listOf(violet, sky, mint)
-                        1 -> listOf(sky, mint, sky)
-                        else -> listOf(mint, sky, violet)
+                        0 -> listOf(primary, mint, sky)
+                        1 -> listOf(sky, primary, secondary)
+                        else -> listOf(mint, secondary, primary)
                     },
                 )
-                for (strand in 0..13) {
+                for (strand in 0..8) {
                     path.reset()
-                    val v = strand / 13f
-                    for (i in 0..80) {
-                        val u = i / 80f
-                        val phase = u * 5.4f - t * 3.8f + band * 1.7f
-                        val wave = sin(phase + v * .65f) * .09f +
-                            sin(phase * 1.55f - v * .8f) * .035f
-                        val y = h * .5f + unit * (.12f + wave * bloom + .032f * (v - .5f))
-                        if (i == 0) path.moveTo(0f, y) else path.lineTo(w * u, y)
+                    val offsetFrac = (strand - 4) * 0.008f
+                    for (i in 0..48) {
+                        val u = i / 48f
+                        val x = -w * 0.04f + u * (w * 1.08f)
+                        val y = sampleXmbRibbonY(
+                            u = u,
+                            heightPx = h,
+                            centerFrac = centerFrac + offsetFrac,
+                            ampFrac = ampFrac * (1f + 0.14f * bloom),
+                            freq = freq,
+                            phaseOffset = phaseOffset + strand * 0.015f,
+                            travelRad = travelRad,
+                        )
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                     }
-                    val light = if (strand == 0) .72f else .115f
-                    drawPath(path, brush, alpha = light * bloom, style = Stroke(unit * .002f))
+                    val strandAlpha = if (strand == 4) 0.48f else 0.12f
+                    drawPath(
+                        path = path,
+                        brush = brush,
+                        alpha = strandAlpha * bloom,
+                        style = Stroke(width = (unit * 0.0022f).coerceAtLeast(1.2f), cap = StrokeCap.Round),
+                    )
                 }
             }
-            drawCircle(Brush.radialGradient(listOf(mint, Color.Transparent), focus, unit * .24f),
-                radius = unit * .24f, center = focus, alpha = .32f * bloom)
         }
         Text(
             stringResource(R.string.app_name),
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onBackground,
             fontSize = 32.sp,
             fontWeight = FontWeight.Light,
             letterSpacing = 6.sp,
             modifier = Modifier.graphicsLayer {
-                val reveal = ramp(clock.value, .1f, .48f)
-                alpha = reveal
-                scaleX = .94f + .06f * reveal
+                val reveal = ramp(clock.value, 0.08f, 0.44f)
+                val dismiss = 1f - ramp(clock.value, 0.62f, 0.96f)
+                alpha = reveal * dismiss
+                scaleX = 0.94f + 0.06f * reveal
                 scaleY = scaleX
-                translationY = -size.height * .35f * reveal
+                translationY = -size.height * 0.32f * reveal
             },
         )
     }

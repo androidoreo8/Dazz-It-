@@ -90,6 +90,7 @@ fun CoverFlowCarousel(
     val latestScrollMode by rememberUpdatedState(scrollMode)
     val latestMotion by rememberUpdatedState(motion)
     val latestOnChange by rememberUpdatedState(onActiveIndexChange)
+    val latestSensitivity by rememberUpdatedState(safeConfig.swipeSensitivity)
 
     LaunchedEffect(animIdx, items.size, enableUiSoundTick) {
         if (enableUiSoundTick && items.size > 1) {
@@ -103,9 +104,14 @@ fun CoverFlowCarousel(
     LaunchedEffect(safeActive, motion.enabled, items.size) {
         if (!isDragging && abs(animIdx.value - safeActive.toFloat()) > 0.004f) {
             if (motion.enabled) {
+                val fromPos = animIdx.value
                 animIdx.animateTo(
                     targetValue = safeActive.toFloat(),
-                    animationSpec = motion.springSpec(dampingRatio = 0.88f, baseStiffness = 280f),
+                    animationSpec = motion.iceGlideKeyframes(
+                        from = fromPos,
+                        to = safeActive.toFloat(),
+                        baseMs = (440 + (abs(safeActive - fromPos) * 55f).roundToInt()).coerceIn(420, 740),
+                    ),
                 )
             } else {
                 animIdx.snapTo(safeActive.toFloat())
@@ -138,6 +144,7 @@ fun CoverFlowCarousel(
                             dragAccumPx = 0f
                             startDragIndex = animIdx.value
                             tracker.resetTracking()
+                            scope.launch { animIdx.stop() }
                         },
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
@@ -145,7 +152,8 @@ fun CoverFlowCarousel(
                             val count = latestSize
                             if (count <= 0) return@detectHorizontalDragGestures
                             val last = (count - 1).toFloat()
-                            dragAccumPx += dragAmount
+                            val sensDrag = dragAmount * latestSensitivity
+                            dragAccumPx += sensDrag
                             scope.launch {
                                 when (latestScrollMode) {
                                     LibraryScrollMode.ONE_STEP -> {
@@ -153,16 +161,16 @@ fun CoverFlowCarousel(
                                         animIdx.snapTo((startDragIndex + nudge).coerceIn(0f, last))
                                     }
                                     LibraryScrollMode.EXPONENTIAL -> {
-                                        val mag = abs(dragAmount)
+                                        val mag = abs(sensDrag)
                                         val boost = 1f + (mag / 48f).coerceIn(0f, 1.4f)
-                                        val next = (animIdx.value - (dragAmount * boost) / stepPx)
+                                        val next = (animIdx.value - (sensDrag * boost) / stepPx)
                                             .coerceIn(-0.35f, last + 0.35f)
                                         animIdx.snapTo(next)
                                     }
                                     LibraryScrollMode.LINEAR,
                                     LibraryScrollMode.FIXED,
                                     -> {
-                                        val next = (animIdx.value - dragAmount / stepPx)
+                                        val next = (animIdx.value - sensDrag / stepPx)
                                             .coerceIn(-0.35f, last + 0.35f)
                                         animIdx.snapTo(next)
                                     }
@@ -174,7 +182,8 @@ fun CoverFlowCarousel(
                             val count = latestSize
                             if (count <= 0) return@detectHorizontalDragGestures
                             val last = count - 1
-                            val vx = tracker.calculateVelocity().x
+                            val vx = tracker.calculateVelocity().x * latestSensitivity
+                            val fromPos = animIdx.value
                             val target = when (latestScrollMode) {
                                 LibraryScrollMode.ONE_STEP -> {
                                     val dir = when {
@@ -185,29 +194,30 @@ fun CoverFlowCarousel(
                                     (latestActive + dir).coerceIn(0, last)
                                 }
                                 LibraryScrollMode.FIXED -> {
-                                    animIdx.value.roundToInt().coerceIn(0, last)
+                                    fromPos.roundToInt().coerceIn(0, last)
                                 }
                                 LibraryScrollMode.LINEAR -> {
                                     val speedSlots = abs(vx) / stepPx
-                                    val throwSlots = -sign(vx) * (speedSlots * 0.18f)
-                                    (animIdx.value + throwSlots).roundToInt().coerceIn(0, last)
+                                    val throwSlots = -sign(vx) * (speedSlots * 0.22f)
+                                    (fromPos + throwSlots).roundToInt().coerceIn(0, last)
                                 }
                                 LibraryScrollMode.EXPONENTIAL -> {
                                     val speedSlots = abs(vx) / stepPx
-                                    val throwSlots = -sign(vx) * (speedSlots * 0.22f + speedSlots.pow(1.42f) * 0.045f)
-                                    (animIdx.value + throwSlots).roundToInt().coerceIn(0, last)
+                                    val throwSlots = -sign(vx) * (speedSlots * 0.26f + speedSlots.pow(1.42f) * 0.055f)
+                                    (fromPos + throwSlots).roundToInt().coerceIn(0, last)
                                 }
                             }
                             latestOnChange(target)
+                            val settleMs = (440 + (abs(target - fromPos) * 70f).roundToInt()).coerceIn(420, 780)
                             scope.launch {
                                 if (latestMotion.enabled) {
                                     animIdx.animateTo(
                                         targetValue = target.toFloat(),
-                                        animationSpec = latestMotion.springSpec(
-                                            dampingRatio = 0.88f,
-                                            baseStiffness = 280f,
+                                        animationSpec = latestMotion.iceGlideKeyframes(
+                                            from = fromPos,
+                                            to = target.toFloat(),
+                                            baseMs = settleMs,
                                         ),
-                                        initialVelocity = (-vx / stepPx).coerceIn(-10f, 10f),
                                     )
                                 } else {
                                     animIdx.snapTo(target.toFloat())
@@ -216,13 +226,18 @@ fun CoverFlowCarousel(
                         },
                         onDragCancel = {
                             isDragging = false
-                            val target = animIdx.value.roundToInt().coerceIn(0, (latestSize - 1).coerceAtLeast(0))
+                            val fromPos = animIdx.value
+                            val target = fromPos.roundToInt().coerceIn(0, (latestSize - 1).coerceAtLeast(0))
                             latestOnChange(target)
                             scope.launch {
                                 if (latestMotion.enabled) {
                                     animIdx.animateTo(
                                         targetValue = target.toFloat(),
-                                        animationSpec = latestMotion.springSpec(dampingRatio = 0.88f, baseStiffness = 280f),
+                                        animationSpec = latestMotion.iceGlideKeyframes(
+                                            from = fromPos,
+                                            to = target.toFloat(),
+                                            baseMs = 380,
+                                        ),
                                     )
                                 } else {
                                     animIdx.snapTo(target.toFloat())

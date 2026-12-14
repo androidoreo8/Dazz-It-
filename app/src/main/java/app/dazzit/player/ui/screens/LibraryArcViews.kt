@@ -188,6 +188,7 @@ private fun VerticalArcLibraryStage(
     val latestOnIndex by rememberUpdatedState(onActiveIndexChange)
     val latestScrollMode by rememberUpdatedState(scrollMode)
     val latestMotion by rememberUpdatedState(motion)
+    val latestConfig by rememberUpdatedState(config)
 
     LaunchedEffect(scrollAnim, items.size) {
         if (items.size > 1) {
@@ -202,13 +203,15 @@ private fun VerticalArcLibraryStage(
         if (!isDragging && items.isNotEmpty()) {
             val currentWrapped = wrapIndex(scrollAnim.value.roundToInt(), items.size)
             if (currentWrapped != activeIndex) {
-                val target = shortestWrapTarget(scrollAnim.value, activeIndex, items.size)
+                val fromPos = scrollAnim.value
+                val target = shortestWrapTarget(fromPos, activeIndex, items.size)
                 if (latestMotion.enabled) {
                     scrollAnim.animateTo(
                         targetValue = target,
-                        animationSpec = latestMotion.springSpec(
-                            dampingRatio = 0.90f,
-                            baseStiffness = 280f,
+                        animationSpec = latestMotion.iceGlideKeyframes(
+                            from = fromPos,
+                            to = target,
+                            baseMs = (440 + (abs(target - fromPos) * 55f).roundToInt()).coerceIn(420, 720),
                         ),
                     )
                 } else {
@@ -285,9 +288,10 @@ private fun VerticalArcLibraryStage(
                             onVerticalDrag = { change, delta ->
                                 change.consume()
                                 velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                totalDrag += delta
+                                val sensDelta = delta * latestConfig.swipeSensitivity
+                                totalDrag += sensDelta
                                 if (latestSize > 1) {
-                                    val stepDelta = computeSlotDragStep(delta, slotStepPx, latestScrollMode)
+                                    val stepDelta = computeSlotDragStep(sensDelta, slotStepPx, latestScrollMode)
                                     val candidate = scrollAnim.value + stepDelta
                                     val clamped = if (latestScrollMode == LibraryScrollMode.ONE_STEP) {
                                         candidate.coerceIn(startSlot - 1.1f, startSlot + 1.1f)
@@ -300,10 +304,11 @@ private fun VerticalArcLibraryStage(
                             onDragEnd = {
                                 isDragging = false
                                 if (latestSize > 1) {
-                                    val vy = velocityTracker.calculateVelocity().y
+                                    val vy = velocityTracker.calculateVelocity().y * latestConfig.swipeSensitivity
+                                    val fromPos = scrollAnim.value
                                     val snappedSlot = computeReleaseSlot(
                                         startSlot = startSlot,
-                                        currentVal = scrollAnim.value,
+                                        currentVal = fromPos,
                                         velocityPx = vy,
                                         totalDragPx = totalDrag,
                                         slotStepPx = slotStepPx,
@@ -311,13 +316,15 @@ private fun VerticalArcLibraryStage(
                                     )
                                     val targetIdx = wrapIndex(snappedSlot, latestSize)
                                     latestOnIndex(targetIdx)
+                                    val settleMs = (420 + (abs(snappedSlot - fromPos) * 75f).roundToInt()).coerceIn(400, 760)
                                     scope.launch {
                                         if (latestMotion.enabled) {
                                             scrollAnim.animateTo(
                                                 targetValue = snappedSlot.toFloat(),
-                                                animationSpec = latestMotion.springSpec(
-                                                    dampingRatio = 0.90f,
-                                                    baseStiffness = 320f,
+                                                animationSpec = latestMotion.iceGlideKeyframes(
+                                                    from = fromPos,
+                                                    to = snappedSlot.toFloat(),
+                                                    baseMs = settleMs,
                                                 ),
                                             )
                                         } else {
@@ -329,15 +336,17 @@ private fun VerticalArcLibraryStage(
                             onDragCancel = {
                                 isDragging = false
                                 if (latestSize > 1) {
-                                    val snappedSlot = scrollAnim.value.roundToInt()
+                                    val fromPos = scrollAnim.value
+                                    val snappedSlot = fromPos.roundToInt()
                                     latestOnIndex(wrapIndex(snappedSlot, latestSize))
                                     scope.launch {
                                         if (latestMotion.enabled) {
                                             scrollAnim.animateTo(
                                                 targetValue = snappedSlot.toFloat(),
-                                                animationSpec = latestMotion.springSpec(
-                                                    dampingRatio = 0.90f,
-                                                    baseStiffness = 320f,
+                                                animationSpec = latestMotion.iceGlideKeyframes(
+                                                    from = fromPos,
+                                                    to = snappedSlot.toFloat(),
+                                                    baseMs = 380,
                                                 ),
                                             )
                                         } else {
@@ -387,11 +396,13 @@ private fun VerticalArcLibraryStage(
                                     onActiveIndexChange(idx)
                                     scope.launch {
                                         if (motion.enabled) {
+                                            val fromPos = scrollAnim.value
                                             scrollAnim.animateTo(
                                                 targetValue = virtualSlot.toFloat(),
-                                                animationSpec = motion.springSpec(
-                                                    dampingRatio = 0.90f,
-                                                    baseStiffness = 310f,
+                                                animationSpec = motion.iceGlideKeyframes(
+                                                    from = fromPos,
+                                                    to = virtualSlot.toFloat(),
+                                                    baseMs = 460,
                                                 ),
                                             )
                                         } else {
@@ -471,6 +482,7 @@ private fun HorizontalArcLibraryStage(
     val latestOnIndex by rememberUpdatedState(onActiveIndexChange)
     val latestScrollMode by rememberUpdatedState(scrollMode)
     val latestMotion by rememberUpdatedState(motion)
+    val latestConfig by rememberUpdatedState(config)
 
     LaunchedEffect(scrollAnim, items.size) {
         if (items.size > 1) {
@@ -485,13 +497,15 @@ private fun HorizontalArcLibraryStage(
         if (!isDragging && items.isNotEmpty()) {
             val currentWrapped = wrapIndex(scrollAnim.value.roundToInt(), items.size)
             if (currentWrapped != activeIndex) {
-                val target = shortestWrapTarget(scrollAnim.value, activeIndex, items.size)
+                val fromPos = scrollAnim.value
+                val target = shortestWrapTarget(fromPos, activeIndex, items.size)
                 if (latestMotion.enabled) {
                     scrollAnim.animateTo(
                         targetValue = target,
-                        animationSpec = latestMotion.springSpec(
-                            dampingRatio = 0.90f,
-                            baseStiffness = 280f,
+                        animationSpec = latestMotion.iceGlideKeyframes(
+                            from = fromPos,
+                            to = target,
+                            baseMs = (440 + (abs(target - fromPos) * 55f).roundToInt()).coerceIn(420, 720),
                         ),
                     )
                 } else {
@@ -587,9 +601,10 @@ private fun HorizontalArcLibraryStage(
                             onHorizontalDrag = { change, delta ->
                                 change.consume()
                                 velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                totalDrag += delta
+                                val sensDelta = delta * latestConfig.swipeSensitivity
+                                totalDrag += sensDelta
                                 if (latestSize > 1) {
-                                    val stepDelta = computeSlotDragStep(delta, slotStepPx, latestScrollMode)
+                                    val stepDelta = computeSlotDragStep(sensDelta, slotStepPx, latestScrollMode)
                                     val candidate = scrollAnim.value + stepDelta
                                     val clamped = if (latestScrollMode == LibraryScrollMode.ONE_STEP) {
                                         candidate.coerceIn(startSlot - 1.1f, startSlot + 1.1f)
@@ -602,10 +617,11 @@ private fun HorizontalArcLibraryStage(
                             onDragEnd = {
                                 isDragging = false
                                 if (latestSize > 1) {
-                                    val vx = velocityTracker.calculateVelocity().x
+                                    val vx = velocityTracker.calculateVelocity().x * latestConfig.swipeSensitivity
+                                    val fromPos = scrollAnim.value
                                     val snappedSlot = computeReleaseSlot(
                                         startSlot = startSlot,
-                                        currentVal = scrollAnim.value,
+                                        currentVal = fromPos,
                                         velocityPx = vx,
                                         totalDragPx = totalDrag,
                                         slotStepPx = slotStepPx,
@@ -613,13 +629,15 @@ private fun HorizontalArcLibraryStage(
                                     )
                                     val targetIdx = wrapIndex(snappedSlot, latestSize)
                                     latestOnIndex(targetIdx)
+                                    val settleMs = (420 + (abs(snappedSlot - fromPos) * 75f).roundToInt()).coerceIn(400, 760)
                                     scope.launch {
                                         if (latestMotion.enabled) {
                                             scrollAnim.animateTo(
                                                 targetValue = snappedSlot.toFloat(),
-                                                animationSpec = latestMotion.springSpec(
-                                                    dampingRatio = 0.90f,
-                                                    baseStiffness = 320f,
+                                                animationSpec = latestMotion.iceGlideKeyframes(
+                                                    from = fromPos,
+                                                    to = snappedSlot.toFloat(),
+                                                    baseMs = settleMs,
                                                 ),
                                             )
                                         } else {
@@ -631,15 +649,17 @@ private fun HorizontalArcLibraryStage(
                             onDragCancel = {
                                 isDragging = false
                                 if (latestSize > 1) {
-                                    val snappedSlot = scrollAnim.value.roundToInt()
+                                    val fromPos = scrollAnim.value
+                                    val snappedSlot = fromPos.roundToInt()
                                     latestOnIndex(wrapIndex(snappedSlot, latestSize))
                                     scope.launch {
                                         if (latestMotion.enabled) {
                                             scrollAnim.animateTo(
                                                 targetValue = snappedSlot.toFloat(),
-                                                animationSpec = latestMotion.springSpec(
-                                                    dampingRatio = 0.90f,
-                                                    baseStiffness = 320f,
+                                                animationSpec = latestMotion.iceGlideKeyframes(
+                                                    from = fromPos,
+                                                    to = snappedSlot.toFloat(),
+                                                    baseMs = 380,
                                                 ),
                                             )
                                         } else {
@@ -689,11 +709,13 @@ private fun HorizontalArcLibraryStage(
                                     onActiveIndexChange(idx)
                                     scope.launch {
                                         if (motion.enabled) {
+                                            val fromPos = scrollAnim.value
                                             scrollAnim.animateTo(
                                                 targetValue = virtualSlot.toFloat(),
-                                                animationSpec = motion.springSpec(
-                                                    dampingRatio = 0.90f,
-                                                    baseStiffness = 310f,
+                                                animationSpec = motion.iceGlideKeyframes(
+                                                    from = fromPos,
+                                                    to = virtualSlot.toFloat(),
+                                                    baseMs = 460,
                                                 ),
                                             )
                                         } else {
@@ -785,6 +807,7 @@ private fun PovCylinderLibraryStage(
     val latestItems by rememberUpdatedState(items)
     val latestScrollMode by rememberUpdatedState(scrollMode)
     val latestMotion by rememberUpdatedState(motion)
+    val latestConfig by rememberUpdatedState(config)
     val slotStepPx = with(density) { (if (isVertical) 128f else 150f).dp.toPx() }
 
     LaunchedEffect(slotAnim, items.size) {
@@ -800,13 +823,15 @@ private fun PovCylinderLibraryStage(
         if (!isDragging && items.isNotEmpty()) {
             val currentWrapped = wrapIndex(slotAnim.value.roundToInt(), items.size)
             if (currentWrapped != activeIndex) {
-                val target = shortestWrapTarget(slotAnim.value, activeIndex, items.size)
+                val fromPos = slotAnim.value
+                val target = shortestWrapTarget(fromPos, activeIndex, items.size)
                 if (latestMotion.enabled) {
                     slotAnim.animateTo(
                         targetValue = target,
-                        animationSpec = latestMotion.springSpec(
-                            dampingRatio = 0.90f,
-                            baseStiffness = 290f,
+                        animationSpec = latestMotion.iceGlideKeyframes(
+                            from = fromPos,
+                            to = target,
+                            baseMs = (440 + (abs(target - fromPos) * 55f).roundToInt()).coerceIn(420, 720),
                         ),
                     )
                 } else {
@@ -885,7 +910,7 @@ private fun PovCylinderLibraryStage(
                         onDrag = { change, drag ->
                             change.consume()
                             velocityTracker.addPosition(change.uptimeMillis, change.position)
-                            val delta = if (isVertical) drag.y else drag.x
+                            val delta = (if (isVertical) drag.y else drag.x) * latestConfig.swipeSensitivity
                             totalDrag += delta
                             if (latestItems.size > 1) {
                                 val stepDelta = computeSlotDragStep(delta, slotStepPx, latestScrollMode)
@@ -902,23 +927,27 @@ private fun PovCylinderLibraryStage(
                             isDragging = false
                             val list = latestItems
                             if (list.size > 1) {
-                                val vel = if (isVertical) velocityTracker.calculateVelocity().y else velocityTracker.calculateVelocity().x
+                                val rawVel = if (isVertical) velocityTracker.calculateVelocity().y else velocityTracker.calculateVelocity().x
+                                val vel = rawVel * latestConfig.swipeSensitivity
+                                val fromPos = slotAnim.value
                                 val snappedSlot = computeReleaseSlot(
                                     startSlot = startSlot,
-                                    currentVal = slotAnim.value,
+                                    currentVal = fromPos,
                                     velocityPx = vel,
                                     totalDragPx = totalDrag,
                                     slotStepPx = slotStepPx,
                                     mode = latestScrollMode,
                                 )
                                 onActiveIndexChange(wrapIndex(snappedSlot, list.size))
+                                val settleMs = (420 + (abs(snappedSlot - fromPos) * 75f).roundToInt()).coerceIn(400, 760)
                                 scope.launch {
                                     if (latestMotion.enabled) {
                                         slotAnim.animateTo(
                                             targetValue = snappedSlot.toFloat(),
-                                            animationSpec = latestMotion.springSpec(
-                                                dampingRatio = 0.90f,
-                                                baseStiffness = 300f,
+                                            animationSpec = latestMotion.iceGlideKeyframes(
+                                                from = fromPos,
+                                                to = snappedSlot.toFloat(),
+                                                baseMs = settleMs,
                                             ),
                                         )
                                     } else {
@@ -931,15 +960,17 @@ private fun PovCylinderLibraryStage(
                             isDragging = false
                             val list = latestItems
                             if (list.size > 1) {
-                                val snappedSlot = slotAnim.value.roundToInt()
+                                val fromPos = slotAnim.value
+                                val snappedSlot = fromPos.roundToInt()
                                 onActiveIndexChange(wrapIndex(snappedSlot, list.size))
                                 scope.launch {
                                     if (latestMotion.enabled) {
                                         slotAnim.animateTo(
                                             targetValue = snappedSlot.toFloat(),
-                                            animationSpec = latestMotion.springSpec(
-                                                dampingRatio = 0.90f,
-                                                baseStiffness = 300f,
+                                            animationSpec = latestMotion.iceGlideKeyframes(
+                                                from = fromPos,
+                                                to = snappedSlot.toFloat(),
+                                                baseMs = 380,
                                             ),
                                         )
                                     } else {
@@ -1035,11 +1066,13 @@ private fun PovCylinderLibraryStage(
                                 onActiveIndexChange(idx)
                                 scope.launch {
                                     if (motion.enabled) {
+                                        val fromPos = slotAnim.value
                                         slotAnim.animateTo(
                                             targetValue = virtualSlot.toFloat(),
-                                            animationSpec = motion.springSpec(
-                                                dampingRatio = 0.90f,
-                                                baseStiffness = 300f,
+                                            animationSpec = motion.iceGlideKeyframes(
+                                                from = fromPos,
+                                                to = virtualSlot.toFloat(),
+                                                baseMs = 460,
                                             ),
                                         )
                                     } else {

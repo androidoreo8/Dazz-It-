@@ -80,6 +80,7 @@ import app.dazzit.player.ui.theme.AppleEase
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalUiSoundTick
 import app.dazzit.player.ui.theme.MonoSmStyle
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -115,7 +116,7 @@ internal fun buildHexSpiralCoords(count: Int): List<Pair<Int, Int>> {
         0 to 1,
     )
     var ring = 1
-    while (result.size < count && ring <= 8) {
+    while (result.size < count) {
         var q = -ring
         var r = ring
         for (dirIdx in 0 until 6) {
@@ -255,7 +256,11 @@ fun CardDeckLibraryStage(
                                             flyProgress.snapTo(0f)
                                             flyProgress.animateTo(
                                                 targetValue = 1f,
-                                                animationSpec = latestMotion.tweenSpec(340, easing = AppleEase),
+                                                animationSpec = latestMotion.iceGlideKeyframes(
+                                                    from = 0f,
+                                                    to = 1f,
+                                                    baseMs = 420,
+                                                ),
                                             )
                                         }
                                         flyingItemIdx = null
@@ -276,17 +281,26 @@ fun CardDeckLibraryStage(
                                             flyProgress.snapTo(0f)
                                             flyProgress.animateTo(
                                                 targetValue = 1f,
-                                                animationSpec = latestMotion.tweenSpec(360, easing = AppleEase),
+                                                animationSpec = latestMotion.iceGlideKeyframes(
+                                                    from = 0f,
+                                                    to = 1f,
+                                                    baseMs = 440,
+                                                ),
                                             )
                                         }
                                         flyingItemIdx = null
                                     }
                                 } else {
                                     scope.launch {
-                                        if (latestMotion.enabled) {
+                                        val curDrag = dragAnim.value
+                                        if (latestMotion.enabled && abs(curDrag) > 0.5f) {
                                             dragAnim.animateTo(
                                                 targetValue = 0f,
-                                                animationSpec = latestMotion.springSpec(dampingRatio = 0.88f, baseStiffness = 340f),
+                                                animationSpec = latestMotion.iceGlideKeyframes(
+                                                    from = curDrag,
+                                                    to = 0f,
+                                                    baseMs = 340,
+                                                ),
                                             )
                                         } else {
                                             dragAnim.snapTo(0f)
@@ -295,10 +309,15 @@ fun CardDeckLibraryStage(
                                 }
                             } else {
                                 scope.launch {
-                                    if (latestMotion.enabled) {
+                                    val curDrag = dragAnim.value
+                                    if (latestMotion.enabled && abs(curDrag) > 0.5f) {
                                         dragAnim.animateTo(
                                             targetValue = 0f,
-                                            animationSpec = latestMotion.springSpec(dampingRatio = 0.88f, baseStiffness = 340f),
+                                            animationSpec = latestMotion.iceGlideKeyframes(
+                                                from = curDrag,
+                                                to = 0f,
+                                                baseMs = 340,
+                                            ),
                                         )
                                     } else {
                                         dragAnim.snapTo(0f)
@@ -308,10 +327,15 @@ fun CardDeckLibraryStage(
                         },
                         onDragCancel = {
                             scope.launch {
-                                if (latestMotion.enabled) {
+                                val curDrag = dragAnim.value
+                                if (latestMotion.enabled && abs(curDrag) > 0.5f) {
                                     dragAnim.animateTo(
                                         targetValue = 0f,
-                                        animationSpec = latestMotion.springSpec(dampingRatio = 0.88f, baseStiffness = 340f),
+                                        animationSpec = latestMotion.iceGlideKeyframes(
+                                            from = curDrag,
+                                            to = 0f,
+                                            baseMs = 340,
+                                        ),
                                     )
                                 } else {
                                     dragAnim.snapTo(0f)
@@ -469,7 +493,7 @@ fun ClusterHoneycombStage(
     modifier: Modifier = Modifier,
 ) {
     val safeConfig = config.clamped()
-    val visibleCount = min(items.size, safeConfig.clusterCount)
+    val visibleCount = items.size
     val coords = remember(visibleCount) { buildHexSpiralCoords(visibleCount) }
 
     val density = LocalDensity.current
@@ -509,20 +533,25 @@ fun ClusterHoneycombStage(
     val panYAnim = remember(visibleCount) { Animatable(0f) }
     var userZoom by remember { mutableFloatStateOf(1.0f) }
     val zoomAnim = remember { Animatable(1.0f) }
+    var coastJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val latestItems by rememberUpdatedState(items)
     val latestScrollMode by rememberUpdatedState(scrollMode)
     val latestMotion by rememberUpdatedState(motion)
     val latestConfig by rememberUpdatedState(safeConfig)
 
-    LaunchedEffect(visibleCount, safeConfig.minZoom, safeConfig.maxZoom) {
-        val clampedZ = userZoom.coerceIn(safeConfig.minZoom, safeConfig.maxZoom)
+    LaunchedEffect(visibleCount, safeConfig.zoomEnabled, safeConfig.minZoom, safeConfig.maxZoom) {
+        val clampedZ = if (safeConfig.zoomEnabled) {
+            userZoom.coerceIn(safeConfig.minZoom, safeConfig.maxZoom)
+        } else {
+            1.0f
+        }
         userZoom = clampedZ
         zoomAnim.snapTo(clampedZ)
     }
 
-    LaunchedEffect(userZoom) {
-        if (abs(userZoom - 1.0f) > 0.03f) {
+    LaunchedEffect(userZoom, visibleCount, safeConfig.zoomEnabled) {
+        if (safeConfig.zoomEnabled && abs(userZoom - 1.0f) > 0.03f) {
             onHeaderReadout(String.format("%.1f× · %d", userZoom, visibleCount))
         } else {
             onHeaderReadout("$visibleCount TRACKS")
@@ -561,11 +590,13 @@ fun ClusterHoneycombStage(
     LaunchedEffect(activeIndex, visibleCount) {
         if (visibleCount > 0 && activeIndex in 0 until visibleCount) {
             if (centeredNodeIdx != activeIndex) {
+                coastJob?.cancel()
                 val targetPos = hexToPixel(coords[activeIndex].first, coords[activeIndex].second)
                 if (latestMotion.enabled) {
-                    val spec = latestMotion.springSpec<Float>(dampingRatio = 0.90f, baseStiffness = 280f)
-                    launch { panXAnim.animateTo(-targetPos.x, spec) }
-                    launch { panYAnim.animateTo(-targetPos.y, spec) }
+                    val curX = panXAnim.value
+                    val curY = panYAnim.value
+                    launch { panXAnim.animateTo(-targetPos.x, latestMotion.iceGlideKeyframes(curX, -targetPos.x, 480)) }
+                    launch { panYAnim.animateTo(-targetPos.y, latestMotion.iceGlideKeyframes(curY, -targetPos.y, 480)) }
                 } else {
                     launch { panXAnim.snapTo(-targetPos.x) }
                     launch { panYAnim.snapTo(-targetPos.y) }
@@ -578,12 +609,11 @@ fun ClusterHoneycombStage(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
-            .pointerInput(coords, hexRadiusPx, safeConfig.minZoom, safeConfig.maxZoom) {
+            .pointerInput(coords, hexRadiusPx, safeConfig.zoomEnabled, safeConfig.minZoom, safeConfig.maxZoom) {
                 var isGesturing = false
                 var moved = false
                 var dragStartPanX = 0f
                 var dragStartPanY = 0f
-                var startNodeIdx = 0
                 var accumX = 0f
                 var accumY = 0f
                 val velocityTracker = VelocityTracker()
@@ -592,6 +622,7 @@ fun ClusterHoneycombStage(
                     if (!isGesturing) {
                         isGesturing = true
                         moved = false
+                        coastJob?.cancel()
                         velocityTracker.resetTracking()
                         scope.launch {
                             panXAnim.stop()
@@ -599,21 +630,22 @@ fun ClusterHoneycombStage(
                         }
                         dragStartPanX = panXAnim.value
                         dragStartPanY = panYAnim.value
-                        startNodeIdx = centeredNodeIdx
                         accumX = 0f
                         accumY = 0f
                     }
-                    if (abs(zoomChange - 1f) > 0.005f) {
+                    if (latestConfig.zoomEnabled && abs(zoomChange - 1f) > 0.005f) {
                         userZoom = (userZoom * zoomChange).coerceIn(latestConfig.minZoom, latestConfig.maxZoom)
                         scope.launch { zoomAnim.snapTo(userZoom) }
                     }
                     val mode = latestScrollMode
+                    val sens = latestConfig.swipeSensitivity
                     val gain = if (mode == LibraryScrollMode.EXPONENTIAL) {
                         val d = hypot(pan.x, pan.y)
                         1f + (exp(min(d / 28f, 1.75f)) - 1f) * 0.55f
                     } else 1f
-                    accumX += pan.x * gain / userZoom.coerceAtLeast(0.4f)
-                    accumY += pan.y * gain / userZoom.coerceAtLeast(0.4f)
+                    val zoomDiv = userZoom.coerceAtLeast(0.4f)
+                    accumX += pan.x * sens * gain / zoomDiv
+                    accumY += pan.y * sens * gain / zoomDiv
                     velocityTracker.addPosition(System.currentTimeMillis(), centroid)
                     if (hypot(accumX, accumY) > 6f) moved = true
                     val candidate = if (mode == LibraryScrollMode.ONE_STEP) {
@@ -644,6 +676,7 @@ fun ClusterHoneycombStage(
                 detectDragGestures(
                     onDragStart = {
                         moved = false
+                        coastJob?.cancel()
                         velocityTracker.resetTracking()
                         scope.launch {
                             panXAnim.stop()
@@ -659,13 +692,14 @@ fun ClusterHoneycombStage(
                         change.consume()
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
                         val mode = latestScrollMode
+                        val sens = latestConfig.swipeSensitivity
                         val gain = if (mode == LibraryScrollMode.EXPONENTIAL) {
                             val d = hypot(drag.x, drag.y)
                             1f + (exp(min(d / 28f, 1.75f)) - 1f) * 0.55f
                         } else 1f
                         val zoomDiv = userZoom.coerceAtLeast(0.4f)
-                        accumX += (drag.x * gain) / zoomDiv
-                        accumY += (drag.y * gain) / zoomDiv
+                        accumX += (drag.x * sens * gain) / zoomDiv
+                        accumY += (drag.y * sens * gain) / zoomDiv
                         if (hypot(accumX, accumY) > 6f) moved = true
                         val clamped = if (mode == LibraryScrollMode.ONE_STEP) {
                             val limit = hexRadiusPx * 1.15f
@@ -684,91 +718,121 @@ fun ClusterHoneycombStage(
                         if (moved && coords.isNotEmpty()) {
                             val mode = latestScrollMode
                             val vel = velocityTracker.calculateVelocity()
-                            val snapIdx = when (mode) {
-                                LibraryScrollMode.EXPONENTIAL -> {
-                                    val speed = hypot(vel.x, vel.y)
-                                    val boost = if (speed > 120f) {
-                                        (exp(min(speed / 1200f, 2.0f)) - 1f) * 0.16f
-                                    } else 0f
-                                    val proj = clampPan(
-                                        panXAnim.value + (if (speed > 0f) (vel.x / speed) * speed * boost else 0f) + vel.x * 0.10f,
-                                        panYAnim.value + (if (speed > 0f) (vel.y / speed) * speed * boost else 0f) + vel.y * 0.10f,
-                                    )
-                                    var bestI = 0
-                                    var bestD = Float.MAX_VALUE
-                                    for (i in coords.indices) {
-                                        val p = hexToPixel(coords[i].first, coords[i].second)
-                                        val d = hypot(p.x + proj.x, p.y + proj.y)
-                                        if (d < bestD) {
-                                            bestD = d
-                                            bestI = i
-                                        }
+                            val zoomDiv = userZoom.coerceAtLeast(0.4f)
+                            val sens = latestConfig.swipeSensitivity
+                            var vx = (vel.x * sens) / zoomDiv
+                            var vy = (vel.y * sens) / zoomDiv
+
+                            coastJob?.cancel()
+                            coastJob = scope.launch {
+                                if (latestMotion.enabled &&
+                                    (mode == LibraryScrollMode.EXPONENTIAL || mode == LibraryScrollMode.LINEAR) &&
+                                    hypot(vx, vy) > 95f
+                                ) {
+                                    if (mode == LibraryScrollMode.EXPONENTIAL) {
+                                        val spd = hypot(vx, vy)
+                                        val boost = 1f + (exp(min(spd / 1350f, 1.35f)) - 1f) * 0.42f
+                                        vx *= boost
+                                        vy *= boost
                                     }
-                                    bestI
-                                }
-                                LibraryScrollMode.LINEAR -> {
-                                    val proj = clampPan(panXAnim.value + vel.x * 0.14f, panYAnim.value + vel.y * 0.14f)
-                                    var bestI = 0
-                                    var bestD = Float.MAX_VALUE
-                                    for (i in coords.indices) {
-                                        val p = hexToPixel(coords[i].first, coords[i].second)
-                                        val d = hypot(p.x + proj.x, p.y + proj.y)
-                                        if (d < bestD) {
-                                            bestD = d
-                                            bestI = i
-                                        }
-                                    }
-                                    bestI
-                                }
-                                LibraryScrollMode.FIXED -> centeredNodeIdx
-                                LibraryScrollMode.ONE_STEP -> {
-                                    if (hypot(accumX, accumY) < 22f) {
-                                        startNodeIdx
-                                    } else {
-                                        val (q0, r0) = coords[startNodeIdx]
-                                        val p0 = hexToPixel(q0, r0)
-                                        var bestNeighbor = startNodeIdx
-                                        var bestDot = Float.NEGATIVE_INFINITY
-                                        for (i in coords.indices) {
-                                            val (q, r) = coords[i]
-                                            val hexDist = (abs(q - q0) + abs(q + r - q0 - r0) + abs(r - r0)) / 2
-                                            if (hexDist == 1) {
-                                                val p = hexToPixel(q, r)
-                                                val dot = (p.x - p0.x) * (-accumX) + (p.y - p0.y) * (-accumY)
-                                                if (dot > bestDot) {
-                                                    bestDot = dot
-                                                    bestNeighbor = i
-                                                }
+                                    val dampingRate = if (mode == LibraryScrollMode.EXPONENTIAL) 2.75f else 4.05f
+                                    var px = panXAnim.value
+                                    var py = panYAnim.value
+                                    var lastNanos = 0L
+                                    while (hypot(vx, vy) > 75f) {
+                                        var keepGoing = true
+                                        withFrameNanos { nanos ->
+                                            val dt = if (lastNanos == 0L) 0.016f else ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                                            lastNanos = nanos
+                                            val next = clampPan(px + vx * dt, py + vy * dt)
+                                            val movedStep = hypot(next.x - px, next.y - py)
+                                            px = next.x
+                                            py = next.y
+                                            val damp = exp(-dampingRate * dt)
+                                            vx *= damp
+                                            vy *= damp
+                                            if (movedStep < 0.05f && hypot(vx, vy) > 120f) {
+                                                keepGoing = false
                                             }
                                         }
-                                        bestNeighbor
+                                        panXAnim.snapTo(px)
+                                        panYAnim.snapTo(py)
+                                        if (!keepGoing) break
                                     }
                                 }
-                            }
-                            val targetPos = hexToPixel(coords[snapIdx].first, coords[snapIdx].second)
-                            if (latestItems.isNotEmpty() && snapIdx in latestItems.indices) {
-                                onActiveIndexChange(snapIdx)
-                            }
-                            if (latestMotion.enabled) {
-                                val spec = latestMotion.springSpec<Float>(dampingRatio = 0.90f, baseStiffness = 290f)
-                                scope.launch { panXAnim.animateTo(-targetPos.x, spec) }
-                                scope.launch { panYAnim.animateTo(-targetPos.y, spec) }
-                            } else {
-                                scope.launch { panXAnim.snapTo(-targetPos.x) }
-                                scope.launch { panYAnim.snapTo(-targetPos.y) }
+
+                                val snapIdx = when (mode) {
+                                    LibraryScrollMode.EXPONENTIAL,
+                                    LibraryScrollMode.LINEAR,
+                                    LibraryScrollMode.FIXED,
+                                    -> centeredNodeIdx
+                                    LibraryScrollMode.ONE_STEP -> {
+                                        if (hypot(accumX, accumY) < 22f) {
+                                            startNodeIdx
+                                        } else {
+                                            val (q0, r0) = coords[startNodeIdx]
+                                            val p0 = hexToPixel(q0, r0)
+                                            var bestNeighbor = startNodeIdx
+                                            var bestDot = Float.NEGATIVE_INFINITY
+                                            for (i in coords.indices) {
+                                                val (q, r) = coords[i]
+                                                val hexDist = (abs(q - q0) + abs(q + r - q0 - r0) + abs(r - r0)) / 2
+                                                if (hexDist == 1) {
+                                                    val p = hexToPixel(q, r)
+                                                    val dot = (p.x - p0.x) * (-accumX) + (p.y - p0.y) * (-accumY)
+                                                    if (dot > bestDot) {
+                                                        bestDot = dot
+                                                        bestNeighbor = i
+                                                    }
+                                                }
+                                            }
+                                            bestNeighbor
+                                        }
+                                    }
+                                }
+
+                                val targetPos = hexToPixel(coords[snapIdx].first, coords[snapIdx].second)
+                                if (latestItems.isNotEmpty() && snapIdx in latestItems.indices) {
+                                    onActiveIndexChange(snapIdx)
+                                }
+                                if (latestMotion.enabled) {
+                                    val sx = panXAnim.value
+                                    val sy = panYAnim.value
+                                    val jx = launch {
+                                        panXAnim.animateTo(-targetPos.x, latestMotion.iceGlideKeyframes(sx, -targetPos.x, 420))
+                                    }
+                                    val jy = launch {
+                                        panYAnim.animateTo(-targetPos.y, latestMotion.iceGlideKeyframes(sy, -targetPos.y, 420))
+                                    }
+                                    jx.join()
+                                    jy.join()
+                                } else {
+                                    panXAnim.snapTo(-targetPos.x)
+                                    panYAnim.snapTo(-targetPos.y)
+                                }
                             }
                         }
                     },
                     onDragCancel = {
                         if (coords.isNotEmpty()) {
+                            coastJob?.cancel()
                             val targetPos = hexToPixel(coords[centeredNodeIdx].first, coords[centeredNodeIdx].second)
-                            if (latestMotion.enabled) {
-                                val spec = latestMotion.springSpec<Float>(dampingRatio = 0.90f, baseStiffness = 290f)
-                                scope.launch { panXAnim.animateTo(-targetPos.x, spec) }
-                                scope.launch { panYAnim.animateTo(-targetPos.y, spec) }
-                            } else {
-                                scope.launch { panXAnim.snapTo(-targetPos.x) }
-                                scope.launch { panYAnim.snapTo(-targetPos.y) }
+                            coastJob = scope.launch {
+                                if (latestMotion.enabled) {
+                                    val sx = panXAnim.value
+                                    val sy = panYAnim.value
+                                    val jx = launch {
+                                        panXAnim.animateTo(-targetPos.x, latestMotion.iceGlideKeyframes(sx, -targetPos.x, 400))
+                                    }
+                                    val jy = launch {
+                                        panYAnim.animateTo(-targetPos.y, latestMotion.iceGlideKeyframes(sy, -targetPos.y, 400))
+                                    }
+                                    jx.join()
+                                    jy.join()
+                                } else {
+                                    panXAnim.snapTo(-targetPos.x)
+                                    panYAnim.snapTo(-targetPos.y)
+                                }
                             }
                         }
                     },
@@ -778,6 +842,11 @@ fun ClusterHoneycombStage(
     ) {
         val cx = constraints.maxWidth * 0.5f
         val cy = constraints.maxHeight * 0.5f
+        val effZoom = zoomAnim.value.coerceAtLeast(0.2f)
+        val cullHalfW = (cx / effZoom + nodeHalfPx * 2.4f) * 1.28f
+        val cullHalfH = (cy / effZoom + nodeHalfPx * 2.4f) * 1.28f
+        val curPanX = panXAnim.value
+        val curPanY = panYAnim.value
 
         Box(
             modifier = Modifier
@@ -788,9 +857,12 @@ fun ClusterHoneycombStage(
                 },
         ) {
             coords.forEachIndexed { nodeIdx, (q, r) ->
+                val basePos = remember(q, r, hexRadiusPx) { hexToPixel(q, r) }
+                if (abs(basePos.x + curPanX) > cullHalfW || abs(basePos.y + curPanY) > cullHalfH) {
+                    return@forEachIndexed
+                }
                 key(nodeIdx) {
                     val item = items[nodeIdx]
-                    val basePos = remember(q, r, hexRadiusPx) { hexToPixel(q, r) }
                     val isCentered = nodeIdx == centeredNodeIdx
 
                     Box(
@@ -842,14 +914,24 @@ fun ClusterHoneycombStage(
                                     }
                                     onActivateItem(item)
                                 } else {
+                                    coastJob?.cancel()
                                     onActiveIndexChange(nodeIdx)
-                                    if (motion.enabled) {
-                                        val spec = motion.springSpec<Float>(dampingRatio = 0.90f, baseStiffness = 280f)
-                                        scope.launch { panXAnim.animateTo(-basePos.x, spec) }
-                                        scope.launch { panYAnim.animateTo(-basePos.y, spec) }
-                                    } else {
-                                        scope.launch { panXAnim.snapTo(-basePos.x) }
-                                        scope.launch { panYAnim.snapTo(-basePos.y) }
+                                    coastJob = scope.launch {
+                                        if (motion.enabled) {
+                                            val sx = panXAnim.value
+                                            val sy = panYAnim.value
+                                            val jx = launch {
+                                                panXAnim.animateTo(-basePos.x, motion.iceGlideKeyframes(sx, -basePos.x, 460))
+                                            }
+                                            val jy = launch {
+                                                panYAnim.animateTo(-basePos.y, motion.iceGlideKeyframes(sy, -basePos.y, 460))
+                                            }
+                                            jx.join()
+                                            jy.join()
+                                        } else {
+                                            panXAnim.snapTo(-basePos.x)
+                                            panYAnim.snapTo(-basePos.y)
+                                        }
                                     }
                                 }
                             }
@@ -1008,7 +1090,7 @@ fun DoorFlipLibraryStage(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
-            .pointerInput(items.size, safeConfig.doorWeight) {
+            .pointerInput(items.size, safeConfig.doorWeight, safeConfig.continuousScroll, safeConfig.swipeSensitivity) {
                 var dragStartDoor = 0f
                 var totalDragX = 0f
                 val velocityTracker = VelocityTracker()
@@ -1024,20 +1106,29 @@ fun DoorFlipLibraryStage(
                     onHorizontalDrag = { change, delta ->
                         change.consume()
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
-                        totalDragX += delta
+                        val sensDelta = delta * latestConfig.swipeSensitivity
+                        totalDragX += sensDelta
                         if (latestItems.isNotEmpty()) {
                             val mode = latestScrollMode
-                            val progress = when (mode) {
-                                LibraryScrollMode.EXPONENTIAL -> {
-                                    val raw = -totalDragX / dragScale
-                                    sign(raw) * (abs(raw) + 0.35f * (exp(min(abs(raw) * 1.8f, 1.8f)) - 1f)).coerceAtMost(2.5f)
+                            val continuous = latestConfig.continuousScroll && mode != LibraryScrollMode.ONE_STEP
+                            if (continuous) {
+                                val stepDelta = when (mode) {
+                                    LibraryScrollMode.EXPONENTIAL -> {
+                                        val raw = -sensDelta / dragScale
+                                        sign(raw) * (abs(raw) + 0.45f * (exp(min(abs(raw) * 2.6f, 2.0f)) - 1f))
+                                    }
+                                    LibraryScrollMode.LINEAR -> -sensDelta / dragScale
+                                    LibraryScrollMode.FIXED -> -sensDelta / (dragScale * 1.1f)
+                                    LibraryScrollMode.ONE_STEP -> -sensDelta / (dragScale * 1.1f)
                                 }
-                                LibraryScrollMode.LINEAR -> (-totalDragX / dragScale).coerceIn(-2.0f, 2.0f)
-                                LibraryScrollMode.FIXED -> (-totalDragX / (dragScale * 1.1f)).coerceIn(-1.5f, 1.5f)
-                                LibraryScrollMode.ONE_STEP -> (-totalDragX / (dragScale * 1.1f)).coerceIn(-0.65f, 0.65f)
-                            }
-                            scope.launch {
-                                doorPos.snapTo(dragStartDoor + progress)
+                                scope.launch {
+                                    doorPos.snapTo(doorPos.value + stepDelta)
+                                }
+                            } else {
+                                val progress = (-totalDragX / (dragScale * 1.1f)).coerceIn(-0.85f, 0.85f)
+                                scope.launch {
+                                    doorPos.snapTo(dragStartDoor + progress)
+                                }
                             }
                         }
                     },
@@ -1046,58 +1137,74 @@ fun DoorFlipLibraryStage(
                         val list = latestItems
                         if (list.isEmpty()) return@detectHorizontalDragGestures
                         val mode = latestScrollMode
-                        val vx = velocityTracker.calculateVelocity().x
+                        val vx = velocityTracker.calculateVelocity().x * latestConfig.swipeSensitivity
                         val baseSlot = dragStartDoor.roundToInt()
-                        val targetSlot = when (mode) {
-                            LibraryScrollMode.EXPONENTIAL -> {
-                                val expCoast = if (abs(vx) > 260f) {
-                                    -sign(vx) * (exp(min(abs(vx) / 1100f, 1.9f)) - 1f) * 1.25f
-                                } else 0f
-                                val rawTarget = (doorPos.value + expCoast).roundToInt()
-                                if (rawTarget != baseSlot) {
-                                    rawTarget.coerceIn(baseSlot - 4, baseSlot + 4)
-                                } else when {
-                                    totalDragX < -24f -> baseSlot + 1
-                                    totalDragX > 24f -> baseSlot - 1
-                                    else -> baseSlot
-                                }
+                        val continuous = latestConfig.continuousScroll && mode != LibraryScrollMode.ONE_STEP
+                        val targetSlot = if (!continuous) {
+                            when {
+                                totalDragX < -24f || vx < -340f -> baseSlot + 1
+                                totalDragX > 24f || vx > 340f -> baseSlot - 1
+                                else -> baseSlot
                             }
-                            LibraryScrollMode.LINEAR -> {
-                                val rawTarget = (doorPos.value - vx / 1200f).roundToInt()
-                                if (rawTarget != baseSlot) {
-                                    rawTarget.coerceIn(baseSlot - 3, baseSlot + 3)
-                                } else when {
-                                    totalDragX < -26f -> baseSlot + 1
-                                    totalDragX > 26f -> baseSlot - 1
-                                    else -> baseSlot
+                        } else {
+                            when (mode) {
+                                LibraryScrollMode.EXPONENTIAL -> {
+                                    val expCoast = if (abs(vx) > 220f) {
+                                        -sign(vx) * (exp(min(abs(vx) / 1020f, 2.2f)) - 1f) * 1.50f
+                                    } else 0f
+                                    val rawTarget = (doorPos.value + expCoast).roundToInt()
+                                    if (rawTarget != baseSlot) {
+                                        rawTarget
+                                    } else when {
+                                        totalDragX < -24f -> baseSlot + 1
+                                        totalDragX > 24f -> baseSlot - 1
+                                        else -> baseSlot
+                                    }
                                 }
-                            }
-                            LibraryScrollMode.FIXED -> {
-                                val moved = doorPos.value.roundToInt()
-                                if (moved != baseSlot) {
-                                    moved.coerceIn(baseSlot - 2, baseSlot + 2)
-                                } else when {
-                                    totalDragX < -28f -> baseSlot + 1
-                                    totalDragX > 28f -> baseSlot - 1
-                                    else -> baseSlot
+                                LibraryScrollMode.LINEAR -> {
+                                    val rawTarget = (doorPos.value - vx / 950f).roundToInt()
+                                    if (rawTarget != baseSlot) {
+                                        rawTarget
+                                    } else when {
+                                        totalDragX < -26f -> baseSlot + 1
+                                        totalDragX > 26f -> baseSlot - 1
+                                        else -> baseSlot
+                                    }
                                 }
-                            }
-                            LibraryScrollMode.ONE_STEP -> {
-                                when {
-                                    totalDragX < -28f -> baseSlot + 1
-                                    totalDragX > 28f -> baseSlot - 1
-                                    else -> baseSlot
+                                LibraryScrollMode.FIXED -> {
+                                    val moved = doorPos.value.roundToInt()
+                                    if (moved != baseSlot) {
+                                        moved
+                                    } else when {
+                                        totalDragX < -28f -> baseSlot + 1
+                                        totalDragX > 28f -> baseSlot - 1
+                                        else -> baseSlot
+                                    }
+                                }
+                                LibraryScrollMode.ONE_STEP -> {
+                                    when {
+                                        totalDragX < -28f -> baseSlot + 1
+                                        totalDragX > 28f -> baseSlot - 1
+                                        else -> baseSlot
+                                    }
                                 }
                             }
                         }
-                        val stepCount = abs(targetSlot - baseSlot).coerceAtLeast(1)
-                        val durMs = ((380 + (stepCount - 1) * 160) * (0.82f + 0.18f * safeConfig.doorWeight)).roundToInt().coerceAtMost(960)
+                        val curPos = doorPos.value
+                        val stepCount = abs(targetSlot.toFloat() - curPos).coerceAtLeast(1f)
+                        val durMs = ((420f + (stepCount - 1f) * 135f) * (0.85f + 0.15f * latestConfig.doorWeight))
+                            .roundToInt()
+                            .coerceIn(380, 1650)
                         latestOnIdx(wrapIndex(targetSlot, list.size))
                         scope.launch {
                             if (latestMotion.enabled) {
                                 doorPos.animateTo(
                                     targetValue = targetSlot.toFloat(),
-                                    animationSpec = latestMotion.tweenSpec(durMs, easing = AppleEase),
+                                    animationSpec = latestMotion.iceGlideKeyframes(
+                                        from = curPos,
+                                        to = targetSlot.toFloat(),
+                                        baseMs = durMs,
+                                    ),
                                 )
                             } else {
                                 doorPos.snapTo(targetSlot.toFloat())
@@ -1107,11 +1214,16 @@ fun DoorFlipLibraryStage(
                     onDragCancel = {
                         isDragging = false
                         val baseSlot = dragStartDoor.roundToInt()
+                        val curPos = doorPos.value
                         scope.launch {
                             if (latestMotion.enabled) {
                                 doorPos.animateTo(
                                     targetValue = baseSlot.toFloat(),
-                                    animationSpec = latestMotion.tweenSpec(320, easing = AppleEase),
+                                    animationSpec = latestMotion.iceGlideKeyframes(
+                                        from = curPos,
+                                        to = baseSlot.toFloat(),
+                                        baseMs = 360,
+                                    ),
                                 )
                             } else {
                                 doorPos.snapTo(baseSlot.toFloat())
@@ -1234,9 +1346,10 @@ fun DoorFlipLibraryStage(
                                 onActiveIndexChange(wrapIndex(target, items.size))
                                 scope.launch {
                                     if (motion.enabled) {
+                                        val fromPos = doorPos.value
                                         doorPos.animateTo(
                                             targetValue = target.toFloat(),
-                                            animationSpec = motion.tweenSpec(460, easing = AppleEase),
+                                            animationSpec = motion.iceGlideKeyframes(fromPos, target.toFloat(), 520),
                                         )
                                     } else {
                                         doorPos.snapTo(target.toFloat())

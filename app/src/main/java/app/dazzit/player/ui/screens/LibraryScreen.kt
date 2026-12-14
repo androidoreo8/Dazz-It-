@@ -91,7 +91,6 @@ import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.PlaylistNameDialog
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchMiniplayerCard
-import app.dazzit.player.ui.components.StitchMiniplayerReopenPill
 import app.dazzit.player.ui.components.StitchPrimaryNavBar
 import app.dazzit.player.ui.components.StitchPrimaryNavRail
 import app.dazzit.player.ui.components.StitchTrackArtwork
@@ -134,7 +133,6 @@ fun LibraryScreen(
     onSkipPrevious: () -> Unit,
     onShufflePlay: () -> Unit,
     onDismissMiniplayer: () -> Unit = {},
-    onRestoreMiniplayer: () -> Unit = {},
     onNavigateEq: () -> Unit = {},
     onNavigateProbe: () -> Unit = {},
 ) {
@@ -255,6 +253,7 @@ fun LibraryScreen(
             StitchPrimaryNavRail(
                 activeTab = PrimaryNavTab.LIBRARY,
                 onSelectTab = onNavigateTab,
+                onOpenNowPlaying = onOpenNowPlaying,
             )
         }
 
@@ -746,19 +745,6 @@ fun LibraryScreen(
                     )
                 }
 
-                AnimatedVisibility(
-                    visible = !uiState.isMiniplayerVisible,
-                    enter = motion.expandVerticalEnter(260),
-                    exit = motion.shrinkVerticalExit(200),
-                ) {
-                    StitchMiniplayerReopenPill(
-                        track = uiState.activeTrack ?: uiState.queue.firstOrNull(),
-                        isPlaying = uiState.isPlaying,
-                        onRestoreMiniplayer = onRestoreMiniplayer,
-                        onOpenNowPlaying = onOpenNowPlaying,
-                    )
-                }
-
                 LibraryCategoryTabs(
                     selected = selectedCategory,
                     compact = isCompactVertical,
@@ -774,6 +760,7 @@ fun LibraryScreen(
                     StitchPrimaryNavBar(
                         activeTab = PrimaryNavTab.LIBRARY,
                         onSelectTab = onNavigateTab,
+                        onOpenNowPlaying = onOpenNowPlaying,
                     )
                 }
             }

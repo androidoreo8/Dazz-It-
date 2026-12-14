@@ -69,7 +69,9 @@ import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.PlaylistRepository
 import app.dazzit.player.data.RescanIntervalUnit
 import app.dazzit.player.data.SeekbarStyle
+import app.dazzit.player.data.SettingsCategory
 import app.dazzit.player.data.SettingsRepository
+import app.dazzit.player.data.StartupPageMode
 import app.dazzit.player.data.UiSoundPreset
 import app.dazzit.player.data.UserSettings
 import app.dazzit.player.data.Wall3DConfig
@@ -88,7 +90,9 @@ import app.dazzit.player.hardware.PlaybackSessionTransport
 import app.dazzit.player.hardware.SmartDjVoice
 import app.dazzit.player.hardware.TrackLyrics
 import app.dazzit.player.hardware.UiSoundEngine
+import app.dazzit.player.hardware.UsbDirectPcmSink
 import app.dazzit.player.hardware.UsbProbe
+import app.dazzit.player.ui.components.PrimaryNavTab
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -205,6 +209,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private val localEngine = LocalAudioEngine(application, audioManager)
     private val smartDjVoice = SmartDjVoice(application)
     private val settingsRepo = SettingsRepository(application)
+    val initialBootTab: PrimaryNavTab =
+        PrimaryNavTab.entries.firstOrNull { it.name == settingsRepo.readInitialBootTabName() } ?: PrimaryNavTab.HOME
     private val statsRepo = ListeningStatsRepository(application)
     private val libraryIndexRepo = LibraryIndexRepository(application)
     private val playlistRepo = PlaylistRepository(application)
@@ -1033,11 +1039,28 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             }
             syncMediaSession(force = true)
             val current = _uiState.value
+            val isDsd = track.codec.isDsd() && track.format.bitDepth == 1
+            val dspChangesAudio = DspChainComposer.changesAudio(
+                peqEnabled = current.eqEnabled,
+                peqPreset = current.eqPreset,
+                extras = current.dspExtras(),
+            )
+            val wantsTierBDirectPcm = !isDsd &&
+                !track.isReferenceTone &&
+                current.settings.tierBUsbExclusiveEnabled &&
+                current.usbDacName != null &&
+                !dspChangesAudio &&
+                current.volume >= 0.995f
             val nativeId = if (current.settings.dsdOutputMode == DsdOutputMode.NATIVE_RAW) approvedDac else null
             val directDsd = track.codec.isDsd() && current.settings.tierBUsbExclusiveEnabled &&
                 (nativeId != null || current.usbTakeoverEnabled) && current.settings.dsdOutputMode != DsdOutputMode.PCM_DECIMATE
-            _uiState.update { it.copy(directDsdPath = null, dsdReport = null,
-                usbLockedRateHz = if (nativeId != null) null else it.usbLockedRateHz) }
+            _uiState.update { it.copy(
+                directDsdPath = null,
+                dsdReport = null,
+                usbLockedRateHz = if (nativeId != null) null else it.usbLockedRateHz,
+                outputFacts = observedFacts,
+                outputStatus = corePlayer.currentStatus(),
+            ) }
             val fadeIn = if (current.settings.smartTransitions && tierA == null && !directDsd) 650L else 0L
             localEngine.playUri(
                 uri = track.uri,
@@ -1072,6 +1095,76 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 tierABitPerfectEncoding = tierA?.androidEncoding,
                 tierASampleRate = tierA?.negotiatedFormat?.sampleRate ?: 0,
                 tierAChannels = tierA?.negotiatedFormat?.channels ?: 0,
+                usbDirectOpener = if (wantsTierBDirectPcm) {
+                    {
+                        when (
+                            val opened = UsbDirectPcmSink.open(
+                                context = getApplication(),
+                                sampleRateHz = track.format.sampleRate,
+                                bitDepth = track.format.bitDepth,
+                                channels = track.format.channels,
+                                useFeedback = true,
+                            )
+                        ) {
+                            is UsbDirectPcmSink.OpenResult.Ready -> {
+                                val sink = opened.sink
+                                val directFacts = OutputFacts(
+                                    deviceId = sink.deviceId,
+                                    deviceType = OutputDeviceType.USB_DAC,
+                                    mixerBehaviorGranted = app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT,
+                                    actualFormat = track.format,
+                                    effectsActive = false,
+                                    volumeMode = app.dazzit.player.core.VolumeMode.HARDWARE,
+                                    verification = app.dazzit.player.core.Verification.VERIFIED,
+                                )
+                                mainHandler.post {
+                                    appendProbeLog("Tier B USB PCM · ${track.format.formatted()} · alt ${sink.activeAltSetting?.altSetting ?: "-"}")
+                                    corePlayer.reportOutputFacts(directFacts)
+                                    _uiState.update {
+                                        if (it.activeTrack?.id == track.id) {
+                                            it.copy(
+                                                usbLockedRateHz = track.format.sampleRate,
+                                                outputFacts = directFacts,
+                                                outputStatus = corePlayer.currentStatus(),
+                                            )
+                                        } else it
+                                    }
+                                    syncMediaSession(force = true)
+                                }
+                                sink
+                            }
+                            is UsbDirectPcmSink.OpenResult.Unavailable -> {
+                                if (tierA == null) {
+                                    mainHandler.post {
+                                        appendProbeLog("Tier B PCM fallback · ${opened.reason}")
+                                        _uiState.update {
+                                            if (it.activeTrack?.id == track.id) {
+                                                it.copy(transientStatus = "Direct USB unavailable (${opened.reason}) — AudioTrack")
+                                            } else it
+                                        }
+                                    }
+                                }
+                                null
+                            }
+                        }
+                    }
+                } else null,
+                onUsbFallback = { reason ->
+                    mainHandler.post {
+                        appendProbeLog("Tier B PCM fallback · $reason")
+                        val audioFacts = audioProbe.observeActiveOutputFacts(track.format)
+                        corePlayer.reportOutputFacts(audioFacts)
+                        _uiState.update {
+                            if (it.activeTrack?.id == track.id) {
+                                it.copy(
+                                    outputFacts = audioFacts,
+                                    outputStatus = corePlayer.currentStatus(),
+                                    transientStatus = reason,
+                                )
+                            } else it
+                        }
+                    }
+                },
                 gaplessBridge = if (track.videoId == null) gaplessBridge else null,
                 streamSource = songReader?.let { RangeSource(it, true) },
                 onOpusDecoded = { rate ->
@@ -2424,6 +2517,27 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setPlayerNavButtonTarget(target: PlayerNavButtonTarget) {
         viewModelScope.launch { settingsRepo.setPlayerNavButtonTarget(target) }
+    }
+
+    fun setStartupPageMode(mode: StartupPageMode) {
+        _uiState.update { it.copy(settings = it.settings.copy(startupPageMode = mode)) }
+        settingsRepo.recordStartupPageModeSync(mode)
+        viewModelScope.launch { settingsRepo.setStartupPageMode(mode) }
+    }
+
+    fun recordActiveNavTab(tab: PrimaryNavTab) {
+        if (_uiState.value.settings.lastNavTab != tab.name) {
+            _uiState.update { it.copy(settings = it.settings.copy(lastNavTab = tab.name)) }
+            settingsRepo.recordLastNavTabSync(tab.name)
+            viewModelScope.launch { settingsRepo.setLastNavTab(tab.name) }
+        }
+    }
+
+    fun setLastSettingsCategory(category: SettingsCategory) {
+        if (_uiState.value.settings.lastSettingsCategory != category) {
+            _uiState.update { it.copy(settings = it.settings.copy(lastSettingsCategory = category)) }
+            viewModelScope.launch { settingsRepo.setLastSettingsCategory(category) }
+        }
     }
 
     fun setAnimationsEnabled(enabled: Boolean) {

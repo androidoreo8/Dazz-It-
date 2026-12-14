@@ -49,8 +49,8 @@ internal fun rememberDirectCheck(playing: Boolean): @Composable () -> Unit {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("USB Integrity Check", style = MaterialTheme.typography.titleMedium)
-                Text("Lower DAC volume first because playback bypasses app volume and EQ.", style = MaterialTheme.typography.bodySmall)
-                Text("Stereo FLAC, WAV or ALAC", style = MaterialTheme.typography.labelMedium)
+                Text("Lower DAC volume before starting.", style = MaterialTheme.typography.bodySmall)
+                Text("FLAC, WAV, ALAC", style = MaterialTheme.typography.labelMedium)
                 if (playing) Text("Pause playback first.")
                 if (session == null) {
                     Button(enabled = !playing, onClick = { picker.launch(arrayOf("audio/*")) }) {

@@ -7,9 +7,9 @@ import java.io.RandomAccessFile
 import kotlin.concurrent.thread
 
 enum class CacheMode(val label: String, val hint: String) {
-    AUTO("Auto", "Buffers more when the connection slows."),
-    AHEAD("Ahead", "Keeps about 30 seconds ahead."),
-    FULL("Full Song", "Downloads the song before playing."),
+    AUTO("Auto", "Adapts buffer to connection speed."),
+    AHEAD("Ahead", "Buffers 30 seconds ahead."),
+    FULL("Full Song", "Downloads full track first."),
 }
 
 internal const val BLOCK = 64 * 1024

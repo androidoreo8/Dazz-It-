@@ -358,9 +358,9 @@ private fun OverviewStoryCard(
             )
             Text(
                 text = if (summary.totalPlays > 0) {
-                    "Total listening time logged in Dazz It!"
+                    "Total listening time"
                 } else {
-                    "Play local audio files to build your 2026 Dazz Wazz It! recap."
+                    "Play local tracks to start."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -408,9 +408,9 @@ private fun OverviewStoryCard(
                 )
                 Text(
                     text = if (mergedEnabled) {
-                        "Includes local and streamed plays."
+                        "Local and streamed"
                     } else {
-                        "Only local plays are counted."
+                        "Local only"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -765,7 +765,7 @@ private fun AudioDnaStoryCard(summary: DazzWazzItSummary) {
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "Based on formats and listening times.",
+                    text = "Formats and play times",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
