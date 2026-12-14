@@ -127,6 +127,8 @@ import app.dazzit.player.data.ArcLibraryConfig
 import app.dazzit.player.data.CardDeckConfig
 import app.dazzit.player.data.ClusterConfig
 import app.dazzit.player.data.CoverFlowConfig
+import app.dazzit.player.data.UsbPolicy
+import app.dazzit.player.data.UsbRelease
 import app.dazzit.player.data.DefaultLibraryStyle
 import app.dazzit.player.data.DoorFlipConfig
 import app.dazzit.player.data.FeatureOpStats
@@ -245,6 +247,8 @@ fun SettingsScreen(
     onToggleEq: (Boolean) -> Unit,
     onSetTierABitPerfectEnabled: (Boolean) -> Unit = {},
     onSetTierBUsbExclusiveEnabled: (Boolean) -> Unit = {},
+    onUsbPolicy: (UsbPolicy) -> Unit = {},
+    onReleaseUsb: () -> Unit = {},
     onSetDsdOutputMode: (DsdOutputMode) -> Unit = {},
     onOpenEq: () -> Unit,
     onOpenProbe: () -> Unit,
@@ -724,6 +728,49 @@ fun SettingsScreen(
                                 tag = "settings_tier_b_toggle",
                                 onToggle = onSetTierBUsbExclusiveEnabled,
                             )
+                        }
+                        val policy = settings.usbPolicy
+                        item {
+                            SettingsSwitchRow(
+                                icon = Icons.Outlined.Usb, title = "Open on connect",
+                                checked = policy.autoOpen, tag = "usb_auto_open",
+                                onToggle = { onUsbPolicy(policy.copy(autoOpen = it)) },
+                            )
+                        }
+                        item {
+                            SettingsSwitchRow(
+                                icon = Icons.Outlined.Usb, title = "Ask on open",
+                                checked = policy.askOnOpen, tag = "usb_ask_open",
+                                onToggle = { onUsbPolicy(policy.copy(askOnOpen = it)) },
+                            )
+                            Text(if (policy.askOnOpen) "Request exclusive access when Dazz It! opens."
+                                else "Request exclusive access when playback starts.",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        item { SectionHeader("Release USB") }
+                        UsbRelease.entries.forEach { rule ->
+                            item(key = "release_${rule.name}") {
+                                SelectableOptionCard(
+                                    icon = Icons.Outlined.Usb, title = rule.label, subtitle = rule.hint,
+                                    badge = null, selected = policy.release == rule,
+                                    tag = "usb_release_${rule.name}",
+                                    onClick = { onUsbPolicy(policy.copy(release = rule)) },
+                                )
+                            }
+                        }
+                        if (policy.release == UsbRelease.PAUSE || policy.release == UsbRelease.BACKGROUND) {
+                            item {
+                                var seconds by androidx.compose.runtime.remember(policy.delaySeconds) {
+                                    androidx.compose.runtime.mutableFloatStateOf(policy.delaySeconds.toFloat())
+                                }
+                                Text("Delay · ${seconds.roundToInt()} s")
+                                Slider(value = seconds, onValueChange = { seconds = it },
+                                    valueRange = 0f..120f, steps = 119,
+                                    onValueChangeFinished = { onUsbPolicy(policy.copy(delaySeconds = seconds.roundToInt())) })
+                            }
+                        }
+                        item {
+                            androidx.compose.material3.OutlinedButton(onClick = onReleaseUsb) { Text("Release USB") }
                         }
                         item {
                             SettingsNavRow(

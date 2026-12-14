@@ -21,6 +21,9 @@ import app.dazzit.player.core.dsd.DopPacker
 import app.dazzit.player.core.dsd.DsdContainerParser
 import app.dazzit.player.core.dsd.DsdFrameBlockReader
 import uniffi.dazzit_core.DsdFilter
+import app.dazzit.player.data.UsbPolicy
+import app.dazzit.player.data.UsbRelease
+import android.os.SystemClock
 import app.dazzit.player.core.dsp.DitherMode
 import app.dazzit.player.core.dsp.PcmDither
 import app.dazzit.player.core.dsp.PeqEngine
@@ -72,6 +75,24 @@ class LocalAudioEngine(
     private val duckGainTargetRef = AtomicReference(1.0f)
     private val seekRequestMs = AtomicReference<Long?>(null)
     private var playbackThread: Thread? = null
+
+    // Hold only an idle claim. Never close an fd while native URBs are in flight.
+    private val idleUsb = AtomicReference<DirectDsdOutput.Lease?>(null)
+    @Volatile var usbPolicy = UsbPolicy()
+    @Volatile var backgroundSince: Long? = null
+    @Volatile var focusLost = false
+    @Volatile private var pausedAt = 0L
+    @Volatile private var releaseRequested = false
+
+    fun releaseIdleUsb() {
+        releaseRequested = true
+        idleUsb.getAndSet(null)?.close()
+    }
+
+    private fun parkUsb(lease: DirectDsdOutput.Lease) {
+        idleUsb.getAndSet(lease)?.close()
+        if (releaseRequested) releaseIdleUsb()
+    }
 
     fun inspectUri(uri: Uri): LoadedTrackInfo {
         var title = queryFileName(uri)?.substringBeforeLast('.') ?: "Local Track"
@@ -208,10 +229,12 @@ class LocalAudioEngine(
     }
 
     fun pause() {
+        pausedAt = SystemClock.elapsedRealtime()
         isPausedFlag.set(true)
     }
 
     fun resume() {
+        focusLost = false
         isPausedFlag.set(false)
     }
 
@@ -281,6 +304,7 @@ class LocalAudioEngine(
         trackId: String = uri.toString(),
         sourceCodec: LocalCodec = LocalCodec.FLAC,
         sourceFormat: AudioFormat = AudioFormat(44_100, 16, 2),
+        approvedDac: Int? = null,
         directDsd: Boolean = false,
         allowDop: Boolean = false,
         onDsdReport: (String) -> Unit = {},
@@ -300,6 +324,9 @@ class LocalAudioEngine(
         onError: (String) -> Unit,
     ) {
         stop()
+        if (!directDsd || !sourceCodec.isDsd()) releaseIdleUsb()
+        releaseRequested = false
+        focusLost = false
         stopRequested.set(false)
         isPausedFlag.set(false)
         isPlayingFlag.set(true)
@@ -309,6 +336,7 @@ class LocalAudioEngine(
             if (sourceCodec.isDsd() || sourceFormat.bitDepth == 1) {
                 playDsdStream(
                     uri = uri,
+                    approvedDac = approvedDac,
                     directDsd = directDsd,
                     allowDop = allowDop,
                     onUsbDsd = onUsbDsd,
@@ -739,6 +767,7 @@ class LocalAudioEngine(
 
     private fun playDsdStream(
         uri: Uri,
+        approvedDac: Int?,
         directDsd: Boolean,
         allowDop: Boolean,
         onDsdReport: (String) -> Unit,
@@ -760,10 +789,16 @@ class LocalAudioEngine(
         var track: AudioTrack? = null
         var filter: DsdFilter? = null
         var direct: DirectDsdOutput? = null
-        fun releaseDirect(drain: Boolean) {
+        fun releaseDirect(drain: Boolean, retain: Boolean = false) {
             val active = direct ?: return
             direct = null
-            onDsdReport(active.finish(drain))
+            var success = false
+            try {
+                onDsdReport(active.finish(drain))
+                success = true
+            } finally {
+                if (retain && success) parkUsb(active.lease) else active.lease.close()
+            }
         }
         try {
             val dsd = DsdContainerParser.inspectStream { context.contentResolver.openInputStream(uri) }
@@ -826,8 +861,13 @@ class LocalAudioEngine(
                 return created
             }
 
-            val preferNative = dsdOutputMode == DsdOutputMode.NATIVE_RAW
-            val dopConfirmed = allowDop || dsdOutputMode == DsdOutputMode.AUTO_DOP
+            val strict = dsdOutputMode == DsdOutputMode.NATIVE_RAW
+            val preferNative = strict || dsdOutputMode == DsdOutputMode.AUTOMATIC
+            val dopConfirmed = !strict && (allowDop || dsdOutputMode == DsdOutputMode.AUTO_DOP)
+            if (strict) {
+                check(directDsd && approvedDac != null) { "Exclusive USB access required." }
+                check(channels == 2) { "Native DSD requires stereo." }
+            }
             var tryDirect = directDsd && channels == 2 && dsdOutputMode != DsdOutputMode.PCM_DECIMATE
             fun unchanged() = volumeRef.get() == 1f && duckGainTargetRef.get() == 1f &&
                 !PcmDither.isAudiblyChanging(ditherModeRef.get()) &&
@@ -854,7 +894,11 @@ class LocalAudioEngine(
 
             while (!stopRequested.get()) {
                 if (isPausedFlag.get()) {
-                    releaseDirect(true)
+                    releaseDirect(true, retain = true)
+                    val now = SystemClock.elapsedRealtime()
+                    if (usbPolicy.releasePaused(now - pausedAt, backgroundSince?.let { now - it }, focusLost)) {
+                        idleUsb.getAndSet(null)?.close()
+                    }
                     Thread.sleep(40)
                     continue
                 }
@@ -873,18 +917,24 @@ class LocalAudioEngine(
                 }
 
                 val (chBytes, bytesPerCh) = reader.readNextMsbBlock() ?: break
-                if (tryDirect && !unchanged()) {
+                if (strict) {
+                    check(duckGainTargetRef.get() == 1f) { "Native DSD interrupted by audio focus." }
+                } else if (tryDirect && !unchanged()) {
                     releaseDirect(false)
+                    idleUsb.getAndSet(null)?.close()
                     tryDirect = false
                 }
                 if (tryDirect && direct == null) {
                     direct = try {
-                        DirectDsdOutput.open(context, dsd.sampleRateHz, preferNative, dopConfirmed)
-                    } catch (_: Exception) {
+                        DirectDsdOutput.open(context, dsd.sampleRateHz, preferNative, dopConfirmed, approvedDac, idleUsb.getAndSet(null))
+                    } catch (e: Exception) {
+                        if (strict) throw e
                         null
                     } catch (_: LinkageError) {
+                        if (strict) error("Native library unavailable.")
                         null
                     }
+                    if (strict) check(direct?.stream?.nativeMode() == true) { "Native DSD unavailable." }
                     tryDirect = direct != null
                     direct?.stream?.let { usb ->
                         onUsbDsd(if (usb.nativeMode()) "Native DSD" else "DoP", usb.clockHz().toInt(), usb.bits().toInt())
@@ -901,6 +951,7 @@ class LocalAudioEngine(
                     }
                     continue
                 }
+                check(!strict) { "Native USB disconnected." }
                 val (canUseDop, dopEnc) = dopPathAvailableNow()
 
                 if (canUseDop) {
@@ -1058,7 +1109,7 @@ class LocalAudioEngine(
                     }
                 }
             }
-            releaseDirect(!stopRequested.get())
+            releaseDirect(!stopRequested.get(), retain = usbPolicy.release == UsbRelease.NEVER)
             usbDirectSink?.markEndOfStream()
             if (!stopRequested.get()) {
                 onCompleted()
@@ -1071,6 +1122,7 @@ class LocalAudioEngine(
         } finally {
             filter?.close()
             runCatching { releaseDirect(false) }
+            if (usbPolicy.release != UsbRelease.NEVER || releaseRequested) idleUsb.getAndSet(null)?.close()
             isPlayingFlag.set(false)
             usbDirectSink?.closeQuietly()
             runCatching { stream?.close() }

@@ -39,6 +39,7 @@ interface PlaybackSessionTransport {
     fun onSkipPreviousFromSession()
     fun onSeekToFromSession(positionMs: Long)
     fun onStopFromSession()
+    fun onFocusLost() {}
     fun onAudioFocusDuck(duck: Boolean)
     fun onBecomingNoisy()
 }
@@ -146,6 +147,7 @@ class PlaybackService : Service() {
 
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         val transport = PlaybackSessionBridge.currentTransport() ?: return@OnAudioFocusChangeListener
+        if (focusChange < 0) transport.onFocusLost()
         when (focusChange) {
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasAudioFocus = true

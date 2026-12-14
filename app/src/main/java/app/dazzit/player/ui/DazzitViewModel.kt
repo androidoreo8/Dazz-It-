@@ -1,6 +1,10 @@
 package app.dazzit.player.ui
 
 import android.app.Application
+import android.content.ComponentName
+import android.content.pm.PackageManager
+import app.dazzit.player.data.UsbPolicy
+import app.dazzit.player.data.UsbRelease
 import android.content.Context
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -165,6 +169,7 @@ data class DazzitUiState(
     val usbHardwareVolumeDb: Float = 0f,
     val usbHardwareMuted: Boolean = false,
     val allowDopFallback: Boolean = false,
+    val nativePrompt: Boolean = false,
     val directDsdPath: String? = null,
     val dsdReport: String? = null,
     val usbTakeoverEnabled: Boolean = false,
@@ -202,12 +207,28 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private val customLrcUris = mutableMapOf<String, Uri>()
     private var indexState = LibraryIndexState()
     private val statsPersistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var approvedDac: Int? = null
+    private var pendingNative: Pair<LibraryTrack?, Int>? = null
+    private var visible = false
+    private var settingsReady = false
+    private var askedOnOpen = false
+    private var awaitingPermission = false
+    private var permissionGeneration = 0
     private var initialUsbScanDone = false
     private val usbProbe = UsbProbe(
         ctx = application,
         onReport = { line -> appendProbeLog(line) },
         onHotPlugChange = { attached, deviceName, dacInfo ->
             mainHandler.post {
+                if (!attached) {
+                    approvedDac = null
+                    pendingNative = null
+                    permissionGeneration++
+                    awaitingPermission = false
+                    askedOnOpen = false
+                    localEngine.releaseIdleUsb()
+                    _uiState.update { it.copy(nativePrompt = false) }
+                }
                 if (attached) {
                     _uiState.update { st ->
                         st.copy(
@@ -221,6 +242,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     }
                     refreshActiveOutputDevice(autoApplyEq = true)
+                    maybePromptOnOpen()
                 } else {
                     renegotiationJob?.cancel()
                     if (corePlayer.currentPlaybackState() is PlaybackState.RenegotiatingHardware) {
@@ -308,6 +330,16 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             mainHandler.post { stopAndReset() }
         }
 
+        override fun onFocusLost() {
+            mainHandler.post {
+                val state = _uiState.value
+                if (state.settings.usbPolicy.release == UsbRelease.FOCUS) {
+                    localEngine.focusLost = true
+                    if (state.isPlaying && state.activeTrack?.codec?.isDsd() == true) togglePlayPause()
+                }
+            }
+        }
+
         override fun onAudioFocusDuck(duck: Boolean) {
             localEngine.setDuckGain(if (duck) 0.25f else 1.0f)
         }
@@ -379,6 +411,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     runCatching { Uri.parse(uriStr) }.getOrNull()?.let { customLrcUris[id] = it }
                 }
                 _uiState.update { it.copy(settings = settings) }
+                localEngine.usbPolicy = settings.usbPolicy
+                if (!settingsReady) {
+                    settingsReady = true
+                    configureUsbLaunch(settings.usbPolicy.autoOpen)
+                    maybePromptOnOpen()
+                }
                 syncDspChain(settings = settings)
                 val devType = _uiState.value.activeOutputDeviceType
                 if (lastAppliedDeviceType == null && settings.autoSwitchEqByDevice) {
@@ -424,6 +462,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         PlaybackSessionBridge.stopService(getApplication())
         runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
         smartDjVoice.release()
+        localEngine.releaseIdleUsb()
         localEngine.stop()
         usbProbe.stop()
         super.onCleared()
@@ -536,7 +575,100 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         syncMediaSession(force = true)
     }
 
+    fun setAppVisible(active: Boolean) {
+        if (active && !visible) askedOnOpen = false
+        visible = active
+        localEngine.backgroundSince = if (active) null else android.os.SystemClock.elapsedRealtime()
+        if (active) maybePromptOnOpen()
+    }
+
+    private fun maybePromptOnOpen() {
+        if (!visible || !settingsReady || askedOnOpen || awaitingPermission || pendingNative != null) return
+        val state = _uiState.value
+        if (!state.settings.usbPolicy.askOnOpen || !state.settings.tierBUsbExclusiveEnabled ||
+            state.settings.dsdOutputMode != DsdOutputMode.NATIVE_RAW || state.isPlaying) return
+        val id = usbProbe.playbackDeviceId() ?: return
+        if (id == approvedDac) return
+        askedOnOpen = true
+        pendingNative = null to id
+        _uiState.update { it.copy(nativePrompt = true) }
+    }
+
+    private fun configureUsbLaunch(enable: Boolean) {
+        val app = getApplication<Application>()
+        val alias = ComponentName(app, "app.dazzit.player.UsbLaunch")
+        val mode = if (enable) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        if (app.packageManager.getComponentEnabledSetting(alias) != mode) {
+            app.packageManager.setComponentEnabledSetting(alias, mode, PackageManager.DONT_KILL_APP)
+        }
+    }
+
+    fun setUsbPolicy(policy: UsbPolicy) {
+        val old = _uiState.value.settings.usbPolicy
+        if (old.autoOpen != policy.autoOpen) configureUsbLaunch(policy.autoOpen)
+        if (old.release == UsbRelease.NEVER && policy.release != old.release &&
+            _uiState.value.playbackState is PlaybackState.Stopped) localEngine.releaseIdleUsb()
+        localEngine.usbPolicy = policy
+        _uiState.update { it.copy(settings = it.settings.copy(usbPolicy = policy)) }
+        viewModelScope.launch { settingsRepo.setUsbPolicy(policy) }
+    }
+
+    fun releaseUsb() {
+        approvedDac = null
+        askedOnOpen = true
+        awaitingPermission = false
+        permissionGeneration++
+        localEngine.releaseIdleUsb()
+        if (_uiState.value.activeTrack?.codec?.isDsd() == true) stopAndReset()
+        _uiState.update { it.copy(usbLockedRateHz = null, usbSelectedAltSummary = null,
+            directDsdPath = null, transientStatus = "USB released") }
+    }
+
+    fun confirmNative(accepted: Boolean) {
+        val (track, expected) = pendingNative ?: return
+        pendingNative = null
+        _uiState.update { it.copy(nativePrompt = false) }
+        if (!accepted) {
+            _uiState.update { it.copy(directDsdPath = if (track == null) it.directDsdPath else "Cancelled", transientStatus = "USB request cancelled") }
+            return
+        }
+        val generation = permissionGeneration
+        awaitingPermission = true
+        usbProbe.authorizeNative { id ->
+            awaitingPermission = false
+            if (generation != permissionGeneration) return@authorizeNative
+            if (id == null || id != expected) {
+                _uiState.update { it.copy(dsdReport = "USB access denied.", transientStatus = "USB access denied. Retry playback.") }
+            } else {
+                approvedDac = id
+                if (track != null) selectTrackAndPlay(track, recordInHistory = false)
+                else setTransientStatus("USB access approved")
+            }
+        }
+    }
+
     fun selectTrackAndPlay(track: LibraryTrack, recordInHistory: Boolean = true) {
+        permissionGeneration++
+        pendingNative = null
+        _uiState.update { it.copy(nativePrompt = false) }
+        val settings = _uiState.value.settings
+        if (track.codec.isDsd() && settings.dsdOutputMode == DsdOutputMode.NATIVE_RAW) {
+            val device = usbProbe.playbackDeviceId()
+            if (!settings.tierBUsbExclusiveEnabled || device == null || device != approvedDac || !usbProbe.hasPlaybackPermission(device)) {
+                stopAndReset()
+                val reason = when {
+                    !settings.tierBUsbExclusiveEnabled -> "Enable Direct USB in Settings."
+                    device == null -> "Connect one USB DAC or select Automatic."
+                    else -> null
+                }
+                if (reason == null && device != null) pendingNative = track to device
+                _uiState.update { it.copy(activeTrack = track, nativePrompt = reason == null,
+                    directDsdPath = "Native DSD pending", dsdReport = reason,
+                    transientStatus = reason ?: "Confirm exclusive USB") }
+                return
+            }
+        }
         renegotiationJob?.cancel()
         flushListeningBuffer()
         val prevState = _uiState.value
@@ -568,7 +700,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             peqPreset = stateSnapshot.eqPreset,
             extras = stateSnapshot.dspExtras(),
         )
-        val allowTierA = stateSnapshot.settings.tierABitPerfectEnabled &&
+        val strictNative = isDsdSource && dsdMode == DsdOutputMode.NATIVE_RAW
+        val allowTierA = !strictNative && stateSnapshot.settings.tierABitPerfectEnabled &&
             track.codec.isLossless() &&
             !dspChangesAudio &&
             !decimatingRequested &&
@@ -591,7 +724,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             syncMediaSession(force = true)
 
             renegotiationJob = viewModelScope.launch {
-                val tierBPrep = if (stateSnapshot.settings.tierBUsbExclusiveEnabled &&
+                val tierBPrep = if (!strictNative && stateSnapshot.settings.tierBUsbExclusiveEnabled &&
                     stateSnapshot.usbDacName != null
                 ) {
                     withContext(Dispatchers.IO) {
@@ -642,7 +775,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
-        if (!track.isReferenceTone &&
+        if (!strictNative && !track.isReferenceTone &&
             stateSnapshot.settings.tierBUsbExclusiveEnabled &&
             stateSnapshot.usbDacName != null
         ) {
@@ -665,7 +798,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
-        val tierA = if (!track.isReferenceTone) {
+        val tierA = if (!strictNative && !track.isReferenceTone) {
             audioProbe.negotiateTierABitPerfect(hardwareTargetFormat, allowTierA)
         } else null
         val observedFacts = tierA?.facts ?: audioProbe.observeActiveOutputFacts(hardwareTargetFormat)
@@ -676,6 +809,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun hardwareTargetFormatFor(track: LibraryTrack, settings: UserSettings): AudioFormat {
         if (!track.codec.isDsd() || track.format.bitDepth != 1) return track.format
+        if (settings.dsdOutputMode == DsdOutputMode.NATIVE_RAW) {
+            return AudioFormat(track.format.sampleRate / 32, 32, track.format.channels)
+        }
         return if (settings.dsdOutputMode == DsdOutputMode.PCM_DECIMATE) {
             AudioFormat(
                 sampleRate = if (track.format.sampleRate % 44_100 == 0) 88_200 else 96_000,
@@ -729,9 +865,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             }
             syncMediaSession(force = true)
             val current = _uiState.value
+            val nativeId = if (current.settings.dsdOutputMode == DsdOutputMode.NATIVE_RAW) approvedDac else null
             val directDsd = track.codec.isDsd() && current.settings.tierBUsbExclusiveEnabled &&
-                current.usbTakeoverEnabled && current.settings.dsdOutputMode != DsdOutputMode.PCM_DECIMATE
-            _uiState.update { it.copy(directDsdPath = null, dsdReport = null) }
+                (nativeId != null || current.usbTakeoverEnabled) && current.settings.dsdOutputMode != DsdOutputMode.PCM_DECIMATE
+            _uiState.update { it.copy(directDsdPath = null, dsdReport = null,
+                usbLockedRateHz = if (nativeId != null) null else it.usbLockedRateHz) }
             val fadeIn = if (current.settings.smartTransitions && tierA == null && !directDsd) 650L else 0L
             localEngine.playUri(
                 uri = track.uri,
@@ -740,6 +878,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 sourceFormat = track.format,
                 dsdOutputMode = current.settings.dsdOutputMode,
                 directDsd = directDsd,
+                approvedDac = nativeId,
                 allowDop = current.allowDopFallback,
                 onDsdReport = { report ->
                     appendProbeLog("DSD · ${track.title} · $report")
@@ -851,6 +990,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                             it.copy(
                                 isPlaying = false,
                                 playbackState = PlaybackState.Stopped,
+                                directDsdPath = if (track.codec.isDsd()) "Stopped" else null,
+                                usbLockedRateHz = null,
                                 transientStatus = msg,
                             )
                         }
@@ -1596,6 +1737,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun stopAndReset() {
+        permissionGeneration++
+        pendingNative = null
+        _uiState.update { it.copy(nativePrompt = false) }
         renegotiationJob?.cancel()
         if (corePlayer.currentPlaybackState() is PlaybackState.RenegotiatingHardware) {
             corePlayer.abortRenegotiation()
@@ -1623,6 +1767,13 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setVolume(volume01: Float) {
+        val state = _uiState.value
+        if (state.activeTrack?.codec?.isDsd() == true && state.settings.dsdOutputMode == DsdOutputMode.NATIVE_RAW &&
+            (state.isPlaying || state.playbackState is PlaybackState.Paused)) {
+            approvedDac = null
+            stopAndReset()
+            _uiState.update { it.copy(transientStatus = "Native DSD stopped. Use DAC volume.") }
+        }
         val clamped = volume01.coerceIn(0f, 1f)
         localEngine.setVolume(clamped)
         _uiState.update { it.copy(volume = clamped) }
@@ -1890,13 +2041,23 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setTierBUsbExclusiveEnabled(enabled: Boolean) {
+        if (!enabled) {
+            localEngine.releaseIdleUsb()
+            approvedDac = null
+            if (_uiState.value.activeTrack?.codec?.isDsd() == true) stopAndReset()
+        }
+        _uiState.update { it.copy(settings = it.settings.copy(tierBUsbExclusiveEnabled = enabled)) }
         viewModelScope.launch { settingsRepo.setTierBUsbExclusiveEnabled(enabled) }
     }
 
     fun setDsdOutputMode(mode: DsdOutputMode) {
+        localEngine.releaseIdleUsb()
+        approvedDac = null
+        permissionGeneration++
         _uiState.update { it.copy(settings = it.settings.copy(dsdOutputMode = mode)) }
         viewModelScope.launch { settingsRepo.setDsdOutputMode(mode) }
         val active = _uiState.value.activeTrack
+        if (active?.codec?.isDsd() == true && _uiState.value.playbackState is PlaybackState.Paused) stopAndReset()
         if (active != null && active.codec.isDsd() && _uiState.value.isPlaying) {
             selectTrackAndPlay(active, recordInHistory = false)
         }

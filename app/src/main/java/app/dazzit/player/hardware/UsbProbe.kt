@@ -56,6 +56,7 @@ class UsbProbe(
     private val onRatesDiscovered: ((List<Int>) -> Unit)? = null,
 ) {
     private sealed interface PendingUsbAction {
+        data class Native(val complete: (Int?) -> Unit) : PendingUsbAction
         data object ProbeOrTone : PendingUsbAction
         data class ReadHwVolume(
             val takeover: Boolean,
@@ -92,6 +93,11 @@ class UsbProbe(
                     if (dev != null && granted) {
                         executePendingAction(dev)
                     } else {
+                        val request = pendingAction
+                        if (request is PendingUsbAction.Native) {
+                            pendingAction = PendingUsbAction.ProbeOrTone
+                            request.complete(null)
+                        }
                         onReport("USB permission was denied.")
                     }
                 }
@@ -167,7 +173,10 @@ class UsbProbe(
     ) {
         ensureReceiverRegistered()
         pendingAction = pending
-        val dev = usb.deviceList.values.firstOrNull { isAudio(it) }
+        val dev = if (pending is PendingUsbAction.Native) {
+            val id = playbackDeviceId()
+            usb.deviceList.values.firstOrNull { it.deviceId == id }
+        } else usb.deviceList.values.firstOrNull { isAudio(it) }
         if (dev == null) {
             val msg = "Connect a USB DAC."
             onNoDevice?.invoke(msg) ?: onReport(msg)
@@ -182,13 +191,38 @@ class UsbProbe(
                 Intent(action).setPackage(ctx.packageName),
                 PendingIntent.FLAG_MUTABLE,
             )
-            usb.requestPermission(dev, pi)
+            try {
+                usb.requestPermission(dev, pi)
+            } catch (e: SecurityException) {
+                pendingAction = PendingUsbAction.ProbeOrTone
+                if (pending is PendingUsbAction.Native) pending.complete(null)
+                onReport("USB permission denied.")
+                return
+            }
             onReport("Asking Android for permission to access ${dev.deviceName}. Tap Allow.")
         }
     }
 
+    fun playbackDeviceId(): Int? = usb.deviceList.values.singleOrNull { device ->
+        (0 until device.interfaceCount).any {
+            val iface = device.getInterface(it)
+            iface.interfaceClass == UsbConstants.USB_CLASS_AUDIO && iface.interfaceSubclass == 2
+        }
+    }?.deviceId
+
+    fun hasPlaybackPermission(id: Int): Boolean =
+        usb.deviceList.values.any { it.deviceId == id && usb.hasPermission(it) }
+
+    fun authorizeNative(complete: (Int?) -> Unit) {
+        requestAudioDeviceOrRun(PendingUsbAction.Native(complete)) { complete(null) }
+    }
+
     private fun executePendingAction(dev: UsbDevice) {
         when (val p = pendingAction) {
+            is PendingUsbAction.Native -> {
+                pendingAction = PendingUsbAction.ProbeOrTone
+                p.complete(dev.deviceId.takeIf { usb.hasPermission(dev) })
+            }
             is PendingUsbAction.ProbeOrTone -> act(dev)
             is PendingUsbAction.ReadHwVolume -> performReadHardwareVolume(dev, p.takeover, p.onComplete)
             is PendingUsbAction.SetHwVolume -> performSetHardwareVolume(dev, p.gainDb, p.range, p.takeover, p.onComplete)
