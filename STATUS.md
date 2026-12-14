@@ -1,5 +1,7 @@
 # Status
 
+USB permission timing now has two mutually exclusive choices. Existing saved preferences are preserved.
+
 Startup uses a silent wave overlay on fresh launches. Libraries and playlists exclude the old built-in track. Manual probe tones remain available.
 
 **Current phase** P3.5 native DSD. The owner confirmed 44.1 kHz, 16-bit PCM through the USB probe with matching CRC32, no resampling, no DSP, zero packet errors and zero underruns. This verifies the software path for that track.
