@@ -342,15 +342,6 @@ class UsbProbe(
         )
     }
 
-    fun playTestToneFallback(rate: Int, bits: Int, useFeedback: Boolean) {
-        onReport("Playing a quiet 1 kHz tone (-30 dBFS): $rate Hz, $bits-bit, 3 seconds (feedback=${if (useFeedback) "ON" else "OFF"})...")
-        Thread {
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
-            val report = runAudioTrackTone(rate, bits, 3, useFeedback)
-            onReport(report)
-        }.start()
-    }
-
     private fun act(dev: UsbDevice) {
         val rate = toneRate
         if (rate != null) runTone(dev, rate, toneBits, toneFeedback) else onReport(dump(dev, takeover))

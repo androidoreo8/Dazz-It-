@@ -1,5 +1,7 @@
 # Status
 
+Startup uses a silent wave overlay on fresh launches. Libraries and playlists exclude the old built-in track. Manual probe tones remain available.
+
 **Current phase** P3.5 native DSD. The owner confirmed 44.1 kHz, 16-bit PCM through the USB probe with matching CRC32, no resampling, no DSP, zero packet errors and zero underruns. This verifies the software path for that track.
 
 The regular player now tries direct stereo DSD on compatible UAC2 DACs. Enable Direct USB and Force USB Takeover with USB permission. Lower hardware volume first. Direct playback requires full app volume and no processing. Enable Allow DoP fallback only for a DoP-capable DAC. Unsupported routes fall back to PCM. A transfer failure during playback stops the stream.

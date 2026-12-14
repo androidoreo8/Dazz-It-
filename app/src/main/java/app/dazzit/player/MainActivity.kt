@@ -686,6 +686,9 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    if (savedInstanceState == null) {
+                        app.dazzit.player.ui.components.LaunchWave(uiState.settings.animationsEnabled)
+                    }
                 }
                 }
             }
