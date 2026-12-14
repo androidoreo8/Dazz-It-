@@ -1,5 +1,7 @@
 # Status
 
+Playback uses a process-owned transport so removing a task cannot clear the queue or stop the foreground service. Check active playback, reopening, focus loss and explicit Stop on Android 15. Process death and force-stop remain distinct. Device validation pending.
+
 Home restores the pre-streaming layout from a4a740f. YouTube Music uses the same ranked rows and artwork dimensions. Streaming uses shared settings controls. The optional external browser flow requires a deployed HTTPS callback and Google web client. See [setup](docs/p4-playback.md). Actions uploads only the APK. DSD references stay available to tests.
 
 Playback defaults to Android audio without an exclusive USB prompt. Direct USB is opt-in. Once enabled, permission can be requested on open, on DAC connection, or on playback. Existing saved preferences are preserved. Ask on connect works while the app is visible or on return after an observed connection. Use Open on connect for a cold USB launch. PCM decimation is the default for DSD files. Native DSD still requires separate volume consent.

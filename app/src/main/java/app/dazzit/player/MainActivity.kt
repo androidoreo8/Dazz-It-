@@ -5,7 +5,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.viewModels
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -107,7 +109,16 @@ object DazzWazzItRoute
 
 class MainActivity : ComponentActivity() {
 
-    private val player by viewModels<DazzitViewModel>()
+    // A task can be removed while the media service is still playing.
+    // Both a relaunched activity and the transport must see the same queue.
+    private object PlaybackOwner : ViewModelStoreOwner {
+        override val viewModelStore = ViewModelStore()
+    }
+    private val player by lazy {
+        ViewModelProvider(PlaybackOwner,
+            ViewModelProvider.AndroidViewModelFactory.getInstance(application)
+        )[DazzitViewModel::class.java]
+    }
 
     override fun onStart() {
         super.onStart()
