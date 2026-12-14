@@ -895,3 +895,28 @@ mod tests {
         assert_eq!(p.current_status(), OutputStatus::BitPerfect);
     }
 }
+
+/// One cancellable playback session owned by the hardware probe.
+#[derive(uniffi::Object, Default)]
+pub struct LocalCheck {
+    pub(crate) stop: std::sync::atomic::AtomicBool,
+}
+#[uniffi::export]
+impl LocalCheck {
+    #[uniffi::constructor]
+    pub fn new() -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self::default())
+    }
+    pub fn cancel(&self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Release);
+    }
+    /// Caller keeps the claimed USB connection open until this returns.
+    pub fn play_file(
+        &self,
+        path: String,
+        fd: i32,
+        descriptors: Vec<u8>,
+    ) -> Result<String, PlayerError> {
+        crate::local::play(self, path, fd, descriptors)
+    }
+}

@@ -1,6 +1,8 @@
 # Status
 
-**Current phase:** P1c (Tier B spike). Next: the Rust usbdevfs layer, then the first test tone. P1b (engine on Tier C) follows.
+**Current phase:** P3 direct USB diagnostics. The owner reports clean playback. The existing Android tone uses AudioTrack, so it does not verify usbdevfs. The library, playlist and DSP code already exists. Earlier phase exit criteria remain unverified.
+
+The Hardware & DAC Probe now has an isolated Rust path for stereo integer WAV, FLAC and ALAC. The ordinary player still uses its existing route. The software check compares decoded PCM with submitted USB payloads using CRC32 and frame counts. The physical DAC output remains unverified. Host tests and ARM64 Rust build passed.
 
 ## Test hardware
 - Tablet: Lenovo TB321FU (Legion Y700 line), **Android 15 (API 35)** as reported by the probe
@@ -47,7 +49,7 @@
 - Follow-up: regenerate UniFFI bindings (`scripts/gen-bindings.sh`) so Android binds `start_usb_pcm_stream` and tests hardware volume + live Tone/PCM/DSD on physical USB DAC hardware.
 
 ## Next steps
-1. Verify Android bindings in CI.
+1. Lower DAC volume, grant USB permission, then run Direct USB with short local tracks at 44.1, 96 and 192 kHz. Save the results and test stop and reconnect.
 2. Connect the EPZ TP65 and verify hot-plug detection, supported sample rate chips, "Read HW Vol", hardware gain slider, live stream buffer/underrun telemetry, Takeover mode, and `.dsf`/`.dff` DoP playback in Hardware & DAC Probe.
 3. Run `scripts/gen-bindings.sh` + `scripts/build-rust.sh` to bundle `libdazzit_core.so` for live `usbdevfs` PCM/DSD playback on device.
 
