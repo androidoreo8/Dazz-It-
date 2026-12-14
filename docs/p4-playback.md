@@ -10,7 +10,7 @@ Sign in loads music from the first 50 liked YouTube videos. The access token sta
 
 ## Playback
 
-1. Search for a song and play it. First play waits for the complete file. Confirm Lossy and the codec in File Info. For Opus, check Settings → Audio & DAC → Streaming after playback begins. A decoded sample rate means Android returned a nonempty PCM buffer for Opus.
+1. Search for a song and play it. Settings → Streaming → Playback Buffer defaults to Auto. Auto aims for 15, 45 or 90 seconds based on measured transfer speed relative to bitrate. Ahead targets 30 seconds. Full Song waits for the entire file. Sources without usable byte ranges fall back to Full Song. Changes apply to the next playback. Try seeking and skipping while buffering. Only complete songs enter Saved. Confirm Lossy and the codec in File Info. For Opus, check Settings → Streaming after playback begins. A decoded sample rate means Android returned a nonempty PCM buffer for Opus.
 2. Check Saved with airplane mode enabled. The app stores complete songs, metadata and available artwork in its private cache. Android can reclaim it. Lower Cache Limit to evict the oldest entries. Clear Cache leaves library files alone.
 3. Choose a matching local title, artist and duration. Verify Prefer Local and the source switch in File Info. Try a live version with a different title. Tracks without reliable duration may require a first download. Metadata matching cannot guarantee an identical master.
 4. Queue a local and a streamed song. Verify that Mixed Queue gates cross-source additions. Try both resolver orders on uncached songs and check that a failed request leaves local playback usable.

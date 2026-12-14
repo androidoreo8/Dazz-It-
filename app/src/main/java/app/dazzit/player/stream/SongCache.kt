@@ -18,24 +18,27 @@ import kotlin.coroutines.CoroutineContext
 class SongCache(context: Context) {
     private val root = File(context.cacheDir, "songs")
     private val prefs = context.getSharedPreferences("stream", Context.MODE_PRIVATE)
-    var settings = StreamSettings(
+    @Volatile private var epoch = 0L
+    @Volatile var settings = StreamSettings(
         preferred = Resolver.entries.find { it.name == prefs.getString("resolver", "") } ?: Resolver.InnerTube,
         fallback = prefs.getBoolean("fallback", true),
         preferLocal = prefs.getBoolean("local", true),
         mixed = prefs.getBoolean("mixed", false),
+        mode = CacheMode.entries.find { it.name == prefs.getString("mode", "") } ?: CacheMode.AUTO,
         limitGb = prefs.getInt("limit", 5),
     )
         set(value) {
             field = value
             prefs.edit().putString("resolver", value.preferred.name).putBoolean("fallback", value.fallback)
                 .putBoolean("local", value.preferLocal).putBoolean("mixed", value.mixed)
-                .putInt("limit", value.limitGb).apply()
+                .putString("mode", value.mode.name).putInt("limit", value.limitGb).apply()
         }
 
     private fun entries() = root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
         .sortedByDescending { it.lastModified() }
 
     @Synchronized fun trim(limit: Int = settings.limitGb) {
+        if (limit == 0) epoch++
         var remaining = limit * 1_000_000_000L
         for (dir in entries()) {
             val size = dir.listFiles().orEmpty().sumOf { it.length() }
@@ -78,7 +81,8 @@ class SongCache(context: Context) {
         } finally { c.disconnect() }
     }
 
-    fun prepare(track: LibraryTrack, options: StreamSettings, job: CoroutineContext): LibraryTrack {
+    internal fun prepare(track: LibraryTrack, options: StreamSettings, job: CoroutineContext,
+                         attach: (ReadAhead) -> Unit): LibraryTrack {
         val id = requireNotNull(track.videoId)
         require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
         val dir = File(root, id)
@@ -87,42 +91,67 @@ class SongCache(context: Context) {
             return it
         }
         root.mkdirs()
-        val temp = java.nio.file.Files.createTempDirectory(root.toPath(), ".part").toFile()
-        try {
-            val (stream, format) = options.resolve { resolver ->
-                job.ensureActive()
-                val result = resolveStream(id, resolver)
-                transfer(result.url, File(temp, "audio"), 256_000_000, job)
+        val generation = epoch
+        return options.resolve { resolver ->
+            job.ensureActive()
+            val stream = resolveStream(id, resolver)
+            val temp = java.nio.file.Files.createTempDirectory(root.toPath(), ".part").toFile()
+            var reader: ReadAhead? = null
+            var handedOff = false
+            try {
+                reader = openRanges(stream, options.mode, temp)
+                if (reader == null) transfer(stream.url, File(temp, "audio"), 256_000_000, job)
                 val extractor = MediaExtractor()
-                try {
-                    extractor.setDataSource(File(temp, "audio").path)
-                    val audio = (0 until extractor.trackCount).map { extractor.getTrackFormat(it) }
+                val format = try {
+                    if (reader == null) extractor.setDataSource(File(temp, "audio").path)
+                    else extractor.setDataSource(RangeSource(reader, false))
+                    (0 until extractor.trackCount).map { extractor.getTrackFormat(it) }
                         .firstOrNull { it.getString(MediaFormat.KEY_MIME) in setOf("audio/opus", "audio/mp4a-latm") }
                         ?: throw IOException("Unsupported audio")
-                    result to audio
                 } finally { extractor.release() }
-            }
-            if (track.coverUrl.isNotBlank()) {
-                try {
-                    val host = URL(track.coverUrl).host
-                    if (host.endsWith(".ytimg.com") || host.endsWith(".googleusercontent.com") || host.endsWith(".ggpht.com"))
-                        transfer(track.coverUrl, File(temp, "cover"), 4_000_000, job)
-                } catch (_: IOException) { File(temp, "cover").delete() }
-            }
-            val duration = if (format.containsKey(MediaFormat.KEY_DURATION))
-                format.getLong(MediaFormat.KEY_DURATION) / 1000L else track.durationMs
-            File(temp, "track.json").writeText(JSONObject().put("title", track.title)
-                .put("artist", track.artist).put("album", track.album).put("art", track.coverUrl)
-                .put("duration", duration).put("rate", format.getInteger(MediaFormat.KEY_SAMPLE_RATE))
-                .put("channels", format.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
-                .put("kbps", stream.kbps).put("codec", stream.codec.name).toString())
-            synchronized(this) {
+                if (track.coverUrl.isNotBlank()) {
+                    try {
+                        val host = URL(track.coverUrl).host
+                        if (host.endsWith(".ytimg.com") || host.endsWith(".googleusercontent.com") || host.endsWith(".ggpht.com"))
+                            transfer(track.coverUrl, File(temp, "cover"), 4_000_000, job)
+                    } catch (_: IOException) { File(temp, "cover").delete() }
+                }
+                val duration = if (format.containsKey(MediaFormat.KEY_DURATION))
+                    format.getLong(MediaFormat.KEY_DURATION) / 1000L else track.durationMs
+                File(temp, "track.json").writeText(JSONObject().put("title", track.title)
+                    .put("artist", track.artist).put("album", track.album).put("art", track.coverUrl)
+                    .put("duration", duration).put("rate", format.getInteger(MediaFormat.KEY_SAMPLE_RATE))
+                    .put("channels", format.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
+                    .put("kbps", stream.kbps).put("codec", stream.codec.name).toString())
                 job.ensureActive()
-                if (dir.exists()) dir.deleteRecursively()
-                if (!temp.renameTo(dir)) throw IOException()
-                trim()
-                return read(dir)
+                if (reader == null) {
+                    synchronized(this) {
+                        if (generation != epoch || !publish(temp, dir)) throw IOException()
+                        read(dir)
+                    }
+                } else {
+                    val ready = read(temp).copy(id = track.id, videoId = id)
+                    reader.commitWhenComplete {
+                        synchronized(this) {
+                            if (generation == epoch) publish(temp, dir)
+                        }
+                    }
+                    attach(reader)
+                    handedOff = true
+                    ready
+                }
+            } finally {
+                if (reader == null) temp.deleteRecursively()
+                else if (!handedOff) reader.close()
             }
-        } finally { temp.deleteRecursively() }
+        }
+    }
+
+    private fun publish(temp: File, dir: File): Boolean {
+        if (dir.exists()) dir.deleteRecursively()
+        if (!temp.renameTo(dir)) return false
+        dir.setLastModified(System.currentTimeMillis())
+        trim()
+        return true
     }
 }

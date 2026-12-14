@@ -6,7 +6,7 @@ Startup uses a silent wave overlay on fresh launches. Libraries and playlists ex
 
 **Current phase** P4.1 YouTube Music and Opus verification.
 
-Home uses guest browsing and optional OAuth liked music. Playback prepares the entire song in an app cache before starting. Live provider availability, Google OAuth registration, decoder output, and USB behavior require device verification. The Opus report updates on the first decoded buffer.
+Home uses guest browsing and optional OAuth liked music. Settings → Streaming offers Auto (default), Ahead and Full Song. Byte ranges load on demand and only complete songs enter Saved. Live provider availability, Google OAuth registration, decoder output, and USB behavior require device verification. The Opus report updates on the first decoded buffer.
 
 See [P4 playback checks](docs/p4-playback.md) for provider limits, signing and on-device validation. Local policy and USB checks passed. The first CI build passed. The cloud network rejected live guest discovery.
 

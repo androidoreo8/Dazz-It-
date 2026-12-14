@@ -1,0 +1,137 @@
+package app.dazzit.player.stream
+
+import java.io.Closeable
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import kotlin.concurrent.thread
+
+enum class CacheMode(val label: String, val hint: String) {
+    AUTO("Auto", "Buffers more when the connection slows."),
+    AHEAD("Ahead", "Keeps about 30 seconds ahead."),
+    FULL("Full Song", "Downloads the song before playing."),
+}
+
+internal const val BLOCK = 64 * 1024
+
+internal class BufferWindow(private val mode: CacheMode, kbps: Int) {
+    private val bytesPerSecond = kbps.coerceIn(32, 1024) * 125
+    private var speed = 0.0
+    fun sample(count: Int, elapsedMs: Long) {
+        val ratio = count * 1000.0 / elapsedMs.coerceAtLeast(1) / bytesPerSecond
+        speed = if (speed == 0.0 || ratio < speed) ratio else 0.75 * speed + 0.25 * ratio
+    }
+    val seconds: Int get() = when {
+        mode == CacheMode.AHEAD -> 30
+        speed < 1.5 -> 90
+        speed < 3 -> 45
+        else -> 15
+    }
+    val blocks: Int get() = (seconds * bytesPerSecond + BLOCK - 1) / BLOCK
+}
+
+/** One writer, random-access extractor reads. Missing blocks always take priority over prefetch. */
+internal class ReadAhead(
+    file: File,
+    val length: Long,
+    private val window: BufferWindow,
+    first: ByteArray,
+    private val fetch: (Long, Int) -> ByteArray,
+    private val discard: () -> Unit,
+) : Closeable {
+    private val lock = Object()
+    private val disk = RandomAccessFile(file, "rw")
+    private val ready = BooleanArray(((length + BLOCK - 1) / BLOCK).toInt())
+    private var filled = 1
+    private var cursor = 0
+    private var requested = -1
+    private var closed = false
+    private var failure: Exception? = null
+    private var publish: (() -> Unit)? = null
+
+    init {
+        require(first.size.toLong() == minOf(length, BLOCK.toLong()))
+        disk.setLength(0)
+        disk.write(first)
+        ready[0] = true
+        thread(name = "Song prefetch", isDaemon = true) { download() }
+    }
+
+    fun commitWhenComplete(action: () -> Unit) = synchronized(lock) {
+        failure?.let { throw IOException("Buffer unavailable", it) }
+        publish = action
+        lock.notifyAll()
+    }
+
+    fun read(position: Long, target: ByteArray, offset: Int, size: Int): Int = synchronized(lock) {
+        if (size == 0) return 0
+        if (position !in 0 until length) return -1
+        cursor = (position / BLOCK).toInt()
+        val index = cursor
+        lock.notifyAll()
+        while (!closed && !ready[index]) {
+            failure?.let { throw IOException("Buffer unavailable", it) }
+            requested = index
+            lock.notifyAll()
+            lock.wait()
+        }
+        if (closed) return -1
+        val count = minOf(size, BLOCK - (position % BLOCK).toInt(), (length - position).toInt())
+        disk.seek(position)
+        disk.readFully(target, offset, count)
+        count
+    }
+
+    private fun next(): Int {
+        if (requested >= 0 && !ready[requested]) return requested
+        return (cursor until minOf(ready.size, cursor + window.blocks + 1)).firstOrNull { !ready[it] } ?: -1
+    }
+
+    private fun download() {
+        try {
+            while (true) {
+                val index = synchronized(lock) {
+                    while (!closed && next() < 0 && !(filled == ready.size && publish != null)) lock.wait()
+                    if (closed || filled == ready.size) return
+                    next()
+                }
+                val start = index.toLong() * BLOCK
+                val count = minOf(BLOCK.toLong(), length - start).toInt()
+                val before = System.nanoTime()
+                val bytes = try {
+                    fetch(start, count)
+                } catch (e: IOException) {
+                    synchronized(lock) { if (closed) return }
+                    fetch(start, count)
+                }
+                if (bytes.size != count) throw IOException("Short range")
+                synchronized(lock) {
+                    if (closed) return
+                    window.sample(count, (System.nanoTime() - before) / 1_000_000)
+                    disk.seek(start)
+                    disk.write(bytes)
+                    ready[index] = true
+                    filled++
+                    lock.notifyAll()
+                }
+            }
+        } catch (e: Exception) {
+            synchronized(lock) { failure = e; lock.notifyAll() }
+        } finally {
+            val commit = synchronized(lock) { if (filled == ready.size) publish else null }
+            try {
+                commit?.invoke()
+            } catch (_: Exception) {
+                // Cache eviction or storage failure must not interrupt an open file.
+            } finally {
+                discard()
+            }
+        }
+    }
+
+    override fun close() = synchronized(lock) {
+        closed = true
+        lock.notifyAll()
+        disk.close()
+    }
+}

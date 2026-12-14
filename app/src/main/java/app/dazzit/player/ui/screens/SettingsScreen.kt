@@ -175,6 +175,7 @@ private enum class SettingsCategory(val label: String) {
     LIBRARY_UI("Library Interface"),
     DSP_PEQ("DSP"),
     ADVANCED("Advanced"),
+    STREAMING("Streaming"),
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -699,9 +700,20 @@ fun SettingsScreen(
                         }
                     }
 
-                    SettingsCategory.AUDIO_DAC -> {
+                    SettingsCategory.STREAMING -> {
                         item { SectionHeader("Streaming") }
                         item { StreamingSettings(uiState.streaming, uiState.opusReport) }
+                        item {
+                            SettingsSwitchRow(
+                                icon = Icons.AutoMirrored.Outlined.CompareArrows,
+                                title = "Merge Listening Stats",
+                                checked = settings.mergeListeningStats,
+                                tag = "settings_merge_stats_toggle",
+                                onToggle = onSetMergeListeningStats,
+                            )
+                        }
+                    }
+                    SettingsCategory.AUDIO_DAC -> {
                         item { SectionHeader("Audio & DAC") }
                         item {
                             val realCount = uiState.queue.count { !it.isReferenceTone }
@@ -1010,15 +1022,6 @@ fun SettingsScreen(
 
                     SettingsCategory.ADVANCED -> {
                         item { SectionHeader("Advanced") }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.AutoMirrored.Outlined.CompareArrows,
-                                title = "Merge Listening Stats",
-                                checked = settings.mergeListeningStats,
-                                tag = "settings_merge_stats_toggle",
-                                onToggle = onSetMergeListeningStats,
-                            )
-                        }
                         item {
                             SettingsSwitchRow(
                                 icon = Icons.Outlined.DarkMode,
@@ -1345,6 +1348,14 @@ private fun XmbSettingsCategoryBar(
                                     drawPath(arc, tint, style = stroke)
                                     drawRoundRect(tint, Offset(3f * sx, 13f * sy), Size(3.5f * sx, 6f * sy), CornerRadius(1.5f * sx), style = stroke)
                                     drawRoundRect(tint, Offset(17.5f * sx, 13f * sy), Size(3.5f * sx, 6f * sy), CornerRadius(1.5f * sx), style = stroke)
+                                }
+                                SettingsCategory.STREAMING.ordinal -> {
+                                    drawCircle(tint, 1.7f * sx, Offset(12f * sx, 19f * sy))
+                                    for (r in listOf(6f, 10f, 14f)) {
+                                        drawArc(tint, 225f, 90f, false,
+                                            Offset((12f - r) * sx, (19f - r) * sy),
+                                            Size(2 * r * sx, 2 * r * sy), style = stroke)
+                                    }
                                 }
                                 else -> {
                                     drawCircle(tint, radius = 9f * sx, center = Offset(12f * sx, 12f * sy), style = stroke)

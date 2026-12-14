@@ -12,6 +12,7 @@ data class StreamSettings(
     val mixed: Boolean = false,
     val preferLocal: Boolean = true,
     val limitGb: Int = 5,
+    val mode: CacheMode = CacheMode.AUTO,
 ) {
     fun <T : Any> resolve(attempt: (Resolver) -> T): T {
         try {

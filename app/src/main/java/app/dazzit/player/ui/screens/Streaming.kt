@@ -154,6 +154,18 @@ internal fun MusicHome(modifier: Modifier, play: (LibraryTrack) -> Unit, enqueue
 internal fun StreamingSettings(options: StreamSettings, report: String) {
     val vm = playerModel()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Playback Buffer", style = MaterialTheme.typography.titleMedium)
+        CacheMode.entries.forEach { mode ->
+            Row(Modifier.fillMaxWidth().clickable { vm.streamOptions(options.copy(mode = mode)) },
+                verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(options.mode == mode, null)
+                Column(Modifier.padding(12.dp)) {
+                    Text(mode.label)
+                    Text(mode.hint, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
         Text("Stream Resolver", style = MaterialTheme.typography.titleMedium)
         Resolver.entries.forEach { resolver ->
             Row(Modifier.fillMaxWidth().clickable { vm.streamOptions(options.copy(preferred = resolver)) },

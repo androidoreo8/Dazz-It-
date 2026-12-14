@@ -473,6 +473,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
         smartDjVoice.release()
         localEngine.releaseIdleUsb()
+        songReader?.close()
+        songReader = null
         localEngine.stop()
         usbProbe.stop()
         super.onCleared()
@@ -658,6 +660,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private var songReader: ReadAhead? = null
     private var streamJob: Job? = null
     private var resumeSource: Pair<String, Long>? = null
 
@@ -712,7 +715,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         streamJob?.cancel()
         resumeSource = null
         val options = _uiState.value.streaming
-        fun play(chosen: LibraryTrack) {
+        fun play(chosen: LibraryTrack, reader: ReadAhead? = null) {
             if (switching) resumeSource = chosen.id to _uiState.value.positionMs
             if (!options.mixed && !switching) {
                 _uiState.update { state ->
@@ -720,31 +723,35 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     state.copy(upNextQueue = tail, smartDjUpcoming = tail)
                 }
             }
-            playPrepared(chosen, history)
+            playPrepared(chosen, history, reader)
         }
         if (track.videoId == null) return play(track)
         _uiState.update { it.copy(transientStatus = "Loading song…", smartDjActive = false) }
         streamJob = viewModelScope.launch {
+            var reader: ReadAhead? = null
             val prepared = try {
                 withContext(Dispatchers.IO) {
                     val local = if (options.preferLocal && !switching) localMatch(track) else null
-                    local ?: songs.prepare(track, options, coroutineContext).let { ready ->
+                    local ?: songs.prepare(track, options, coroutineContext) { reader = it }.let { ready ->
                         if (options.preferLocal && !switching && track.durationMs <= 0)
                             localMatch(ready) ?: ready else ready
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
+                reader?.close()
                 throw e
             } catch (_: Exception) {
+                reader?.close()
                 _uiState.update { it.copy(transientStatus = "Stream unavailable") }
                 return@launch
             }
             _uiState.update { it.copy(transientStatus = if (prepared.videoId == null) "Playing local" else null) }
-            play(prepared)
+            if (prepared.videoId == null) reader?.close()
+            play(prepared, reader.takeIf { prepared.videoId != null })
         }
     }
 
-    private fun playPrepared(track: LibraryTrack, recordInHistory: Boolean) {
+    private fun playPrepared(track: LibraryTrack, recordInHistory: Boolean, reader: ReadAhead?) {
         permissionGeneration++
         pendingNative = null
         _uiState.update { it.copy(nativePrompt = false) }
@@ -780,7 +787,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             !track.isReferenceTone
         val plan = GaplessPolicy.planTransition(prevTrack?.format, track.format)
 
+        songReader?.close()
+        songReader = null
         localEngine.stop()
+        songReader = reader
 
         val source = track.videoId?.let { TrackSource.YouTubeMusic(it) } ?: TrackSource.LocalFile(path = track.uri?.toString() ?: track.title, codec = track.codec)
         corePlayer.loadSource(source, track.format)
@@ -1001,6 +1011,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 tierASampleRate = tierA?.negotiatedFormat?.sampleRate ?: 0,
                 tierAChannels = tierA?.negotiatedFormat?.channels ?: 0,
                 gaplessBridge = if (track.videoId == null) gaplessBridge else null,
+                streamSource = songReader?.let { RangeSource(it, true) },
                 onOpusDecoded = { rate ->
                     _uiState.update { it.copy(opusReport = "Decoded · $rate Hz") }
                 },
@@ -1864,6 +1875,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         flushListeningBuffer()
         smartDjVoice.stopSpeaking()
         localEngine.setDuckGain(1.0f)
+        songReader?.close()
+        songReader = null
         localEngine.stop()
         _uiState.update {
             it.copy(
