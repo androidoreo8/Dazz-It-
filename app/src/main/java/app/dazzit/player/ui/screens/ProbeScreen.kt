@@ -3,7 +3,6 @@ package app.dazzit.player.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -81,6 +80,7 @@ fun ProbeScreen(
     onCycleVerificationCheck: (String) -> Unit = {},
     onResetVerificationChecklist: () -> Unit = {},
     buildVerificationReport: () -> String = { uiState.probeLog },
+    onShowTransientStatus: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val directCheck = rememberDirectCheck(uiState.isPlaying)
@@ -113,7 +113,7 @@ fun ProbeScreen(
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText("Dazz It! report", uiState.probeLog))
-                            Toast.makeText(context, "Copied report", Toast.LENGTH_SHORT).show()
+                            onShowTransientStatus("Copied report")
                         },
                         modifier = Modifier.testTag("probe_copy_report_button"),
                     ) {
@@ -143,6 +143,7 @@ fun ProbeScreen(
                         onCycleCheck = onCycleVerificationCheck,
                         onResetChecklist = onResetVerificationChecklist,
                         buildVerificationReport = buildVerificationReport,
+                        onShowTransientStatus = onShowTransientStatus,
                     )
                 }
                 item {

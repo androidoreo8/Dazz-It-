@@ -34,10 +34,15 @@ import app.dazzit.player.stream.RecommendationEngine
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.ScrollChromeCollapseState
 import app.dazzit.player.ui.components.XmbAudioPipelineTelemetry
+import app.dazzit.player.ui.components.buildCategoryItems
+import app.dazzit.player.ui.components.computeScrubTargetIndex
 import app.dazzit.player.ui.components.computeWrappedScrollFraction
+import app.dazzit.player.ui.components.evaluateQuestLogoMotion
 import app.dazzit.player.ui.components.resolveBatteryTierColor
+import app.dazzit.player.ui.components.sampleAlphabetLetters
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -551,5 +556,116 @@ class ExperienceOverhaulTests {
         assertTrue(collapse.isCollapsed)
         collapse.onScrollDeltaY(5f)
         assertFalse(collapse.isCollapsed)
+    }
+
+    @Test
+    fun likedTabSitsBetweenSavedAndFoldersAndBuildsFilteredItems() {
+        val labels = LibraryCategory.entries.map { it.label }
+        val savedIdx = labels.indexOf("Saved")
+        val likedIdx = labels.indexOf("Liked")
+        val foldersIdx = labels.indexOf("Folders")
+        assertTrue(savedIdx >= 0 && likedIdx == savedIdx + 1 && foldersIdx == likedIdx + 1)
+
+        val t1 = LibraryTrack(
+            id = "lk_1",
+            uri = Uri.parse("file:///Music/velvet.flac"),
+            title = "Velvet Morning",
+            artist = "Portishead",
+            album = "Third",
+            durationMs = 210_000L,
+            bitrateKbps = 1411,
+            format = AudioFormat(44_100, 16, 2),
+            codec = LocalCodec.FLAC,
+        )
+        val t2 = t1.copy(
+            id = "lk_2",
+            title = "Starlight",
+            artist = "Muse",
+            album = "Black Holes",
+        )
+
+        val (emptyHeader, emptyItems) = buildCategoryItems(
+            queue = listOf(t1, t2),
+            category = LibraryCategory.LIKED,
+            sortDescending = false,
+            likedTracks = emptyList(),
+        )
+        assertEquals("0 Liked", emptyHeader)
+        assertTrue(emptyItems.isEmpty())
+
+        val (header, items) = buildCategoryItems(
+            queue = emptyList(),
+            category = LibraryCategory.LIKED,
+            sortDescending = false,
+            likedTracks = listOf(t1, t2),
+        )
+        assertEquals("2 Liked", header)
+        assertEquals(2, items.size)
+
+        val (_, filtered) = buildCategoryItems(
+            queue = emptyList(),
+            category = LibraryCategory.LIKED,
+            sortDescending = false,
+            query = "muse",
+            likedTracks = listOf(t1, t2),
+        )
+        assertEquals(1, filtered.size)
+        assertEquals("Starlight", filtered.first().title)
+    }
+
+    @Test
+    fun bottomAlphabetScrollbarSamplingAndScrubbingCoverFullSpan() {
+        val alphabet = ('A'..'Z').toList() + '#'
+        assertEquals(alphabet, sampleAlphabetLetters(alphabet, maxVisible = 30))
+
+        val compact = sampleAlphabetLetters(alphabet, maxVisible = 10)
+        assertEquals('A', compact.first())
+        assertEquals('#', compact.last())
+        assertTrue(compact.size in 2..10)
+
+        assertTrue(sampleAlphabetLetters(emptyList(), maxVisible = 10).isEmpty())
+        assertEquals(listOf('A'), sampleAlphabetLetters(alphabet, maxVisible = 1))
+
+        assertEquals(0, computeScrubTargetIndex(xPx = -20f, widthPx = 200f, itemCount = 50))
+        assertEquals(0, computeScrubTargetIndex(xPx = 0f, widthPx = 200f, itemCount = 50))
+        assertEquals(49, computeScrubTargetIndex(xPx = 200f, widthPx = 200f, itemCount = 50))
+        assertEquals(49, computeScrubTargetIndex(xPx = 250f, widthPx = 200f, itemCount = 50))
+        assertEquals(25, computeScrubTargetIndex(xPx = 100f, widthPx = 200f, itemCount = 51))
+        assertEquals(0, computeScrubTargetIndex(xPx = Float.NaN, widthPx = 200f, itemCount = 50))
+    }
+
+    @Test
+    fun splashQuestLogoKeyframesMatchHtmlAnimation() {
+        val start = evaluateQuestLogoMotion(0f)
+        assertEquals(180f, start.dRotationDeg, 0.01f)
+        assertEquals(0f, start.dTranslateY, 0.01f)
+        assertEquals(0f, start.dotAlpha, 0.01f)
+        assertEquals(0f, start.ringAlpha, 0.01f)
+
+        val preDot = evaluateQuestLogoMotion(0.42f)
+        assertEquals(140f, preDot.dotTranslateY, 0.01f)
+        assertEquals(0f, preDot.dotAlpha, 0.01f)
+
+        val dSettledSpin = evaluateQuestLogoMotion(0.45f)
+        assertEquals(360f, dSettledSpin.dRotationDeg, 0.01f)
+        assertEquals(0f, dSettledSpin.dTranslateY, 0.01f)
+
+        val dRecoil = evaluateQuestLogoMotion(0.76f)
+        assertEquals(-5f, dRecoil.dTranslateY, 0.01f)
+
+        val peakRing = evaluateQuestLogoMotion(0.74f)
+        assertEquals(1.0f, peakRing.ringScale, 0.01f)
+        assertEquals(0.7f, peakRing.ringAlpha, 0.01f)
+        assertEquals(-10f, peakRing.dotTranslateY, 0.01f)
+        assertEquals(1.16f, peakRing.dotScale, 0.01f)
+
+        val end = evaluateQuestLogoMotion(1f)
+        assertEquals(360f, end.dRotationDeg, 0.01f)
+        assertEquals(0f, end.dTranslateY, 0.01f)
+        assertEquals(0f, end.dotTranslateY, 0.01f)
+        assertEquals(1f, end.dotScale, 0.01f)
+        assertEquals(1f, end.dotAlpha, 0.01f)
+        assertEquals(2.2f, end.ringScale, 0.01f)
+        assertEquals(0f, end.ringAlpha, 0.01f)
     }
 }

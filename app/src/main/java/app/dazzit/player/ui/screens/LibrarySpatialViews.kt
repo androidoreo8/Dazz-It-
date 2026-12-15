@@ -988,6 +988,7 @@ fun DoorFlipLibraryStage(
 
     val doorPos = remember(items.size) { Animatable(activeIndex.toFloat()) }
     var isDragging by remember { mutableStateOf(false) }
+    var settlingTarget by remember { mutableStateOf<Int?>(null) }
     var liveDoorPos by remember(items.size) { mutableFloatStateOf(activeIndex.toFloat()) }
     var shakeEnergy by remember { mutableFloatStateOf(0f) }
     var impactEnergy by remember { mutableFloatStateOf(0f) }
@@ -1028,10 +1029,22 @@ fun DoorFlipLibraryStage(
     }
 
     LaunchedEffect(activeIndex, items.size) {
-        if (!isDragging && items.isNotEmpty() && !doorPos.isRunning) {
+        if (!isDragging && items.isNotEmpty() && settlingTarget != activeIndex) {
             val curWrapped = wrapIndex(doorPos.value.roundToInt(), items.size)
             if (curWrapped != activeIndex) {
-                doorPos.snapTo(activeIndex.toFloat())
+                val target = shortestWrapTarget(doorPos.value, activeIndex, items.size)
+                if (latestMotion.enabled && abs(target - doorPos.value) <= 3.5f) {
+                    doorPos.animateTo(
+                        targetValue = target,
+                        animationSpec = latestMotion.iceGlideKeyframes(
+                            from = doorPos.value,
+                            to = target,
+                            baseMs = 460,
+                        ),
+                    )
+                } else {
+                    doorPos.snapTo(activeIndex.toFloat())
+                }
             }
         }
     }
@@ -1112,6 +1125,7 @@ fun DoorFlipLibraryStage(
                     onDragStart = {
                         val currentPos = doorPos.value
                         isDragging = true
+                        settlingTarget = null
                         liveDoorPos = currentPos
                         totalDragX = 0f
                         velocityTracker.resetTracking()
@@ -1204,12 +1218,14 @@ fun DoorFlipLibraryStage(
                                 }
                             }
                         }
+                        val wrappedTarget = wrapIndex(targetSlot, list.size)
+                        settlingTarget = wrappedTarget
                         isDragging = false
                         val stepCount = abs(targetSlot.toFloat() - curPos).coerceAtLeast(1f)
                         val durMs = ((420f + (stepCount - 1f) * 135f) * (0.85f + 0.15f * latestConfig.doorWeight))
                             .roundToInt()
                             .coerceIn(380, 1650)
-                        latestOnIdx(wrapIndex(targetSlot, list.size))
+                        latestOnIdx(wrappedTarget)
                         scope.launch {
                             doorPos.snapTo(curPos)
                             if (latestMotion.enabled) {
@@ -1224,11 +1240,14 @@ fun DoorFlipLibraryStage(
                             } else {
                                 doorPos.snapTo(targetSlot.toFloat())
                             }
+                            if (settlingTarget == wrappedTarget) settlingTarget = null
                         }
                     },
                     onDragCancel = {
                         val baseSlot = dragStartDoor.roundToInt()
                         val curPos = liveDoorPos
+                        val wrappedBase = wrapIndex(baseSlot, latestItems.size.coerceAtLeast(1))
+                        settlingTarget = wrappedBase
                         isDragging = false
                         scope.launch {
                             doorPos.snapTo(curPos)
@@ -1244,6 +1263,7 @@ fun DoorFlipLibraryStage(
                             } else {
                                 doorPos.snapTo(baseSlot.toFloat())
                             }
+                            if (settlingTarget == wrappedBase) settlingTarget = null
                         }
                     },
                 )

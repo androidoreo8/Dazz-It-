@@ -234,6 +234,7 @@ data class DazzitUiState(
     val rustCoreHello: String = "",
     val savedSongCount: Int = 0,
     val savedTracks: List<LibraryTrack> = emptyList(),
+    val youtubeLikedTracks: List<LibraryTrack> = emptyList(),
     val appUpdate: AppUpdateState = AppUpdateState(),
     val metadataConflicts: List<MetadataCoverConflict> = emptyList(),
     val isScanningConflicts: Boolean = false,
@@ -507,6 +508,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         usbProbe.startHotPlugMonitor()
         initialUsbScanDone = true
         refreshSavedSongCount()
+        if (musicLogin.isSignedIn) {
+            refreshYoutubeLikedTracks()
+        }
         viewModelScope.launch {
             settingsRepo.settingsFlow.collect { settings ->
                 PerformanceTelemetry.setEnabled(settings.performanceTelemetryEnabled)
@@ -797,6 +801,24 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             val saved = withContext(Dispatchers.IO) { runCatching { songs.saved() }.getOrDefault(emptyList()) }
             _uiState.update { it.copy(savedSongCount = saved.size, savedTracks = saved) }
         }
+    }
+
+    fun refreshYoutubeLikedTracks() {
+        val currentSession = musicLogin.session
+        if (currentSession == null || !currentSession.hasValidAuth) {
+            _uiState.update { it.copy(youtubeLikedTracks = emptyList()) }
+            return
+        }
+        viewModelScope.launch {
+            val ytLiked = withContext(Dispatchers.IO) {
+                runCatching { likedMusic(currentSession) }.getOrDefault(emptyList())
+            }
+            _uiState.update { it.copy(youtubeLikedTracks = ytLiked) }
+        }
+    }
+
+    fun clearYoutubeLikedTracks() {
+        _uiState.update { it.copy(youtubeLikedTracks = emptyList()) }
     }
 
     private fun localMatch(track: LibraryTrack): LibraryTrack? {

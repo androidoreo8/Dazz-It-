@@ -339,8 +339,7 @@ fun Wall3DLibraryStage(
                 vy = 0f
                 oneStepTargetX = (-(c - centerCol) * cellPx).coerceIn(-maxPanX, maxPanX)
                 oneStepTargetY = (-(r - centerRow) * cellPx).coerceIn(-maxPanY, maxPanY)
-                selectedIdx = targetIdx
-                emitUiTick()
+                selectedIdx = null
             }
         }
 

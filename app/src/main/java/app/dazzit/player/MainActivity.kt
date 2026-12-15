@@ -19,10 +19,13 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -32,13 +35,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -550,7 +558,11 @@ class MainActivity : ComponentActivity() {
                                 onDismissMiniplayer = vm::dismissMiniplayer,
                                 onSeekTo = vm::seekTo,
                                 onEnqueueTrack = vm::enqueueTrack,
-                                onOpenCookieLogin = { navController.navigate(InnerTubeLoginRoute) },
+                                onOpenCookieLogin = {
+                                    if (navController.currentBackStackEntry?.destination?.hasRoute<InnerTubeLoginRoute>() != true) {
+                                        navController.navigate(InnerTubeLoginRoute)
+                                    }
+                                },
                                 onShareRecap = ::shareDazzWazzItSummary,
                             )
                         }
@@ -1004,11 +1016,24 @@ class MainActivity : ComponentActivity() {
                                 onCompleteSignIn = { cookies, datasync, pageId ->
                                     val ok = vm.musicLogin.completeCookieSignIn(cookies, datasync, pageId)
                                     if (ok) {
+                                        vm.refreshYoutubeLikedTracks()
                                         vm.setTransientStatus("Signed in with YouTube session")
                                     }
                                     ok
                                 },
-                                onClose = { navController.popBackStack() },
+                                onClose = {
+                                    val onLoginRoute = navController.currentBackStackEntry
+                                        ?.destination
+                                        ?.hasRoute<InnerTubeLoginRoute>() == true
+                                    if (onLoginRoute) {
+                                        val popped = navController.popBackStack<InnerTubeLoginRoute>(inclusive = true)
+                                        if (!popped || navController.currentBackStackEntry == null) {
+                                            navigateTopLevel(PrimaryNavTab.HOME)
+                                        }
+                                    } else if (navController.currentBackStackEntry == null) {
+                                        navigateTopLevel(PrimaryNavTab.HOME)
+                                    }
+                                },
                             )
                         }
 
@@ -1039,6 +1064,7 @@ class MainActivity : ComponentActivity() {
                                 onCycleVerificationCheck = vm::cycleVerificationCheck,
                                 onResetVerificationChecklist = vm::resetVerificationChecklist,
                                 buildVerificationReport = vm::buildVerificationReport,
+                                onShowTransientStatus = vm::setTransientStatus,
                             )
                         }
                     }
@@ -1383,19 +1409,21 @@ class MainActivity : ComponentActivity() {
                     }
                     }
 
-                    // Global top floating pill notification
+                    // Global top floating pill notification styled identically to Update Pill Preview
                     AnimatedVisibility(
                         visible = uiState.transientStatus != null,
                         enter = if (!motion.enabled) {
                             EnterTransition.None
                         } else {
                             slideInVertically(motion.smoothSpringSpec()) { -it } +
+                                scaleIn(initialScale = 0.88f, animationSpec = motion.microSpringSpec()) +
                                 fadeIn(motion.microSpringSpec())
                         },
                         exit = if (!motion.enabled) {
                             ExitTransition.None
                         } else {
                             slideOutVertically(motion.smoothSpringSpec()) { -it } +
+                                scaleOut(targetScale = 0.90f, animationSpec = motion.microSpringSpec()) +
                                 fadeOut(motion.microSpringSpec())
                         },
                         modifier = Modifier
@@ -1406,35 +1434,47 @@ class MainActivity : ComponentActivity() {
                         Surface(
                             modifier = Modifier
                                 .widthIn(max = 360.dp)
+                                .animateContentSize(motion.microSpringSpec())
                                 .clip(RoundedCornerShape(999.dp))
                                 .border(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant,
-                                    RoundedCornerShape(999.dp),
+                                    width = 1.dp,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                                    shape = RoundedCornerShape(999.dp),
                                 )
                                 .clickable { vm.clearTransientStatus() }
                                 .testTag("top_notification_pill"),
                             shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
                             shadowElevation = 6.dp,
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Box(
+                                Row(
                                     modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary),
-                                )
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.NotificationsActive,
+                                        contentDescription = "Notification",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = uiState.transientStatus.orEmpty(),
-                                    style = MonoSmStyle,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(end = 6.dp),
                                 )
                             }
                         }

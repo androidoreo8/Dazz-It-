@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -74,6 +73,7 @@ internal fun VerificationCockpitCard(
     onCycleCheck: (String) -> Unit,
     onResetChecklist: () -> Unit,
     buildVerificationReport: () -> String,
+    onShowTransientStatus: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -318,7 +318,7 @@ internal fun VerificationCockpitCard(
                                             val fp = SigningFingerprintHelper.readSigningFingerprint(context)
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                             cm.setPrimaryClip(ClipData.newPlainText("Dazz It! OAuth SHA-1", fp.formattedClipboardText()))
-                                            Toast.makeText(context, "Copied OAuth SHA-1", Toast.LENGTH_SHORT).show()
+                                            onShowTransientStatus("Copied OAuth SHA-1")
                                         },
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -450,7 +450,7 @@ internal fun VerificationCockpitCard(
                         val report = buildVerificationReport()
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("Dazz It! verification report", report))
-                        Toast.makeText(context, "Verification report copied", Toast.LENGTH_SHORT).show()
+                        onShowTransientStatus("Verification report copied")
                     },
                     modifier = Modifier
                         .weight(1f)

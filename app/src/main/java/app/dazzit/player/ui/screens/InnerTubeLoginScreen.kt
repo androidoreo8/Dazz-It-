@@ -92,9 +92,19 @@ fun InnerTubeLoginScreen(
     var pageProgress by remember { mutableIntStateOf(0) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var autoCaptured by remember { mutableStateOf(false) }
+    var extractionInFlight by remember { mutableStateOf(false) }
+    var hasClosed by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
+    fun closeOnce() {
+        if (hasClosed) return
+        hasClosed = true
+        onClose()
+    }
+
     fun attemptCookieExtraction(manualTrigger: Boolean) {
+        if (hasClosed) return
+        if (!manualTrigger && (autoCaptured || extractionInFlight)) return
         val wv = webViewRef
         val mergedCookies = extractYoutubeCookiesFromManager()
         when (val validation = InnerTubeCookieParser.validate(mergedCookies)) {
@@ -109,10 +119,14 @@ fun InnerTubeLoginScreen(
                 }
             }
             is CookieValidationResult.Valid -> {
+                autoCaptured = true
+                extractionInFlight = true
                 if (wv != null) {
                     wv.evaluateJavascript(
                         "(function(){try{var c=window.ytcfg;if(c&&c.get){return JSON.stringify({ds:c.get('DATASYNC_ID')||null,pid:c.get('DELEGATED_SESSION_ID')||null});}}catch(e){}return '{}';})()",
                     ) { jsonRaw ->
+                        extractionInFlight = false
+                        if (hasClosed) return@evaluateJavascript
                         val parsed = runCatching {
                             val clean = jsonRaw?.trim()?.let {
                                 if (it.startsWith("\"") && it.endsWith("\"")) {
@@ -126,15 +140,24 @@ fun InnerTubeLoginScreen(
                         val ds = parsed?.optString("ds")?.takeIf { it.isNotBlank() && it != "null" }
                         val pid = parsed?.optString("pid")?.takeIf { it.isNotBlank() && it != "null" }
                         if (onCompleteSignIn(validation.cookieHeader, ds, pid)) {
-                            autoCaptured = true
-                            onClose()
-                        } else if (manualTrigger) {
+                            closeOnce()
+                        } else {
+                            autoCaptured = false
+                            if (manualTrigger) {
+                                statusBanner = "Could not verify cookies. Refresh YouTube Music."
+                            }
+                        }
+                    }
+                } else {
+                    extractionInFlight = false
+                    if (onCompleteSignIn(validation.cookieHeader, null, null)) {
+                        closeOnce()
+                    } else {
+                        autoCaptured = false
+                        if (manualTrigger) {
                             statusBanner = "Could not verify cookies. Refresh YouTube Music."
                         }
                     }
-                } else if (onCompleteSignIn(validation.cookieHeader, null, null)) {
-                    autoCaptured = true
-                    onClose()
                 }
             }
         }
@@ -145,7 +168,7 @@ fun InnerTubeLoginScreen(
         if (wv != null && wv.canGoBack()) {
             wv.goBack()
         } else {
-            onClose()
+            closeOnce()
         }
     }
 
@@ -175,7 +198,7 @@ fun InnerTubeLoginScreen(
                 IconButton(
                     onClick = {
                         val wv = webViewRef
-                        if (wv != null && wv.canGoBack()) wv.goBack() else onClose()
+                        if (wv != null && wv.canGoBack()) wv.goBack() else closeOnce()
                     },
                     modifier = Modifier.testTag("innertube_login_back_btn"),
                 ) {
@@ -323,7 +346,7 @@ fun InnerTubeLoginScreen(
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 if (url != null) {
                                     currentUrl = url
-                                    if (isYoutubeDestination(url) && !autoCaptured) {
+                                    if (isYoutubeDestination(url) && !autoCaptured && !extractionInFlight && !hasClosed) {
                                         CookieManager.getInstance().flush()
                                         attemptCookieExtraction(manualTrigger = false)
                                     }
@@ -333,7 +356,7 @@ fun InnerTubeLoginScreen(
                             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                                 if (url != null) {
                                     currentUrl = url
-                                    if (isYoutubeDestination(url) && !autoCaptured) {
+                                    if (isYoutubeDestination(url) && !autoCaptured && !extractionInFlight && !hasClosed) {
                                         CookieManager.getInstance().flush()
                                         attemptCookieExtraction(manualTrigger = false)
                                     }
@@ -344,7 +367,7 @@ fun InnerTubeLoginScreen(
                                 if (url != null) {
                                     currentUrl = url
                                     CookieManager.getInstance().flush()
-                                    if (isYoutubeDestination(url) && !autoCaptured) {
+                                    if (isYoutubeDestination(url) && !autoCaptured && !extractionInFlight && !hasClosed) {
                                         attemptCookieExtraction(manualTrigger = false)
                                     }
                                 }

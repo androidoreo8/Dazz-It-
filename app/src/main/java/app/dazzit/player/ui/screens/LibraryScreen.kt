@@ -102,11 +102,13 @@ import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.derivedStateOf
 import app.dazzit.player.ui.components.EmbeddedArtCache
-import app.dazzit.player.ui.components.LazyListWrapScrollbar
 import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.components.LibraryCategory
-import app.dazzit.player.ui.components.LibraryWrapScrollbar
 import app.dazzit.player.ui.components.PlaylistNameDialog
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchCollapsibleMiniplayerSlot
@@ -211,10 +213,25 @@ fun LibraryScreen(
         }
     }
 
+    val mergedLikedTracks = remember(
+        uiState.settings.likedTrackIds,
+        uiState.queue,
+        uiState.savedTracks,
+        uiState.upNextQueue,
+        uiState.activeTrack,
+        uiState.youtubeLikedTracks,
+    ) {
+        val pool = (uiState.queue + uiState.savedTracks + uiState.upNextQueue + listOfNotNull(uiState.activeTrack) + uiState.youtubeLikedTracks)
+            .distinctBy { it.id }
+        val localLiked = pool.filter { it.id in uiState.settings.likedTrackIds }
+        (localLiked + uiState.youtubeLikedTracks).distinctBy { it.videoId ?: it.id }
+    }
+
     val (headerTitle, items) = remember(
         uiState.queue,
         uiState.customPlaylists,
         uiState.savedTracks,
+        mergedLikedTracks,
         uiState.settings.localRecentlyAddedLimit,
         uiState.settings.streamingRecentlyAddedLimit,
         selectedCategory,
@@ -230,6 +247,7 @@ fun LibraryScreen(
             savedTracks = uiState.savedTracks,
             localRecentlyAddedLimit = uiState.settings.localRecentlyAddedLimit,
             streamingRecentlyAddedLimit = uiState.settings.streamingRecentlyAddedLimit,
+            likedTracks = mergedLikedTracks,
         )
     }
 
@@ -267,12 +285,16 @@ fun LibraryScreen(
     val autoPlayOnSelect = uiState.settings.autoPlayOnLibrarySelect
     val motion = LocalDazzitMotion.current
 
+    val isSingleTrackCategory = selectedCategory == LibraryCategory.SONGS ||
+        selectedCategory == LibraryCategory.SAVED ||
+        selectedCategory == LibraryCategory.LIKED
+
     val handleSelectionChanged: (Int) -> Unit = { newIdx ->
         if (items.isNotEmpty()) {
             val wrapped = ((newIdx % items.size) + items.size) % items.size
             if (wrapped != activeIndex) {
                 activeIndex = wrapped
-                if (autoPlayOnSelect && selectedCategory == LibraryCategory.SONGS) {
+                if (autoPlayOnSelect && isSingleTrackCategory) {
                     onSelectTrack(items[wrapped].primaryTrack)
                 }
             }
@@ -280,7 +302,7 @@ fun LibraryScreen(
     }
 
     val handleItemActivated: (LibraryBrowserItem) -> Unit = { item ->
-        if (selectedCategory == LibraryCategory.SONGS) {
+        if (isSingleTrackCategory) {
             handleTrackTap(item.primaryTrack)
         } else {
             activeDrillDownId = item.id
@@ -582,6 +604,7 @@ fun LibraryScreen(
                                 uiState.queue,
                                 uiState.customPlaylists,
                                 uiState.savedTracks,
+                                mergedLikedTracks,
                                 uiState.settings.localRecentlyAddedLimit,
                                 uiState.settings.streamingRecentlyAddedLimit,
                                 categoryState,
@@ -597,6 +620,7 @@ fun LibraryScreen(
                                     savedTracks = uiState.savedTracks,
                                     localRecentlyAddedLimit = uiState.settings.localRecentlyAddedLimit,
                                     streamingRecentlyAddedLimit = uiState.settings.streamingRecentlyAddedLimit,
+                                    likedTracks = mergedLikedTracks,
                                 ).let { (_, list) -> list to Unit }
                             }
                             if (catItems.isEmpty()) {
@@ -605,6 +629,10 @@ fun LibraryScreen(
                                     onClearFilter = { searchQuery = "" },
                                 )
                             } else {
+                                val safeIdx = activeIndex.coerceIn(0, catItems.lastIndex)
+                                var liveScrollPos by remember(currentTheme, categoryState, catItems.size) {
+                                    mutableFloatStateOf(safeIdx.toFloat())
+                                }
                                 Column(
                                     modifier = Modifier.fillMaxSize(),
                                     verticalArrangement = Arrangement.SpaceBetween,
@@ -614,10 +642,6 @@ fun LibraryScreen(
                                             .weight(1f)
                                             .fillMaxWidth(),
                                     ) {
-                                        val safeIdx = activeIndex.coerceIn(0, catItems.lastIndex)
-                                        var liveScrollPos by remember(currentTheme, categoryState, catItems.size) {
-                                            mutableFloatStateOf(safeIdx.toFloat())
-                                        }
                                         val prewarmDim = when (currentTheme) {
                                             LibraryTheme.DEFAULT -> uiState.settings.arcConfig.artResolution.maxDimPx
                                             LibraryTheme.CARD_DECK -> uiState.settings.cardDeckConfig.artResolution.maxDimPx
@@ -691,7 +715,7 @@ fun LibraryScreen(
                                             LibraryTheme.WALL_3D -> Wall3DLibraryStage(
                                                 scrollMode = scrollMode,
                                                 config = uiState.settings.wall3DConfig,
-                                                autoPlayOnSelect = autoPlayOnSelect && categoryState == LibraryCategory.SONGS,
+                                                autoPlayOnSelect = autoPlayOnSelect && isSingleTrackCategory,
                                                 firstTapInstaPlay = firstTapInstaPlay,
                                                 items = catItems,
                                                 onAutoPlayTrack = onSelectTrack,
@@ -727,36 +751,21 @@ fun LibraryScreen(
                                                 onLiveScrollPos = { liveScrollPos = it },
                                             )
                                         }
+                                    }
 
-                                        LibraryWrapScrollbar(
+                                    Box(modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)) {
+                                        HorizontalAzRail(
+                                            items = catItems,
+                                            activeIndex = activeIndex.coerceIn(0, catItems.lastIndex),
                                             scrollPos = liveScrollPos,
-                                            itemCount = catItems.size,
-                                            onJumpToIndex = { idx ->
+                                            onSelectIndex = { idx ->
                                                 handleSelectionChanged(idx)
                                                 if (currentTheme == LibraryTheme.WALL_3D) {
                                                     wallJumpNonce++
                                                 }
                                             },
-                                            modifier = Modifier
-                                                .align(Alignment.CenterEnd)
-                                                .padding(end = 2.dp),
+                                            onToggleSort = { sortDescending = !sortDescending },
                                         )
-                                    }
-
-                                    if (currentTheme != LibraryTheme.DEFAULT) {
-                                        Box(modifier = Modifier.padding(bottom = 6.dp)) {
-                                            HorizontalAzRail(
-                                                items = catItems,
-                                                activeIndex = activeIndex.coerceIn(0, catItems.lastIndex),
-                                                onSelectIndex = { idx ->
-                                                    handleSelectionChanged(idx)
-                                                    if (currentTheme == LibraryTheme.WALL_3D) {
-                                                        wallJumpNonce++
-                                                    }
-                                                },
-                                                onToggleSort = { sortDescending = !sortDescending },
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -779,9 +788,9 @@ fun LibraryScreen(
             val surfaceTopPadding = if (isCompactVertical) 4.dp else with(density) {
                 lerp(6.dp.toPx(), 3.dp.toPx(), collapseFraction).toDp()
             }
-            val fallbackPillWidthDp = remember(selectedCategory, items.isNotEmpty()) {
+            val fallbackPillWidthDp = remember(selectedCategory, items.isNotEmpty(), isSingleTrackCategory) {
                 val hasMiddleButton = selectedCategory == LibraryCategory.PLAYLISTS ||
-                    (selectedCategory == LibraryCategory.SONGS && items.isNotEmpty())
+                    (isSingleTrackCategory && items.isNotEmpty())
                 if (hasMiddleButton) 156.dp else 106.dp
             }
             val measuredPillWidthDp = if (pillWidthPx > 0) {
@@ -1010,7 +1019,7 @@ fun LibraryScreen(
                                         tint = MaterialTheme.colorScheme.primary,
                                     )
                                 }
-                            } else if (selectedCategory == LibraryCategory.SONGS && items.isNotEmpty()) {
+                            } else if (isSingleTrackCategory && items.isNotEmpty()) {
                                 val focusedItem = items.getOrNull(activeIndex.coerceIn(0, items.lastIndex))
                                 if (focusedItem != null) {
                                     IconButton(
@@ -1340,21 +1349,55 @@ private fun LibraryDrillDownOverlay(
         } else {
             val drillListState = rememberLazyListState()
             val drillScope = rememberCoroutineScope()
-            Box(
+            var drillReverseSort by remember { mutableStateOf(false) }
+            val displayedDrillTracks = remember(tracks, drillReverseSort) {
+                if (drillReverseSort) tracks.reversed() else tracks
+            }
+            val drillBrowserItems = remember(displayedDrillTracks) {
+                displayedDrillTracks.map { t ->
+                    LibraryBrowserItem(
+                        id = "drill_${t.id}",
+                        title = t.title,
+                        subtitle = t.artist,
+                        codecLabel = t.codec.name,
+                        isHiRes = t.codec.isLossless(),
+                        durationLabel = formatDurationMs(t.durationMs),
+                        bitrateLabel = "${t.bitrateKbps}kbps",
+                        letter = t.title.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: '#',
+                        primaryTrack = t,
+                        tracks = listOf(t),
+                    )
+                }
+            }
+            val drillScrollPos by remember(drillListState, displayedDrillTracks.size) {
+                derivedStateOf {
+                    val info = drillListState.layoutInfo
+                    val firstIdx = drillListState.firstVisibleItemIndex.toFloat()
+                    val firstSize = info.visibleItemsInfo.firstOrNull()?.size?.coerceAtLeast(1) ?: 1
+                    val itemFraction = (drillListState.firstVisibleItemScrollOffset.toFloat() / firstSize).coerceIn(0f, 1f)
+                    val visibleCount = info.visibleItemsInfo.size.coerceAtLeast(1)
+                    val span = (displayedDrillTracks.size - visibleCount).coerceAtLeast(1)
+                    ((firstIdx + itemFraction) / span.toFloat()).coerceIn(0f, 1f) * (displayedDrillTracks.size - 1)
+                }
+            }
+            Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 LazyColumn(
                     state = drillListState,
                     modifier = Modifier
-                        .fillMaxSize()
+                        .weight(1f)
+                        .fillMaxWidth()
                         .nestedScroll(collapseState.nestedScrollConnection),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp, end = 24.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    itemsIndexed(tracks, key = { idx, t -> "${t.id}_$idx" }) { idx, track ->
+                    itemsIndexed(displayedDrillTracks, key = { idx, t -> "${t.id}_$idx" }) { idx, track ->
                         val isPlayingTrack = track.id == activeTrackId
+                        val actualIdx = if (drillReverseSort) (tracks.lastIndex - idx) else idx
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1369,7 +1412,7 @@ private fun LibraryDrillDownOverlay(
                                     color = if (isPlayingTrack) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
                                     shape = RoundedCornerShape(12.dp),
                                 )
-                                .clickable { onPlayTrackAt(idx) }
+                                .clickable { onPlayTrackAt(actualIdx) }
                                 .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
                                 .testTag("drilldown_track_${track.id}"),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1398,7 +1441,7 @@ private fun LibraryDrillDownOverlay(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            if (isCustomPlaylist && tracks.size > 1) {
+                            if (isCustomPlaylist && tracks.size > 1 && !drillReverseSort) {
                                 IconButton(
                                     enabled = idx > 0,
                                     onClick = { onMoveTrack(idx, idx - 1) },
@@ -1445,14 +1488,19 @@ private fun LibraryDrillDownOverlay(
                         }
                     }
                 }
-                LazyListWrapScrollbar(
-                    listState = drillListState,
-                    itemCount = tracks.size,
-                    onJumpToIndex = { idx ->
-                        drillScope.launch { drillListState.scrollToItem(idx) }
-                    },
-                    modifier = Modifier.align(Alignment.CenterEnd),
-                )
+                if (drillBrowserItems.size > 1) {
+                    Box(modifier = Modifier.padding(bottom = 6.dp)) {
+                        HorizontalAzRail(
+                            items = drillBrowserItems,
+                            activeIndex = drillListState.firstVisibleItemIndex.coerceIn(0, drillBrowserItems.lastIndex),
+                            scrollPos = drillScrollPos,
+                            onSelectIndex = { idx ->
+                                drillScope.launch { drillListState.scrollToItem(idx) }
+                            },
+                            onToggleSort = { drillReverseSort = !drillReverseSort },
+                        )
+                    }
+                }
             }
         }
     }
@@ -1466,58 +1514,75 @@ private fun LibraryCategoryTabs(
 ) {
     val motion = LocalDazzitMotion.current
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LibraryCategory.entries.forEach { category ->
-                val isSelected = category == selected
-                val interactionSource = remember { MutableInteractionSource() }
-                val labelColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    animationSpec = motion.tweenSpec(200),
-                    label = "libraryCategoryTextColor",
-                )
-                val barColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.surface,
-                    animationSpec = motion.tweenSpec(200),
-                    label = "libraryCategoryBarColor",
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = if (isSelected) null else LocalIndication.current,
-                            role = Role.Tab,
-                            onClick = {
-                                if (!isSelected) onSelect(category)
-                            },
-                        )
-                        .testTag("library_cat_${category.name.lowercase()}"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val useScrollableRow = maxWidth < 390.dp
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (useScrollableRow) Modifier.horizontalScroll(rememberScrollState())
+                        else Modifier,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LibraryCategory.entries.forEach { category ->
+                    val isSelected = category == selected
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val labelColor by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = motion.tweenSpec(200),
+                        label = "libraryCategoryTextColor",
+                    )
+                    val barColor by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surface,
+                        animationSpec = motion.tweenSpec(200),
+                        label = "libraryCategoryBarColor",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .then(
+                                if (useScrollableRow) Modifier.padding(horizontal = 8.dp)
+                                else Modifier.weight(1f),
+                            )
+                            .minimumInteractiveComponentSize()
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = if (isSelected) null else LocalIndication.current,
+                                role = Role.Tab,
+                                onClick = {
+                                    if (!isSelected) onSelect(category)
+                                },
+                            )
+                            .testTag("library_cat_${category.name.lowercase()}"),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = category.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = labelColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(vertical = if (compact) 6.dp else 10.dp),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.7f)
-                                .height(2.dp)
-                                .background(barColor),
-                        )
+                        Column(
+                            modifier = if (useScrollableRow) Modifier else Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = category.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = labelColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(
+                                    horizontal = if (useScrollableRow) 4.dp else 0.dp,
+                                    vertical = if (compact) 6.dp else 10.dp,
+                                ),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .then(
+                                        if (useScrollableRow) Modifier.width(36.dp)
+                                        else Modifier.fillMaxWidth(0.7f),
+                                    )
+                                    .height(2.dp)
+                                    .background(barColor),
+                            )
+                        }
                     }
                 }
             }

@@ -59,6 +59,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.IntOffset
 import app.dazzit.player.data.ArcLibraryConfig
 import app.dazzit.player.data.CardGradientStyle
 import app.dazzit.player.data.DefaultLibraryStyle
@@ -67,6 +71,9 @@ import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.components.LibraryCardArtworkLayer
 import app.dazzit.player.ui.components.cardSubtitleColorForGradient
 import app.dazzit.player.ui.components.cardTitleColorForGradient
+import app.dazzit.player.ui.components.computeScrubTargetIndex
+import app.dazzit.player.ui.components.computeWrappedScrollFraction
+import app.dazzit.player.ui.components.sampleAlphabetLetters
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -270,19 +277,12 @@ private fun VerticalArcLibraryStage(
             }
         }
 
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clipToBounds()
-                    .pointerInput(items.size, slotStepPx) {
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .clipToBounds()
+                .pointerInput(items.size, slotStepPx) {
                         val velocityTracker = VelocityTracker()
                         var startSlot = 0
                         var totalDrag = 0f
@@ -450,16 +450,8 @@ private fun VerticalArcLibraryStage(
                     }
                 }
             }
-
-            VerticalAzRail(
-                items = items,
-                activeIndex = activeIndex,
-                onSelectIndex = onActiveIndexChange,
-                onToggleSort = onToggleSort,
-            )
         }
     }
-}
 
 @Composable
 private fun HorizontalArcLibraryStage(
@@ -768,13 +760,6 @@ private fun HorizontalArcLibraryStage(
                     }
                 }
             }
-
-            HorizontalAzRail(
-                items = items,
-                activeIndex = activeIndex,
-                onSelectIndex = onActiveIndexChange,
-                onToggleSort = onToggleSort,
-            )
         }
     }
 }
@@ -1133,13 +1118,6 @@ private fun PovCylinderLibraryStage(
                 }
             }
         }
-
-        HorizontalAzRail(
-            items = items,
-            activeIndex = activeIndex,
-            onSelectIndex = onActiveIndexChange,
-            onToggleSort = onToggleSort,
-        )
     }
 }
 
@@ -1271,129 +1249,156 @@ private fun ArcTrackCard(
 }
 
 @Composable
-private fun VerticalAzRail(
-    items: List<LibraryBrowserItem>,
-    activeIndex: Int,
-    onSelectIndex: (Int) -> Unit,
-    onToggleSort: () -> Unit,
-) {
-    val letters = remember(items) { items.map { it.letter }.distinct().take(16) }
-    val activeLetter = items.getOrNull(activeIndex)?.letter
-    val emitUiTick = LocalUiSoundTick.current
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            letters.forEach { letter ->
-                val isSelected = letter == activeLetter
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                        .clickable {
-                            val found = items.indexOfFirst { it.letter == letter }
-                            if (found >= 0) {
-                                emitUiTick()
-                                onSelectIndex(found)
-                            }
-                        }
-                        .semantics { contentDescription = "Jump to $letter" }
-                        .testTag("az_rail_$letter"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = letter.toString(),
-                        style = MonoSmStyle,
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .size(40.dp)
-                .applePressScale(0.92f)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                .clickable(onClick = onToggleSort)
-                .testTag("library_sort_button"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.Sort,
-                contentDescription = "Sort library",
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-    }
-}
-
-@Composable
 internal fun HorizontalAzRail(
     items: List<LibraryBrowserItem>,
     activeIndex: Int,
     onSelectIndex: (Int) -> Unit,
     onToggleSort: () -> Unit,
+    scrollPos: Float = activeIndex.toFloat(),
 ) {
-    val letters = remember(items) { items.map { it.letter }.distinct().take(12) }
     val activeLetter = items.getOrNull(activeIndex)?.letter
     val emitUiTick = LocalUiSoundTick.current
+    val density = LocalDensity.current
+    val fraction = computeWrappedScrollFraction(scrollPos, items.size)
+    val latestItems by rememberUpdatedState(items)
+    val latestOnSelect by rememberUpdatedState(onSelectIndex)
+    var isScrubbing by remember { mutableStateOf(false) }
+    var lastDispatchedIdx by remember { mutableIntStateOf(-1) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 20.dp)
+            .testTag("bottom_alphabet_scrollbar_row"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
+                .defaultMinSize(minHeight = 44.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+                .border(
+                    width = 1.dp,
+                    color = if (isScrubbing) MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
+                    else MaterialTheme.colorScheme.outlineVariant,
+                    shape = CircleShape,
+                )
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .testTag("bottom_alphabet_scrollbar"),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            letters.forEach { letter ->
-                val isSelected = letter == activeLetter
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                        .clickable {
-                            val found = items.indexOfFirst { it.letter == letter }
-                            if (found >= 0) {
-                                emitUiTick()
-                                onSelectIndex(found)
-                            }
+            val innerWidthPx = with(density) { (maxWidth - 16.dp).toPx() }.coerceAtLeast(1f)
+            val maxVisibleLetters = (maxWidth.value / 22f).toInt().coerceIn(7, 26)
+            val rawLetters = remember(items) { items.map { it.letter }.distinct() }
+            val visibleLetters = remember(rawLetters, maxVisibleLetters) {
+                sampleAlphabetLetters(rawLetters, maxVisibleLetters)
+            }
+            val thumbWidthDp = 28.dp
+            val thumbWidthPx = with(density) { thumbWidthDp.toPx() }
+            val travelPx = (innerWidthPx - thumbWidthPx).coerceAtLeast(1f)
+            val thumbOffsetPx = (fraction * travelPx).roundToInt()
+
+            fun dispatchContinuousAtX(xPx: Float) {
+                val list = latestItems
+                if (list.size <= 1) return
+                val targetIdx = computeScrubTargetIndex(xPx - thumbWidthPx * 0.5f, travelPx, list.size)
+                if (targetIdx != lastDispatchedIdx) {
+                    lastDispatchedIdx = targetIdx
+                    emitUiTick()
+                    latestOnSelect(targetIdx)
+                }
+            }
+
+            fun dispatchTapAtX(xPx: Float) {
+                val list = latestItems
+                if (list.isEmpty()) return
+                if (visibleLetters.isNotEmpty() && innerWidthPx > 1f) {
+                    val slotWidth = innerWidthPx / visibleLetters.size.toFloat()
+                    val slotIdx = (xPx / slotWidth).toInt().coerceIn(0, visibleLetters.lastIndex)
+                    val tappedLetter = visibleLetters[slotIdx]
+                    val found = list.indexOfFirst { it.letter == tappedLetter }
+                    if (found >= 0) {
+                        lastDispatchedIdx = found
+                        emitUiTick()
+                        latestOnSelect(found)
+                        return
+                    }
+                }
+                dispatchContinuousAtX(xPx)
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .pointerInput(visibleLetters, innerWidthPx, items.size) {
+                        detectTapGestures { offset ->
+                            dispatchTapAtX(offset.x)
                         }
-                        .semantics { contentDescription = "Jump to $letter" }
-                        .testTag("az_rail_$letter"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = letter.toString(),
-                        style = MonoSmStyle,
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    }
+                    .pointerInput(items.size, innerWidthPx) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                isScrubbing = true
+                                lastDispatchedIdx = -1
+                                dispatchContinuousAtX(offset.x)
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                dispatchContinuousAtX(change.position.x)
+                            },
+                            onDragEnd = { isScrubbing = false },
+                            onDragCancel = { isScrubbing = false },
+                        )
+                    },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (items.size > 1) {
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(thumbOffsetPx, 0) }
+                            .width(thumbWidthDp)
+                            .height(26.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = if (isScrubbing) 0.28f else 0.16f))
+                            .border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                                shape = CircleShape,
+                            )
+                            .testTag("bottom_alphabet_thumb"),
                     )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    visibleLetters.forEach { letter ->
+                        val isSelected = letter == activeLetter
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                .semantics { contentDescription = "Jump to $letter" }
+                                .testTag("az_rail_$letter"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = letter.toString(),
+                                style = MonoSmStyle,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1401,7 +1406,7 @@ internal fun HorizontalAzRail(
         Box(
             modifier = Modifier
                 .minimumInteractiveComponentSize()
-                .size(40.dp)
+                .size(44.dp)
                 .applePressScale(0.92f)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)

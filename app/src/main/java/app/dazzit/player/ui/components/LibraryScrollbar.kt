@@ -52,8 +52,43 @@ fun computeWrappedScrollFraction(
 }
 
 /**
- * Continuous right-edge scrollbar for infinite and spatial Library views.
- * Stays anchored to the wrapped list location and supports tap/drag scrubbing.
+ * Evenly samples up to [maxVisible] distinct alphabet letters while always preserving the
+ * first and last letter so the full A-Z span remains reachable on compact displays.
+ */
+fun sampleAlphabetLetters(
+    letters: List<Char>,
+    maxVisible: Int,
+): List<Char> {
+    if (letters.isEmpty() || maxVisible <= 0) return emptyList()
+    val distinct = letters.distinct()
+    if (distinct.size <= maxVisible) return distinct
+    if (maxVisible == 1) return listOf(distinct.first())
+    val out = ArrayList<Char>(maxVisible)
+    for (slot in 0 until maxVisible) {
+        val ratio = slot.toFloat() / (maxVisible - 1).toFloat()
+        val idx = (ratio * (distinct.size - 1)).roundToInt().coerceIn(0, distinct.lastIndex)
+        val ch = distinct[idx]
+        if (out.lastOrNull() != ch) out.add(ch)
+    }
+    return out
+}
+
+/**
+ * Maps a horizontal pointer X coordinate across a scrollbar track of width [widthPx]
+ * directly to a continuous library index in `0..(itemCount - 1)`.
+ */
+fun computeScrubTargetIndex(
+    xPx: Float,
+    widthPx: Float,
+    itemCount: Int,
+): Int {
+    if (itemCount <= 1 || widthPx <= 1f || xPx.isNaN()) return 0
+    val fraction = (xPx / widthPx).coerceIn(0f, 1f)
+    return (fraction * (itemCount - 1)).roundToInt().coerceIn(0, itemCount - 1)
+}
+
+/**
+ * Continuous right-edge scrollbar helper kept for callers that only need wrapped fraction math.
  */
 @Composable
 fun LibraryWrapScrollbar(

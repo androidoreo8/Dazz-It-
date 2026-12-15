@@ -136,6 +136,7 @@ enum class LibraryCategory(val label: String) {
     ARTISTS("Artists"),
     PLAYLISTS("Playlists"),
     SAVED("Saved"),
+    LIKED("Liked"),
     FOLDERS("Folders"),
 }
 
@@ -174,6 +175,7 @@ fun buildCategoryItems(
     savedTracks: List<LibraryTrack> = emptyList(),
     localRecentlyAddedLimit: Int = 50,
     streamingRecentlyAddedLimit: Int = 50,
+    likedTracks: List<LibraryTrack> = emptyList(),
 ): Pair<String, List<LibraryBrowserItem>> {
     val cleanQuery = query.trim().lowercase(Locale.US)
     val trackMatchesQuery: (LibraryTrack) -> Boolean = { t ->
@@ -187,6 +189,7 @@ fun buildCategoryItems(
     val hasAnyItemsForCategory = when (category) {
         LibraryCategory.PLAYLISTS -> queue.isNotEmpty() || customPlaylists.isNotEmpty()
         LibraryCategory.SAVED -> savedTracks.isNotEmpty()
+        LibraryCategory.LIKED -> likedTracks.isNotEmpty()
         else -> queue.isNotEmpty()
     }
     if (!hasAnyItemsForCategory) {
@@ -196,6 +199,7 @@ fun buildCategoryItems(
             LibraryCategory.ARTISTS -> "0 Artists"
             LibraryCategory.PLAYLISTS -> "0 Playlists"
             LibraryCategory.SAVED -> "0 Saved"
+            LibraryCategory.LIKED -> "0 Liked"
             LibraryCategory.FOLDERS -> "0 Folders"
         }
         return emptyHeader to emptyList()
@@ -371,6 +375,30 @@ fun buildCategoryItems(
             }
         }
 
+        LibraryCategory.LIKED -> {
+            likedTracks.filter(trackMatchesQuery).map { track ->
+                val hiRes = track.codec.isLossless() &&
+                    (track.format.sampleRate >= 48_000 || track.format.bitDepth >= 24)
+                val rateKhz = if (track.format.sampleRate % 1000 == 0) {
+                    "${track.format.sampleRate / 1000}"
+                } else {
+                    String.format(Locale.US, "%.1f", track.format.sampleRate / 1000f)
+                }
+                LibraryBrowserItem(
+                    id = "liked_${track.id}",
+                    title = track.title,
+                    subtitle = track.artist,
+                    codecLabel = "${track.codec.name} ${track.format.bitDepth}/$rateKhz",
+                    isHiRes = hiRes,
+                    durationLabel = formatDurationMs(track.durationMs),
+                    bitrateLabel = if (track.bitrateKbps > 0) "${track.bitrateKbps}kbps" else if (track.videoId != null) "YT MUSIC" else "LIKED",
+                    letter = track.title.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: '#',
+                    primaryTrack = track,
+                    tracks = listOf(track),
+                )
+            }
+        }
+
         LibraryCategory.FOLDERS -> {
             val grouped = queue.groupBy { track ->
                 val uri = track.uri
@@ -414,6 +442,7 @@ fun buildCategoryItems(
         LibraryCategory.ARTISTS -> "${rawItems.size} ${if (rawItems.size == 1) "Artist" else "Artists"}"
         LibraryCategory.PLAYLISTS -> "${rawItems.size} ${if (rawItems.size == 1) "Playlist" else "Playlists"}"
         LibraryCategory.SAVED -> "${rawItems.size} Saved"
+        LibraryCategory.LIKED -> "${rawItems.size} Liked"
         LibraryCategory.FOLDERS -> "${rawItems.size} ${if (rawItems.size == 1) "Folder" else "Folders"}"
     }
 

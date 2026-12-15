@@ -9,7 +9,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -111,7 +110,6 @@ import app.dazzit.player.stream.StreamSettings
 import app.dazzit.player.stream.catalogue
 import app.dazzit.player.stream.fetchYouTubeHomeShelves
 import app.dazzit.player.stream.fetchYouTubeRewind
-import app.dazzit.player.stream.likedMusic
 import app.dazzit.player.ui.AppUpdateState
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
@@ -137,7 +135,6 @@ internal class MusicHomeFeedState(
 ) {
     var input by mutableStateOf(initialInput)
     var query by mutableStateOf("")
-    var showLikedOnly by mutableStateOf(false)
     var results by mutableStateOf(emptyList<LibraryTrack>())
     var youtubeRewind by mutableStateOf<HomeRecommendationPage?>(null)
     var youtubePages by mutableStateOf<List<HomeRecommendationPage>>(emptyList())
@@ -148,18 +145,8 @@ internal class MusicHomeFeedState(
     var message by mutableStateOf("")
     var reload by mutableIntStateOf(0)
 
-    fun toggleLikedOnly() {
-        showLikedOnly = !showLikedOnly
-        if (showLikedOnly) {
-            input = ""
-            query = ""
-        }
-        reload++
-    }
-
     fun triggerSearch() {
         query = input.trim()
-        showLikedOnly = false
         reload++
     }
 
@@ -183,19 +170,13 @@ internal fun rememberMusicHomeFeedState(
     val authError = vm.musicLogin.error
     val mode = uiState.settings.homeFeedMode
 
-    LaunchedEffect(session?.sapisid, mode) {
-        if (session == null || mode == HomeFeedMode.LOCAL) {
-            feedState.showLikedOnly = false
-        }
-    }
-
     LaunchedEffect(authError) {
         if (!authError.isNullOrBlank()) {
             feedState.message = authError
         }
     }
 
-    LaunchedEffect(mode, feedState.showLikedOnly, feedState.query, session?.sapisid, session?.pageId, feedState.reload) {
+    LaunchedEffect(mode, feedState.query, session?.sapisid, session?.pageId, feedState.reload) {
         feedState.busy = true
         feedState.message = ""
         feedState.localBatchCount = 1
@@ -210,7 +191,7 @@ internal fun rememberMusicHomeFeedState(
         try {
             withContext(Dispatchers.IO) {
                 val rewind = fetchYouTubeRewind(session)
-                val browse = if (feedState.query.isBlank() && !feedState.showLikedOnly) {
+                val browse = if (feedState.query.isBlank()) {
                     fetchYouTubeHomeShelves(session, continuation = null)
                 } else {
                     null
@@ -218,7 +199,6 @@ internal fun rememberMusicHomeFeedState(
                 val shelfRewind = browse?.pages?.firstOrNull { it.isYouTubeRewind }
                 val effectiveRewind = rewind ?: shelfRewind
                 val tracks = when {
-                    feedState.showLikedOnly && session != null -> likedMusic(session)
                     feedState.query.isNotBlank() -> catalogue(feedState.query, session)
                     browse != null && browse.pages.isNotEmpty() ->
                         browse.pages.flatMap { it.tracks }.distinctBy { it.id }
@@ -240,7 +220,7 @@ internal fun rememberMusicHomeFeedState(
             throw e
         } catch (_: InnerTubeSessionExpiredException) {
             vm.musicLogin.handleSessionExpired()
-            feedState.showLikedOnly = false
+            vm.clearYoutubeLikedTracks()
             feedState.message = "Session expired — sign in again"
         } catch (_: Exception) {
             if (mode == HomeFeedMode.ONLINE) {
@@ -356,7 +336,6 @@ internal fun MusicHomeFeedList(
     val displayedSongs = remember(
         mode,
         feedState.query,
-        feedState.showLikedOnly,
         feedState.results,
         uiState.queue,
         topArtistHints,
@@ -378,8 +357,6 @@ internal fun MusicHomeFeedList(
             }
             val onlineMatches = if (mode == HomeFeedMode.LOCAL) emptyList() else feedState.results
             (onlineMatches + localMatches).distinctBy { it.id }
-        } else if (feedState.showLikedOnly) {
-            feedState.results.take(uiState.settings.streamingRecentlyAddedLimit)
         } else {
             RecommendationEngine.buildHomeSongFeed(
                 mode = mode,
@@ -529,7 +506,7 @@ internal fun MusicHomeFeedList(
                         onRefreshProfile = { vm.musicLogin.refreshAccountProfile() },
                         onSignOut = {
                             vm.musicLogin.signOut(clearWebViewCookies = true)
-                            feedState.showLikedOnly = false
+                            vm.clearYoutubeLikedTracks()
                         },
                         onUpdateClick = {
                             val url = uiState.appUpdate.downloadUrl
@@ -547,7 +524,7 @@ internal fun MusicHomeFeedList(
         }
 
         // Recently Played Local Shelf (visible in Local & Mixed modes when not searching)
-        if (recentlyPlayedTracks.isNotEmpty() && mode != HomeFeedMode.ONLINE && feedState.query.isBlank() && !feedState.showLikedOnly) {
+        if (recentlyPlayedTracks.isNotEmpty() && mode != HomeFeedMode.ONLINE && feedState.query.isBlank()) {
             item(key = "home_recently_played") {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -658,7 +635,6 @@ internal fun MusicHomeFeedList(
                     Text(
                         text = when {
                             feedState.query.isNotBlank() -> "Search · ${feedState.query}"
-                            feedState.showLikedOnly -> "Liked Tracks"
                             mode == HomeFeedMode.LOCAL -> "Local Picks"
                             mode == HomeFeedMode.ONLINE -> "YouTube Music"
                             else -> "Mixed For You"
@@ -1085,14 +1061,11 @@ private fun HomeAccountAndUpdateControl(
 }
 
 /**
- * OneUI Thumb-Zone Search Bar (plus optional Liked chip when signed in) placed right above
- * Miniplayer (or Nav Bar when hidden). "Discover" and "Saved" tabs removed from Home.
+ * OneUI Thumb-Zone Search Bar placed right above Miniplayer (or Nav Bar when hidden).
  */
 @Composable
 internal fun MusicHomeBottomThumbDock(
     feedState: MusicHomeFeedState,
-    homeFeedMode: HomeFeedMode,
-    isSignedIn: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -1100,22 +1073,6 @@ internal fun MusicHomeBottomThumbDock(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (isSignedIn && homeFeedMode != HomeFeedMode.LOCAL) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(
-                    selected = feedState.showLikedOnly,
-                    onClick = { feedState.toggleLikedOnly() },
-                    label = { Text("Liked") },
-                    modifier = Modifier.testTag("home_feed_chip_liked"),
-                )
-            }
-        }
-
         OutlinedTextField(
             value = feedState.input,
             onValueChange = { feedState.input = it },

@@ -129,8 +129,6 @@ fun HomeScreen(
                 ) {
                     MusicHomeBottomThumbDock(
                         feedState = feedState,
-                        homeFeedMode = uiState.settings.homeFeedMode,
-                        isSignedIn = vm.musicLogin.isSignedIn,
                     )
                     Spacer(modifier = Modifier.height(adaptive.footerSpacing))
 
