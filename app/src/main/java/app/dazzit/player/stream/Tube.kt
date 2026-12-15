@@ -143,6 +143,73 @@ internal fun likedMusic(session: InnerTubeSession): List<LibraryTrack> {
     return parseTrackNodes(data)
 }
 
+internal fun fetchYouTubeHomeShelves(
+    session: InnerTubeSession? = null,
+    continuation: String? = null,
+): YouTubeHomeBrowseResult {
+    val args = if (!continuation.isNullOrBlank()) {
+        JSONObject().put("continuation", continuation)
+    } else {
+        JSONObject().put("browseId", "FEmusic_home")
+    }
+    val data = request("browse", args, session)
+    val pages = mutableListOf<HomeRecommendationPage>()
+    objects(data).forEachIndexed { idx, node ->
+        val shelf = node.optJSONObject("musicCarouselShelfRenderer")
+            ?: node.optJSONObject("musicShelfRenderer")
+            ?: return@forEachIndexed
+        val headerTitle = shelf.optJSONObject("header")
+            ?.optJSONObject("musicCarouselShelfBasicHeaderRenderer")
+            ?.optJSONObject("title")
+            ?.runs()
+            ?.takeIf { it.isNotBlank() }
+            ?: shelf.optJSONObject("title")?.runs()?.takeIf { it.isNotBlank() }
+            ?: "YouTube Mix"
+        val tracks = parseTrackNodes(shelf)
+        if (tracks.isNotEmpty()) {
+            val cover = tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+            pages += HomeRecommendationPage(
+                id = "yt_shelf_${headerTitle.lowercase().replace(Regex("[^a-z0-9]+"), "_")}_$idx",
+                title = headerTitle,
+                sourceTag = "YouTube Music",
+                tracks = tracks,
+                coverUrl = cover,
+            )
+        }
+    }
+    val nextToken = objects(data)
+        .mapNotNull { it.optJSONObject("nextContinuationData")?.optString("continuation")?.takeIf { c -> c.isNotBlank() } }
+        .firstOrNull()
+    return YouTubeHomeBrowseResult(
+        pages = pages.distinctBy { it.id },
+        nextContinuation = nextToken,
+    )
+}
+
+internal fun fetchYouTubeRewind(session: InnerTubeSession? = null): HomeRecommendationPage? {
+    if (session == null || !session.hasValidAuth) return null
+    return try {
+        val data = request("browse", JSONObject().put("browseId", "FEmusic_listening_overview"), session)
+        val tracks = parseTrackNodes(data)
+        if (tracks.isEmpty()) {
+            null
+        } else {
+            HomeRecommendationPage(
+                id = "yt_rewind",
+                title = "Your Recap",
+                sourceTag = "YouTube Rewind",
+                tracks = tracks,
+                coverUrl = tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty(),
+                isYouTubeRewind = true,
+            )
+        }
+    } catch (e: InnerTubeSessionExpiredException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+}
+
 internal fun fetchAccountProfile(session: InnerTubeSession): InnerTubeAccountProfile {
     val menuJson = request("account/account_menu", JSONObject(), session)
     return InnerTubeCookieParser.extractAccountProfile(menuJson)

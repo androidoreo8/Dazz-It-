@@ -551,7 +551,10 @@ class MainActivity : ComponentActivity() {
                                     onMoveUpNext = vm::moveUpNext,
                                     onClearUpNext = vm::clearUpNext,
                                 )
-                                PlayerUiStyle.DEFAULT -> XmbNowPlayingScreen(
+                                PlayerUiStyle.DEFAULT,
+                                PlayerUiStyle.CASSETTE,
+                                PlayerUiStyle.VINYL,
+                                PlayerUiStyle.CD_PLAYER -> XmbNowPlayingScreen(
                                     uiState = uiState,
                                     onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
                                     onMinimize = {
@@ -913,7 +916,10 @@ class MainActivity : ComponentActivity() {
                                     onSheetDragEnd = handleSheetDragEnd,
                                     onSheetDragCancel = handleSheetDragCancel,
                                 )
-                                PlayerUiStyle.DEFAULT -> XmbNowPlayingScreen(
+                                PlayerUiStyle.DEFAULT,
+                                PlayerUiStyle.CASSETTE,
+                                PlayerUiStyle.VINYL,
+                                PlayerUiStyle.CD_PLAYER -> XmbNowPlayingScreen(
                                     uiState = uiState,
                                     onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
                                     onMinimize = { isPlayerExpanded = false },

@@ -53,6 +53,7 @@ import app.dazzit.player.data.DazzWazzItSummary
 import app.dazzit.player.data.DefaultLibraryStyle
 import app.dazzit.player.data.DeviceEqBinding
 import app.dazzit.player.data.DoorFlipConfig
+import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.data.LibraryFolderEntry
 import app.dazzit.player.data.LibraryIndexRepository
 import app.dazzit.player.data.LibraryIndexState
@@ -138,6 +139,10 @@ data class LibraryTrack(
     val isReferenceTone: Boolean = false,
     val videoId: String? = null,
     val coverUrl: String = "",
+    val albumArtist: String = "",
+    val addedAtMs: Long = 0L,
+    val cueStartMs: Long = 0L,
+    val cueEndMs: Long = 0L,
 )
 
 private fun LibraryTrack.recording() = Recording(title, artist, album, durationMs)
@@ -1306,16 +1311,19 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     fun addAndPlayUri(uri: Uri) {
         takePersistablePermission(uri)
         val info = localEngine.inspectUri(uri)
+        val nowMs = System.currentTimeMillis()
         val track = LibraryTrack(
             id = uri.toString(),
             title = info.title,
             artist = info.artist,
             album = info.album,
+            albumArtist = info.albumArtist,
             codec = info.codec,
             format = info.format,
             durationMs = info.durationMs,
             bitrateKbps = info.bitrateKbps,
             uri = uri,
+            addedAtMs = nowMs,
         )
         _uiState.update { state ->
             val updated = (listOf(track) + state.queue.filterNot { it.id == track.id })
@@ -1331,6 +1339,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     fun addUrisToLibrary(uris: List<Uri>) {
         if (uris.isEmpty()) return
         uris.forEach(::takePersistablePermission)
+        val nowMs = System.currentTimeMillis()
         val added = uris.map { uri ->
             val info = localEngine.inspectUri(uri)
             LibraryTrack(
@@ -1338,11 +1347,13 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 title = info.title,
                 artist = info.artist,
                 album = info.album,
+                albumArtist = info.albumArtist,
                 codec = info.codec,
                 format = info.format,
                 durationMs = info.durationMs,
                 bitrateKbps = info.bitrateKbps,
                 uri = uri,
+                addedAtMs = nowMs,
             )
         }
         _uiState.update { state ->
@@ -1469,11 +1480,15 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                                         title = info.title,
                                         artist = info.artist,
                                         album = info.album,
+                                        albumArtist = info.albumArtist,
                                         codec = info.codec,
                                         format = info.format,
                                         durationMs = info.durationMs,
                                         bitrateKbps = info.bitrateKbps,
                                         uri = uri,
+                                        addedAtMs = rec.addedAtMs,
+                                        cueStartMs = rec.cueStartMs,
+                                        cueEndMs = rec.cueEndMs,
                                     ),
                                     sourceTag = rec.sourceTag,
                                     lastModifiedMs = rec.lastModifiedMs,
@@ -2621,6 +2636,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setPlayerUiStyle(style: PlayerUiStyle) {
         viewModelScope.launch { settingsRepo.setPlayerUiStyle(style) }
+    }
+
+    fun setHomeFeedMode(mode: HomeFeedMode) {
+        viewModelScope.launch { settingsRepo.setHomeFeedMode(mode) }
     }
 
     fun setPerformanceTelemetryEnabled(enabled: Boolean) {
