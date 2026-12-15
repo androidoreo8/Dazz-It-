@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -64,10 +65,12 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,6 +80,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -86,8 +90,11 @@ import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.components.EmbeddedArtCache
+import app.dazzit.player.ui.components.LazyListWrapScrollbar
 import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.components.LibraryCategory
+import app.dazzit.player.ui.components.LibraryWrapScrollbar
 import app.dazzit.player.ui.components.PlaylistNameDialog
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchMiniplayerCard
@@ -102,6 +109,7 @@ import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalUiSoundTick
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -243,6 +251,7 @@ fun LibraryScreen(
     val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 520.dp)
     val hPad = adaptive.horizontalPadding
     val emitUiTick = LocalUiSoundTick.current
+    val context = LocalContext.current
 
     Row(
         modifier = Modifier
@@ -377,94 +386,17 @@ fun LibraryScreen(
                             .testTag("library_header_count"),
                     )
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        val readout = headerReadout
-                        if (!readout.isNullOrBlank()) {
-                            Text(
-                                text = readout,
-                                style = MonoSmStyle,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                modifier = Modifier
-                                    .padding(end = 4.dp)
-                                    .testTag("library_header_readout"),
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                if (searchExpanded) {
-                                    searchExpanded = false
-                                    searchQuery = ""
-                                } else {
-                                    searchExpanded = true
-                                }
-                            },
+                    val readout = headerReadout
+                    if (!readout.isNullOrBlank()) {
+                        Text(
+                            text = readout,
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .testTag("library_search_toggle"),
-                        ) {
-                            Icon(
-                                imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
-                                contentDescription = if (searchExpanded) "Close search" else "Search library",
-                                tint = if (searchExpanded || searchQuery.isNotBlank()) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                        if (selectedCategory == LibraryCategory.PLAYLISTS) {
-                            IconButton(
-                                onClick = { showCreatePlaylistDialog = true },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .testTag("library_new_playlist_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
-                                    contentDescription = "New playlist",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        } else if (selectedCategory == LibraryCategory.SONGS && items.isNotEmpty()) {
-                            val focusedItem = items.getOrNull(activeIndex.coerceIn(0, items.lastIndex))
-                            if (focusedItem != null) {
-                                IconButton(
-                                    onClick = {
-                                        actionTargetFromPlaylistId = null
-                                        actionTargetTrack = focusedItem.primaryTrack
-                                    },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .testTag("library_active_more_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.MoreHoriz,
-                                        contentDescription = "Track actions",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                        IconButton(
-                            onClick = { showImportSheet = true },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .testTag("library_add_files_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Add,
-                                contentDescription = "Add and Scan",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                                .padding(end = 4.dp)
+                                .testTag("library_header_readout"),
+                        )
                     }
                 }
 
@@ -620,6 +552,29 @@ fun LibraryScreen(
                                             .fillMaxWidth(),
                                     ) {
                                         val safeIdx = activeIndex.coerceIn(0, catItems.lastIndex)
+                                        var liveScrollPos by remember(currentTheme, categoryState, catItems.size) {
+                                            mutableFloatStateOf(safeIdx.toFloat())
+                                        }
+                                        val prewarmDim = when (currentTheme) {
+                                            LibraryTheme.DEFAULT -> uiState.settings.arcConfig.artResolution.maxDimPx
+                                            LibraryTheme.CARD_DECK -> uiState.settings.cardDeckConfig.artResolution.maxDimPx
+                                            LibraryTheme.CLUSTER -> uiState.settings.clusterConfig.artResolution.maxDimPx
+                                            LibraryTheme.DOOR_FLIP -> uiState.settings.doorFlipConfig.artResolution.maxDimPx
+                                            LibraryTheme.WALL_3D -> uiState.settings.wall3DConfig.artResolution.maxDimPx
+                                            LibraryTheme.COVER_FLOW -> uiState.settings.coverFlowConfig.artResolution.maxDimPx
+                                            LibraryTheme.PHYSICAL_BOOK -> uiState.settings.bookSpreadConfig.artResolution.maxDimPx
+                                        }.let { if (it == 0) 720 else it }
+
+                                        LaunchedEffect(currentTheme, categoryState, safeIdx, catItems.size, prewarmDim) {
+                                            if (catItems.isNotEmpty()) {
+                                                val windowUris = (-3..5).map { offset ->
+                                                    val idx = ((safeIdx + offset) % catItems.size + catItems.size) % catItems.size
+                                                    catItems[idx].primaryTrack.uri
+                                                }
+                                                EmbeddedArtCache.prewarm(context, windowUris, prewarmDim)
+                                            }
+                                        }
+
                                         when (currentTheme) {
                                             LibraryTheme.DEFAULT -> DefaultLibraryView(
                                                 style = uiState.settings.defaultLibraryStyle,
@@ -632,6 +587,7 @@ fun LibraryScreen(
                                                 onActivateItem = handleItemActivated,
                                                 onToggleSort = { sortDescending = !sortDescending },
                                                 onHeaderReadout = { headerReadout = it },
+                                                onLiveScrollPos = { liveScrollPos = it },
                                             )
 
                                             LibraryTheme.CARD_DECK -> CardDeckLibraryStage(
@@ -642,6 +598,7 @@ fun LibraryScreen(
                                                 onActiveIndexChange = handleSelectionChanged,
                                                 onActivateItem = handleItemActivated,
                                                 onHeaderReadout = { headerReadout = it },
+                                                onLiveScrollPos = { liveScrollPos = it },
                                             )
 
                                             LibraryTheme.CLUSTER -> ClusterHoneycombStage(
@@ -653,6 +610,7 @@ fun LibraryScreen(
                                                 onActiveIndexChange = handleSelectionChanged,
                                                 onActivateItem = handleItemActivated,
                                                 onHeaderReadout = { headerReadout = it },
+                                                onLiveScrollPos = { liveScrollPos = it },
                                             )
 
                                             LibraryTheme.DOOR_FLIP -> DoorFlipLibraryStage(
@@ -664,6 +622,7 @@ fun LibraryScreen(
                                                 onActiveIndexChange = handleSelectionChanged,
                                                 onActivateItem = handleItemActivated,
                                                 onHeaderReadout = { headerReadout = it },
+                                                onLiveScrollPos = { liveScrollPos = it },
                                             )
 
                                             LibraryTheme.WALL_3D -> Wall3DLibraryStage(
@@ -678,6 +637,7 @@ fun LibraryScreen(
                                                 onHeaderReadout = { headerReadout = it },
                                                 jumpIndex = safeIdx,
                                                 jumpNonce = wallJumpNonce,
+                                                onLiveScrollPos = { liveScrollPos = it },
                                             )
 
                                             LibraryTheme.COVER_FLOW -> CoverFlowLibraryStage(
@@ -689,8 +649,35 @@ fun LibraryScreen(
                                                 onActiveIndexChange = handleSelectionChanged,
                                                 onActivateItem = handleItemActivated,
                                                 onHeaderReadout = { headerReadout = it },
+                                                onLiveScrollPos = { liveScrollPos = it },
+                                            )
+
+                                            LibraryTheme.PHYSICAL_BOOK -> BookSpreadLibraryStage(
+                                                scrollMode = scrollMode,
+                                                config = uiState.settings.bookSpreadConfig,
+                                                items = catItems,
+                                                activeIndex = safeIdx,
+                                                firstTapInstaPlay = firstTapInstaPlay,
+                                                onActiveIndexChange = handleSelectionChanged,
+                                                onActivateItem = handleItemActivated,
+                                                onHeaderReadout = { headerReadout = it },
+                                                onLiveScrollPos = { liveScrollPos = it },
                                             )
                                         }
+
+                                        LibraryWrapScrollbar(
+                                            scrollPos = liveScrollPos,
+                                            itemCount = catItems.size,
+                                            onJumpToIndex = { idx ->
+                                                handleSelectionChanged(idx)
+                                                if (currentTheme == LibraryTheme.WALL_3D) {
+                                                    wallJumpNonce++
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .align(Alignment.CenterEnd)
+                                                .padding(end = 2.dp),
+                                        )
                                     }
 
                                     if (currentTheme != LibraryTheme.DEFAULT) {
@@ -715,7 +702,7 @@ fun LibraryScreen(
                 }
             }
 
-            // Lower Stack: Miniplayer (or Reopen Pill) -> Category Tabs -> Primary Page Nav
+            // Lower Stack: Bottom-right Action Dock (OneUI thumb zone) -> Miniplayer -> Category Tabs -> Primary Page Nav
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -728,6 +715,105 @@ fun LibraryScreen(
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(adaptive.footerSpacing),
             ) {
+                if (activeDrillDownItem == null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("library_bottom_action_dock"),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f),
+                            tonalElevation = 2.dp,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        if (searchExpanded) {
+                                            searchExpanded = false
+                                            searchQuery = ""
+                                        } else {
+                                            searchExpanded = true
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .applePressScale(0.92f)
+                                        .clip(CircleShape)
+                                        .testTag("library_search_toggle"),
+                                ) {
+                                    Icon(
+                                        imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
+                                        contentDescription = if (searchExpanded) "Close search" else "Search library",
+                                        tint = if (searchExpanded || searchQuery.isNotBlank()) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                                if (selectedCategory == LibraryCategory.PLAYLISTS) {
+                                    IconButton(
+                                        onClick = { showCreatePlaylistDialog = true },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .applePressScale(0.92f)
+                                            .clip(CircleShape)
+                                            .testTag("library_new_playlist_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                            contentDescription = "New playlist",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                } else if (selectedCategory == LibraryCategory.SONGS && items.isNotEmpty()) {
+                                    val focusedItem = items.getOrNull(activeIndex.coerceIn(0, items.lastIndex))
+                                    if (focusedItem != null) {
+                                        IconButton(
+                                            onClick = {
+                                                actionTargetFromPlaylistId = null
+                                                actionTargetTrack = focusedItem.primaryTrack
+                                            },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .applePressScale(0.92f)
+                                                .clip(CircleShape)
+                                                .testTag("library_active_more_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.MoreHoriz,
+                                                contentDescription = "Track actions",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { showImportSheet = true },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .applePressScale(0.92f)
+                                        .clip(CircleShape)
+                                        .testTag("library_add_files_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = "Add and Scan",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 AnimatedVisibility(
                     visible = uiState.isMiniplayerVisible,
                     enter = motion.expandVerticalEnter(280),
@@ -742,6 +828,7 @@ fun LibraryScreen(
                         onShufflePlay = onShufflePlay,
                         onTogglePlayPause = onTogglePlayPause,
                         onDismissMiniplayer = onDismissMiniplayer,
+                        ownerTab = PrimaryNavTab.LIBRARY,
                     )
                 }
 
@@ -982,104 +1069,119 @@ private fun LibraryDrillDownOverlay(
                 )
             }
         } else {
-            LazyColumn(
+            val drillListState = rememberLazyListState()
+            val drillScope = rememberCoroutineScope()
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                itemsIndexed(tracks, key = { idx, t -> "${t.id}_$idx" }) { idx, track ->
-                    val isPlayingTrack = track.id == activeTrackId
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 56.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (isPlayingTrack) MaterialTheme.colorScheme.surfaceContainerHighest
-                                else MaterialTheme.colorScheme.surfaceContainerLow,
-                            )
-                            .border(
-                                width = if (isPlayingTrack) 1.dp else 0.dp,
-                                color = if (isPlayingTrack) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                                shape = RoundedCornerShape(12.dp),
-                            )
-                            .clickable { onPlayTrackAt(idx) }
-                            .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
-                            .testTag("drilldown_track_${track.id}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        StitchTrackArtwork(
-                            uri = track.uri,
-                            contentDescription = "${track.title} artwork",
+                LazyColumn(
+                    state = drillListState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp, end = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    itemsIndexed(tracks, key = { idx, t -> "${t.id}_$idx" }) { idx, track ->
+                        val isPlayingTrack = track.id == activeTrackId
+                        Row(
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(6.dp)),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = track.title,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (isPlayingTrack) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "${track.artist} · ${track.codec.name} · ${formatDurationMs(track.durationMs)}",
-                                style = MonoSmStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (isCustomPlaylist && tracks.size > 1) {
-                            IconButton(
-                                enabled = idx > 0,
-                                onClick = { onMoveTrack(idx, idx - 1) },
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .testTag("drilldown_move_up_${track.id}"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ArrowUpward,
-                                    contentDescription = "Move up",
-                                    tint = if (idx > 0) MaterialTheme.colorScheme.onSurfaceVariant
-                                    else MaterialTheme.colorScheme.outlineVariant,
-                                    modifier = Modifier.size(18.dp),
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 56.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isPlayingTrack) MaterialTheme.colorScheme.surfaceContainerHighest
+                                    else MaterialTheme.colorScheme.surfaceContainerLow,
                                 )
-                            }
-                            IconButton(
-                                enabled = idx < tracks.lastIndex,
-                                onClick = { onMoveTrack(idx, idx + 1) },
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .testTag("drilldown_move_down_${track.id}"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ArrowDownward,
-                                    contentDescription = "Move down",
-                                    tint = if (idx < tracks.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
-                                    else MaterialTheme.colorScheme.outlineVariant,
-                                    modifier = Modifier.size(18.dp),
+                                .border(
+                                    width = if (isPlayingTrack) 1.dp else 0.dp,
+                                    color = if (isPlayingTrack) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(12.dp),
                                 )
-                            }
-                        }
-                        IconButton(
-                            onClick = { onMoreTrack(track) },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("drilldown_more_${track.id}"),
+                                .clickable { onPlayTrackAt(idx) }
+                                .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+                                .testTag("drilldown_track_${track.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.MoreHoriz,
-                                contentDescription = "More actions for ${track.title}",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            StitchTrackArtwork(
+                                uri = track.uri,
+                                contentDescription = "${track.title} artwork",
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(6.dp)),
                             )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (isPlayingTrack) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${track.artist} · ${track.codec.name} · ${formatDurationMs(track.durationMs)}",
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (isCustomPlaylist && tracks.size > 1) {
+                                IconButton(
+                                    enabled = idx > 0,
+                                    onClick = { onMoveTrack(idx, idx - 1) },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .testTag("drilldown_move_up_${track.id}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.ArrowUpward,
+                                        contentDescription = "Move up",
+                                        tint = if (idx > 0) MaterialTheme.colorScheme.onSurfaceVariant
+                                        else MaterialTheme.colorScheme.outlineVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                IconButton(
+                                    enabled = idx < tracks.lastIndex,
+                                    onClick = { onMoveTrack(idx, idx + 1) },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .testTag("drilldown_move_down_${track.id}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.ArrowDownward,
+                                        contentDescription = "Move down",
+                                        tint = if (idx < tracks.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
+                                        else MaterialTheme.colorScheme.outlineVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { onMoreTrack(track) },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("drilldown_more_${track.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MoreHoriz,
+                                    contentDescription = "More actions for ${track.title}",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
+                LazyListWrapScrollbar(
+                    listState = drillListState,
+                    itemCount = tracks.size,
+                    onJumpToIndex = { idx ->
+                        drillScope.launch { drillListState.scrollToItem(idx) }
+                    },
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                )
             }
         }
     }

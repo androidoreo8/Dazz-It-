@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -60,9 +61,11 @@ import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.LinearScale
 import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.ManageSearch
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -75,6 +78,7 @@ import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Swipe
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.Verified
@@ -124,6 +128,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.data.ArcLibraryConfig
+import app.dazzit.player.data.BookSpreadConfig
 import app.dazzit.player.data.CardDeckConfig
 import app.dazzit.player.data.ClusterConfig
 import app.dazzit.player.data.CoverFlowConfig
@@ -226,6 +231,8 @@ fun SettingsScreen(
     onResetWall3DConfig: () -> Unit = {},
     onUpdateCoverFlowConfig: (CoverFlowConfig) -> Unit = {},
     onResetCoverFlowConfig: () -> Unit = {},
+    onUpdateBookSpreadConfig: (BookSpreadConfig) -> Unit = {},
+    onResetBookSpreadConfig: () -> Unit = {},
     onSetUiSoundsEnabled: (Boolean) -> Unit = {},
     onSetUiSoundPreset: (UiSoundPreset) -> Unit = {},
     onSetUiSoundVolume: (Float) -> Unit = {},
@@ -234,6 +241,7 @@ fun SettingsScreen(
     onSetShowBottomLyricsCaption: (Boolean) -> Unit = {},
     onSetLyricsCanvasBackdrop: (Boolean) -> Unit = {},
     onSetOnlineLyricsEnabled: (Boolean) -> Unit = {},
+    onSetAutoRomanizeLyrics: (Boolean) -> Unit = {},
     onSetLyricsAnimationStyle: (LyricsAnimationStyle) -> Unit = {},
     onSetLyricsFontScale: (Float) -> Unit = {},
     onSetLyricsCenterAligned: (Boolean) -> Unit = {},
@@ -252,15 +260,18 @@ fun SettingsScreen(
     onSkipPrevious: () -> Unit,
     onShufflePlay: () -> Unit,
     onDismissMiniplayer: () -> Unit = {},
+    onPreviewAppUpdate: (Boolean) -> Unit = {},
 ) {
     var editingSlot by remember { mutableStateOf<GestureSlot?>(null) }
     var editingFadeSlot by remember { mutableStateOf<FadeTimerSlot?>(null) }
     var editingRescanInterval by remember { mutableStateOf(false) }
     var showIndexingScanSheet by remember { mutableStateOf(false) }
     var expandedTheme by rememberSaveable {
-        mutableStateOf<LibraryTheme?>(uiState.settings.libraryTheme)
+        mutableStateOf<LibraryTheme?>(null)
     }
     val activeCategory = uiState.settings.lastSettingsCategory
+    var selectedSubmenuId by rememberSaveable(activeCategory) { mutableStateOf<String?>(null) }
+    var expandedSubmenuId by rememberSaveable(activeCategory) { mutableStateOf<String?>(null) }
     val selectedTab = activeCategory.ordinal
     val settings = uiState.settings
     val motion = LocalDazzitMotion.current
@@ -350,748 +361,824 @@ fun SettingsScreen(
                     },
                     label = "settingsCategoryTransition",
                 ) { category ->
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = adaptive.horizontalPadding, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        when (category) {
-                        SettingsCategory.PLAYER_UI -> {
-                            item { SectionHeader("Player Style") }
-                            PlayerUiStyle.entries.forEach { playerStyle ->
-                                item(key = "player_style_${playerStyle.name}") {
-                                    SelectableOptionCard(
-                                        icon = if (playerStyle == PlayerUiStyle.COVERFLOW) {
-                                            Icons.Outlined.ViewCarousel
-                                        } else {
-                                            Icons.Outlined.Album
-                                        },
-                                        title = playerStyle.title,
-                                        badge = null,
-                                        selected = settings.playerUiStyle == playerStyle,
-                                        tag = "settings_player_ui_style_${playerStyle.name.lowercase()}",
-                                        onClick = { onSelectPlayerUiStyle(playerStyle) },
-                                    )
-                                }
-                            }
-
-                            item {
-                                SectionHeader("Seekbar", modifier = Modifier.padding(top = 6.dp))
-                            }
-                            SeekbarStyle.entries.forEach { style ->
-                                item(key = "seekbar_${style.name}") {
-                                    SelectableOptionCard(
-                                        icon = if (style == SeekbarStyle.CENTERED_WAVE) {
-                                            Icons.Outlined.GraphicEq
-                                        } else {
-                                            Icons.Outlined.LinearScale
-                                        },
-                                        title = style.title,
-                                        badge = null,
-                                        selected = settings.seekbarStyle == style,
-                                        tag = "settings_seekbar_style_${style.name.lowercase()}",
-                                        onClick = { onSelectSeekbarStyle(style) },
-                                    )
-                                }
-                            }
-
-                        item {
-                            SectionHeader("Transport Gestures", modifier = Modifier.padding(top = 6.dp))
-                        }
-                        item {
-                            SettingsNavRow(
-                                icon = Icons.Outlined.ArrowUpward,
-                                title = "Play · Up",
-                                value = settings.playSwipeUpAction.title,
-                                onClick = { editingSlot = GestureSlot.PLAY_UP },
-                                tag = "settings_play_swipe_up",
-                            )
-                        }
-                        item {
-                            SettingsNavRow(
-                                icon = Icons.Outlined.ArrowDownward,
-                                title = "Play · Down",
-                                value = settings.playSwipeDownAction.title,
-                                onClick = { editingSlot = GestureSlot.PLAY_DOWN },
-                                tag = "settings_play_swipe_down",
-                            )
-                        }
-                        item {
-                            SettingsNavRow(
-                                icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                                title = "Mode · Left",
-                                value = settings.modeSwipeLeftAction.title,
-                                onClick = { editingSlot = GestureSlot.MODE_LEFT },
-                                tag = "settings_mode_swipe_left",
-                            )
-                        }
-                        item {
-                            SettingsNavRow(
-                                icon = Icons.AutoMirrored.Outlined.ArrowForward,
-                                title = "Mode · Right",
-                                value = settings.modeSwipeRightAction.title,
-                                onClick = { editingSlot = GestureSlot.MODE_RIGHT },
-                                tag = "settings_mode_swipe_right",
-                            )
-                        }
-
-                        item {
-                            SectionHeader("Auto-Fade", modifier = Modifier.padding(top = 6.dp))
-                        }
-                        item {
-                            SettingsNavRow(
-                                icon = Icons.Outlined.Timer,
-                                title = "Controls",
-                                value = formatFadeSeconds(settings.controlsFadeSeconds),
-                                onClick = { editingFadeSlot = FadeTimerSlot.CONTROLS },
-                                tag = "settings_controls_fade",
-                            )
-                        }
-                        item {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                FadeTargetChip(
-                                    label = "Top Buttons",
-                                    checked = settings.fadeTopButtons,
-                                    tag = "settings_fade_top_buttons",
-                                    onToggle = { onSetFadeTopButtons(!settings.fadeTopButtons) },
-                                )
-                                FadeTargetChip(
-                                    label = "Action Dock",
-                                    checked = settings.fadeActionDock,
-                                    tag = "settings_fade_action_dock",
-                                    onToggle = { onSetFadeActionDock(!settings.fadeActionDock) },
-                                )
-                                FadeTargetChip(
-                                    label = "Seekbar",
-                                    checked = settings.fadeSeekbar,
-                                    tag = "settings_fade_seekbar",
-                                    onToggle = { onSetFadeSeekbar(!settings.fadeSeekbar) },
-                                )
-                                FadeTargetChip(
-                                    label = "Bottom Buttons",
-                                    checked = settings.fadeBottomButtons,
-                                    tag = "settings_fade_bottom_buttons",
-                                    onToggle = { onSetFadeBottomButtons(!settings.fadeBottomButtons) },
-                                )
-                            }
-                        }
-                        item {
-                            SettingsNavRow(
-                                icon = Icons.Outlined.Subtitles,
-                                title = "Track Text",
-                                value = formatFadeSeconds(settings.textFadeSeconds),
-                                onClick = { editingFadeSlot = FadeTimerSlot.TEXT },
-                                tag = "settings_text_fade",
-                            )
-                        }
-                        item {
-                            SettingsNavRow(
-                                icon = Icons.Outlined.VisibilityOff,
-                                title = "Status HUD",
-                                value = formatFadeSeconds(settings.hudFadeSeconds),
-                                onClick = { editingFadeSlot = FadeTimerSlot.HUD },
-                                tag = "settings_hud_fade",
-                            )
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.BlurOn,
-                                title = "Ghost Fade",
-                                checked = settings.fadeGhostOpacity,
-                                tag = "settings_ghost_fade_toggle",
-                                onToggle = onSetFadeGhostOpacity,
-                            )
-                        }
-
-                        item {
-                            SectionHeader("Display", modifier = Modifier.padding(top = 6.dp))
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.SlowMotionVideo,
-                                title = "Animations",
-                                checked = settings.animationsEnabled,
-                                tag = "settings_animations_toggle",
-                                onToggle = onSetAnimationsEnabled,
-                            )
-                        }
-                        item {
-                            AnimationSpeedSliderCard(
-                                enabled = settings.animationsEnabled,
-                                speed = settings.animationSpeed,
-                                onSpeedChange = onSetAnimationSpeed,
-                            )
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.Fullscreen,
-                                title = "Hide Status Bar",
-                                checked = settings.hideStatusBar,
-                                tag = "settings_hide_status_bar_toggle",
-                                onToggle = onSetHideStatusBar,
-                            )
-                        }
-                        item {
-                            StartupPageRow(
-                                selected = settings.startupPageMode,
-                                onSelect = onSetStartupPageMode,
-                            )
-                        }
-
-                        item {
-                            SectionHeader("Player UI", modifier = Modifier.padding(top = 6.dp))
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.Schedule,
-                                title = "Remaining Time",
-                                checked = settings.showRemainingTime,
-                                tag = "settings_remaining_time_toggle",
-                                onToggle = onSetShowRemainingTime,
-                            )
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.Waves,
-                                title = "Wave Overlay",
-                                checked = settings.showArtworkWaveOverlay,
-                                tag = "settings_wave_overlay_toggle",
-                                onToggle = onSetShowArtworkWaveOverlay,
-                            )
-                        }
-                        item {
-                            PlayerNavTargetRow(
-                                selected = settings.playerNavButtonTarget,
-                                onSelect = onSetPlayerNavButtonTarget,
-                            )
-                        }
-
-                        item {
-                            SectionHeader("Lyrics", modifier = Modifier.padding(top = 6.dp))
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.Subtitles,
-                                title = "Bottom Captions",
-                                checked = settings.showBottomLyricsCaption,
-                                tag = "settings_lyrics_bottom_caption",
-                                onToggle = onSetShowBottomLyricsCaption,
-                            )
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.AutoAwesome,
-                                title = "Canvas Backdrop",
-                                checked = settings.lyricsCanvasBackdrop,
-                                tag = "settings_lyrics_canvas_backdrop",
-                                onToggle = onSetLyricsCanvasBackdrop,
-                            )
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.CloudDownload,
-                                title = "Online Lyrics",
-                                checked = settings.onlineLyricsEnabled,
-                                tag = "settings_lyrics_online",
-                                onToggle = onSetOnlineLyricsEnabled,
-                            )
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.FormatAlignCenter,
-                                title = "Center Align",
-                                checked = settings.lyricsCenterAligned,
-                                tag = "settings_lyrics_center_align",
-                                onToggle = onSetLyricsCenterAligned,
-                            )
-                        }
-                        item {
-                            LyricsFontScaleSliderCard(
-                                fontScale = settings.lyricsFontScale,
-                                onScaleChange = onSetLyricsFontScale,
-                            )
-                        }
-                        LyricsAnimationStyle.entries.forEach { animStyle ->
-                            item(key = "lyrics_anim_${animStyle.name}") {
-                                SelectableOptionCard(
-                                    icon = Icons.Outlined.Lyrics,
-                                    title = animStyle.title,
-                                    badge = null,
-                                    selected = settings.lyricsAnimationStyle == animStyle,
-                                    tag = "settings_lyrics_anim_${animStyle.name.lowercase()}",
-                                    onClick = { onSetLyricsAnimationStyle(animStyle) },
-                                )
-                            }
-                        }
-                        item {
-                            SettingsNavRow(
-                                icon = Icons.Outlined.DeleteOutline,
-                                title = "Clear Lyrics Cache",
-                                value = "Clear",
-                                onClick = onClearLyricsCache,
-                                tag = "settings_clear_lyrics_cache",
-                            )
-                        }
-
-                        item {
-                            SectionHeader("Behavior", modifier = Modifier.padding(top = 6.dp))
-                        }
-                        LibraryScrollMode.entries.forEach { scrollMode ->
-                            item(key = "scroll_mode_${scrollMode.name}") {
-                                val icon = when (scrollMode) {
-                                    LibraryScrollMode.EXPONENTIAL -> Icons.Outlined.ShowChart
-                                    LibraryScrollMode.FIXED -> Icons.Outlined.Swipe
-                                    LibraryScrollMode.ONE_STEP -> Icons.Outlined.Apps
-                                    LibraryScrollMode.LINEAR -> Icons.Outlined.LinearScale
-                                }
-                                SelectableOptionCard(
-                                    icon = icon,
-                                    title = scrollMode.title,
-                                    badge = null,
-                                    selected = settings.libraryScrollMode == scrollMode,
-                                    tag = "settings_scroll_mode_${scrollMode.name.lowercase()}",
-                                    onClick = { onSetLibraryScrollMode(scrollMode) },
-                                )
-                            }
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.PlayCircleOutline,
-                                title = "Auto-Play Selection",
-                                checked = settings.autoPlayOnLibrarySelect,
-                                tag = "settings_auto_play_library_toggle",
-                                onToggle = onSetAutoPlayOnLibrarySelect,
-                            )
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.TouchApp,
-                                title = "First-Tap Insta-Play",
-                                checked = settings.firstTapInstaPlay,
-                                tag = "settings_first_tap_insta_play_toggle",
-                                onToggle = onSetFirstTapInstaPlay,
-                            )
-                        }
-
-                        item {
-                            SectionHeader("Smart", modifier = Modifier.padding(top = 6.dp))
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.AutoAwesome,
-                                title = "Smart Transitions",
-                                checked = settings.smartTransitions,
-                                tag = "settings_smart_transitions_toggle",
-                                onToggle = onSetSmartTransitions,
-                            )
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.RecordVoiceOver,
-                                title = "Smart DJ Voice",
-                                checked = settings.smartDjVoice,
-                                tag = "settings_smart_dj_voice_toggle",
-                                onToggle = onSetSmartDjVoice,
-                            )
+                    fun handleSubmenuTap(id: String) {
+                        if (selectedSubmenuId != id) {
+                            selectedSubmenuId = id
+                        } else {
+                            expandedSubmenuId = if (expandedSubmenuId == id) null else id
                         }
                     }
 
-                    SettingsCategory.STREAMING -> {
-                        item { SectionHeader("Streaming") }
-                        item { StreamingSettings(uiState.streaming, uiState.opusReport) }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.AutoMirrored.Outlined.CompareArrows,
-                                title = "Merge Listening Stats",
-                                checked = settings.mergeListeningStats,
-                                tag = "settings_merge_stats_toggle",
-                                onToggle = onSetMergeListeningStats,
-                            )
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val oneUiHeaderHeight = if (maxHeight < 280.dp) {
+                            (maxHeight * 0.28f).coerceAtLeast(52.dp)
+                        } else {
+                            (maxHeight * 0.48f).coerceIn(136.dp, 350.dp)
                         }
-                    }
-                    SettingsCategory.AUDIO_DAC -> {
-                        item { SectionHeader("Audio & DAC") }
-                        item {
-                            val realCount = uiState.queue.count { !it.isReferenceTone }
-                            SettingsNavRow(
-                                icon = Icons.Outlined.ManageSearch,
-                                title = "Add and Scan",
-                                value = if (uiState.isScanningLibrary) "Scanning..." else "$realCount tracks",
-                                onClick = { showIndexingScanSheet = true },
-                                tag = "settings_open_files",
-                            )
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.Verified,
-                                title = "System Bit-Perfect",
-                                checked = settings.tierABitPerfectEnabled,
-                                tag = "settings_tier_a_toggle",
-                                onToggle = onSetTierABitPerfectEnabled,
-                            )
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.Usb,
-                                title = "Direct USB (exclusive)",
-                                checked = settings.tierBUsbExclusiveEnabled,
-                                tag = "settings_tier_b_toggle",
-                                onToggle = onSetTierBUsbExclusiveEnabled,
-                            )
-                        }
-                        val policy = settings.usbPolicy
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.Usb, title = "Open on connect",
-                                checked = policy.autoOpen, tag = "usb_auto_open",
-                                onToggle = { onUsbPolicy(policy.copy(autoOpen = it)) },
-                            )
-                        }
-                        if (settings.tierBUsbExclusiveEnabled) {
-                            item { SectionHeader("USB permission") }
-                            app.dazzit.player.data.UsbPrompt.entries.forEach { timing ->
-                                item(key = timing.tag) {
-                                    SelectableOptionCard(
-                                        icon = Icons.Outlined.Usb, title = timing.label,
-                                        badge = null, selected = policy.prompt == timing, tag = timing.tag,
-                                        onClick = { onUsbPolicy(policy.copy(prompt = timing)) },
-                                    )
-                                }
-                            }
-                            item { SectionHeader("Release USB") }
-                            UsbRelease.entries.forEach { rule ->
-                                item(key = "release_${rule.name}") {
-                                    SelectableOptionCard(
-                                        icon = Icons.Outlined.Usb, title = rule.label, subtitle = rule.hint,
-                                        badge = null, selected = policy.release == rule,
-                                        tag = "usb_release_${rule.name}",
-                                        onClick = { onUsbPolicy(policy.copy(release = rule)) },
-                                    )
-                                }
-                            }
-                            if (policy.release == UsbRelease.PAUSE || policy.release == UsbRelease.BACKGROUND) {
-                                item {
-                                    var seconds by androidx.compose.runtime.remember(policy.delaySeconds) {
-                                        androidx.compose.runtime.mutableFloatStateOf(policy.delaySeconds.toFloat())
-                                    }
-                                    Text("Delay · ${seconds.roundToInt()} s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Slider(value = seconds, onValueChange = { seconds = it },
-                                        valueRange = 0f..120f, steps = 119,
-                                        onValueChangeFinished = { onUsbPolicy(policy.copy(delaySeconds = seconds.roundToInt())) })
-                                }
-                            }
-                            item {
-                                androidx.compose.material3.OutlinedButton(onClick = onReleaseUsb) { Text("Release USB") }
-                            }
-                        }
-                        item {
-                            SettingsNavRow(
-                                icon = Icons.Outlined.Usb,
-                                title = "USB DAC Probe",
-                                value = uiState.usbDacName ?: uiState.outputFacts?.deviceType?.name ?: "Scan",
-                                onClick = onOpenProbe,
-                                tag = "settings_open_probe",
-                            )
-                        }
-                        item {
-                            SectionHeader("DSD Output", modifier = Modifier.padding(top = 6.dp))
-                        }
-                        DsdOutputMode.entries.forEach { mode ->
-                            item(key = "dsd_mode_${mode.name}") {
-                                SelectableOptionCard(
-                                    icon = Icons.Outlined.GraphicEq,
-                                    title = mode.title,
-                                    subtitle = mode.subtitle,
-                                    badge = mode.badge,
-                                    selected = settings.dsdOutputMode == mode,
-                                    tag = "settings_dsd_mode_${mode.name.lowercase()}",
-                                    onClick = { onSetDsdOutputMode(mode) },
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("settings_category_list_${category.name.lowercase()}"),
+                            contentPadding = PaddingValues(horizontal = adaptive.horizontalPadding, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            item(key = "oneui_half_header_${category.name}") {
+                                OneUiSettingsCategoryHeader(
+                                    category = category,
+                                    height = oneUiHeaderHeight,
                                 )
                             }
-                        }
-                        item {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                val facts = uiState.outputFacts
-                                FactLine("Device", facts?.deviceType?.name ?: "Unprobed")
-                                FactLine("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT")
-                                FactLine("Format", facts?.actualFormat?.formatted() ?: "—")
-                                FactLine("Verification", facts?.verification?.name ?: "ASSUMED")
-                                FactLine("Stream Buffer", "${uiState.streamBufferMs} ms · ${uiState.streamUnderruns} underruns")
-                                uiState.usbSelectedAltSummary?.let { alt ->
-                                    FactLine("USB Alt Setting", alt)
-                                }
-                            }
-                        }
-                    }
-
-                    SettingsCategory.LIBRARY_UI -> {
-                        item { SectionHeader("Library Interface") }
-                        LibraryTheme.entries.forEach { theme ->
-                            item(key = "lib_theme_${theme.name}") {
-                                val icon = when (theme) {
-                                    LibraryTheme.DEFAULT -> Icons.Outlined.Apps
-                                    LibraryTheme.CARD_DECK -> Icons.Outlined.Style
-                                    LibraryTheme.CLUSTER -> Icons.Outlined.GridView
-                                    LibraryTheme.DOOR_FLIP -> Icons.Outlined.DoorSliding
-                                    LibraryTheme.WALL_3D -> Icons.Outlined.ViewInAr
-                                    LibraryTheme.COVER_FLOW -> Icons.Outlined.ViewCarousel
-                                }
-                                val isSelected = settings.libraryTheme == theme
-                                val isExpanded = expandedTheme == theme
-                                ExpandableLibraryThemeCard(
-                                    icon = icon,
-                                    title = theme.title,
-                                    badge = null,
-                                    selected = isSelected,
-                                    expanded = isExpanded,
-                                    tag = "settings_library_theme_${theme.name.lowercase()}",
-                                    onClick = {
-                                        if (!isSelected) {
-                                            onSelectLibraryTheme(theme)
-                                            expandedTheme = theme
-                                        } else {
-                                            expandedTheme = if (isExpanded) null else theme
-                                        }
-                                    },
+                            when (category) {
+                            SettingsCategory.PLAYER_UI -> {
+                                item(key = "grp_style_seekbar") {
+                                SettingsSubmenuGroupCard(
+                                    title = "Style & Seekbar",
+                                    valueBadge = settings.playerUiStyle.title,
+                                    icon = Icons.Outlined.Album,
+                                    selected = selectedSubmenuId == "style_seekbar",
+                                    expanded = expandedSubmenuId == "style_seekbar",
+                                    tag = "settings_group_style_seekbar",
+                                    onClick = { handleSubmenuTap("style_seekbar") },
                                 ) {
-                                    when (theme) {
-                                        LibraryTheme.DEFAULT -> ArcCustomizationPanel(
-                                            selectedVariant = settings.defaultLibraryStyle,
-                                            config = settings.arcConfig,
-                                            onSelectVariant = { variant ->
-                                                onSelectLibraryTheme(LibraryTheme.DEFAULT)
-                                                onSelectDefaultLibraryStyle(variant)
+                                    SectionHeader("Player Style")
+                                    PlayerUiStyle.entries.forEach { playerStyle ->
+                                        SelectableOptionCard(
+                                            icon = if (playerStyle == PlayerUiStyle.COVERFLOW) {
+                                                Icons.Outlined.ViewCarousel
+                                            } else {
+                                                Icons.Outlined.Album
                                             },
-                                            onUpdateConfig = onUpdateArcConfig,
-                                            onReset = onResetArcConfig,
+                                            title = playerStyle.title,
+                                            badge = null,
+                                            selected = settings.playerUiStyle == playerStyle,
+                                            tag = "settings_player_ui_style_${playerStyle.name.lowercase()}",
+                                            onClick = { onSelectPlayerUiStyle(playerStyle) },
                                         )
-                                        LibraryTheme.CARD_DECK -> CardDeckCustomizationPanel(
-                                            config = settings.cardDeckConfig,
-                                            onUpdateConfig = onUpdateCardDeckConfig,
-                                            onReset = onResetCardDeckConfig,
-                                        )
-                                        LibraryTheme.CLUSTER -> ClusterCustomizationPanel(
-                                            config = settings.clusterConfig,
-                                            onUpdateConfig = onUpdateClusterConfig,
-                                            onReset = onResetClusterConfig,
-                                        )
-                                        LibraryTheme.DOOR_FLIP -> DoorFlipCustomizationPanel(
-                                            config = settings.doorFlipConfig,
-                                            onUpdateConfig = onUpdateDoorFlipConfig,
-                                            onReset = onResetDoorFlipConfig,
-                                        )
-                                        LibraryTheme.WALL_3D -> Wall3DCustomizationPanel(
-                                            config = settings.wall3DConfig,
-                                            onUpdateConfig = onUpdateWall3DConfig,
-                                            onReset = onResetWall3DConfig,
-                                        )
-                                        LibraryTheme.COVER_FLOW -> CoverFlowCustomizationPanel(
-                                            config = settings.coverFlowConfig,
-                                            onUpdateConfig = onUpdateCoverFlowConfig,
-                                            onReset = onResetCoverFlowConfig,
+                                    }
+                                    SectionHeader("Seekbar", modifier = Modifier.padding(top = 4.dp))
+                                    SeekbarStyle.entries.forEach { style ->
+                                        SelectableOptionCard(
+                                            icon = if (style == SeekbarStyle.CENTERED_WAVE) {
+                                                Icons.Outlined.GraphicEq
+                                            } else {
+                                                Icons.Outlined.LinearScale
+                                            },
+                                            title = style.title,
+                                            badge = null,
+                                            selected = settings.seekbarStyle == style,
+                                            tag = "settings_seekbar_style_${style.name.lowercase()}",
+                                            onClick = { onSelectSeekbarStyle(style) },
                                         )
                                     }
                                 }
                             }
-                        }
-                        item {
-                            SectionHeader("UI Sounds", modifier = Modifier.padding(top = 6.dp))
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.VolumeUp,
-                                title = "Navigation Sounds",
-                                checked = settings.uiSoundsEnabled,
-                                tag = "settings_ui_sounds_toggle",
-                                onToggle = onSetUiSoundsEnabled,
-                            )
-                        }
-                        UiSoundPreset.entries.forEach { preset ->
-                            item(key = "ui_sound_${preset.name}") {
-                                val badgeText = if (preset == UiSoundPreset.CUSTOM) {
-                                    settings.customUiSoundName
-                                } else {
-                                    null
-                                }
-                                SelectableOptionCard(
-                                    icon = if (preset == UiSoundPreset.CUSTOM) {
-                                        Icons.Outlined.AudioFile
-                                    } else {
-                                        Icons.Outlined.VolumeUp
-                                    },
-                                    title = preset.title,
-                                    badge = badgeText,
-                                    selected = settings.uiSoundPreset == preset,
-                                    tag = "settings_ui_sound_${preset.name.lowercase()}",
-                                    onClick = { onSetUiSoundPreset(preset) },
-                                )
-                            }
-                        }
-                        item {
-                            SettingsNavRow(
-                                icon = Icons.Outlined.FolderOpen,
-                                title = "Import Custom Sound",
-                                value = settings.customUiSoundName ?: "Pick audio",
-                                onClick = onPickCustomUiSound,
-                                tag = "settings_ui_sound_import",
-                            )
-                        }
-                        item {
-                            UiSoundVolumeSliderCard(
-                                enabled = settings.uiSoundsEnabled,
-                                volume = settings.uiSoundVolume,
-                                onVolumeChange = onSetUiSoundVolume,
-                            )
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.VolumeOff,
-                                title = "Mute During Playback",
-                                checked = settings.muteUiSoundsWhilePlaying,
-                                tag = "settings_ui_sounds_mute_playing",
-                                onToggle = onSetMuteUiSoundsWhilePlaying,
-                            )
-                        }
 
-                        item {
-                            SectionHeader("Indexing", modifier = Modifier.padding(top = 6.dp))
-                        }
-                        item {
-                            SettingsNavRow(
-                                icon = Icons.Outlined.Schedule,
-                                title = "Auto-Rescan",
-                                value = formatRescanInterval(
-                                    settings.rescanIntervalValue,
-                                    settings.rescanIntervalUnit,
-                                ),
-                                onClick = { editingRescanInterval = true },
-                                tag = "settings_rescan_interval",
-                            )
-                        }
-                        item {
-                            val realCount = uiState.queue.count { !it.isReferenceTone }
-                            SettingsNavRow(
-                                icon = Icons.Outlined.ManageSearch,
-                                title = "Add and Scan",
-                                value = if (uiState.isScanningLibrary) "Scanning..." else "$realCount tracks",
-                                onClick = { showIndexingScanSheet = true },
-                                tag = "settings_rescan_now",
-                            )
-                        }
-                    }
-
-                    SettingsCategory.DSP_PEQ -> {
-                        item { SectionHeader("DSP") }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.Tune,
-                                title = "Master EQ",
-                                checked = uiState.eqEnabled,
-                                tag = "settings_eq_master_toggle",
-                                onToggle = onToggleEq,
-                            )
-                        }
-                        item {
-                            SettingsNavRow(
-                                icon = Icons.Outlined.GraphicEq,
-                                title = "Parametric EQ",
-                                value = uiState.eqPreset.name,
-                                onClick = onOpenEq,
-                                tag = "settings_open_eq",
-                            )
-                        }
-                    }
-
-                    SettingsCategory.ADVANCED -> {
-                        item { SectionHeader("Advanced") }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.DarkMode,
-                                title = "Dark Surface",
-                                checked = settings.darkTheme,
-                                tag = "settings_dark_theme_toggle",
-                                onToggle = onToggleDarkTheme,
-                            )
-                        }
-                        item {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = "Output Status",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                FidelityStatusPill(status = uiState.outputStatus)
-                            }
-                        }
-
-                        item {
-                            SectionHeader("Diagnostics", modifier = Modifier.padding(top = 6.dp))
-                        }
-                        item {
-                            SettingsSwitchRow(
-                                icon = Icons.Outlined.Analytics,
-                                title = "Performance Telemetry",
-                                checked = settings.performanceTelemetryEnabled,
-                                tag = "settings_telemetry_toggle",
-                                onToggle = onSetPerformanceTelemetryEnabled,
-                            )
-                        }
-                        item {
-                            DiagnosticsActionRow(
-                                onCopyReport = {
-                                    val report = PerformanceTelemetry.formatReport(telemetry)
-                                    clipboardManager.setText(AnnotatedString(report))
-                                    onShowTransientStatus("Diagnostics copied")
-                                },
-                                onResetStats = {
-                                    PerformanceTelemetry.reset()
-                                    onShowTransientStatus("Diagnostics reset")
-                                },
-                            )
-                        }
-                        item {
-                            DiagnosticsOverviewCard(telemetry = telemetry)
-                        }
-                        if (telemetry.locations.isNotEmpty()) {
-                            item {
-                                SectionHeader("Slowest Locations", modifier = Modifier.padding(top = 4.dp))
-                            }
-                            telemetry.locations.forEach { loc ->
-                                item(key = "diag_loc_${loc.location}") {
-                                    DiagnosticsLocationCard(stat = loc)
+                            item(key = "grp_gestures") {
+                                SettingsSubmenuGroupCard(
+                                    title = "Transport Gestures",
+                                    valueBadge = "4 slots",
+                                    icon = Icons.Outlined.Swipe,
+                                    selected = selectedSubmenuId == "gestures",
+                                    expanded = expandedSubmenuId == "gestures",
+                                    tag = "settings_group_gestures",
+                                    onClick = { handleSubmenuTap("gestures") },
+                                ) {
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.ArrowUpward,
+                                        title = "Play · Up",
+                                        value = settings.playSwipeUpAction.title,
+                                        onClick = { editingSlot = GestureSlot.PLAY_UP },
+                                        tag = "settings_play_swipe_up",
+                                    )
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.ArrowDownward,
+                                        title = "Play · Down",
+                                        value = settings.playSwipeDownAction.title,
+                                        onClick = { editingSlot = GestureSlot.PLAY_DOWN },
+                                        tag = "settings_play_swipe_down",
+                                    )
+                                    SettingsNavRow(
+                                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                                        title = "Mode · Left",
+                                        value = settings.modeSwipeLeftAction.title,
+                                        onClick = { editingSlot = GestureSlot.MODE_LEFT },
+                                        tag = "settings_mode_swipe_left",
+                                    )
+                                    SettingsNavRow(
+                                        icon = Icons.AutoMirrored.Outlined.ArrowForward,
+                                        title = "Mode · Right",
+                                        value = settings.modeSwipeRightAction.title,
+                                        onClick = { editingSlot = GestureSlot.MODE_RIGHT },
+                                        tag = "settings_mode_swipe_right",
+                                    )
                                 }
                             }
+
+                            item(key = "grp_autofade") {
+                                SettingsSubmenuGroupCard(
+                                    title = "Auto-Fade",
+                                    valueBadge = formatFadeSeconds(settings.controlsFadeSeconds),
+                                    icon = Icons.Outlined.Timer,
+                                    selected = selectedSubmenuId == "autofade",
+                                    expanded = expandedSubmenuId == "autofade",
+                                    tag = "settings_group_autofade",
+                                    onClick = { handleSubmenuTap("autofade") },
+                                ) {
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.Timer,
+                                        title = "Controls",
+                                        value = formatFadeSeconds(settings.controlsFadeSeconds),
+                                        onClick = { editingFadeSlot = FadeTimerSlot.CONTROLS },
+                                        tag = "settings_controls_fade",
+                                    )
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        FadeTargetChip(
+                                            label = "Top Buttons",
+                                            checked = settings.fadeTopButtons,
+                                            tag = "settings_fade_top_buttons",
+                                            onToggle = { onSetFadeTopButtons(!settings.fadeTopButtons) },
+                                        )
+                                        FadeTargetChip(
+                                            label = "Action Dock",
+                                            checked = settings.fadeActionDock,
+                                            tag = "settings_fade_action_dock",
+                                            onToggle = { onSetFadeActionDock(!settings.fadeActionDock) },
+                                        )
+                                        FadeTargetChip(
+                                            label = "Seekbar",
+                                            checked = settings.fadeSeekbar,
+                                            tag = "settings_fade_seekbar",
+                                            onToggle = { onSetFadeSeekbar(!settings.fadeSeekbar) },
+                                        )
+                                        FadeTargetChip(
+                                            label = "Bottom Buttons",
+                                            checked = settings.fadeBottomButtons,
+                                            tag = "settings_fade_bottom_buttons",
+                                            onToggle = { onSetFadeBottomButtons(!settings.fadeBottomButtons) },
+                                        )
+                                    }
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.Subtitles,
+                                        title = "Track Text",
+                                        value = formatFadeSeconds(settings.textFadeSeconds),
+                                        onClick = { editingFadeSlot = FadeTimerSlot.TEXT },
+                                        tag = "settings_text_fade",
+                                    )
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.VisibilityOff,
+                                        title = "Status HUD",
+                                        value = formatFadeSeconds(settings.hudFadeSeconds),
+                                        onClick = { editingFadeSlot = FadeTimerSlot.HUD },
+                                        tag = "settings_hud_fade",
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.BlurOn,
+                                        title = "Ghost Fade",
+                                        checked = settings.fadeGhostOpacity,
+                                        tag = "settings_ghost_fade_toggle",
+                                        onToggle = onSetFadeGhostOpacity,
+                                    )
+                                }
+                            }
+
+                            item(key = "grp_display_chrome") {
+                                SettingsSubmenuGroupCard(
+                                    title = "Display & Chrome",
+                                    valueBadge = formatAnimationSpeed(settings.animationsEnabled, settings.animationSpeed),
+                                    icon = Icons.Outlined.SlowMotionVideo,
+                                    selected = selectedSubmenuId == "display_chrome",
+                                    expanded = expandedSubmenuId == "display_chrome",
+                                    tag = "settings_group_display_chrome",
+                                    onClick = { handleSubmenuTap("display_chrome") },
+                                ) {
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.SlowMotionVideo,
+                                        title = "Animations",
+                                        checked = settings.animationsEnabled,
+                                        tag = "settings_animations_toggle",
+                                        onToggle = onSetAnimationsEnabled,
+                                    )
+                                    AnimationSpeedSliderCard(
+                                        enabled = settings.animationsEnabled,
+                                        speed = settings.animationSpeed,
+                                        onSpeedChange = onSetAnimationSpeed,
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Fullscreen,
+                                        title = "Hide Status Bar",
+                                        checked = settings.hideStatusBar,
+                                        tag = "settings_hide_status_bar_toggle",
+                                        onToggle = onSetHideStatusBar,
+                                    )
+                                    StartupPageRow(
+                                        selected = settings.startupPageMode,
+                                        onSelect = onSetStartupPageMode,
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Schedule,
+                                        title = "Remaining Time",
+                                        checked = settings.showRemainingTime,
+                                        tag = "settings_remaining_time_toggle",
+                                        onToggle = onSetShowRemainingTime,
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Waves,
+                                        title = "Wave Overlay",
+                                        checked = settings.showArtworkWaveOverlay,
+                                        tag = "settings_wave_overlay_toggle",
+                                        onToggle = onSetShowArtworkWaveOverlay,
+                                    )
+                                    PlayerNavTargetRow(
+                                        selected = settings.playerNavButtonTarget,
+                                        onSelect = onSetPlayerNavButtonTarget,
+                                    )
+                                }
+                            }
+
+                            item(key = "grp_lyrics") {
+                                SettingsSubmenuGroupCard(
+                                    title = "Lyrics & Romanization",
+                                    valueBadge = if (settings.autoRomanizeLyrics) "Rom On" else "Rom Off",
+                                    icon = Icons.Outlined.Translate,
+                                    selected = selectedSubmenuId == "lyrics",
+                                    expanded = expandedSubmenuId == "lyrics",
+                                    tag = "settings_group_lyrics",
+                                    onClick = { handleSubmenuTap("lyrics") },
+                                ) {
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Translate,
+                                        title = "Auto-Romanize",
+                                        checked = settings.autoRomanizeLyrics,
+                                        tag = "settings_lyrics_auto_romanize",
+                                        onToggle = onSetAutoRomanizeLyrics,
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Subtitles,
+                                        title = "Bottom Captions",
+                                        checked = settings.showBottomLyricsCaption,
+                                        tag = "settings_lyrics_bottom_caption",
+                                        onToggle = onSetShowBottomLyricsCaption,
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.AutoAwesome,
+                                        title = "Canvas Backdrop",
+                                        checked = settings.lyricsCanvasBackdrop,
+                                        tag = "settings_lyrics_canvas_backdrop",
+                                        onToggle = onSetLyricsCanvasBackdrop,
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.CloudDownload,
+                                        title = "Online Lyrics",
+                                        checked = settings.onlineLyricsEnabled,
+                                        tag = "settings_lyrics_online",
+                                        onToggle = onSetOnlineLyricsEnabled,
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.FormatAlignCenter,
+                                        title = "Center Align",
+                                        checked = settings.lyricsCenterAligned,
+                                        tag = "settings_lyrics_center_align",
+                                        onToggle = onSetLyricsCenterAligned,
+                                    )
+                                    LyricsFontScaleSliderCard(
+                                        fontScale = settings.lyricsFontScale,
+                                        onScaleChange = onSetLyricsFontScale,
+                                    )
+                                    LyricsAnimationStyle.entries.forEach { animStyle ->
+                                        SelectableOptionCard(
+                                            icon = Icons.Outlined.Lyrics,
+                                            title = animStyle.title,
+                                            badge = null,
+                                            selected = settings.lyricsAnimationStyle == animStyle,
+                                            tag = "settings_lyrics_anim_${animStyle.name.lowercase()}",
+                                            onClick = { onSetLyricsAnimationStyle(animStyle) },
+                                        )
+                                    }
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.DeleteOutline,
+                                        title = "Clear Lyrics Cache",
+                                        value = "Clear",
+                                        onClick = onClearLyricsCache,
+                                        tag = "settings_clear_lyrics_cache",
+                                    )
+                                }
+                            }
+
+                            item(key = "grp_behavior") {
+                                SettingsSubmenuGroupCard(
+                                    title = "Scroll & Smart DJ",
+                                    valueBadge = settings.libraryScrollMode.title,
+                                    icon = Icons.Outlined.ShowChart,
+                                    selected = selectedSubmenuId == "behavior",
+                                    expanded = expandedSubmenuId == "behavior",
+                                    tag = "settings_group_behavior",
+                                    onClick = { handleSubmenuTap("behavior") },
+                                ) {
+                                    SectionHeader("Scroll Physics")
+                                    LibraryScrollMode.entries.forEach { scrollMode ->
+                                        val icon = when (scrollMode) {
+                                            LibraryScrollMode.EXPONENTIAL -> Icons.Outlined.ShowChart
+                                            LibraryScrollMode.FIXED -> Icons.Outlined.Swipe
+                                            LibraryScrollMode.ONE_STEP -> Icons.Outlined.Apps
+                                            LibraryScrollMode.LINEAR -> Icons.Outlined.LinearScale
+                                        }
+                                        SelectableOptionCard(
+                                            icon = icon,
+                                            title = scrollMode.title,
+                                            badge = null,
+                                            selected = settings.libraryScrollMode == scrollMode,
+                                            tag = "settings_scroll_mode_${scrollMode.name.lowercase()}",
+                                            onClick = { onSetLibraryScrollMode(scrollMode) },
+                                        )
+                                    }
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.PlayCircleOutline,
+                                        title = "Auto-Play Select",
+                                        checked = settings.autoPlayOnLibrarySelect,
+                                        tag = "settings_auto_play_library_toggle",
+                                        onToggle = onSetAutoPlayOnLibrarySelect,
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.TouchApp,
+                                        title = "First-Tap Play",
+                                        checked = settings.firstTapInstaPlay,
+                                        tag = "settings_first_tap_insta_play_toggle",
+                                        onToggle = onSetFirstTapInstaPlay,
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.AutoAwesome,
+                                        title = "Smart Transitions",
+                                        checked = settings.smartTransitions,
+                                        tag = "settings_smart_transitions_toggle",
+                                        onToggle = onSetSmartTransitions,
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.RecordVoiceOver,
+                                        title = "Smart DJ Voice",
+                                        checked = settings.smartDjVoice,
+                                        tag = "settings_smart_dj_voice_toggle",
+                                        onToggle = onSetSmartDjVoice,
+                                    )
+                                }
+                            }
                         }
-                        if (telemetry.operations.isNotEmpty()) {
+
+                        SettingsCategory.STREAMING -> {
+                            item { StreamingSettings(uiState.streaming, uiState.opusReport) }
+                            item(key = "grp_stream_stats") {
+                                SettingsSubmenuGroupCard(
+                                    title = "Listening Stats",
+                                    valueBadge = if (settings.mergeListeningStats) "Merged" else "Local",
+                                    icon = Icons.AutoMirrored.Outlined.CompareArrows,
+                                    selected = selectedSubmenuId == "stream_stats",
+                                    expanded = expandedSubmenuId == "stream_stats",
+                                    tag = "settings_group_stream_stats",
+                                    onClick = { handleSubmenuTap("stream_stats") },
+                                ) {
+                                    SettingsSwitchRow(
+                                        icon = Icons.AutoMirrored.Outlined.CompareArrows,
+                                        title = "Merge Stats",
+                                        checked = settings.mergeListeningStats,
+                                        tag = "settings_merge_stats_toggle",
+                                        onToggle = onSetMergeListeningStats,
+                                    )
+                                }
+                            }
+                        }
+
+                        SettingsCategory.AUDIO_DAC -> {
                             item {
-                                SectionHeader("Operations", modifier = Modifier.padding(top = 4.dp))
+                                val realCount = uiState.queue.count { !it.isReferenceTone }
+                                SettingsNavRow(
+                                    icon = Icons.Outlined.ManageSearch,
+                                    title = "Add & Scan",
+                                    value = if (uiState.isScanningLibrary) "Scanning..." else "$realCount tracks",
+                                    onClick = { showIndexingScanSheet = true },
+                                    tag = "settings_open_files",
+                                )
                             }
                             item {
-                                DiagnosticsOperationsCard(ops = telemetry.operations)
+                                SettingsNavRow(
+                                    icon = Icons.Outlined.Usb,
+                                    title = "USB DAC Probe",
+                                    value = uiState.usbDacName ?: uiState.outputFacts?.deviceType?.name ?: "Scan",
+                                    onClick = onOpenProbe,
+                                    tag = "settings_open_probe",
+                                )
                             }
+                            item(key = "grp_dac_routing") {
+                                val policy = settings.usbPolicy
+                                SettingsSubmenuGroupCard(
+                                    title = "Output & USB",
+                                    valueBadge = if (settings.tierBUsbExclusiveEnabled) "Direct USB" else if (settings.tierABitPerfectEnabled) "Bit-Perfect" else "Default",
+                                    icon = Icons.Outlined.Verified,
+                                    selected = selectedSubmenuId == "dac_routing",
+                                    expanded = expandedSubmenuId == "dac_routing",
+                                    tag = "settings_group_dac_routing",
+                                    onClick = { handleSubmenuTap("dac_routing") },
+                                ) {
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Verified,
+                                        title = "Bit-Perfect Mode",
+                                        checked = settings.tierABitPerfectEnabled,
+                                        tag = "settings_tier_a_toggle",
+                                        onToggle = onSetTierABitPerfectEnabled,
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Usb,
+                                        title = "Direct USB",
+                                        checked = settings.tierBUsbExclusiveEnabled,
+                                        tag = "settings_tier_b_toggle",
+                                        onToggle = onSetTierBUsbExclusiveEnabled,
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Usb,
+                                        title = "Open Connect",
+                                        checked = policy.autoOpen,
+                                        tag = "usb_auto_open",
+                                        onToggle = { onUsbPolicy(policy.copy(autoOpen = it)) },
+                                    )
+                                    if (settings.tierBUsbExclusiveEnabled) {
+                                        SectionHeader("USB Permission")
+                                        app.dazzit.player.data.UsbPrompt.entries.forEach { timing ->
+                                            SelectableOptionCard(
+                                                icon = Icons.Outlined.Usb,
+                                                title = timing.label,
+                                                badge = null,
+                                                selected = policy.prompt == timing,
+                                                tag = timing.tag,
+                                                onClick = { onUsbPolicy(policy.copy(prompt = timing)) },
+                                            )
+                                        }
+                                        SectionHeader("Release USB")
+                                        UsbRelease.entries.forEach { rule ->
+                                            SelectableOptionCard(
+                                                icon = Icons.Outlined.Usb,
+                                                title = rule.label,
+                                                subtitle = rule.hint,
+                                                badge = null,
+                                                selected = policy.release == rule,
+                                                tag = "usb_release_${rule.name}",
+                                                onClick = { onUsbPolicy(policy.copy(release = rule)) },
+                                            )
+                                        }
+                                        if (policy.release == UsbRelease.PAUSE || policy.release == UsbRelease.BACKGROUND) {
+                                            var seconds by remember(policy.delaySeconds) {
+                                                androidx.compose.runtime.mutableFloatStateOf(policy.delaySeconds.toFloat())
+                                            }
+                                            Text("Delay · ${seconds.roundToInt()} s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Slider(
+                                                value = seconds,
+                                                onValueChange = { seconds = it },
+                                                valueRange = 0f..120f,
+                                                steps = 119,
+                                                onValueChangeFinished = { onUsbPolicy(policy.copy(delaySeconds = seconds.roundToInt())) },
+                                            )
+                                        }
+                                        androidx.compose.material3.OutlinedButton(onClick = onReleaseUsb) {
+                                            Text("Release USB")
+                                        }
+                                    }
+                                }
+                            }
+                            item(key = "grp_dsd_mode") {
+                                SettingsSubmenuGroupCard(
+                                    title = "DSD Output",
+                                    valueBadge = settings.dsdOutputMode.badge ?: "DSD",
+                                    icon = Icons.Outlined.GraphicEq,
+                                    selected = selectedSubmenuId == "dsd_mode",
+                                    expanded = expandedSubmenuId == "dsd_mode",
+                                    tag = "settings_group_dsd_mode",
+                                    onClick = { handleSubmenuTap("dsd_mode") },
+                                ) {
+                                    DsdOutputMode.entries.forEach { mode ->
+                                        SelectableOptionCard(
+                                            icon = Icons.Outlined.GraphicEq,
+                                            title = mode.title,
+                                            subtitle = mode.subtitle,
+                                            badge = mode.badge,
+                                            selected = settings.dsdOutputMode == mode,
+                                            tag = "settings_dsd_mode_${mode.name.lowercase()}",
+                                            onClick = { onSetDsdOutputMode(mode) },
+                                        )
+                                    }
+                                }
+                            }
+                            item(key = "grp_hw_facts") {
+                                val facts = uiState.outputFacts
+                                SettingsSubmenuGroupCard(
+                                    title = "Audio Facts",
+                                    valueBadge = facts?.verification?.name ?: "ASSUMED",
+                                    icon = Icons.Outlined.Analytics,
+                                    selected = selectedSubmenuId == "hw_facts",
+                                    expanded = expandedSubmenuId == "hw_facts",
+                                    tag = "settings_group_hw_facts",
+                                    onClick = { handleSubmenuTap("hw_facts") },
+                                ) {
+                                    FactLine("Device", facts?.deviceType?.name ?: "Unprobed")
+                                    FactLine("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT")
+                                    FactLine("Format", facts?.actualFormat?.formatted() ?: "—")
+                                    FactLine("Verification", facts?.verification?.name ?: "ASSUMED")
+                                    FactLine("Stream Buffer", "${uiState.streamBufferMs} ms · ${uiState.streamUnderruns} underruns")
+                                    uiState.usbSelectedAltSummary?.let { alt ->
+                                        FactLine("USB Alt Setting", alt)
+                                    }
+                                }
+                            }
+                        }
+
+                        SettingsCategory.LIBRARY_UI -> {
+                            LibraryTheme.entries.forEach { theme ->
+                                item(key = "lib_theme_${theme.name}") {
+                                    val icon = when (theme) {
+                                        LibraryTheme.DEFAULT -> Icons.Outlined.Apps
+                                        LibraryTheme.CARD_DECK -> Icons.Outlined.Style
+                                        LibraryTheme.CLUSTER -> Icons.Outlined.GridView
+                                        LibraryTheme.DOOR_FLIP -> Icons.Outlined.DoorSliding
+                                        LibraryTheme.WALL_3D -> Icons.Outlined.ViewInAr
+                                        LibraryTheme.COVER_FLOW -> Icons.Outlined.ViewCarousel
+                                        LibraryTheme.PHYSICAL_BOOK -> Icons.Outlined.MenuBook
+                                    }
+                                    val isSelected = settings.libraryTheme == theme
+                                    val isExpanded = expandedTheme == theme
+                                    ExpandableLibraryThemeCard(
+                                        icon = icon,
+                                        title = theme.title,
+                                        badge = null,
+                                        selected = isSelected,
+                                        expanded = isExpanded,
+                                        tag = "settings_library_theme_${theme.name.lowercase()}",
+                                        onClick = {
+                                            if (!isSelected) {
+                                                onSelectLibraryTheme(theme)
+                                            } else {
+                                                expandedTheme = if (isExpanded) null else theme
+                                            }
+                                        },
+                                    ) {
+                                        when (theme) {
+                                            LibraryTheme.DEFAULT -> ArcCustomizationPanel(
+                                                selectedVariant = settings.defaultLibraryStyle,
+                                                config = settings.arcConfig,
+                                                onSelectVariant = { variant ->
+                                                    onSelectLibraryTheme(LibraryTheme.DEFAULT)
+                                                    onSelectDefaultLibraryStyle(variant)
+                                                },
+                                                onUpdateConfig = onUpdateArcConfig,
+                                                onReset = onResetArcConfig,
+                                            )
+                                            LibraryTheme.CARD_DECK -> CardDeckCustomizationPanel(
+                                                config = settings.cardDeckConfig,
+                                                onUpdateConfig = onUpdateCardDeckConfig,
+                                                onReset = onResetCardDeckConfig,
+                                            )
+                                            LibraryTheme.CLUSTER -> ClusterCustomizationPanel(
+                                                config = settings.clusterConfig,
+                                                onUpdateConfig = onUpdateClusterConfig,
+                                                onReset = onResetClusterConfig,
+                                            )
+                                            LibraryTheme.DOOR_FLIP -> DoorFlipCustomizationPanel(
+                                                config = settings.doorFlipConfig,
+                                                onUpdateConfig = onUpdateDoorFlipConfig,
+                                                onReset = onResetDoorFlipConfig,
+                                            )
+                                            LibraryTheme.WALL_3D -> Wall3DCustomizationPanel(
+                                                config = settings.wall3DConfig,
+                                                onUpdateConfig = onUpdateWall3DConfig,
+                                                onReset = onResetWall3DConfig,
+                                            )
+                                            LibraryTheme.COVER_FLOW -> CoverFlowCustomizationPanel(
+                                                config = settings.coverFlowConfig,
+                                                onUpdateConfig = onUpdateCoverFlowConfig,
+                                                onReset = onResetCoverFlowConfig,
+                                            )
+                                            LibraryTheme.PHYSICAL_BOOK -> BookSpreadCustomizationPanel(
+                                                config = settings.bookSpreadConfig,
+                                                onUpdateConfig = onUpdateBookSpreadConfig,
+                                                onReset = onResetBookSpreadConfig,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            item(key = "grp_ui_sounds") {
+                                SettingsSubmenuGroupCard(
+                                    title = "UI Sounds",
+                                    valueBadge = if (settings.uiSoundsEnabled) settings.uiSoundPreset.title else "Off",
+                                    icon = Icons.Outlined.VolumeUp,
+                                    selected = selectedSubmenuId == "ui_sounds",
+                                    expanded = expandedSubmenuId == "ui_sounds",
+                                    tag = "settings_group_ui_sounds",
+                                    onClick = { handleSubmenuTap("ui_sounds") },
+                                ) {
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.VolumeUp,
+                                        title = "Navigation Sounds",
+                                        checked = settings.uiSoundsEnabled,
+                                        tag = "settings_ui_sounds_toggle",
+                                        onToggle = onSetUiSoundsEnabled,
+                                    )
+                                    UiSoundPreset.entries.forEach { preset ->
+                                        val badgeText = if (preset == UiSoundPreset.CUSTOM) {
+                                            settings.customUiSoundName
+                                        } else {
+                                            null
+                                        }
+                                        SelectableOptionCard(
+                                            icon = if (preset == UiSoundPreset.CUSTOM) {
+                                                Icons.Outlined.AudioFile
+                                            } else {
+                                                Icons.Outlined.VolumeUp
+                                            },
+                                            title = preset.title,
+                                            badge = badgeText,
+                                            selected = settings.uiSoundPreset == preset,
+                                            tag = "settings_ui_sound_${preset.name.lowercase()}",
+                                            onClick = { onSetUiSoundPreset(preset) },
+                                        )
+                                    }
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.FolderOpen,
+                                        title = "Custom Sound",
+                                        value = settings.customUiSoundName ?: "Pick audio",
+                                        onClick = onPickCustomUiSound,
+                                        tag = "settings_ui_sound_import",
+                                    )
+                                    UiSoundVolumeSliderCard(
+                                        enabled = settings.uiSoundsEnabled,
+                                        volume = settings.uiSoundVolume,
+                                        onVolumeChange = onSetUiSoundVolume,
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.VolumeOff,
+                                        title = "Mute Playback",
+                                        checked = settings.muteUiSoundsWhilePlaying,
+                                        tag = "settings_ui_sounds_mute_playing",
+                                        onToggle = onSetMuteUiSoundsWhilePlaying,
+                                    )
+                                }
+                            }
+                            item(key = "grp_indexing") {
+                                val realCount = uiState.queue.count { !it.isReferenceTone }
+                                SettingsSubmenuGroupCard(
+                                    title = "Library Indexing",
+                                    valueBadge = "$realCount tracks",
+                                    icon = Icons.Outlined.ManageSearch,
+                                    selected = selectedSubmenuId == "indexing",
+                                    expanded = expandedSubmenuId == "indexing",
+                                    tag = "settings_group_indexing",
+                                    onClick = { handleSubmenuTap("indexing") },
+                                ) {
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.Schedule,
+                                        title = "Auto-Rescan",
+                                        value = formatRescanInterval(
+                                            settings.rescanIntervalValue,
+                                            settings.rescanIntervalUnit,
+                                        ),
+                                        onClick = { editingRescanInterval = true },
+                                        tag = "settings_rescan_interval",
+                                    )
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.ManageSearch,
+                                        title = "Add & Scan",
+                                        value = if (uiState.isScanningLibrary) "Scanning..." else "$realCount tracks",
+                                        onClick = { showIndexingScanSheet = true },
+                                        tag = "settings_rescan_now",
+                                    )
+                                }
+                            }
+                        }
+
+                        SettingsCategory.DSP_PEQ -> {
+                            item {
+                                val modeSummary = when {
+                                    settings.graphicEqEnabled -> "10-Band GEQ"
+                                    uiState.eqEnabled -> uiState.eqPreset.name
+                                    else -> "Bypass"
+                                }
+                                SettingsNavRow(
+                                    icon = Icons.Outlined.GraphicEq,
+                                    title = "Equalizer",
+                                    value = modeSummary,
+                                    onClick = onOpenEq,
+                                    tag = "settings_open_eq",
+                                )
+                            }
+                            item(key = "grp_dsp_summary") {
+                                SettingsSubmenuGroupCard(
+                                    title = "Tone & Dither",
+                                    valueBadge = settings.ditherMode.title,
+                                    icon = Icons.Outlined.Tune,
+                                    selected = selectedSubmenuId == "dsp_summary",
+                                    expanded = expandedSubmenuId == "dsp_summary",
+                                    tag = "settings_group_dsp_summary",
+                                    onClick = { handleSubmenuTap("dsp_summary") },
+                                ) {
+                                    FactLine("10-Band GEQ", if (settings.graphicEqEnabled) "Active" else "Off")
+                                    FactLine("Squig / PEQ", if (uiState.eqEnabled) uiState.eqPreset.name else "Off")
+                                    FactLine("Tone", if (settings.toneEnabled) "Active" else "Flat")
+                                    FactLine("Dither", settings.ditherMode.title)
+                                }
+                            }
+                        }
+
+                        SettingsCategory.ADVANCED -> {
+                            item(key = "app_update_preview") {
+                                SettingsSwitchRow(
+                                    icon = Icons.Outlined.CloudDownload,
+                                    title = "Update Pill Preview",
+                                    checked = uiState.appUpdate.updateAvailable,
+                                    tag = "settings_preview_app_update_toggle",
+                                    onToggle = onPreviewAppUpdate,
+                                )
+                            }
+                            item(key = "grp_appearance_status") {
+                                SettingsSubmenuGroupCard(
+                                    title = "Theme & Status",
+                                    valueBadge = if (settings.darkTheme) "Dark" else "Light",
+                                    icon = Icons.Outlined.DarkMode,
+                                    selected = selectedSubmenuId == "appearance_status",
+                                    expanded = expandedSubmenuId == "appearance_status",
+                                    tag = "settings_group_appearance_status",
+                                    onClick = { handleSubmenuTap("appearance_status") },
+                                ) {
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.DarkMode,
+                                        title = "Dark Surface",
+                                        checked = settings.darkTheme,
+                                        tag = "settings_dark_theme_toggle",
+                                        onToggle = onToggleDarkTheme,
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = "Output Status",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        FidelityStatusPill(status = uiState.outputStatus)
+                                    }
+                                }
+                            }
+                            item(key = "grp_diagnostics") {
+                                SettingsSubmenuGroupCard(
+                                    title = "Diagnostics",
+                                    valueBadge = "${telemetry.totalFramesRecorded} frames",
+                                    icon = Icons.Outlined.Analytics,
+                                    selected = selectedSubmenuId == "diagnostics",
+                                    expanded = expandedSubmenuId == "diagnostics",
+                                    tag = "settings_group_diagnostics",
+                                    onClick = { handleSubmenuTap("diagnostics") },
+                                ) {
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Analytics,
+                                        title = "Telemetry",
+                                        checked = settings.performanceTelemetryEnabled,
+                                        tag = "settings_telemetry_toggle",
+                                        onToggle = onSetPerformanceTelemetryEnabled,
+                                    )
+                                    DiagnosticsActionRow(
+                                        onCopyReport = {
+                                            val report = PerformanceTelemetry.formatReport(telemetry)
+                                            clipboardManager.setText(AnnotatedString(report))
+                                            onShowTransientStatus("Diagnostics copied")
+                                        },
+                                        onResetStats = {
+                                            PerformanceTelemetry.reset()
+                                            onShowTransientStatus("Diagnostics reset")
+                                        },
+                                    )
+                                    DiagnosticsOverviewCard(telemetry = telemetry)
+                                    if (telemetry.locations.isNotEmpty()) {
+                                        SectionHeader("Slowest Locations", modifier = Modifier.padding(top = 4.dp))
+                                        telemetry.locations.forEach { loc ->
+                                            DiagnosticsLocationCard(stat = loc)
+                                        }
+                                    }
+                                    if (telemetry.operations.isNotEmpty()) {
+                                        SectionHeader("Operations", modifier = Modifier.padding(top = 4.dp))
+                                        DiagnosticsOperationsCard(ops = telemetry.operations)
+                                    }
+                                }
+                            }
+                        }
                         }
                     }
                 }
-            }
             }
 
             // Lower Stack: Miniplayer -> 5-icon XMB Category Tabs -> Primary Page Nav
@@ -1118,6 +1205,7 @@ fun SettingsScreen(
                         onShufflePlay = onShufflePlay,
                         onTogglePlayPause = onTogglePlayPause,
                         onDismissMiniplayer = onDismissMiniplayer,
+                        ownerTab = PrimaryNavTab.SETTINGS,
                     )
                 }
 
@@ -1195,6 +1283,44 @@ fun SettingsScreen(
             onScanAllStorage = onScanAllStorage,
             onRemoveFolder = onRemoveFolder,
             onDismiss = { showIndexingScanSheet = false },
+        )
+    }
+}
+
+@Composable
+private fun OneUiSettingsCategoryHeader(
+    category: SettingsCategory,
+    height: androidx.compose.ui.unit.Dp,
+) {
+    val subtitle = when (category) {
+        SettingsCategory.PLAYER_UI -> "Now playing look, motion, and controls"
+        SettingsCategory.STREAMING -> "YouTube session, Opus format, and stats"
+        SettingsCategory.AUDIO_DAC -> "USB DAC routing, bit-perfect, and DSD"
+        SettingsCategory.LIBRARY_UI -> "Catalog views, UI sounds, and scanning"
+        SettingsCategory.DSP_PEQ -> "Parametric EQ, 10-band GEQ, tone, and dither"
+        SettingsCategory.ADVANCED -> "Surface theme, telemetry, and updates"
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .padding(horizontal = 4.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.Bottom,
+    ) {
+        Text(
+            text = category.label,
+            style = MaterialTheme.typography.displaySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp),
         )
     }
 }
@@ -1609,11 +1735,121 @@ internal fun SettingsSwitchRow(
 }
 
 @Composable
+private fun SettingsSubmenuGroupCard(
+    title: String,
+    valueBadge: String,
+    icon: ImageVector,
+    selected: Boolean,
+    expanded: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val motion = LocalDazzitMotion.current
+    val chevronRot by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = motion.smoothSpringSpec(),
+        label = "submenuChevron_$tag",
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (selected || expanded) MaterialTheme.colorScheme.surfaceContainerHighest
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+        animationSpec = motion.tweenSpec(200),
+        label = "submenuBg_$tag",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected || expanded) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        animationSpec = motion.tweenSpec(200),
+        label = "submenuBorder_$tag",
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = motion.smoothSpringSpec()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 52.dp)
+                .applePressScale(0.985f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(bgColor)
+                .border(
+                    width = if (selected || expanded) 1.5.dp else 1.dp,
+                    color = borderColor,
+                    shape = RoundedCornerShape(14.dp),
+                )
+                .clickable(onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .testTag(tag),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected || expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = valueBadge,
+                style = MonoSmStyle,
+                color = if (selected || expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                imageVector = Icons.Outlined.KeyboardArrowDown,
+                contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(20.dp)
+                    .rotate(chevronRot),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = motion.expandVerticalEnter(260),
+            exit = motion.shrinkVerticalExit(200),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        RoundedCornerShape(14.dp),
+                    )
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content,
+            )
+        }
+    }
+}
+
+@Composable
 internal fun SectionHeader(title: String, modifier: Modifier = Modifier) {
     Text(
         text = title,
         style = MonoSmStyle,
         color = MaterialTheme.colorScheme.primary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier,
     )
 }
@@ -1621,8 +1857,20 @@ internal fun SectionHeader(title: String, modifier: Modifier = Modifier) {
 @Composable
 private fun FactLine(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MonoMdStyle, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = value,
+            style = MonoMdStyle,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

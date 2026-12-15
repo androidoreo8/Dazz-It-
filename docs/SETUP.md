@@ -35,15 +35,15 @@ export ANDROID_NDK_HOME="$HOME/Android/Sdk/ndk/<version-number>"
 
 ## Step 4: build the engine and generate the Kotlin glue
 ```
-bash scripts/build-rust.sh debug
+DAZZIT_DEBUG=1 bash scripts/build-rust.sh
 bash scripts/gen-bindings.sh
 ```
 
 ## Step 5: run the app
-1. Open the `android-shell` folder in Android Studio.
+1. Open the `dazzit` repository root folder in Android Studio.
 2. Plug in your phone with USB debugging on (Settings > About phone > tap Build number 7 times > Developer options > USB debugging).
 3. Press the green Run button.
-4. Tap **Ping Rust**. You should see the Rust hello line and two status lines.
+4. Open the Hardware & DAC Probe screen and tap **Ping Core**. You should see the Rust hello line and two status lines.
 
 ## If something fails
 Copy the full error message and paste it to your AI assistant together with `BRIEF.md` and `STATUS.md`. The first build on a new machine very often needs one small fix; that is normal.

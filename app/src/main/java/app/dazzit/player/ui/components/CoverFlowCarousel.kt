@@ -71,6 +71,7 @@ fun CoverFlowCarousel(
     modifier: Modifier = Modifier,
     itemTagPrefix: String = "coverflow_item",
     enableUiSoundTick: Boolean = true,
+    onLiveScrollPos: ((Float) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
     val safeConfig = config.clamped()
@@ -91,6 +92,10 @@ fun CoverFlowCarousel(
     val latestMotion by rememberUpdatedState(motion)
     val latestOnChange by rememberUpdatedState(onActiveIndexChange)
     val latestSensitivity by rememberUpdatedState(safeConfig.swipeSensitivity)
+
+    LaunchedEffect(animIdx, items.size) {
+        snapshotFlow { animIdx.value }.collect { onLiveScrollPos?.invoke(it) }
+    }
 
     LaunchedEffect(animIdx, items.size, enableUiSoundTick) {
         if (enableUiSoundTick && items.size > 1) {

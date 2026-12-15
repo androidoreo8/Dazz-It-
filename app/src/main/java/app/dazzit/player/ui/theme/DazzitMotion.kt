@@ -5,7 +5,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.KeyframesSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.snap
@@ -36,20 +35,29 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-// iOS / CoreAnimation fluid timing curves: creamy takeoff with an extended, weightless asymptotic settle.
+// HIG timing & exponential settle curves kept only for scroll coast telemetry helpers.
 val AppleEase: Easing = CubicBezierEasing(0.20f, 0.90f, 0.16f, 1.0f)
 val AppleEntranceEase: Easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
 val AppleExitEase: Easing = CubicBezierEasing(0.32f, 0.72f, 0.0f, 1.0f)
 
-// Exponential icy deceleration normalized across [0, 1] so motion glides out smoothly without abrupt stops.
 private val ExpNorm54 = 1f - exp(-5.4f)
 val AppleIceGlideEasing: Easing = Easing { fraction ->
     val x = fraction.coerceIn(0f, 1f)
     ((1f - exp(-5.4f * x)) / ExpNorm54).coerceIn(0f, 1f)
+}
+
+/**
+ * Converts iOS SwiftUI spring (response seconds) to Compose Spring stiffness omega_n^2 = (2pi / response)^2.
+ */
+fun higSpringStiffness(responseSeconds: Float, speed: Float = 1.0f): Float {
+    val safeResponse = (responseSeconds / speed.coerceIn(0.4f, 2.0f)).coerceIn(0.08f, 1.5f)
+    val omega = (2.0 * PI) / safeResponse
+    return (omega * omega).toFloat().coerceIn(80f, 2400f)
 }
 
 @Immutable
@@ -65,37 +73,71 @@ data class DazzitMotionConfig(
         return (baseMs / clampedSpeed).roundToInt().coerceAtLeast(16)
     }
 
-    fun <T> tweenSpec(
-        baseMs: Int = 420,
-        delayMs: Int = 0,
-        easing: Easing = AppleEase,
-    ): FiniteAnimationSpec<T> {
-        if (!enabled) return snap()
-        return tween(
-            durationMillis = duration(baseMs),
-            delayMillis = if (delayMs <= 0) 0 else duration(delayMs),
-            easing = easing,
-        )
-    }
-
+    /**
+     * Damped spring spec anchored on HIG response & damping without rubbery overshoot.
+     * Defaults use the 0.35s / 0.86 damped curve; see [microSpringSpec] and [smoothSpringSpec].
+     */
     fun <T> springSpec(
-        dampingRatio: Float = 0.92f,
-        baseStiffness: Float = 260f,
+        dampingRatio: Float = 0.86f,
+        baseStiffness: Float = 320f,
         visibilityThreshold: T? = null,
     ): FiniteAnimationSpec<T> {
         if (!enabled) return snap()
         val speedFactor = clampedSpeed.pow(1.25f)
-        val scaledStiffness = (baseStiffness * speedFactor).coerceIn(115f, 1450f)
+        val scaledStiffness = (baseStiffness * speedFactor).coerceIn(90f, 2200f)
         return spring(
-            dampingRatio = dampingRatio.coerceIn(0.72f, 1.0f),
+            dampingRatio = dampingRatio.coerceIn(0.82f, 1.0f),
             stiffness = scaledStiffness,
             visibilityThreshold = visibilityThreshold,
         )
     }
 
     /**
-     * Multi-keyframe icy deceleration curve for settling scroll offsets smoothly from finger release.
+     * Snappy HIG spring (response: 0.3s, damping: 0.85) for micro-interactions (play/pause, like, shuffle, skip).
      */
+    fun <T> microSpringSpec(visibilityThreshold: T? = null): FiniteAnimationSpec<T> {
+        if (!enabled) return snap()
+        return spring(
+            dampingRatio = 0.85f,
+            stiffness = higSpringStiffness(0.30f, clampedSpeed),
+            visibilityThreshold = visibilityThreshold,
+        )
+    }
+
+    /**
+     * Smooth HIG spring (response: 0.5s, damping: 0.88) for layout transitions, hero morphs, and sheets.
+     */
+    fun <T> smoothSpringSpec(visibilityThreshold: T? = null): FiniteAnimationSpec<T> {
+        if (!enabled) return snap()
+        return spring(
+            dampingRatio = 0.88f,
+            stiffness = higSpringStiffness(0.50f, clampedSpeed),
+            visibilityThreshold = visibilityThreshold,
+        )
+    }
+
+    /**
+     * Redirects legacy calls away from fixed timers onto damped HIG springs so motion stays interruptible.
+     */
+    fun <T> tweenSpec(
+        baseMs: Int = 360,
+        delayMs: Int = 0,
+        @Suppress("UNUSED_PARAMETER") easing: Easing = AppleEase,
+    ): FiniteAnimationSpec<T> {
+        if (!enabled) return snap()
+        return if (baseMs <= 300 && delayMs == 0) {
+            microSpringSpec()
+        } else if (delayMs == 0) {
+            smoothSpringSpec()
+        } else {
+            tween(
+                durationMillis = duration(baseMs),
+                delayMillis = duration(delayMs),
+                easing = AppleEase,
+            )
+        }
+    }
+
     fun iceGlideKeyframes(
         from: Float,
         to: Float,
@@ -118,65 +160,65 @@ data class DazzitMotionConfig(
     fun tabEnter(directionSign: Int = 0): EnterTransition {
         if (!enabled) return EnterTransition.None
         return if (directionSign != 0) {
-            slideInHorizontally(tweenSpec<IntOffset>(440, easing = AppleEase)) {
+            slideInHorizontally(smoothSpringSpec()) {
                 (it * 0.16f * directionSign).roundToInt()
-            } + fadeIn(tweenSpec(380, easing = AppleEase)) +
-                scaleIn(tweenSpec(440, easing = AppleEase), initialScale = 0.988f)
+            } + fadeIn(microSpringSpec()) +
+                scaleIn(smoothSpringSpec(), initialScale = 0.988f)
         } else {
-            fadeIn(tweenSpec(380, easing = AppleEase)) +
-                scaleIn(tweenSpec(440, easing = AppleEase), initialScale = 0.982f)
+            fadeIn(microSpringSpec()) +
+                scaleIn(smoothSpringSpec(), initialScale = 0.985f)
         }
     }
 
     fun tabExit(directionSign: Int = 0): ExitTransition {
         if (!enabled) return ExitTransition.None
         return if (directionSign != 0) {
-            slideOutHorizontally(tweenSpec<IntOffset>(380, easing = AppleExitEase)) {
+            slideOutHorizontally(smoothSpringSpec()) {
                 (it * 0.12f * directionSign).roundToInt()
-            } + fadeOut(tweenSpec(300, easing = AppleExitEase)) +
-                scaleOut(tweenSpec(360, easing = AppleExitEase), targetScale = 0.992f)
+            } + fadeOut(microSpringSpec()) +
+                scaleOut(smoothSpringSpec(), targetScale = 0.992f)
         } else {
-            fadeOut(tweenSpec(300, easing = AppleExitEase)) +
-                scaleOut(tweenSpec(360, easing = AppleExitEase), targetScale = 0.992f)
+            fadeOut(microSpringSpec()) +
+                scaleOut(smoothSpringSpec(), targetScale = 0.992f)
         }
     }
 
     fun pushEnter(fromRight: Boolean = true): EnterTransition {
         if (!enabled) return EnterTransition.None
         val factor = if (fromRight) 1 else -1
-        return slideInHorizontally(tweenSpec<IntOffset>(460, easing = AppleEase)) { (it * 0.24f * factor).roundToInt() } +
-            fadeIn(tweenSpec(380, easing = AppleEase))
+        return slideInHorizontally(smoothSpringSpec()) { (it * 0.24f * factor).roundToInt() } +
+            fadeIn(microSpringSpec())
     }
 
     fun pushExit(toLeft: Boolean = true): ExitTransition {
         if (!enabled) return ExitTransition.None
         val factor = if (toLeft) -1 else 1
-        return slideOutHorizontally(tweenSpec<IntOffset>(400, easing = AppleExitEase)) { (it * 0.14f * factor).roundToInt() } +
-            fadeOut(tweenSpec(300, easing = AppleExitEase))
+        return slideOutHorizontally(smoothSpringSpec()) { (it * 0.14f * factor).roundToInt() } +
+            fadeOut(microSpringSpec())
     }
 
     fun sheetUpEnter(): EnterTransition {
         if (!enabled) return EnterTransition.None
-        return slideInVertically(tweenSpec<IntOffset>(480, easing = AppleEase)) { (it * 0.26f).roundToInt() } +
-            fadeIn(tweenSpec(360, easing = AppleEase))
+        return slideInVertically(smoothSpringSpec()) { (it * 0.24f).roundToInt() } +
+            fadeIn(microSpringSpec())
     }
 
     fun sheetDownExit(): ExitTransition {
         if (!enabled) return ExitTransition.None
-        return slideOutVertically(tweenSpec<IntOffset>(380, easing = AppleExitEase)) { (it * 0.26f).roundToInt() } +
-            fadeOut(tweenSpec(300, easing = AppleExitEase))
+        return slideOutVertically(smoothSpringSpec()) { (it * 0.24f).roundToInt() } +
+            fadeOut(microSpringSpec())
     }
 
-    fun expandVerticalEnter(baseMs: Int = 400): EnterTransition {
+    fun expandVerticalEnter(@Suppress("UNUSED_PARAMETER") baseMs: Int = 400): EnterTransition {
         if (!enabled) return EnterTransition.None
-        return expandVertically(tweenSpec<IntSize>(baseMs, easing = AppleEase)) +
-            fadeIn(tweenSpec((baseMs - 40).coerceAtLeast(16), easing = AppleEase))
+        return expandVertically(smoothSpringSpec<IntSize>()) +
+            fadeIn(microSpringSpec())
     }
 
-    fun shrinkVerticalExit(baseMs: Int = 320): ExitTransition {
+    fun shrinkVerticalExit(@Suppress("UNUSED_PARAMETER") baseMs: Int = 320): ExitTransition {
         if (!enabled) return ExitTransition.None
-        return shrinkVertically(tweenSpec<IntSize>(baseMs, easing = AppleExitEase)) +
-            fadeOut(tweenSpec((baseMs - 40).coerceAtLeast(16), easing = AppleExitEase))
+        return shrinkVertically(smoothSpringSpec<IntSize>()) +
+            fadeOut(microSpringSpec())
     }
 }
 
@@ -185,15 +227,18 @@ val LocalDazzitMotion = staticCompositionLocalOf { DazzitMotionConfig() }
 @Composable
 fun rememberDazzitMotion(): DazzitMotionConfig = LocalDazzitMotion.current
 
+/**
+ * Tactile GPU-composited press feedback calibrated to HIG damped micro-spring (0.92 default for controls).
+ */
 fun Modifier.applePressScale(
-    pressedScale: Float = 0.972f,
+    pressedScale: Float = 0.92f,
 ): Modifier = composed {
     val motion = LocalDazzitMotion.current
     if (!motion.enabled) return@composed this
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = motion.springSpec(dampingRatio = 0.88f, baseStiffness = 300f),
+        animationSpec = motion.microSpringSpec(),
         label = "applePressScale",
     )
     this

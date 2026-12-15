@@ -2,16 +2,15 @@
 # Turns rust-core/src/api.rs into Kotlin code the app can call.
 # Re-run this every time api.rs changes.
 #
-# By default generates into both:
-#   - android-shell/app/src/generated/kotlin
+# By default generates into:
 #   - app/src/generated/kotlin
 #
 # Override with:
-#   DAZZIT_OUT=android-shell|ui|both   (default: both)
+#   DAZZIT_OUT=ui|android-shell|both   (default: ui)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-OUT_MODE="${DAZZIT_OUT:-both}"
+OUT_MODE="${DAZZIT_OUT:-ui}"
 
 # Read types out of the Android .so that build-rust.sh produced.
 LIB="app/src/main/jniLibs/arm64-v8a/libdazzit_core.so"

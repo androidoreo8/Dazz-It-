@@ -384,6 +384,7 @@ private fun CenteredPlayheadSeekbar(
     onVolumeChange: (Float) -> Unit,
     onVolumeHudVisibility: (Boolean) -> Unit,
 ) {
+    val motion = LocalDazzitMotion.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val unplayedColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val trackBaseColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
@@ -398,6 +399,13 @@ private fun CenteredPlayheadSeekbar(
         }
     }
 
+    var isScrubbing by remember { mutableStateOf(false) }
+    val thumbScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isScrubbing) 1.38f else 1f,
+        animationSpec = motion.microSpringSpec(),
+        label = "centeredThumbScale",
+    )
+
     val latestProgress by rememberUpdatedState(progress)
     val latestVolume by rememberUpdatedState(volume)
     val latestDurationMs by rememberUpdatedState(durationMs)
@@ -408,7 +416,7 @@ private fun CenteredPlayheadSeekbar(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .height(42.dp)
             .clipToBounds()
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
@@ -417,8 +425,8 @@ private fun CenteredPlayheadSeekbar(
                         val centerX = size.width * 0.5f
                         val trackSpan = size.width * 1.1f
                         val startX = centerX - latestProgress * trackSpan
-                        val tappedRatio = ((offset.x - startX) / trackSpan).coerceIn(0f, 1f)
-                        latestOnSeekTo((tappedRatio * dur).toLong())
+                        val rawRatio = ((offset.x - startX) / trackSpan).coerceIn(0f, 1f)
+                        latestOnSeekTo((magneticSnapProgress(rawRatio) * dur).toLong())
                     }
                 }
             }
@@ -427,11 +435,18 @@ private fun CenteredPlayheadSeekbar(
                 var dragProgress = latestProgress
                 detectDragGestures(
                     onDragStart = {
+                        isScrubbing = true
                         currentVol = latestVolume
                         dragProgress = latestProgress
                     },
-                    onDragEnd = { latestOnVolumeHudVisibility(false) },
-                    onDragCancel = { latestOnVolumeHudVisibility(false) },
+                    onDragEnd = {
+                        isScrubbing = false
+                        latestOnVolumeHudVisibility(false)
+                    },
+                    onDragCancel = {
+                        isScrubbing = false
+                        latestOnVolumeHudVisibility(false)
+                    },
                     onDrag = { change, dragAmount ->
                         change.consume()
                         val dur = latestDurationMs
@@ -442,7 +457,7 @@ private fun CenteredPlayheadSeekbar(
                         } else if (size.width > 0 && dur > 0L) {
                             val trackSpan = size.width * 1.1f
                             dragProgress = (dragProgress - dragAmount.x / trackSpan).coerceIn(0f, 1f)
-                            latestOnSeekTo((dragProgress * dur).toLong())
+                            latestOnSeekTo((magneticSnapProgress(dragProgress) * dur).toLong())
                         }
                     },
                 )
@@ -457,14 +472,14 @@ private fun CenteredPlayheadSeekbar(
             val trackSpan = w * 1.1f
             val startX = centerX - progress * trackSpan
             val barSlot = trackSpan / barCount.toFloat()
-            val barWidth = (barSlot * 0.54f).coerceAtLeast(2.5f)
-            val maxBarHeight = h * 0.72f
+            val barWidth = (barSlot * (if (isScrubbing) 0.62f else 0.54f)).coerceAtLeast(2.5f)
+            val maxBarHeight = h * (if (isScrubbing) 0.84f else 0.72f)
 
             drawLine(
                 color = trackBaseColor,
                 start = Offset(startX, centerY),
                 end = Offset(startX + trackSpan, centerY),
-                strokeWidth = 2f,
+                strokeWidth = if (isScrubbing) 3.5f else 2f,
             )
 
             for (i in 0 until barCount) {
@@ -486,12 +501,13 @@ private fun CenteredPlayheadSeekbar(
                 color = surfaceColor.copy(alpha = 0.75f),
                 start = Offset(centerX, 2f),
                 end = Offset(centerX, h - 2f),
-                strokeWidth = 7f,
+                strokeWidth = 7f * thumbScale,
             )
+            val playheadHalfW = 1.5.dp.toPx() * thumbScale
             drawRoundRect(
                 color = primaryColor,
-                topLeft = Offset(centerX - 1.5.dp.toPx(), 1.dp.toPx()),
-                size = Size(3.dp.toPx(), h - 2.dp.toPx()),
+                topLeft = Offset(centerX - playheadHalfW, 1.dp.toPx()),
+                size = Size(playheadHalfW * 2f, h - 2.dp.toPx()),
                 cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
             )
         }
@@ -507,6 +523,19 @@ private fun ClassicLinearSeekbar(
     onVolumeChange: (Float) -> Unit,
     onVolumeHudVisibility: (Boolean) -> Unit,
 ) {
+    val motion = LocalDazzitMotion.current
+    var isScrubbing by remember { mutableStateOf(false) }
+    val trackHeightDp by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isScrubbing) 10f else 6f,
+        animationSpec = motion.microSpringSpec(),
+        label = "linearTrackHeight",
+    )
+    val thumbSizeDp by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isScrubbing) 22f else 14f,
+        animationSpec = motion.microSpringSpec(),
+        label = "linearThumbSize",
+    )
+
     val latestVolume by rememberUpdatedState(volume)
     val latestDurationMs by rememberUpdatedState(durationMs)
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
@@ -516,12 +545,12 @@ private fun ClassicLinearSeekbar(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(32.dp)
+            .height(34.dp)
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val dur = latestDurationMs
                     if (size.width > 0 && dur > 0L) {
-                        val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        val ratio = magneticSnapProgress((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
                         latestOnSeekTo((ratio * dur).toLong())
                     }
                 }
@@ -529,9 +558,18 @@ private fun ClassicLinearSeekbar(
             .pointerInput(Unit) {
                 var currentVol = latestVolume
                 detectDragGestures(
-                    onDragStart = { currentVol = latestVolume },
-                    onDragEnd = { latestOnVolumeHudVisibility(false) },
-                    onDragCancel = { latestOnVolumeHudVisibility(false) },
+                    onDragStart = {
+                        isScrubbing = true
+                        currentVol = latestVolume
+                    },
+                    onDragEnd = {
+                        isScrubbing = false
+                        latestOnVolumeHudVisibility(false)
+                    },
+                    onDragCancel = {
+                        isScrubbing = false
+                        latestOnVolumeHudVisibility(false)
+                    },
                     onDrag = { change, dragAmount ->
                         change.consume()
                         val dur = latestDurationMs
@@ -540,7 +578,7 @@ private fun ClassicLinearSeekbar(
                             currentVol = (currentVol - dragAmount.y / 260f).coerceIn(0f, 1f)
                             latestOnVolumeChange(currentVol)
                         } else if (size.width > 0 && dur > 0L) {
-                            val ratio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            val ratio = magneticSnapProgress((change.position.x / size.width.toFloat()).coerceIn(0f, 1f))
                             latestOnSeekTo((ratio * dur).toLong())
                         }
                     },
@@ -553,29 +591,40 @@ private fun ClassicLinearSeekbar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(6.dp)
+                .height(trackHeightDp.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(progress)
-                    .height(6.dp)
+                    .height(trackHeightDp.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .background(MaterialTheme.colorScheme.primary),
             )
         }
+        val thumbRadius = thumbSizeDp * 0.5f
         Box(
             modifier = Modifier
                 .offset {
-                    val x = (trackWidthPx * progress).roundToInt() - 7.dp.roundToPx()
-                    IntOffset(x.coerceAtLeast(0), 0)
+                    val x = (trackWidthPx * progress).roundToInt() - thumbRadius.dp.roundToPx()
+                    IntOffset(x.coerceIn(0, (trackWidthPx - thumbSizeDp.dp.roundToPx()).toInt().coerceAtLeast(0)), 0)
                 }
-                .size(14.dp)
+                .size(thumbSizeDp.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary),
+                .background(MaterialTheme.colorScheme.primary)
+                .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
         )
     }
+}
+
+private fun magneticSnapProgress(raw: Float): Float {
+    val anchors = floatArrayOf(0f, 0.25f, 0.50f, 0.75f, 1f)
+    val snapWindow = 0.014f
+    for (anchor in anchors) {
+        if (abs(raw - anchor) <= snapWindow) return anchor
+    }
+    return raw.coerceIn(0f, 1f)
 }
 
 @Composable

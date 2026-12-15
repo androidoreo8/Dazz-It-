@@ -44,6 +44,7 @@ import app.dazzit.player.core.smart.SmartPlaylist
 import app.dazzit.player.core.smart.SmartSessionMemory
 import android.content.Intent
 import app.dazzit.player.data.ArcLibraryConfig
+import app.dazzit.player.data.BookSpreadConfig
 import app.dazzit.player.data.CardDeckConfig
 import app.dazzit.player.data.ClusterConfig
 import app.dazzit.player.data.CoverFlowConfig
@@ -97,6 +98,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -104,7 +108,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
@@ -135,6 +141,12 @@ data class LibraryTrack(
 )
 
 private fun LibraryTrack.recording() = Recording(title, artist, album, durationMs)
+
+data class AppUpdateState(
+    val updateAvailable: Boolean = false,
+    val latestVersion: String? = null,
+    val downloadUrl: String? = null,
+)
 
 data class DazzitUiState(
     val streaming: StreamSettings = StreamSettings(),
@@ -193,6 +205,7 @@ data class DazzitUiState(
     val rustFidelityActive: Boolean = false,
     val rustCoreHello: String = "",
     val savedSongCount: Int = 0,
+    val appUpdate: AppUpdateState = AppUpdateState(),
 ) {
     fun dspExtras(): DspToneAndGraphicState = DspToneAndGraphicState(
         graphicEqEnabled = settings.graphicEqEnabled,
@@ -394,7 +407,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    internal val musicLogin = app.dazzit.player.stream.MusicLogin(viewModelScope)
+    internal val musicLogin = app.dazzit.player.stream.MusicLogin(application, viewModelScope)
+    internal val muzoConnect = app.dazzit.player.stream.MuzoConnect(application, viewModelScope)
     val songs = SongCache(application)
     private val _uiState = MutableStateFlow(
         DazzitUiState(
@@ -757,7 +771,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 else {
                     val target = current.recording()
                     songs.saved().firstOrNull { target.matches(it.recording()) }
-                        ?: runCatching { catalogue(current.title + " " + current.artist) }
+                        ?: runCatching { catalogue(current.title + " " + current.artist, musicLogin.session) }
                             .getOrNull()?.firstOrNull { target.matches(it.recording()) }
                 }
             }
@@ -1438,25 +1452,34 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     it.copy(isScanningLibrary = true, scanProgressLabel = "Inspecting library files...")
                 }
                 val refreshed = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    existingTracks.mapNotNull { rec ->
-                        if (rec.isReferenceTone) return@mapNotNull null
-                        val uri = rec.uriString?.let { Uri.parse(it) } ?: return@mapNotNull null
-                        val info = localEngine.inspectUri(uri)
-                        PersistedLibraryTrack.fromLibraryTrack(
-                            track = LibraryTrack(
-                                id = rec.id,
-                                title = info.title,
-                                artist = info.artist,
-                                album = info.album,
-                                codec = info.codec,
-                                format = info.format,
-                                durationMs = info.durationMs,
-                                bitrateKbps = info.bitrateKbps,
-                                uri = uri,
-                            ),
-                            sourceTag = rec.sourceTag,
-                            lastModifiedMs = rec.lastModifiedMs,
-                        )
+                    val inspectSemaphore = Semaphore(permits = 6)
+                    coroutineScope {
+                        existingTracks.mapNotNull { rec ->
+                            if (rec.isReferenceTone) return@mapNotNull null
+                            val uri = rec.uriString?.let { Uri.parse(it) } ?: return@mapNotNull null
+                            rec to uri
+                        }.map { (rec, uri) ->
+                            async {
+                                val info = inspectSemaphore.withPermit {
+                                    localEngine.inspectUri(uri)
+                                }
+                                PersistedLibraryTrack.fromLibraryTrack(
+                                    track = LibraryTrack(
+                                        id = rec.id,
+                                        title = info.title,
+                                        artist = info.artist,
+                                        album = info.album,
+                                        codec = info.codec,
+                                        format = info.format,
+                                        durationMs = info.durationMs,
+                                        bitrateKbps = info.bitrateKbps,
+                                        uri = uri,
+                                    ),
+                                    sourceTag = rec.sourceTag,
+                                    lastModifiedMs = rec.lastModifiedMs,
+                                )
+                            }
+                        }.awaitAll()
                     }
                 }
                 val finalRecords = refreshed
@@ -2197,7 +2220,15 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     // ---- Parametric EQ ----
 
     fun toggleEqEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(eqEnabled = enabled) }
+        _uiState.update { st ->
+            st.copy(
+                eqEnabled = enabled,
+                settings = if (enabled) st.settings.copy(graphicEqEnabled = false) else st.settings,
+            )
+        }
+        if (enabled) {
+            viewModelScope.launch { settingsRepo.setGraphicEqEnabled(false) }
+        }
         syncDspChain()
         syncMediaSession(force = true)
     }
@@ -2266,7 +2297,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setGraphicEqEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(settings = it.settings.copy(graphicEqEnabled = enabled)) }
+        _uiState.update { st ->
+            st.copy(
+                eqEnabled = if (enabled) false else st.eqEnabled,
+                settings = st.settings.copy(graphicEqEnabled = enabled),
+            )
+        }
         syncDspChain()
         syncMediaSession(force = true)
         viewModelScope.launch { settingsRepo.setGraphicEqEnabled(enabled) }
@@ -2429,15 +2465,20 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         val parsed = runCatching {
             PeqEngine.parseText(binding.presetName, binding.apoText)
         }.getOrNull() ?: return
+        val nextSettings = if (binding.enabled) settings.copy(graphicEqEnabled = false) else settings
+        if (binding.enabled) {
+            viewModelScope.launch { settingsRepo.setGraphicEqEnabled(false) }
+        }
         _uiState.update {
             it.copy(
                 eqEnabled = binding.enabled,
                 eqPreset = parsed,
                 eqError = null,
+                settings = nextSettings,
                 transientStatus = "Auto-EQ · ${binding.presetName}",
             )
         }
-        syncDspChain(settings = settings)
+        syncDspChain(settings = nextSettings)
         syncMediaSession(force = true)
     }
 
@@ -2676,6 +2717,22 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setBookSpreadConfig(config: BookSpreadConfig) {
+        viewModelScope.launch { settingsRepo.setBookSpreadConfig(config) }
+    }
+
+    fun resetBookSpreadConfig() {
+        viewModelScope.launch {
+            settingsRepo.resetBookSpreadConfig()
+            _uiState.update { it.copy(transientStatus = "Book Spread settings reset") }
+        }
+    }
+
+    fun setAutoRomanizeLyrics(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(autoRomanizeLyrics = enabled)) }
+        viewModelScope.launch { settingsRepo.setAutoRomanizeLyrics(enabled) }
+    }
+
     fun playUiNavigationTick() {
         val s = _uiState.value.settings
         UiSoundEngine.playScrollTick(
@@ -2811,8 +2868,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             usbHasRawDsdAlt = rawDsdAlt,
             usbHasHardwareVolume = st.usbDacInfo?.hasHardwareVolume == true,
             opusReport = st.opusReport,
-            oauthSignedIn = musicLogin.token != null,
-            oauthModeLabel = if (app.dazzit.player.BuildConfig.AUTH_ORIGIN.isNotBlank()) "External PKCE" else "Play Services",
+            oauthSignedIn = musicLogin.isSignedIn,
+            oauthModeLabel = "InnerTube Cookie",
             savedSongCount = st.savedSongCount,
         )
         return app.dazzit.player.data.VerificationCatalog.formatMarkdownReport(
@@ -2915,6 +2972,23 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { state ->
             val prefix = if (state.probeLog.isBlank()) "" else state.probeLog + "\n\n"
             state.copy(probeLog = prefix + line.trimEnd())
+        }
+    }
+
+    fun setPreviewAppUpdateAvailable(available: Boolean) {
+        _uiState.update {
+            it.copy(
+                appUpdate = AppUpdateState(
+                    updateAvailable = available,
+                    latestVersion = if (available) "Phase 8 Preview" else null,
+                    downloadUrl = null,
+                ),
+                transientStatus = if (available) {
+                    "App update pill preview active (backend in Phase 8)"
+                } else {
+                    "App update pill preview cleared"
+                },
+            )
         }
     }
 }

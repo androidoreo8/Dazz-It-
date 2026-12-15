@@ -60,6 +60,10 @@ enum class LibraryTheme(
     COVER_FLOW(
         title = "Cover Flow",
         subtitle = "Album carousel",
+    ),
+    PHYSICAL_BOOK(
+        title = "Book Spread",
+        subtitle = "Flipping pages",
     );
 
     companion object {
@@ -248,6 +252,22 @@ enum class StartupPageMode(val title: String) {
     }
 }
 
+enum class HomeFeedMode(
+    val title: String,
+    val subtitle: String,
+) {
+    MIXED("Mixed", "Local + Streamed"),
+    ONLINE("Online", "Streamed music"),
+    LOCAL("Local", "On-device library"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): HomeFeedMode {
+            return entries.firstOrNull { it.name == raw } ?: MIXED
+        }
+    }
+}
+
 enum class SettingsCategory(val label: String) {
     PLAYER_UI("Player UI"),
     AUDIO_DAC("Audio"),
@@ -368,6 +388,7 @@ data class UserSettings(
     val doorFlipConfig: DoorFlipConfig = DoorFlipConfig(),
     val wall3DConfig: Wall3DConfig = Wall3DConfig(),
     val coverFlowConfig: CoverFlowConfig = CoverFlowConfig(),
+    val bookSpreadConfig: BookSpreadConfig = BookSpreadConfig(),
     val uiSoundsEnabled: Boolean = true,
     val uiSoundPreset: UiSoundPreset = UiSoundPreset.DECK_CLICK,
     val uiSoundVolume: Float = 0.65f,
@@ -376,6 +397,7 @@ data class UserSettings(
     val showBottomLyricsCaption: Boolean = true,
     val lyricsCanvasBackdrop: Boolean = true,
     val onlineLyricsEnabled: Boolean = true,
+    val autoRomanizeLyrics: Boolean = true,
     val lyricsAnimationStyle: LyricsAnimationStyle = LyricsAnimationStyle.APPLE_WORD_GLOW,
     val lyricsFontScale: Float = 1.0f,
     val lyricsCenterAligned: Boolean = true,
@@ -393,6 +415,10 @@ data class UserSettings(
     val trebleDb: Float = 0.0f,
     val ditherMode: DitherMode = DitherMode.AUTO,
     val verificationChecklist: Map<String, String> = emptyMap(),
+    val homeFeedMode: HomeFeedMode = HomeFeedMode.MIXED,
+    val localRecentlyAddedLimit: Int = 50,
+    val streamingRecentlyAddedLimit: Int = 50,
+    val batteryBarIndicatorEnabled: Boolean = true,
 )
 
 private val ConfigJson = Json {
@@ -453,6 +479,7 @@ class SettingsRepository(private val context: Context) {
         val DOOR_FLIP_CONFIG_JSON = stringPreferencesKey("door_flip_config_json")
         val WALL_3D_CONFIG_JSON = stringPreferencesKey("wall_3d_config_json")
         val COVER_FLOW_CONFIG_JSON = stringPreferencesKey("cover_flow_config_json")
+        val BOOK_SPREAD_CONFIG_JSON = stringPreferencesKey("book_spread_config_json")
         val UI_SOUNDS_ENABLED = booleanPreferencesKey("ui_sounds_enabled")
         val UI_SOUND_PRESET = stringPreferencesKey("ui_sound_preset")
         val UI_SOUND_VOLUME = floatPreferencesKey("ui_sound_volume")
@@ -461,6 +488,7 @@ class SettingsRepository(private val context: Context) {
         val SHOW_BOTTOM_LYRICS_CAPTION = booleanPreferencesKey("show_bottom_lyrics_caption")
         val LYRICS_CANVAS_BACKDROP = booleanPreferencesKey("lyrics_canvas_backdrop")
         val ONLINE_LYRICS_ENABLED = booleanPreferencesKey("online_lyrics_enabled")
+        val AUTO_ROMANIZE_LYRICS = booleanPreferencesKey("auto_romanize_lyrics")
         val LYRICS_ANIMATION_STYLE = stringPreferencesKey("lyrics_animation_style")
         val LYRICS_FONT_SCALE = floatPreferencesKey("lyrics_font_scale")
         val LYRICS_CENTER_ALIGNED = booleanPreferencesKey("lyrics_center_aligned")
@@ -482,6 +510,10 @@ class SettingsRepository(private val context: Context) {
         val TREBLE_DB = floatPreferencesKey("treble_db")
         val DITHER_MODE = stringPreferencesKey("dither_mode")
         val VERIFICATION_CHECKLIST_JSON = stringPreferencesKey("verification_checklist_json")
+        val HOME_FEED_MODE = stringPreferencesKey("home_feed_mode")
+        val LOCAL_RECENTLY_ADDED_LIMIT = intPreferencesKey("local_recently_added_limit")
+        val STREAMING_RECENTLY_ADDED_LIMIT = intPreferencesKey("streaming_recently_added_limit")
+        val BATTERY_BAR_INDICATOR_ENABLED = booleanPreferencesKey("battery_bar_indicator_enabled")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data.map { prefs ->
@@ -544,6 +576,7 @@ class SettingsRepository(private val context: Context) {
             doorFlipConfig = decodeOrDefault(prefs[Keys.DOOR_FLIP_CONFIG_JSON]) { DoorFlipConfig() }.clamped(),
             wall3DConfig = decodeOrDefault(prefs[Keys.WALL_3D_CONFIG_JSON]) { Wall3DConfig() }.clamped(),
             coverFlowConfig = decodeOrDefault(prefs[Keys.COVER_FLOW_CONFIG_JSON]) { CoverFlowConfig() }.clamped(),
+            bookSpreadConfig = decodeOrDefault(prefs[Keys.BOOK_SPREAD_CONFIG_JSON]) { BookSpreadConfig() }.clamped(),
             uiSoundsEnabled = prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
             uiSoundPreset = UiSoundPreset.fromStoredName(prefs[Keys.UI_SOUND_PRESET]),
             uiSoundVolume = (prefs[Keys.UI_SOUND_VOLUME] ?: 0.65f).coerceIn(0.05f, 1.0f),
@@ -552,6 +585,7 @@ class SettingsRepository(private val context: Context) {
             showBottomLyricsCaption = prefs[Keys.SHOW_BOTTOM_LYRICS_CAPTION] ?: true,
             lyricsCanvasBackdrop = prefs[Keys.LYRICS_CANVAS_BACKDROP] ?: true,
             onlineLyricsEnabled = prefs[Keys.ONLINE_LYRICS_ENABLED] ?: true,
+            autoRomanizeLyrics = prefs[Keys.AUTO_ROMANIZE_LYRICS] ?: true,
             lyricsAnimationStyle = LyricsAnimationStyle.fromStoredName(prefs[Keys.LYRICS_ANIMATION_STYLE]),
             lyricsFontScale = (prefs[Keys.LYRICS_FONT_SCALE] ?: 1.0f).coerceIn(0.80f, 1.50f),
             lyricsCenterAligned = prefs[Keys.LYRICS_CENTER_ALIGNED] ?: true,
@@ -581,6 +615,10 @@ class SettingsRepository(private val context: Context) {
             verificationChecklist = decodeOrDefault(prefs[Keys.VERIFICATION_CHECKLIST_JSON]) {
                 emptyMap<String, String>()
             },
+            homeFeedMode = HomeFeedMode.fromStoredName(prefs[Keys.HOME_FEED_MODE]),
+            localRecentlyAddedLimit = (prefs[Keys.LOCAL_RECENTLY_ADDED_LIMIT] ?: 50).coerceIn(10, 500),
+            streamingRecentlyAddedLimit = (prefs[Keys.STREAMING_RECENTLY_ADDED_LIMIT] ?: 50).coerceIn(10, 500),
+            batteryBarIndicatorEnabled = prefs[Keys.BATTERY_BAR_INDICATOR_ENABLED] ?: true,
         )
     }
 
@@ -785,12 +823,19 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun setBookSpreadConfig(config: BookSpreadConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.BOOK_SPREAD_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
     suspend fun resetArcConfig() = setArcConfig(ArcLibraryConfig())
     suspend fun resetCardDeckConfig() = setCardDeckConfig(CardDeckConfig())
     suspend fun resetClusterConfig() = setClusterConfig(ClusterConfig())
     suspend fun resetDoorFlipConfig() = setDoorFlipConfig(DoorFlipConfig())
     suspend fun resetWall3DConfig() = setWall3DConfig(Wall3DConfig())
     suspend fun resetCoverFlowConfig() = setCoverFlowConfig(CoverFlowConfig())
+    suspend fun resetBookSpreadConfig() = setBookSpreadConfig(BookSpreadConfig())
 
     suspend fun setUiSoundsEnabled(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.UI_SOUNDS_ENABLED] = enabled }
@@ -825,6 +870,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setOnlineLyricsEnabled(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.ONLINE_LYRICS_ENABLED] = enabled }
+    }
+
+    suspend fun setAutoRomanizeLyrics(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.AUTO_ROMANIZE_LYRICS] = enabled }
     }
 
     suspend fun setLyricsAnimationStyle(style: LyricsAnimationStyle) {
@@ -935,5 +984,21 @@ class SettingsRepository(private val context: Context) {
         context.dazzitDataStore.edit { prefs ->
             prefs.remove(Keys.VERIFICATION_CHECKLIST_JSON)
         }
+    }
+
+    suspend fun setHomeFeedMode(mode: HomeFeedMode) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.HOME_FEED_MODE] = mode.name }
+    }
+
+    suspend fun setLocalRecentlyAddedLimit(limit: Int) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.LOCAL_RECENTLY_ADDED_LIMIT] = limit.coerceIn(10, 500) }
+    }
+
+    suspend fun setStreamingRecentlyAddedLimit(limit: Int) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.STREAMING_RECENTLY_ADDED_LIMIT] = limit.coerceIn(10, 500) }
+    }
+
+    suspend fun setBatteryBarIndicatorEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.BATTERY_BAR_INDICATOR_ENABLED] = enabled }
     }
 }

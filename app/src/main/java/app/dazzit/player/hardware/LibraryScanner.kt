@@ -19,10 +19,16 @@ import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.data.PersistedLibraryTrack
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
 data class DiscoveredAudioCandidate(
@@ -99,24 +105,30 @@ object LibraryScanner {
                 onProgress(LibraryScanProgress(0, 0, "Refreshing storage index..."))
                 refreshMountedStorageRoots(context)
             }
-            sourcesScanned++
-            onProgress(LibraryScanProgress(0, 0, "Scanning device storage..."))
-            queryAllStorageVolumes(context).forEach { cand ->
-                discovered.putIfAbsent(cand.uri.toString(), cand)
-            }
         }
 
-        folders.forEachIndexed { idx, folder ->
+        // Parallelize MediaStore volume queries and SAF directory trees simultaneously
+        onProgress(LibraryScanProgress(0, 0, "Scanning sources..."))
+        val volumeFuture = if (includeAllStorage && hasAllStorageAudioPermission(context)) {
             sourcesScanned++
-            onProgress(
-                LibraryScanProgress(
-                    discoveredCount = discovered.size,
-                    processedCount = 0,
-                    stageLabel = "Scanning ${folder.displayName} (${idx + 1}/${folders.size})...",
-                )
-            )
-            val treeUri = Uri.parse(folder.uriString)
-            traverseSafFolder(context, treeUri, sourceTag = "folder:${folder.uriString}").forEach { cand ->
+            coroutineScope { async(Dispatchers.IO) { queryAllStorageVolumes(context) } }
+        } else {
+            null
+        }
+        val folderResults = coroutineScope {
+            folders.map { folder ->
+                sourcesScanned++
+                async(Dispatchers.IO) {
+                    val treeUri = Uri.parse(folder.uriString)
+                    traverseSafFolder(context, treeUri, sourceTag = "folder:${folder.uriString}")
+                }
+            }.awaitAll()
+        }
+        volumeFuture?.await()?.forEach { cand ->
+            discovered.putIfAbsent(cand.uri.toString(), cand)
+        }
+        folderResults.forEach { batch ->
+            batch.forEach { cand ->
                 discovered.putIfAbsent(cand.uri.toString(), cand)
             }
         }
@@ -144,61 +156,67 @@ object LibraryScanner {
         }
 
         val total = discovered.size
-        val resultTracks = ArrayList<PersistedLibraryTrack>(total + preservedManual.size + refTones.size)
-        var addedCount = 0
-        var processed = 0
+        val addedCounter = AtomicInteger(0)
+        val processedCounter = AtomicInteger(0)
+        val inspectSemaphore = Semaphore(permits = 6)
 
-        for ((id, cand) in discovered) {
-            processed++
-            if (processed == 1 || processed % 10 == 0 || processed == total) {
-                onProgress(
-                    LibraryScanProgress(
-                        discoveredCount = total,
-                        processedCount = processed,
-                        stageLabel = if (depth == LibraryScanDepth.FULL) {
-                            "Inspecting $processed / $total..."
+        val resultTracks = coroutineScope {
+            discovered.entries.map { (id, cand) ->
+                async(Dispatchers.IO) {
+                    val prev = existingById[id]
+                    val canReuseCached = depth == LibraryScanDepth.QUICK &&
+                        prev != null &&
+                        (cand.lastModifiedMs <= 0L || prev.lastModifiedMs == cand.lastModifiedMs)
+
+                    val trackRecord = if (canReuseCached && prev != null) {
+                        prev.copy(sourceTag = cand.sourceTag)
+                    } else {
+                        if (prev == null) addedCounter.incrementAndGet()
+                        val fastCodec = LocalCodec.fromMimeOrExtension(cand.mimeType, cand.displayName)
+                        if (depth == LibraryScanDepth.FULL || !cand.sourceTag.startsWith("mediastore:") || fastCodec.isDsd()) {
+                            val info = inspectSemaphore.withPermit {
+                                localEngine.inspectUri(cand.uri)
+                            }
+                            val track = LibraryTrack(
+                                id = id,
+                                title = info.title.ifBlank { cand.titleHint ?: cand.displayName.substringBeforeLast('.') },
+                                artist = info.artist,
+                                album = info.album,
+                                codec = info.codec,
+                                format = info.format,
+                                durationMs = if (info.durationMs > 0L) info.durationMs else cand.durationMsHint,
+                                bitrateKbps = info.bitrateKbps,
+                                uri = cand.uri,
+                            )
+                            PersistedLibraryTrack.fromLibraryTrack(
+                                track = track,
+                                sourceTag = cand.sourceTag,
+                                lastModifiedMs = cand.lastModifiedMs,
+                            )
                         } else {
-                            "Indexing $processed / $total..."
-                        },
-                    )
-                )
-            }
+                            buildFastTrackFromCandidate(cand)
+                        }
+                    }
 
-            val prev = existingById[id]
-            val canReuseCached = depth == LibraryScanDepth.QUICK &&
-                prev != null &&
-                (cand.lastModifiedMs <= 0L || prev.lastModifiedMs == cand.lastModifiedMs)
-
-            val trackRecord = if (canReuseCached && prev != null) {
-                prev.copy(sourceTag = cand.sourceTag)
-            } else {
-                if (prev == null) addedCount++
-                val fastCodec = LocalCodec.fromMimeOrExtension(cand.mimeType, cand.displayName)
-                if (depth == LibraryScanDepth.FULL || !cand.sourceTag.startsWith("mediastore:") || fastCodec.isDsd()) {
-                    val info = localEngine.inspectUri(cand.uri)
-                    val track = LibraryTrack(
-                        id = id,
-                        title = info.title.ifBlank { cand.titleHint ?: cand.displayName.substringBeforeLast('.') },
-                        artist = info.artist,
-                        album = info.album,
-                        codec = info.codec,
-                        format = info.format,
-                        durationMs = if (info.durationMs > 0L) info.durationMs else cand.durationMsHint,
-                        bitrateKbps = info.bitrateKbps,
-                        uri = cand.uri,
-                    )
-                    PersistedLibraryTrack.fromLibraryTrack(
-                        track = track,
-                        sourceTag = cand.sourceTag,
-                        lastModifiedMs = cand.lastModifiedMs,
-                    )
-                } else {
-                    // Quick MediaStore indexing uses indexed MediaStore columns directly for speed
-                    buildFastTrackFromCandidate(cand)
+                    val done = processedCounter.incrementAndGet()
+                    if (done == 1 || done % 12 == 0 || done == total) {
+                        onProgress(
+                            LibraryScanProgress(
+                                discoveredCount = total,
+                                processedCount = done,
+                                stageLabel = if (depth == LibraryScanDepth.FULL) {
+                                    "Inspecting $done / $total..."
+                                } else {
+                                    "Indexing $done / $total..."
+                                },
+                            )
+                        )
+                    }
+                    trackRecord
                 }
-            }
-            resultTracks.add(trackRecord)
+            }.awaitAll().toMutableList()
         }
+        val addedCount = addedCounter.get()
 
         // Merge preserved manual files that weren't already matched in discovered folders/storage
         val seenIds = resultTracks.map { it.id }.toHashSet()

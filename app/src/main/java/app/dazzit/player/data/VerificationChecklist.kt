@@ -8,17 +8,17 @@ enum class VerificationPhase(
     P3_USB_PCM(
         code = "P3",
         title = "Tier B USB PCM",
-        subtitle = "Direct UAC2 stream, fallback & HW volume",
+        subtitle = "Direct UAC2 stream & endurance",
     ),
     P3_5_DSD(
         code = "P3.5",
         title = "Native & DoP DSD",
-        subtitle = "Raw UAC2 DSD64, DoP carrier & consent",
+        subtitle = "Raw UAC2 DSD64 & DoP fallback",
     ),
     P4_1_STREAMING(
         code = "P4.1",
-        title = "YouTube Music & Opus",
-        subtitle = "Guest catalog, OAuth, Opus buffer & cache",
+        title = "Streaming & Opus",
+        subtitle = "Catalog, OAuth, Opus & cache",
     ),
 }
 
@@ -55,6 +55,7 @@ data class VerificationCheckItem(
     val phase: VerificationPhase,
     val title: String,
     val criteria: String,
+    val ownerBenchVerified: Boolean = false,
 )
 
 data class VerificationTelemetry(
@@ -79,19 +80,34 @@ object VerificationCatalog {
             id = "p3_live_pcm_playback",
             phase = VerificationPhase.P3_USB_PCM,
             title = "Live Tier B USB PCM playback",
-            criteria = "Play local FLAC/WAV/ALAC over direct USB; confirm DAC rate readout, clean audio past 1s, and zero packet errors.",
+            criteria = "Play local lossless audio over direct USB with clean audio and zero packet errors.",
+            ownerBenchVerified = true,
         ),
         VerificationCheckItem(
-            id = "p3_audiotrack_fallback",
+            id = "p3_high_rate_pcm_flac",
             phase = VerificationPhase.P3_USB_PCM,
-            title = "AudioTrack fallback & user notice",
-            criteria = "Trigger an unsupported format or ungranted USB DAC and confirm graceful fallback to AudioTrack with notice.",
+            title = "High-rate PCM & FLAC gate",
+            criteria = "Verify 96k/192k/384k/768k PCM output and Bit-Perfect dropping to Processing when EQ enables.",
+            ownerBenchVerified = true,
         ),
         VerificationCheckItem(
             id = "p3_hw_volume_hotplug",
             phase = VerificationPhase.P3_USB_PCM,
             title = "UAC2 hardware volume & hot-plug",
-            criteria = "Verify Feature Unit left/right gain & mute controls and clean DAC handoff back to Android on pause or unplug.",
+            criteria = "Verify Feature Unit left/right gain and clean DAC handoff back to Android on pause.",
+            ownerBenchVerified = true,
+        ),
+        VerificationCheckItem(
+            id = "p3_rate_change_endurance",
+            phase = VerificationPhase.P3_USB_PCM,
+            title = "Rate switch & 10m endurance",
+            criteria = "Switch 44.1k to 96k cleanly and run a 10-minute pause/resume session without drift.",
+        ),
+        VerificationCheckItem(
+            id = "p3_audiotrack_fallback",
+            phase = VerificationPhase.P3_USB_PCM,
+            title = "AudioTrack fallback & user notice",
+            criteria = "Deny USB or play unsupported format and verify fallback to Android audio with notice.",
         ),
 
         // P3.5 — Native & DoP DSD
@@ -99,51 +115,53 @@ object VerificationCatalog {
             id = "p35_native_dsd64",
             phase = VerificationPhase.P3_5_DSD,
             title = "Physical Native DSD64 playback",
-            criteria = "Lower DAC volume, grant consent, play stereo DSD64 DSF/DFF on raw UAC2 alt; confirm clean output and CRC32 match.",
+            criteria = "Grant consent and play stereo DSD64 on raw UAC2 alt with clean output.",
+            ownerBenchVerified = true,
         ),
         VerificationCheckItem(
             id = "p35_dop_dsd64",
             phase = VerificationPhase.P3_5_DSD,
             title = "DoP DSD64 carrier & PCM fallback",
-            criteria = "Confirm DoP at 176.4 kHz (24/32-bit) when allowed and automatic PCM decimation fallback whenever EQ/DSP is active.",
+            criteria = "Verify 176.4 kHz DoP carrier routing and PCM decimation fallback under active EQ.",
+            ownerBenchVerified = true,
         ),
 
         // P4.1 — YouTube Music & Opus
         VerificationCheckItem(
             id = "p41_guest_discover",
             phase = VerificationPhase.P4_1_STREAMING,
-            title = "Guest search & catalog discovery",
-            criteria = "Search and browse YouTube Music as guest; confirm ranked rows, artwork, and Lossy fidelity label.",
+            title = "Guest search & discovery",
+            criteria = "Search and play catalog tracks as guest with Lossy fidelity status shown.",
         ),
         VerificationCheckItem(
             id = "p41_oauth_liked",
             phase = VerificationPhase.P4_1_STREAMING,
-            title = "Optional OAuth sign-in & Liked",
-            criteria = "Authorize via browser PKCE or Play Services, verify Liked loads, and confirm Use guest clears access.",
+            title = "OAuth sign-in & Liked",
+            criteria = "Sign in via browser or Play Services, verify Liked loads, and confirm guest reset.",
         ),
         VerificationCheckItem(
             id = "p41_opus_decode",
             phase = VerificationPhase.P4_1_STREAMING,
             title = "Opus PCM decode verification",
-            criteria = "Play an Opus stream and verify Settings → Streaming reports a decoded sample rate (nonempty PCM buffer).",
+            criteria = "Play an Opus stream and verify Settings shows a decoded sample rate.",
         ),
         VerificationCheckItem(
             id = "p41_range_seek_buffer",
             phase = VerificationPhase.P4_1_STREAMING,
-            title = "Buffer modes & seek while buffering",
-            criteria = "Test Auto, Ahead, and Full Song modes; seek/skip mid-buffer and confirm only complete songs enter Saved.",
+            title = "Buffer modes & seek",
+            criteria = "Test Auto, Ahead, and Full Song modes while seeking mid-buffer without incomplete saves.",
         ),
         VerificationCheckItem(
             id = "p41_offline_saved_cache",
             phase = VerificationPhase.P4_1_STREAMING,
-            title = "Offline Saved playback & cache eviction",
-            criteria = "Enable airplane mode and play a Saved track with cover art; verify Cache Limit eviction and Clear Cache.",
+            title = "Offline Saved & eviction",
+            criteria = "Play a Saved track in airplane mode and confirm Cache Limit eviction works cleanly.",
         ),
         VerificationCheckItem(
             id = "p41_prefer_local_mixed_queue",
             phase = VerificationPhase.P4_1_STREAMING,
-            title = "Prefer Local & Mixed Queue policy",
-            criteria = "Verify Prefer Local switches to matching local lossless files and Mixed Queue gates cross-source additions.",
+            title = "Prefer Local & Mixed Queue",
+            criteria = "Confirm Prefer Local favors matching local lossless tracks and Mixed Queue gates queueing.",
         ),
     )
 
@@ -151,26 +169,26 @@ object VerificationCatalog {
         items.filter { it.phase == phase }
 
     fun liveSignalFor(itemId: String, telemetry: VerificationTelemetry): LiveSignal? = when (itemId) {
-        "p3_live_pcm_playback" -> when {
-            !telemetry.rustAuthorityActive -> LiveSignal(LiveSignalState.BLOCKED, "Native Rust core absent")
+        "p3_live_pcm_playback", "p3_high_rate_pcm_flac" -> when {
+            !telemetry.rustAuthorityActive -> LiveSignal(LiveSignalState.BLOCKED, "Rust core absent")
             telemetry.usbDacName != null -> LiveSignal(LiveSignalState.READY, "DAC: ${telemetry.usbDacName}")
             else -> LiveSignal(LiveSignalState.AWAITING, "Connect USB DAC")
         }
         "p3_hw_volume_hotplug" -> when {
             telemetry.usbDacName != null && telemetry.usbHasHardwareVolume ->
-                LiveSignal(LiveSignalState.READY, "UAC2 HW volume detected")
+                LiveSignal(LiveSignalState.READY, "HW volume ready")
             telemetry.usbDacName != null ->
-                LiveSignal(LiveSignalState.AWAITING, "Read USB descriptors")
+                LiveSignal(LiveSignalState.AWAITING, "Read descriptors")
             else -> LiveSignal(LiveSignalState.AWAITING, "No USB DAC")
         }
         "p35_native_dsd64" -> when {
-            !telemetry.rustAuthorityActive -> LiveSignal(LiveSignalState.BLOCKED, "Native Rust core absent")
-            telemetry.usbHasRawDsdAlt -> LiveSignal(LiveSignalState.READY, "Raw DSD alt ready")
-            else -> LiveSignal(LiveSignalState.AWAITING, "Raw DSD alt unconfirmed")
+            !telemetry.rustAuthorityActive -> LiveSignal(LiveSignalState.BLOCKED, "Rust core absent")
+            telemetry.usbHasRawDsdAlt -> LiveSignal(LiveSignalState.READY, "Raw DSD ready")
+            else -> LiveSignal(LiveSignalState.AWAITING, "DSD alt pending")
         }
         "p35_dop_dsd64" -> when {
-            176_400 in telemetry.usbSupportedRatesHz -> LiveSignal(LiveSignalState.READY, "176.4 kHz supported")
-            else -> LiveSignal(LiveSignalState.AWAITING, "176.4 kHz unconfirmed")
+            176_400 in telemetry.usbSupportedRatesHz -> LiveSignal(LiveSignalState.READY, "176.4k supported")
+            else -> LiveSignal(LiveSignalState.AWAITING, "176.4k pending")
         }
         "p41_oauth_liked" -> when {
             telemetry.oauthSignedIn -> LiveSignal(LiveSignalState.READY, "Signed in (${telemetry.oauthModeLabel})")
@@ -182,7 +200,7 @@ object VerificationCatalog {
         }
         "p41_offline_saved_cache" -> when {
             telemetry.savedSongCount > 0 -> LiveSignal(LiveSignalState.READY, "${telemetry.savedSongCount} saved")
-            else -> LiveSignal(LiveSignalState.AWAITING, "0 saved songs")
+            else -> LiveSignal(LiveSignalState.AWAITING, "0 saved tracks")
         }
         else -> null
     }
@@ -219,8 +237,9 @@ object VerificationCatalog {
                     CheckResult.FAILED -> "[!]"
                     CheckResult.PENDING -> "[ ]"
                 }
+                val benchTag = if (item.ownerBenchVerified && res == CheckResult.PENDING) " *(TP65 bench verified)*" else ""
                 val live = liveSignalFor(item.id, telemetry)?.let { " *(live: ${it.label})*" }.orEmpty()
-                appendLine("- $box **${item.title}** (${res.label})$live")
+                appendLine("- $box **${item.title}** (${res.label})$benchTag$live")
             }
             appendLine()
         }

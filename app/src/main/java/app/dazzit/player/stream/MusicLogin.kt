@@ -1,78 +1,155 @@
 package app.dazzit.player.stream
 
-import android.app.Activity
-import android.content.Intent
-import android.net.Uri
-import android.util.Base64
+import android.content.Context
+import android.webkit.CookieManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import app.dazzit.player.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.security.MessageDigest
-import java.security.SecureRandom
 
-/** Held by the activity's ViewModel. Neither browser credentials nor tokens go to disk. */
-internal class MusicLogin(private val scope: CoroutineScope) {
-    var token by mutableStateOf<String?>(null)
+/**
+ * Manages Metrolist/InnerTune-style cookie authentication for YouTube Music InnerTube.
+ * Stores verified cookies and Brand Account metadata inside [EncryptedInnerTubeSessionStore].
+ */
+internal class MusicLogin(
+    private val scope: CoroutineScope,
+    private val store: InnerTubeSessionStore,
+    profileFetcher: (InnerTubeSession) -> InnerTubeAccountProfile = ::fetchAccountProfile,
+) {
+    constructor(context: Context, scope: CoroutineScope) : this(
+        scope = scope,
+        store = EncryptedInnerTubeSessionStore(context),
+    )
+
+    private val fetchProfile = profileFetcher
+
+    var session by mutableStateOf<InnerTubeSession?>(store.loadSession())
         private set
+
     var error by mutableStateOf<String?>(null)
         private set
-    private var pending: Pair<String, String>? = null
+
+    var isFetchingProfile by mutableStateOf(false)
+        private set
+
+    val isSignedIn: Boolean
+        get() = session?.hasValidAuth == true
+
+    val token: String?
+        get() = session?.sapisid
+
+    val avatarUrl: String?
+        get() = session?.avatarUrl
+
+    val accountName: String?
+        get() = session?.accountName
+
+    val pageId: String?
+        get() = session?.pageId
+
     private var generation = 0
 
-    fun finish(access: String?, failure: String? = null) {
-        generation++
-        pending = null
-        token = access
-        error = failure
-    }
-
-    private fun encode(bytes: ByteArray) =
-        Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
-
-    fun openBrowser(activity: Activity) {
-        finish(null)
-        val random = SecureRandom()
-        val state = encode(ByteArray(32).also(random::nextBytes))
-        val verifier = encode(ByteArray(32).also(random::nextBytes))
-        pending = state to verifier
-        val challenge = encode(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
-        val uri = Uri.parse("${BuildConfig.AUTH_ORIGIN}/start?state=$state&challenge=$challenge")
-        try {
-            activity.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
-        } catch (_: android.content.ActivityNotFoundException) {
-            finish(null, "Install a browser to sign in.")
+    init {
+        if (session?.hasValidAuth == true && (session?.avatarUrl.isNullOrBlank() || session?.accountName.isNullOrBlank())) {
+            refreshAccountProfile()
         }
     }
 
-    fun handle(uri: Uri?) {
-        if (uri == null || uri.scheme != "dazzit-music" || uri.host != "oauth" || uri.path != "/return") return
-        val (state, verifier) = pending ?: return
-        if (uri.getQueryParameter("state") != state) return
-        pending = null
-        val code = uri.getQueryParameter("code")
-        if (code.isNullOrBlank()) return finish(null, "Sign-in cancelled.")
-        val attempt = generation
-        scope.launch {
-            val access = withContext(Dispatchers.IO) {
-                runCatching {
-                    val conn = connect("${BuildConfig.AUTH_ORIGIN}/exchange")
-                    try {
-                        conn.instanceFollowRedirects = false
-                        conn.doOutput = true
-                        conn.setRequestProperty("Content-Type", "application/json")
-                        val body = JSONObject().put("code", code).put("verifier", verifier)
-                        conn.outputStream.use { it.write(body.toString().toByteArray()) }
-                        JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).getString("access_token")
-                    } finally { conn.disconnect() }
-                }.getOrNull()
+    /**
+     * Validates and persists a cookie string captured from the WebView CookieManager,
+     * then asynchronously fetches profile avatar + Brand Account pageId via account_menu.
+     */
+    fun completeCookieSignIn(
+        rawCookieHeader: String,
+        datasyncHint: String? = null,
+        pageIdHint: String? = null,
+    ): Boolean {
+        val validation = InnerTubeCookieParser.validate(rawCookieHeader)
+        return when (validation) {
+            is CookieValidationResult.MissingCookies -> {
+                error = "No cookies found yet. Finish loading YouTube Music first."
+                false
             }
-            if (generation == attempt) finish(access, if (access == null) "Couldn’t complete Google sign-in." else null)
+            is CookieValidationResult.MissingSapisid -> {
+                error = "SAPISID cookie missing. Sign into Google and open YouTube Music."
+                false
+            }
+            is CookieValidationResult.Valid -> {
+                val resolvedPageId = pageIdHint?.takeIf { it.isNotBlank() }
+                    ?: InnerTubeCookieParser.extractPageIdFromDatasync(datasyncHint)
+                val baseSession = InnerTubeSession(
+                    cookieHeader = validation.cookieHeader,
+                    sapisid = validation.sapisid,
+                    datasyncId = datasyncHint?.takeIf { it.isNotBlank() },
+                    pageId = resolvedPageId,
+                    authUser = 0,
+                )
+                generation++
+                error = null
+                session = baseSession
+                store.saveSession(baseSession)
+                refreshAccountProfile()
+                true
+            }
+        }
+    }
+
+    fun refreshAccountProfile() {
+        val current = session ?: return
+        if (!current.hasValidAuth) return
+        val attempt = generation
+        isFetchingProfile = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { fetchProfile(current) }
+            }
+            if (generation != attempt) return@launch
+            isFetchingProfile = false
+            result.onSuccess { profile ->
+                val updated = current.copy(
+                    accountName = profile.accountName ?: current.accountName,
+                    accountHandle = profile.accountHandle ?: current.accountHandle,
+                    avatarUrl = profile.avatarUrl ?: current.avatarUrl,
+                    datasyncId = profile.datasyncId ?: current.datasyncId,
+                    pageId = profile.pageId ?: current.pageId,
+                    updatedAtEpochMs = System.currentTimeMillis(),
+                )
+                session = updated
+                store.saveSession(updated)
+            }.onFailure { err ->
+                if (err is InnerTubeSessionExpiredException) {
+                    handleSessionExpired()
+                }
+            }
+        }
+    }
+
+    fun handleSessionExpired() {
+        generation++
+        isFetchingProfile = false
+        session = null
+        store.clearSession()
+        error = "Session expired. Please sign in again."
+    }
+
+    fun clearError() {
+        error = null
+    }
+
+    fun signOut(clearWebViewCookies: Boolean = true) {
+        generation++
+        isFetchingProfile = false
+        session = null
+        error = null
+        store.clearSession()
+        if (clearWebViewCookies) {
+            runCatching {
+                CookieManager.getInstance().removeAllCookies(null)
+                CookieManager.getInstance().flush()
+            }
         }
     }
 }

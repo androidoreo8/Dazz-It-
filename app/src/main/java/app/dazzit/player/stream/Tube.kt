@@ -5,16 +5,16 @@ import android.media.MediaFormat
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.ui.LibraryTrack
-import org.json.JSONObject
 import org.json.JSONArray
+import org.json.JSONObject
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.io.IOException
 
 internal fun connect(url: String): HttpURLConnection {
     require(URL(url).protocol == "https")
@@ -25,27 +25,48 @@ internal fun connect(url: String): HttpURLConnection {
     }
 }
 
-private fun fetch(url: String, body: JSONObject? = null, token: String? = null): JSONObject {
+private fun fetch(
+    url: String,
+    body: JSONObject? = null,
+    session: InnerTubeSession? = null,
+): JSONObject {
     val c = connect(url)
     try {
-        if (token != null) {
-            c.instanceFollowRedirects = false
-            c.setRequestProperty("Authorization", "Bearer $token")
-        }
+        InnerTubeAuthInterceptor.apply(c, session)
         if (body != null) {
             c.setRequestProperty("Content-Type", "application/json")
-            c.setRequestProperty("Origin", "https://music.youtube.com")
             c.doOutput = true
             c.outputStream.use { it.write(body.toString().toByteArray()) }
         }
+        val code = c.responseCode
+        if ((code == 401 || code == 403) && session != null) {
+            throw InnerTubeSessionExpiredException(code)
+        }
+        if (code >= 400) {
+            throw IOException("InnerTube HTTP $code")
+        }
         return JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-    } finally { c.disconnect() }
+    } finally {
+        c.disconnect()
+    }
 }
 
-private fun request(endpoint: String, args: JSONObject): JSONObject {
-    val client = JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", "1.20250915.01.00").put("hl", "en")
-    return fetch("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false",
-        args.put("context", JSONObject().put("client", client)))
+private fun request(
+    endpoint: String,
+    args: JSONObject,
+    session: InnerTubeSession? = null,
+): JSONObject {
+    val (hl, gl) = InnerTubeLocaleContext.resolve()
+    val client = JSONObject()
+        .put("clientName", "WEB_REMIX")
+        .put("clientVersion", "1.20250915.01.00")
+        .put("hl", hl)
+        .put("gl", gl)
+    return fetch(
+        url = "https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false",
+        body = args.put("context", JSONObject().put("client", client)),
+        session = session,
+    )
 }
 
 private fun objects(value: Any?): Sequence<JSONObject> = sequence {
@@ -64,13 +85,21 @@ private fun duration(text: String): Long = if (text.matches(Regex("(?:[0-9]+:){1
 
 private fun song(id: String, title: String, artist: String, album: String, ms: Long, art: String): LibraryTrack? {
     if (!id.matches(Regex("[A-Za-z0-9_-]{11}")) || title.isBlank()) return null
-    return LibraryTrack("yt:$id", title, artist, album, LocalCodec.OPUS, AudioFormat(48000,16,2),
-        ms, 0, videoId = id, coverUrl = art)
+    return LibraryTrack(
+        id = "yt:$id",
+        title = title,
+        artist = artist,
+        album = album,
+        codec = LocalCodec.OPUS,
+        format = AudioFormat(48000, 16, 2),
+        durationMs = ms,
+        bitrateKbps = 0,
+        videoId = id,
+        coverUrl = art,
+    )
 }
 
-fun catalogue(query: String): List<LibraryTrack> {
-    val data = if (query.isBlank()) request("browse", JSONObject().put("browseId", "FEmusic_home"))
-        else request("search", JSONObject().put("query", query).put("params", "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"))
+private fun parseTrackNodes(data: JSONObject): List<LibraryTrack> {
     return objects(data).mapNotNull { node ->
         val row = node.optJSONObject("musicResponsiveListItemRenderer")
             ?: node.optJSONObject("musicTwoRowItemRenderer") ?: return@mapNotNull null
@@ -85,22 +114,38 @@ fun catalogue(query: String): List<LibraryTrack> {
             if (first in listOf("Song", "Video")) subtitle?.optJSONObject(2)?.optString("text").orEmpty() else first
         }
         val art = objects(row).map { it.optString("url") }.lastOrNull { it.startsWith("https://") }.orEmpty()
-        song(id, column(0).ifBlank { row.optJSONObject("title")?.runs().orEmpty() }, artist, column(2),
-            objects(row).map { duration(it.optString("text")) }.firstOrNull { it > 0 } ?: 0, art)
+        song(
+            id = id,
+            title = column(0).ifBlank { row.optJSONObject("title")?.runs().orEmpty() },
+            artist = artist,
+            album = column(2),
+            ms = objects(row).map { duration(it.optString("text")) }.firstOrNull { it > 0 } ?: 0,
+            art = art,
+        )
     }.distinctBy { it.id }.take(50).toList()
 }
 
-fun likedMusic(token: String): List<LibraryTrack> {
-    val items = fetch("https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&myRating=like&maxResults=50",
-        token = token).getJSONArray("items")
-    return (0 until items.length()).mapNotNull {
-        val item = items.getJSONObject(it)
-        val s = item.getJSONObject("snippet")
-        if (s.optString("categoryId") != "10") return@mapNotNull null
-        song(item.getString("id"), s.getString("title"), s.getString("channelTitle"), "",
-            java.time.Duration.parse(item.getJSONObject("contentDetails").getString("duration")).toMillis(),
-            s.getJSONObject("thumbnails").getJSONObject("default").getString("url"))
+internal fun catalogue(query: String, session: InnerTubeSession? = null): List<LibraryTrack> {
+    val data = if (query.isBlank()) {
+        request("browse", JSONObject().put("browseId", "FEmusic_home"), session)
+    } else {
+        request(
+            endpoint = "search",
+            args = JSONObject().put("query", query).put("params", "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"),
+            session = session,
+        )
     }
+    return parseTrackNodes(data)
+}
+
+internal fun likedMusic(session: InnerTubeSession): List<LibraryTrack> {
+    val data = request("browse", JSONObject().put("browseId", "FEmusic_liked_videos"), session)
+    return parseTrackNodes(data)
+}
+
+internal fun fetchAccountProfile(session: InnerTubeSession): InnerTubeAccountProfile {
+    val menuJson = request("account/account_menu", JSONObject(), session)
+    return InnerTubeCookieParser.extractAccountProfile(menuJson)
 }
 
 data class Stream(val url: String, val codec: LocalCodec, val kbps: Int, val rate: Int)
@@ -117,12 +162,20 @@ private object Pipe : Downloader() {
                 c.outputStream.use { it.write(bytes) }
             }
             val input = if (c.responseCode >= 400) c.errorStream else c.inputStream
-            return Response(c.responseCode, c.responseMessage.orEmpty(), c.headerFields.filterKeys { it != null },
-                input?.bufferedReader()?.use { it.readText() }.orEmpty(), c.url.toString())
-        } finally { c.disconnect() }
+            return Response(
+                c.responseCode,
+                c.responseMessage.orEmpty(),
+                c.headerFields.filterKeys { it != null },
+                input?.bufferedReader()?.use { it.readText() }.orEmpty(),
+                c.url.toString(),
+            )
+        } finally {
+            c.disconnect()
+        }
     }
 
-    @Synchronized fun formats(id: String): List<Stream> {
+    @Synchronized
+    fun formats(id: String): List<Stream> {
         val ex = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$id")
         ex.fetchPage()
         return ex.audioStreams.mapNotNull {
@@ -139,7 +192,9 @@ private object Pipe : Downloader() {
 
 fun resolveStream(id: String, resolver: Resolver): Stream {
     require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
-    val formats = if (resolver == Resolver.NewPipeExtractor) Pipe.formats(id) else {
+    val formats = if (resolver == Resolver.NewPipeExtractor) {
+        Pipe.formats(id)
+    } else {
         val response = request("player", JSONObject().put("videoId", id))
         val list = response.getJSONObject("streamingData").getJSONArray("adaptiveFormats")
         (0 until list.length()).mapNotNull {
@@ -150,12 +205,19 @@ fun resolveStream(id: String, resolver: Resolver): Stream {
                 mime.startsWith("audio/mp4") -> LocalCodec.AAC
                 else -> return@mapNotNull null
             }
-            Stream(f.optString("url"), codec, f.optInt("bitrate") / 1000,
-                f.optInt("audioSampleRate", if (codec == LocalCodec.OPUS) 48000 else 44100))
+            Stream(
+                url = f.optString("url"),
+                codec = codec,
+                kbps = f.optInt("bitrate") / 1000,
+                rate = f.optInt("audioSampleRate", if (codec == LocalCodec.OPUS) 48000 else 44100),
+            )
         }
     }
     val opus = MediaCodecList(MediaCodecList.REGULAR_CODECS)
         .findDecoderForFormat(MediaFormat.createAudioFormat("audio/opus", 48000, 2)) != null
-    return formats.filter { it.url.startsWith("https://") && URL(it.url).host.endsWith(".googlevideo.com") &&
-        (opus || it.codec != LocalCodec.OPUS) }.maxByOrNull { it.kbps } ?: throw IOException("No playable stream")
+    return formats.filter {
+        it.url.startsWith("https://") &&
+            URL(it.url).host.endsWith(".googlevideo.com") &&
+            (opus || it.codec != LocalCodec.OPUS)
+    }.maxByOrNull { it.kbps } ?: throw IOException("No playable stream")
 }

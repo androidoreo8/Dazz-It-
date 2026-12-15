@@ -77,91 +77,95 @@ fun LibraryCardArtworkLayer(
 
         when (gradientStyle) {
             CardGradientStyle.DEFAULT -> {
+                val brush = remember(isHorizontalGradient, isFocused, surface) {
+                    if (isHorizontalGradient) {
+                        Brush.horizontalGradient(
+                            0.0f to surface.copy(alpha = if (isFocused) 0.96f else 0.88f),
+                            0.55f to surface.copy(alpha = 0.78f),
+                            1.0f to surface.copy(alpha = 0.34f),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0.0f to surface.copy(alpha = 0.16f),
+                            0.52f to surface.copy(alpha = 0.78f),
+                            1.0f to surface,
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            if (isHorizontalGradient) {
-                                Brush.horizontalGradient(
-                                    0.0f to surface.copy(alpha = if (isFocused) 0.96f else 0.88f),
-                                    0.55f to surface.copy(alpha = 0.78f),
-                                    1.0f to surface.copy(alpha = 0.34f),
-                                )
-                            } else {
-                                Brush.verticalGradient(
-                                    0.0f to surface.copy(alpha = 0.16f),
-                                    0.52f to surface.copy(alpha = 0.78f),
-                                    1.0f to surface,
-                                )
-                            },
-                        ),
+                        .background(brush),
                 )
             }
 
             CardGradientStyle.BLUR -> {
                 val veilAlpha = if (Build.VERSION.SDK_INT >= 31) 0.62f else 0.78f
+                val brush = remember(isHorizontalGradient, veilAlpha, surface) {
+                    if (isHorizontalGradient) {
+                        Brush.horizontalGradient(
+                            0.0f to surface.copy(alpha = 0.88f),
+                            0.58f to surface.copy(alpha = veilAlpha),
+                            1.0f to surface.copy(alpha = 0.24f),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0.0f to surface.copy(alpha = 0.18f),
+                            0.55f to surface.copy(alpha = veilAlpha),
+                            1.0f to surface.copy(alpha = 0.92f),
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            if (isHorizontalGradient) {
-                                Brush.horizontalGradient(
-                                    0.0f to surface.copy(alpha = 0.88f),
-                                    0.58f to surface.copy(alpha = veilAlpha),
-                                    1.0f to surface.copy(alpha = 0.24f),
-                                )
-                            } else {
-                                Brush.verticalGradient(
-                                    0.0f to surface.copy(alpha = 0.18f),
-                                    0.55f to surface.copy(alpha = veilAlpha),
-                                    1.0f to surface.copy(alpha = 0.92f),
-                                )
-                            },
-                        ),
+                        .background(brush),
                 )
             }
 
             CardGradientStyle.BLACK -> {
+                val brush = remember(isHorizontalGradient) {
+                    if (isHorizontalGradient) {
+                        Brush.horizontalGradient(
+                            0.0f to Color.Black,
+                            0.58f to Color.Black.copy(alpha = 0.82f),
+                            1.0f to Color.Black.copy(alpha = 0.22f),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0.0f to Color.Black.copy(alpha = 0.14f),
+                            0.52f to Color.Black.copy(alpha = 0.80f),
+                            1.0f to Color.Black,
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            if (isHorizontalGradient) {
-                                Brush.horizontalGradient(
-                                    0.0f to Color.Black,
-                                    0.58f to Color.Black.copy(alpha = 0.82f),
-                                    1.0f to Color.Black.copy(alpha = 0.22f),
-                                )
-                            } else {
-                                Brush.verticalGradient(
-                                    0.0f to Color.Black.copy(alpha = 0.14f),
-                                    0.52f to Color.Black.copy(alpha = 0.80f),
-                                    1.0f to Color.Black,
-                                )
-                            },
-                        ),
+                        .background(brush),
                 )
             }
 
             CardGradientStyle.WHITE -> {
+                val brush = remember(isHorizontalGradient) {
+                    if (isHorizontalGradient) {
+                        Brush.horizontalGradient(
+                            0.0f to Color(0xFFF6F8FC).copy(alpha = 0.96f),
+                            0.58f to Color(0xFFF6F8FC).copy(alpha = 0.80f),
+                            1.0f to Color(0xFFF6F8FC).copy(alpha = 0.24f),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0.0f to Color(0xFFF6F8FC).copy(alpha = 0.14f),
+                            0.50f to Color(0xFFF6F8FC).copy(alpha = 0.78f),
+                            1.0f to Color(0xFFF6F8FC).copy(alpha = 0.96f),
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            if (isHorizontalGradient) {
-                                Brush.horizontalGradient(
-                                    0.0f to Color(0xFFF6F8FC).copy(alpha = 0.96f),
-                                    0.58f to Color(0xFFF6F8FC).copy(alpha = 0.80f),
-                                    1.0f to Color(0xFFF6F8FC).copy(alpha = 0.24f),
-                                )
-                            } else {
-                                Brush.verticalGradient(
-                                    0.0f to Color(0xFFF6F8FC).copy(alpha = 0.14f),
-                                    0.50f to Color(0xFFF6F8FC).copy(alpha = 0.78f),
-                                    1.0f to Color(0xFFF6F8FC).copy(alpha = 0.96f),
-                                )
-                            },
-                        ),
+                        .background(brush),
                 )
             }
 
@@ -174,32 +178,34 @@ fun LibraryCardArtworkLayer(
             }
 
             CardGradientStyle.FROSTED_GLASS -> {
+                val brush = remember(surface) {
+                    Brush.linearGradient(
+                        0.0f to Color.White.copy(alpha = 0.24f),
+                        0.55f to surface.copy(alpha = 0.62f),
+                        1.0f to surface.copy(alpha = 0.86f),
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                0.0f to Color.White.copy(alpha = 0.24f),
-                                0.55f to surface.copy(alpha = 0.62f),
-                                1.0f to surface.copy(alpha = 0.86f),
-                            ),
-                        )
+                        .background(brush)
                         .border(1.dp, Color.White.copy(alpha = 0.28f), shape),
                 )
             }
 
             CardGradientStyle.LIQUID_GLASS -> {
+                val brush = remember(surface) {
+                    Brush.linearGradient(
+                        0.0f to Color.White.copy(alpha = 0.34f),
+                        0.22f to Color.Transparent,
+                        0.60f to surface.copy(alpha = 0.56f),
+                        1.0f to surface.copy(alpha = 0.90f),
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                0.0f to Color.White.copy(alpha = 0.34f),
-                                0.22f to Color.Transparent,
-                                0.60f to surface.copy(alpha = 0.56f),
-                                1.0f to surface.copy(alpha = 0.90f),
-                            ),
-                        ),
+                        .background(brush),
                 )
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawRect(
@@ -214,30 +220,31 @@ fun LibraryCardArtworkLayer(
             }
 
             CardGradientStyle.ALBUM_COLOR -> {
-                val darkAccent = Color(
-                    red = albumAccent.red * 0.52f,
-                    green = albumAccent.green * 0.52f,
-                    blue = albumAccent.blue * 0.52f,
-                    alpha = 0.96f,
-                )
+                val brush = remember(isHorizontalGradient, albumAccent, surface) {
+                    val darkAccent = Color(
+                        red = albumAccent.red * 0.52f,
+                        green = albumAccent.green * 0.52f,
+                        blue = albumAccent.blue * 0.52f,
+                        alpha = 0.96f,
+                    )
+                    if (isHorizontalGradient) {
+                        Brush.horizontalGradient(
+                            0.0f to darkAccent,
+                            0.55f to albumAccent.copy(alpha = 0.72f),
+                            1.0f to surface.copy(alpha = 0.24f),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0.0f to albumAccent.copy(alpha = 0.14f),
+                            0.48f to albumAccent.copy(alpha = 0.68f),
+                            1.0f to darkAccent,
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            if (isHorizontalGradient) {
-                                Brush.horizontalGradient(
-                                    0.0f to darkAccent,
-                                    0.55f to albumAccent.copy(alpha = 0.72f),
-                                    1.0f to surface.copy(alpha = 0.24f),
-                                )
-                            } else {
-                                Brush.verticalGradient(
-                                    0.0f to albumAccent.copy(alpha = 0.14f),
-                                    0.48f to albumAccent.copy(alpha = 0.68f),
-                                    1.0f to darkAccent,
-                                )
-                            },
-                        ),
+                        .background(brush),
                 )
             }
         }

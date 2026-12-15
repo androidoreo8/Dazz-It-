@@ -46,6 +46,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -458,32 +459,57 @@ fun ProbeScreen(
                 }
 
                 item {
-                    Text(
-                        "1 kHz · −30 dBFS",
-                        style = MonoSmStyle,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { onPlayUsbTestTone(44_100, 16, true) },
+                    var feedbackPacing by remember { mutableStateOf(true) }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("44.1kHz 16-bit")
+                            Column {
+                                Text(
+                                    "1 kHz Tone",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    "Feedback Pacing",
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Switch(
+                                checked = feedbackPacing,
+                                onCheckedChange = { feedbackPacing = it },
+                                modifier = Modifier.testTag("probe_tone_feedback_switch"),
+                            )
                         }
-                        OutlinedButton(
-                            onClick = { onPlayUsbTestTone(96_000, 24, true) },
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("96kHz/24-bit Feedback On")
-                        }
-                        OutlinedButton(
-                            onClick = { onPlayUsbTestTone(96_000, 24, false) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("96kHz/24-bit Feedback Off")
+                            listOf(
+                                Triple("44.1k/16", 44_100, 16),
+                                Triple("96k/24", 96_000, 24),
+                                Triple("192k/24", 192_000, 24),
+                                Triple("384k/32", 384_000, 32),
+                                Triple("768k/32", 768_000, 32),
+                            ).forEach { (label, rate, bits) ->
+                                OutlinedButton(
+                                    onClick = { onPlayUsbTestTone(rate, bits, feedbackPacing) },
+                                    modifier = Modifier.testTag("probe_tone_${rate}_${bits}"),
+                                ) {
+                                    Text(label)
+                                }
+                            }
                         }
                     }
                 }

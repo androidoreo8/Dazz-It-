@@ -171,7 +171,7 @@ Each phase produces something runnable. Fidelity is proven before UI work.
 - **P5, streaming receiver (next after P3/P3.5/P4.1 device checks).** **Exit:** a peer streams native-rate BPA1 PCM and this device plays it bit-perfect.
 - **P6, streaming sender.** **Exit:** two devices, bit-perfect end to end over USB and Wi-Fi.
 - **P7, extra themes** (Cluster/Watch grid, 3D Wall, Cover Flow, Door Flip, Card Deck implemented; DAP D-pad focus pending).
-- **P8, polish and hardening:** gapless verification across codecs, underrun counter, permission audit, multi-ABI CI.
+- **P8, polish and hardening:** gapless verification across codecs, underrun counter, permission audit, multi-ABI CI, automated app-update feed & signed release verification (powering the Home update pill).
 - **P9, Telegram FLAC download** (BYOB).
 - **P10, future:** fourth theme, remote receiver controls, optional PCM-to-DSD modulator.
 

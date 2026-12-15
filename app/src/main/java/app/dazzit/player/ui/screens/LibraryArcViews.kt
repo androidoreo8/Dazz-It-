@@ -103,6 +103,7 @@ fun DefaultLibraryView(
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onToggleSort: () -> Unit,
     onHeaderReadout: (String?) -> Unit,
+    onLiveScrollPos: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val safeConfig = config.clamped()
@@ -120,6 +121,7 @@ fun DefaultLibraryView(
             onActivateItem = onActivateItem,
             onToggleSort = onToggleSort,
             onHeaderReadout = { onHeaderReadout(null) },
+            onLiveScrollPos = onLiveScrollPos,
             modifier = modifier,
         )
 
@@ -136,6 +138,7 @@ fun DefaultLibraryView(
             onActivateItem = onActivateItem,
             onToggleSort = onToggleSort,
             onHeaderReadout = { onHeaderReadout(null) },
+            onLiveScrollPos = onLiveScrollPos,
             modifier = modifier,
         )
 
@@ -152,6 +155,7 @@ fun DefaultLibraryView(
             onActivateItem = onActivateItem,
             onToggleSort = onToggleSort,
             onHeaderReadout = onHeaderReadout,
+            onLiveScrollPos = onLiveScrollPos,
             modifier = modifier,
         )
     }
@@ -169,6 +173,7 @@ private fun VerticalArcLibraryStage(
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onToggleSort: () -> Unit,
     onHeaderReadout: () -> Unit,
+    onLiveScrollPos: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(Unit) { onHeaderReadout() }
@@ -189,6 +194,10 @@ private fun VerticalArcLibraryStage(
     val latestScrollMode by rememberUpdatedState(scrollMode)
     val latestMotion by rememberUpdatedState(motion)
     val latestConfig by rememberUpdatedState(config)
+
+    LaunchedEffect(scrollAnim, items.size) {
+        snapshotFlow { scrollAnim.value }.collect { onLiveScrollPos?.invoke(it) }
+    }
 
     LaunchedEffect(scrollAnim, items.size) {
         if (items.size > 1) {
@@ -464,6 +473,7 @@ private fun HorizontalArcLibraryStage(
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onToggleSort: () -> Unit,
     onHeaderReadout: () -> Unit,
+    onLiveScrollPos: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(Unit) { onHeaderReadout() }
@@ -483,6 +493,10 @@ private fun HorizontalArcLibraryStage(
     val latestScrollMode by rememberUpdatedState(scrollMode)
     val latestMotion by rememberUpdatedState(motion)
     val latestConfig by rememberUpdatedState(config)
+
+    LaunchedEffect(scrollAnim, items.size) {
+        snapshotFlow { scrollAnim.value }.collect { onLiveScrollPos?.invoke(it) }
+    }
 
     LaunchedEffect(scrollAnim, items.size) {
         if (items.size > 1) {
@@ -781,6 +795,7 @@ private fun PovCylinderLibraryStage(
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onToggleSort: () -> Unit,
     onHeaderReadout: (String?) -> Unit,
+    onLiveScrollPos: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     // Fixed angular spacing per slot (32°..48°) guarantees airy perspective regardless of track count!
@@ -809,6 +824,10 @@ private fun PovCylinderLibraryStage(
     val latestMotion by rememberUpdatedState(motion)
     val latestConfig by rememberUpdatedState(config)
     val slotStepPx = with(density) { (if (isVertical) 128f else 150f).dp.toPx() }
+
+    LaunchedEffect(slotAnim, items.size) {
+        snapshotFlow { slotAnim.value }.collect { onLiveScrollPos?.invoke(it) }
+    }
 
     LaunchedEffect(slotAnim, items.size) {
         if (items.size > 1) {
@@ -1414,7 +1433,7 @@ internal fun CodecChip(label: String, isHiRes: Boolean) {
     )
 }
 
-private fun computeSlotDragStep(
+internal fun computeSlotDragStep(
     deltaPx: Float,
     slotStepPx: Float,
     mode: LibraryScrollMode,
@@ -1432,7 +1451,7 @@ private fun computeSlotDragStep(
     }
 }
 
-private fun computeReleaseSlot(
+internal fun computeReleaseSlot(
     startSlot: Int,
     currentVal: Float,
     velocityPx: Float,
@@ -1486,7 +1505,7 @@ private fun rememberVirtualSlots(scrollPos: Float, itemCount: Int): List<Int> {
     return (low..high).toList()
 }
 
-private fun shortestWrapTarget(currentPos: Float, targetIdx: Int, size: Int): Float {
+internal fun shortestWrapTarget(currentPos: Float, targetIdx: Int, size: Int): Float {
     if (size <= 0) return 0f
     val mod = ((currentPos % size) + size) % size
     var diff = targetIdx - mod

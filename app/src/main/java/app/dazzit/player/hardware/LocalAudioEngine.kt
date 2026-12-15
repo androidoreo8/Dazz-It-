@@ -40,6 +40,7 @@ data class LoadedTrackInfo(
     val title: String,
     val artist: String,
     val album: String,
+    val albumArtist: String = "",
     val codec: LocalCodec,
     val format: AudioFormat,
     val durationMs: Long,
@@ -98,6 +99,7 @@ class LocalAudioEngine(
         var title = queryFileName(uri)?.substringBeforeLast('.') ?: "Local Track"
         var artist = "Unknown Artist"
         var album = "Local Storage"
+        var albumArtist = ""
         var durationMs = 0L
         var bitrateKbps = 0
 
@@ -107,6 +109,7 @@ class LocalAudioEngine(
             mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { title = it }
             mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }?.let { artist = it }
             mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }?.let { album = it }
+            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.takeIf { it.isNotBlank() }?.let { albumArtist = it }
             durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             bitrateKbps = (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0) / 1000
         } catch (_: Exception) {
@@ -134,6 +137,7 @@ class LocalAudioEngine(
                     title = dsd.title?.takeIf { it.isNotBlank() } ?: title,
                     artist = dsd.artist?.takeIf { it.isNotBlank() } ?: artist,
                     album = dsd.album?.takeIf { it.isNotBlank() } ?: album,
+                    albumArtist = albumArtist,
                     codec = dsd.codec,
                     format = dsd.toAudioFormat(),
                     durationMs = dsd.durationMs,
@@ -183,6 +187,7 @@ class LocalAudioEngine(
             title = title,
             artist = artist,
             album = album,
+            albumArtist = albumArtist,
             codec = codec,
             format = AudioFormat(sampleRate = sampleRate, bitDepth = bitDepth, channels = channels),
             durationMs = durationMs,
@@ -321,6 +326,8 @@ class LocalAudioEngine(
         onTierChanged: (isBitPerfect: Boolean, androidEncoding: Int, sampleRate: Int, channels: Int) -> Unit = { _, _, _, _ -> },
         onDsdPathSelected: (decimatingToPcm: Boolean, transportFormat: AudioFormat) -> Unit = { _, _ -> },
         streamSource: android.media.MediaDataSource? = null,
+        startPositionMs: Long = 0L,
+        endPositionMs: Long = 0L,
         onOpusDecoded: (Int) -> Unit = {},
         onStreamStats: (bufferMs: Int, underruns: Int) -> Unit = { _, _ -> },
         onPosition: (positionMs: Long, durationMs: Long) -> Unit,
@@ -382,9 +389,19 @@ class LocalAudioEngine(
                 var verifyOpus = inputFormat.getString(MediaFormat.KEY_MIME) == "audio/opus"
                 var activeTrackId = trackId
                 var activeSourceFormat = sourceFormat
-                var durationMs = if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) {
+                val cueStart = startPositionMs.coerceAtLeast(0L)
+                val cueEnd = if (endPositionMs > cueStart) endPositionMs else 0L
+                if (cueStart > 0L) {
+                    activeExtractor.seekTo(cueStart * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                }
+                val fileDurationMs = if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) {
                     inputFormat.getLong(MediaFormat.KEY_DURATION) / 1000L
                 } else 0L
+                var durationMs = when {
+                    cueEnd > cueStart -> cueEnd - cueStart
+                    cueStart > 0L && fileDurationMs > cueStart -> fileDurationMs - cueStart
+                    else -> fileDurationMs
+                }
 
                 var sampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                 var channels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
@@ -569,7 +586,8 @@ class LocalAudioEngine(
                         preloaded?.releaseQuietly()
                         preloaded = null
                         preloadAttempted = false
-                        ext.seekTo(seekTo * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                        val targetAbsMs = (cueStart + seekTo).coerceAtLeast(cueStart)
+                        ext.seekTo(targetAbsMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                         mc.flush()
                         sawInputEos = false
                         sawOutputEos = false
@@ -728,13 +746,14 @@ class LocalAudioEngine(
                             }
                             mc.releaseOutputBuffer(outIdx, false)
 
-                            val posMs = bufferInfo.presentationTimeUs / 1000L
-                            if (posMs - lastPosReport >= 200L || posMs < lastPosReport) {
-                                lastPosReport = posMs
-                                onPosition(posMs, durationMs)
+                            val absPosMs = bufferInfo.presentationTimeUs / 1000L
+                            val relPosMs = (absPosMs - cueStart).coerceAtLeast(0L)
+                            if (relPosMs - lastPosReport >= 200L || relPosMs < lastPosReport) {
+                                lastPosReport = relPosMs
+                                onPosition(relPosMs, durationMs)
                             }
-                            if (posMs - lastStatsReport >= 800L || posMs < lastStatsReport) {
-                                lastStatsReport = posMs
+                            if (relPosMs - lastStatsReport >= 800L || relPosMs < lastStatsReport) {
+                                lastStatsReport = relPosMs
                                 val activeUsb = resolvedUsbSink?.takeIf { it.isNativeTransportActive }
                                 if (activeUsb != null) {
                                     val health = activeUsb.health()
@@ -748,7 +767,9 @@ class LocalAudioEngine(
                                 }
                             }
 
-                            if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0 ||
+                                (cueEnd > 0L && absPosMs >= cueEnd)
+                            ) {
                                 sawOutputEos = true
                             }
                         }

@@ -5,7 +5,18 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.LruCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -50,7 +61,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,9 +104,7 @@ import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
 
@@ -108,6 +119,7 @@ enum class LibraryCategory(val label: String) {
     ALBUMS("Albums"),
     ARTISTS("Artists"),
     PLAYLISTS("Playlists"),
+    SAVED("Saved"),
     FOLDERS("Folders"),
 }
 
@@ -143,6 +155,9 @@ fun buildCategoryItems(
     sortDescending: Boolean,
     customPlaylists: List<CustomPlaylist> = emptyList(),
     query: String = "",
+    savedTracks: List<LibraryTrack> = emptyList(),
+    localRecentlyAddedLimit: Int = 50,
+    streamingRecentlyAddedLimit: Int = 50,
 ): Pair<String, List<LibraryBrowserItem>> {
     val cleanQuery = query.trim().lowercase(Locale.US)
     val trackMatchesQuery: (LibraryTrack) -> Boolean = { t ->
@@ -153,12 +168,18 @@ fun buildCategoryItems(
             t.codec.name.lowercase(Locale.US).contains(cleanQuery)
     }
 
-    if (queue.isEmpty() && !(category == LibraryCategory.PLAYLISTS && customPlaylists.isNotEmpty())) {
+    val hasAnyItemsForCategory = when (category) {
+        LibraryCategory.PLAYLISTS -> queue.isNotEmpty() || customPlaylists.isNotEmpty()
+        LibraryCategory.SAVED -> savedTracks.isNotEmpty()
+        else -> queue.isNotEmpty()
+    }
+    if (!hasAnyItemsForCategory) {
         val emptyHeader = when (category) {
             LibraryCategory.SONGS -> "0 Tracks"
             LibraryCategory.ALBUMS -> "0 Albums"
             LibraryCategory.ARTISTS -> "0 Artists"
             LibraryCategory.PLAYLISTS -> "0 Playlists"
+            LibraryCategory.SAVED -> "0 Saved"
             LibraryCategory.FOLDERS -> "0 Folders"
         }
         return emptyHeader to emptyList()
@@ -190,20 +211,27 @@ fun buildCategoryItems(
         }
 
         LibraryCategory.ALBUMS -> {
-            val grouped = queue.groupBy { it.album.ifBlank { "Single Releases" } }
-            grouped.entries.mapNotNull { (album, tracks) ->
+            val groupedAlbums = AlbumGrouping.groupByAlbum(queue)
+            groupedAlbums.mapNotNull { group ->
+                val album = group.albumTitle
+                val tracks = group.tracks
                 if (cleanQuery.isNotEmpty() &&
                     !album.lowercase(Locale.US).contains(cleanQuery) &&
+                    !group.displayArtist.lowercase(Locale.US).contains(cleanQuery) &&
                     tracks.none(trackMatchesQuery)
                 ) {
                     return@mapNotNull null
                 }
                 val lead = tracks.first()
                 LibraryBrowserItem(
-                    id = "album_$album",
+                    id = "album_${group.key}",
                     title = album,
-                    subtitle = lead.artist,
-                    codecLabel = "${tracks.size} ${if (tracks.size == 1) "Track" else "Tracks"}",
+                    subtitle = group.displayArtist,
+                    codecLabel = if (group.isCompilation) {
+                        "VA · ${tracks.size} ${if (tracks.size == 1) "Track" else "Tracks"}"
+                    } else {
+                        "${tracks.size} ${if (tracks.size == 1) "Track" else "Tracks"}"
+                    },
                     isHiRes = tracks.any { it.codec.isLossless() && it.format.bitDepth >= 24 },
                     durationLabel = formatDurationMs(tracks.sumOf { it.durationMs }),
                     bitrateLabel = lead.codec.name,
@@ -267,7 +295,13 @@ fun buildCategoryItems(
             val smartBuckets = if (queue.isEmpty()) {
                 emptyList()
             } else {
+                val safeLimit = localRecentlyAddedLimit.coerceIn(10, 500)
+                val recentlyAdded = queue
+                    .filter { !it.isReferenceTone }
+                    .sortedByDescending { it.addedAtMs }
+                    .take(safeLimit)
                 buildList {
+                    if (recentlyAdded.isNotEmpty()) add("Recently Added" to recentlyAdded)
                     add("Active Queue" to queue)
                     val lossless = queue.filter { it.codec.isLossless() }
                     if (lossless.isNotEmpty()) add("Lossless Master" to lossless)
@@ -296,6 +330,29 @@ fun buildCategoryItems(
                 }
             }
             customItems + smartBuckets
+        }
+
+        LibraryCategory.SAVED -> {
+            val cappedSaved = savedTracks.take(streamingRecentlyAddedLimit.coerceIn(10, 500))
+            cappedSaved.filter(trackMatchesQuery).map { track ->
+                val rateKhz = if (track.format.sampleRate % 1000 == 0) {
+                    "${track.format.sampleRate / 1000}"
+                } else {
+                    String.format(Locale.US, "%.1f", track.format.sampleRate / 1000f)
+                }
+                LibraryBrowserItem(
+                    id = "saved_${track.id}",
+                    title = track.title,
+                    subtitle = track.artist,
+                    codecLabel = "${track.codec.name} ${track.format.bitDepth}/$rateKhz",
+                    isHiRes = track.codec.isLossless(),
+                    durationLabel = formatDurationMs(track.durationMs),
+                    bitrateLabel = if (track.bitrateKbps > 0) "${track.bitrateKbps}kbps" else "OFFLINE",
+                    letter = track.title.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: '#',
+                    primaryTrack = track,
+                    tracks = listOf(track),
+                )
+            }
         }
 
         LibraryCategory.FOLDERS -> {
@@ -340,6 +397,7 @@ fun buildCategoryItems(
         LibraryCategory.ALBUMS -> "${rawItems.size} ${if (rawItems.size == 1) "Album" else "Albums"}"
         LibraryCategory.ARTISTS -> "${rawItems.size} ${if (rawItems.size == 1) "Artist" else "Artists"}"
         LibraryCategory.PLAYLISTS -> "${rawItems.size} ${if (rawItems.size == 1) "Playlist" else "Playlists"}"
+        LibraryCategory.SAVED -> "${rawItems.size} Saved"
         LibraryCategory.FOLDERS -> "${rawItems.size} ${if (rawItems.size == 1) "Folder" else "Folders"}"
     }
 
@@ -355,6 +413,7 @@ object EmbeddedArtCache {
     private val cache = object : LruCache<String, ImageBitmap>(180) {}
     private val accentCache = object : LruCache<String, Color>(180) {}
     private val misses = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val decodeSemaphore = Semaphore(permits = 3)
 
     private fun cacheKey(uri: Uri, maxDimPx: Int): String = "${uri}_$maxDimPx"
 
@@ -368,6 +427,23 @@ object EmbeddedArtCache {
 
     fun isKnownMiss(uri: Uri): Boolean = misses.contains(uri.toString())
 
+    suspend fun prewarm(context: Context, uris: List<Uri?>, maxDimPx: Int = 280) {
+        val targets = uris.asSequence()
+            .filterNotNull()
+            .distinct()
+            .filter { getCached(it, maxDimPx) == null && !isKnownMiss(it) }
+            .take(12)
+            .toList()
+        if (targets.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            coroutineScope {
+                targets.map { targetUri ->
+                    async { load(context, targetUri, maxDimPx) }
+                }.awaitAll()
+            }
+        }
+    }
+
     suspend fun load(context: Context, uri: Uri, maxDimPx: Int = 360): ImageBitmap? {
         val rawUriKey = uri.toString()
         val key = cacheKey(uri, maxDimPx)
@@ -378,11 +454,13 @@ object EmbeddedArtCache {
         if (misses.contains(rawUriKey)) return null
         PerformanceTelemetry.recordArtCacheAccess(hit = false)
 
-        val result = app.dazzit.player.hardware.ArtworkLoader.loadBitmapWithAccent(
-            context = context,
-            uri = uri,
-            maxDimPx = maxDimPx,
-        )
+        val result = decodeSemaphore.withPermit {
+            app.dazzit.player.hardware.ArtworkLoader.loadBitmapWithAccent(
+                context = context,
+                uri = uri,
+                maxDimPx = maxDimPx,
+            )
+        }
         if (result != null) {
             val img = result.bitmap.asImageBitmap()
             cache.put(key, img)
@@ -438,10 +516,21 @@ fun StitchTrackArtwork(
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
+data class SharedPlayerTransitionContext(
+    val sharedTransitionScope: SharedTransitionScope,
+    val isExpanded: Boolean,
+    val activeSourceTab: PrimaryNavTab?,
+)
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+val LocalSharedPlayerTransition = compositionLocalOf<SharedPlayerTransitionContext?> { null }
+
 /**
  * Shared Stitch miniplayer card rendered identically on Home, Library, and Settings.
  * Tap body -> open Now Playing; swipe horizontal -> next / previous; shuffle + play/pause on right.
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun StitchMiniplayerCard(
     track: LibraryTrack?,
@@ -452,260 +541,435 @@ fun StitchMiniplayerCard(
     onShufflePlay: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onDismissMiniplayer: () -> Unit = {},
+    positionMs: Long = 0L,
+    durationMs: Long = 0L,
+    onSeekTo: (Long) -> Unit = {},
+    ownerTab: PrimaryNavTab? = null,
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalDazzitMotion.current
     val adaptive = LocalDazzitAdaptive.current
+    val sharedCtx = LocalSharedPlayerTransition.current
     val isMini = adaptive.miniplayerMinHeight < 58.dp
     val actionWidth = if (isMini) 48.dp else 56.dp
     val artSize = if (isMini) 38.dp else 48.dp
     val latestOpen by rememberUpdatedState(onOpenNowPlaying)
     val latestNext by rememberUpdatedState(onSkipNext)
     val latestPrev by rememberUpdatedState(onSkipPrevious)
+    val latestShuffle by rememberUpdatedState(onShufflePlay)
+    val latestToggle by rememberUpdatedState(onTogglePlayPause)
     val latestDismiss by rememberUpdatedState(onDismissMiniplayer)
+    val latestDurationMs by rememberUpdatedState(durationMs.takeIf { it > 0L } ?: (track?.durationMs ?: 0L))
+    val latestOnSeekTo by rememberUpdatedState(onSeekTo)
+    val canShareMorph = sharedCtx != null && (ownerTab == null || sharedCtx.activeSourceTab == ownerTab)
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = adaptive.miniplayerMinHeight)
-            .height(IntrinsicSize.Min)
-            .clip(RoundedCornerShape(8.dp))
-            .clipToBounds()
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
-            .testTag("miniplayer_card"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AnimatedContent(
-            targetState = track,
-            transitionSpec = {
-                if (!motion.enabled) {
-                    fadeIn(motion.tweenSpec(0)) togetherWith fadeOut(motion.tweenSpec(0))
-                } else {
-                    (fadeIn(motion.tweenSpec(240)) + scaleIn(motion.tweenSpec(260), initialScale = 0.98f)) togetherWith
-                        fadeOut(motion.tweenSpec(160))
-                }
-            },
-            label = "miniplayerTrack",
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .pointerInput(Unit) {
-                    detectTapGestures(onTap = { latestOpen() })
-                }
-                .pointerInput(Unit) {
-                    var dragX = 0f
-                    var dragY = 0f
-                    detectDragGestures(
-                        onDragStart = {
-                            dragX = 0f
-                            dragY = 0f
-                        },
-                        onDragCancel = {
-                            dragX = 0f
-                            dragY = 0f
-                        },
-                        onDrag = { change, drag ->
-                            change.consume()
-                            dragX += drag.x
-                            dragY += drag.y
-                        },
-                        onDragEnd = {
-                            if (abs(dragY) > abs(dragX) && dragY < -36f) {
-                                latestDismiss()
-                            } else if (abs(dragX) >= abs(dragY)) {
-                                if (dragX < -28f) latestNext()
-                                else if (dragX > 28f) latestPrev()
-                            }
-                            dragX = 0f
-                            dragY = 0f
-                        },
-                    )
-                }
-                .padding(if (isMini) 6.dp else 8.dp)
-                .testTag("miniplayer_body"),
-        ) { currentTrack ->
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (isMini) 8.dp else 12.dp),
-            ) {
-                StitchTrackArtwork(
-                    uri = currentTrack?.uri,
-                    contentDescription = currentTrack?.let { "${it.title} artwork" } ?: "Dazz It! artwork",
-                    maxDimPx = if (isMini) 128 else 192,
-                    modifier = Modifier
-                        .size(artSize)
-                        .clip(RoundedCornerShape(4.dp)),
+    val liveProgress = remember(positionMs, durationMs, track?.durationMs) {
+        val dur = if (durationMs > 0L) durationMs else (track?.durationMs ?: 0L)
+        if (dur > 0L) (positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+    }
+    val scrubProgressState = remember { mutableStateOf<Float?>(null) }
+    val displayProgress = scrubProgressState.value ?: liveProgress
+
+    @Composable
+    fun MiniplayerCardBody(animatedVisibilityScope: AnimatedVisibilityScope?) {
+        val cardShape = RoundedCornerShape(8.dp)
+        val containerSharedMod = if (canShareMorph && sharedCtx != null && animatedVisibilityScope != null) {
+            with(sharedCtx.sharedTransitionScope) {
+                Modifier.sharedBounds(
+                    sharedContentState = rememberSharedContentState(key = "player_container"),
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    boundsTransform = { _, _ -> motion.smoothSpringSpec() },
+                    clipInOverlayDuringTransition = OverlayClip(cardShape),
                 )
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(if (isMini) 2.dp else 4.dp),
-                ) {
-                    Text(
-                        text = currentTrack?.title ?: "No Track Loaded",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = currentTrack?.artist ?: "Open audio files or play reference",
-                        style = MonoSmStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
+        } else {
+            Modifier
+        }
+        val artworkSharedMod = if (canShareMorph && sharedCtx != null && animatedVisibilityScope != null) {
+            with(sharedCtx.sharedTransitionScope) {
+                Modifier.sharedElement(
+                    sharedContentState = rememberSharedContentState(key = "player_artwork"),
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    boundsTransform = { _, _ -> motion.smoothSpringSpec() },
+                )
+            }
+        } else {
+            Modifier
         }
 
-        // Left vertical divider + Shuffle button
-        Box(
-            modifier = Modifier
-                .width(1.dp)
-                .fillMaxHeight()
-                .background(MaterialTheme.colorScheme.outlineVariant)
-        )
-        Box(
-            modifier = Modifier
-                .width(actionWidth)
-                .fillMaxHeight()
-                .applePressScale(0.93f)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .clickable(onClick = onShufflePlay)
-                .testTag("miniplayer_shuffle_button"),
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier = modifier
+                .then(containerSharedMod)
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = adaptive.miniplayerMinHeight)
+                .height(IntrinsicSize.Min)
+                .clip(cardShape)
+                .clipToBounds()
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+                .testTag("miniplayer_card"),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Shuffle,
-                contentDescription = "Shuffle all tracks",
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-
-        // Play / Pause primary block
-        Box(
-            modifier = Modifier
-                .width(actionWidth)
-                .fillMaxHeight()
-                .applePressScale(0.93f)
-                .background(MaterialTheme.colorScheme.primary)
-                .clickable(onClick = onTogglePlayPause)
-                .testTag("miniplayer_play_button"),
-            contentAlignment = Alignment.Center,
-        ) {
-            AnimatedContent(
-                targetState = isPlaying,
-                transitionSpec = {
-                    if (!motion.enabled) {
-                        fadeIn(motion.tweenSpec(0)) togetherWith fadeOut(motion.tweenSpec(0))
-                    } else {
-                        (scaleIn(motion.springSpec(0.78f, 520f), initialScale = 0.72f) + fadeIn(motion.tweenSpec(160))) togetherWith
-                            (scaleOut(motion.tweenSpec(120), targetScale = 0.72f) + fadeOut(motion.tweenSpec(120)))
+            // Full miniplayer body left of Shuffle acts as a live scrubbable seekbar while keeping exact size.
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { latestOpen() })
                     }
-                },
-                label = "miniplayerPlayIcon",
-            ) { playing ->
+                    .pointerInput(Unit) {
+                        var dragX = 0f
+                        var dragY = 0f
+                        var scrubbing = false
+                        detectDragGestures(
+                            onDragStart = {
+                                dragX = 0f
+                                dragY = 0f
+                                scrubbing = false
+                            },
+                            onDragCancel = {
+                                dragX = 0f
+                                dragY = 0f
+                                scrubbing = false
+                                scrubProgressState.value = null
+                            },
+                            onDrag = { change, drag ->
+                                change.consume()
+                                dragX += drag.x
+                                dragY += drag.y
+                                val dur = latestDurationMs
+                                if (dur > 0L && size.width > 0 && (scrubbing || (abs(dragX) > 10f && abs(dragX) >= abs(dragY)))) {
+                                    scrubbing = true
+                                    val ratio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                    scrubProgressState.value = ratio
+                                    latestOnSeekTo((ratio * dur).toLong())
+                                }
+                            },
+                            onDragEnd = {
+                                if (!scrubbing && abs(dragY) > abs(dragX) && dragY < -36f) {
+                                    latestDismiss()
+                                }
+                                scrubbing = false
+                                scrubProgressState.value = null
+                                dragX = 0f
+                                dragY = 0f
+                            },
+                        )
+                    }
+                    .testTag("miniplayer_body"),
+            ) {
+                // Subtle full-body seekbar progress fill behind track metadata
+                if (displayProgress > 0.002f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(displayProgress)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                            .testTag("miniplayer_seek_fill"),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .height(2.dp)
+                            .fillMaxWidth(displayProgress)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+
+                AnimatedContent(
+                    targetState = track,
+                    transitionSpec = {
+                        if (!motion.enabled) {
+                            fadeIn(motion.microSpringSpec()) togetherWith fadeOut(motion.microSpringSpec())
+                        } else {
+                            (fadeIn(motion.microSpringSpec()) + scaleIn(motion.microSpringSpec(), initialScale = 0.98f)) togetherWith
+                                fadeOut(motion.microSpringSpec())
+                        }
+                    },
+                    label = "miniplayerTrack",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(if (isMini) 6.dp else 8.dp),
+                ) { currentTrack ->
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(if (isMini) 8.dp else 12.dp),
+                    ) {
+                        StitchTrackArtwork(
+                            uri = currentTrack?.uri,
+                            contentDescription = currentTrack?.let { "${it.title} artwork" } ?: "Track artwork",
+                            maxDimPx = if (isMini) 128 else 192,
+                            modifier = Modifier
+                                .size(artSize)
+                                .then(artworkSharedMod)
+                                .clip(RoundedCornerShape(6.dp)),
+                        )
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(if (isMini) 2.dp else 4.dp),
+                        ) {
+                            Text(
+                                text = currentTrack?.title ?: "No Track",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = currentTrack?.artist ?: "Select Track",
+                                style = MonoSmStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Left vertical divider + Shuffle button (tap = shuffle, swipe left = prev, swipe right = next)
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.outlineVariant)
+            )
+            Box(
+                modifier = Modifier
+                    .width(actionWidth)
+                    .fillMaxHeight()
+                    .applePressScale(0.92f)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { latestShuffle() })
+                    }
+                    .pointerInput(Unit) {
+                        var dragX = 0f
+                        detectDragGestures(
+                            onDragStart = { dragX = 0f },
+                            onDragCancel = { dragX = 0f },
+                            onDrag = { change, drag ->
+                                change.consume()
+                                dragX += drag.x
+                            },
+                            onDragEnd = {
+                                if (dragX < -24f) latestPrev()
+                                else if (dragX > 24f) latestNext()
+                                dragX = 0f
+                            },
+                        )
+                    }
+                    .testTag("miniplayer_shuffle_button"),
+                contentAlignment = Alignment.Center,
+            ) {
                 Icon(
-                    imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (playing) "Pause playback" else "Resume playback",
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    imageVector = Icons.Outlined.Shuffle,
+                    contentDescription = "Shuffle all tracks (swipe left or right to skip)",
+                    tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
+
+            // Play / Pause primary block (tap = play/pause, swipe left = prev, swipe right = next)
+            Box(
+                modifier = Modifier
+                    .width(actionWidth)
+                    .fillMaxHeight()
+                    .applePressScale(0.92f)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { latestToggle() })
+                    }
+                    .pointerInput(Unit) {
+                        var dragX = 0f
+                        detectDragGestures(
+                            onDragStart = { dragX = 0f },
+                            onDragCancel = { dragX = 0f },
+                            onDrag = { change, drag ->
+                                change.consume()
+                                dragX += drag.x
+                            },
+                            onDragEnd = {
+                                if (dragX < -24f) latestPrev()
+                                else if (dragX > 24f) latestNext()
+                                dragX = 0f
+                            },
+                        )
+                    }
+                    .testTag("miniplayer_play_button"),
+                contentAlignment = Alignment.Center,
+            ) {
+                AnimatedContent(
+                    targetState = isPlaying,
+                    transitionSpec = {
+                        if (!motion.enabled) {
+                            fadeIn(motion.microSpringSpec()) togetherWith fadeOut(motion.microSpringSpec())
+                        } else {
+                            (scaleIn(motion.microSpringSpec(), initialScale = 0.72f) + fadeIn(motion.microSpringSpec())) togetherWith
+                                (scaleOut(motion.microSpringSpec(), targetScale = 0.72f) + fadeOut(motion.microSpringSpec()))
+                        }
+                    },
+                    label = "miniplayerPlayIcon",
+                ) { playing ->
+                    Icon(
+                        imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (playing) "Pause playback (swipe left or right to skip)" else "Resume playback (swipe left or right to skip)",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+            }
         }
+    }
+
+    if (canShareMorph && sharedCtx != null) {
+        AnimatedVisibility(
+            visible = !sharedCtx.isExpanded,
+            enter = fadeIn(motion.microSpringSpec()),
+            exit = fadeOut(motion.microSpringSpec()),
+        ) {
+            MiniplayerCardBody(animatedVisibilityScope = this)
+        }
+    } else {
+        MiniplayerCardBody(animatedVisibilityScope = null)
     }
 }
 
 /**
  * Shared 3-column icon-only Stitch Primary Navigation Bar: Home | Library | Settings.
  * On arriving at the selected tab, its icon morphs smoothly into the Player shortcut.
+ * When [batteryBarEnabled] is true and either [hideStatusBar] or Android screen pinning is active,
+ * the bar subtly doubles as a color-coded battery indicator (White >80%, Green 21-80%, Yellow 11-20%, Red <=10%).
  */
 @Composable
 fun StitchPrimaryNavBar(
     activeTab: PrimaryNavTab,
     onSelectTab: (PrimaryNavTab) -> Unit,
     onOpenNowPlaying: () -> Unit = {},
+    hideStatusBar: Boolean = false,
+    batteryBarEnabled: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalDazzitMotion.current
     val adaptive = LocalDazzitAdaptive.current
-    Row(
+    val batteryState = rememberBatteryAndPinState()
+    val showBatteryBar = batteryBarEnabled && (hideStatusBar || batteryState.isScreenPinned)
+    val batteryColor by animateColorAsState(
+        targetValue = resolveBatteryTierColor(batteryState.percent),
+        animationSpec = motion.tweenSpec(300),
+        label = "navBatteryTierColor",
+    )
+    val batteryFraction by animateFloatAsState(
+        targetValue = (batteryState.percent / 100f).coerceIn(0f, 1f),
+        animationSpec = motion.tweenSpec(320),
+        label = "navBatteryFillFraction",
+    )
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = if (adaptive.isTinyScreen) 2.dp else 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(top = if (adaptive.isTinyScreen) 2.dp else 4.dp)
+            .clip(RoundedCornerShape(12.dp)),
     ) {
-        PrimaryNavTab.entries.forEach { tab ->
-            val selected = tab == activeTab
-            val morphProgress = remember(tab) { Animatable(0f) }
-            LaunchedEffect(selected, motion.enabled) {
-                if (selected) {
-                    if (motion.enabled) {
-                        if (morphProgress.value < 0.05f) {
-                            delay(motion.duration(110).toLong())
-                        }
-                        morphProgress.animateTo(
-                            targetValue = 1f,
-                            animationSpec = motion.tweenSpec(520),
-                        )
-                    } else {
-                        morphProgress.snapTo(1f)
-                    }
-                } else {
-                    if (motion.enabled) {
-                        morphProgress.animateTo(
-                            targetValue = 0f,
-                            animationSpec = motion.tweenSpec(260),
-                        )
-                    } else {
-                        morphProgress.snapTo(0f)
-                    }
-                }
-            }
-            val tint by animateColorAsState(
-                targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                animationSpec = motion.tweenSpec(220),
-                label = "navTint_${tab.name}",
-            )
-            val iconScale by animateFloatAsState(
-                targetValue = if (selected) 1.06f else 1f,
-                animationSpec = motion.springSpec(0.86f, 360f),
-                label = "navScale_${tab.name}",
-            )
-            val interactionSource = remember { MutableInteractionSource() }
+        if (showBatteryBar) {
+            // Subtle full-bar battery background + crisp bottom progress strip acting as the battery indicator
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = adaptive.navBarMinHeight)
-                    .clip(RoundedCornerShape(8.dp))
-                    .applePressScale(0.93f)
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = LocalIndication.current,
-                        role = Role.Tab,
-                        onClick = {
-                            if (selected) onOpenNowPlaying() else onSelectTab(tab)
+                    .matchParentSize()
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f))
+                    .testTag("nav_battery_indicator"),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(batteryFraction)
+                        .background(batteryColor.copy(alpha = 0.14f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .height(3.dp)
+                        .fillMaxWidth(batteryFraction)
+                        .background(batteryColor),
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PrimaryNavTab.entries.forEach { tab ->
+                val selected = tab == activeTab
+                val morphProgress = remember(tab) { Animatable(0f) }
+                LaunchedEffect(selected, motion.enabled) {
+                    if (selected) {
+                        if (motion.enabled) {
+                            if (morphProgress.value < 0.05f) {
+                                delay(motion.duration(110).toLong())
+                            }
+                            morphProgress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = motion.tweenSpec(520),
+                            )
+                        } else {
+                            morphProgress.snapTo(1f)
+                        }
+                    } else {
+                        if (motion.enabled) {
+                            morphProgress.animateTo(
+                                targetValue = 0f,
+                                animationSpec = motion.tweenSpec(260),
+                            )
+                        } else {
+                            morphProgress.snapTo(0f)
+                        }
+                    }
+                }
+                val tint by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = motion.tweenSpec(220),
+                    label = "navTint_${tab.name}",
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.06f else 1f,
+                    animationSpec = motion.springSpec(0.86f, 360f),
+                    label = "navScale_${tab.name}",
+                )
+                val interactionSource = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = adaptive.navBarMinHeight)
+                        .clip(RoundedCornerShape(8.dp))
+                        .applePressScale(0.93f)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = LocalIndication.current,
+                            role = Role.Tab,
+                            onClick = {
+                                if (selected) onOpenNowPlaying() else onSelectTab(tab)
+                            },
+                        )
+                        .semantics {
+                            contentDescription = if (selected) "Open Player" else tab.label
+                        }
+                        .padding(vertical = if (adaptive.isTinyScreen) 4.dp else 8.dp)
+                        .testTag("nav_tab_${tab.name.lowercase()}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    StitchPrimaryNavIcon(
+                        tab = tab,
+                        tint = tint,
+                        strokeWidthDp = if (selected) 1.85f else 1.6f,
+                        morphToPlayer = morphProgress.value,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
                         },
                     )
-                    .semantics {
-                        contentDescription = if (selected) "Open Player" else tab.label
-                    }
-                    .padding(vertical = if (adaptive.isTinyScreen) 4.dp else 8.dp)
-                    .testTag("nav_tab_${tab.name.lowercase()}"),
-                contentAlignment = Alignment.Center,
-            ) {
-                StitchPrimaryNavIcon(
-                    tab = tab,
-                    tint = tint,
-                    strokeWidthDp = if (selected) 1.85f else 1.6f,
-                    morphToPlayer = morphProgress.value,
-                    modifier = Modifier.graphicsLayer {
-                        scaleX = iconScale
-                        scaleY = iconScale
-                    },
-                )
+                }
             }
         }
     }

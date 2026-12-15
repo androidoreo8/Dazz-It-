@@ -132,6 +132,7 @@ fun Wall3DLibraryStage(
     onHeaderReadout: (String?) -> Unit,
     jumpIndex: Int = 0,
     jumpNonce: Int = 0,
+    onLiveScrollPos: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val safeConfig = config.clamped()
@@ -232,6 +233,16 @@ fun Wall3DLibraryStage(
                     .distinctUntilChanged()
                     .drop(1)
                     .collect { emitUiTick() }
+            }
+        }
+
+        LaunchedEffect(visibleCount, cellPx, rows, cols) {
+            if (visibleCount > 1 && cellPx > 1f) {
+                snapshotFlow {
+                    val cCell = ((-panX / cellPx) + centerCol).coerceIn(0f, (cols - 1).coerceAtLeast(0).toFloat())
+                    val rCell = ((-panY / cellPx) + centerRow).coerceIn(0f, (rows - 1).coerceAtLeast(0).toFloat())
+                    (rCell * cols + cCell).coerceIn(0f, (visibleCount - 1).toFloat())
+                }.collect { onLiveScrollPos?.invoke(it) }
             }
         }
 

@@ -16,7 +16,7 @@ import app.dazzit.player.core.VolumeMode
 /**
  * Hardware output probe. Queries Android AudioManager for connected output devices
  * and (on API 34+) system bit-perfect mixer attributes.
- * Kotlin only OBSERVES and REPORTS facts; FidelityEngine decides OutputStatus.
+ * Kotlin only OBSERVES and REPORTS facts; rust-core/src/fidelity.rs decides OutputStatus.
  */
 class AudioProbe(private val am: AudioManager) {
 

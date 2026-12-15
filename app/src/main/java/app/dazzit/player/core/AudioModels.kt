@@ -134,7 +134,9 @@ data class OutputFacts(
 )
 
 /**
- * The fidelity label shown in the UI. Computed ONLY in [FidelityEngine].
+ * The fidelity label shown in the UI. Computed in `rust-core/src/fidelity.rs`
+ * (via [RustFidelityBridge] and [DazzitCorePlayer]); [FidelityEngine] is a
+ * conservative fallback used only when `libdazzit_core.so` is unavailable.
  */
 enum class OutputStatus {
     BIT_PERFECT,

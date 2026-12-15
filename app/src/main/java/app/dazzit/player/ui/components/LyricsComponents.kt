@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import app.dazzit.player.data.LyricsAnimationStyle
 import app.dazzit.player.hardware.LyricLine
 import app.dazzit.player.hardware.LyricsResolver
+import app.dazzit.player.hardware.LyricsRomanizer
 import app.dazzit.player.hardware.TrackLyrics
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -81,6 +82,7 @@ fun BottomLyricsCaptionStrip(
     isLoading: Boolean,
     visible: Boolean,
     onOpenFullLyrics: () -> Unit,
+    autoRomanize: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     if (!visible) return
@@ -97,6 +99,9 @@ fun BottomLyricsCaptionStrip(
             else -> lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
         }
     } ?: return
+    val romanized = remember(displayText, autoRomanize, isLoading) {
+        if (!isLoading && autoRomanize) LyricsRomanizer.romanizeLine(displayText) else null
+    }
 
     Box(
         modifier = modifier
@@ -136,14 +141,29 @@ fun BottomLyricsCaptionStrip(
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(15.dp),
                 )
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (!romanized.isNullOrBlank()) {
+                        Text(
+                            text = romanized,
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
             }
         }
     }
@@ -168,6 +188,8 @@ fun CanvasLyricsStage(
     onSeekTo: (Long) -> Unit,
     onLoadLrcFile: () -> Unit,
     onRefreshLyrics: () -> Unit = {},
+    autoRomanize: Boolean = true,
+    onToggleAutoRomanize: (() -> Unit)? = null,
     headerLeading: @Composable (() -> Unit)? = null,
     headerTrailing: @Composable (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -282,6 +304,23 @@ fun CanvasLyricsStage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        if (onToggleAutoRomanize != null) {
+                            Text(
+                                text = "Rom",
+                                style = MonoSmStyle,
+                                color = if (autoRomanize) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        if (autoRomanize) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                                    )
+                                    .clickable(onClick = onToggleAutoRomanize)
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .testTag("lyrics_romanize_toggle"),
+                            )
+                        }
                         if (lyrics != null) {
                             val badge = buildString {
                                 append(lyrics.sourceLabel)
@@ -461,6 +500,7 @@ fun CanvasLyricsStage(
                                     animationStyle = animationStyle,
                                     fontScale = fontScale,
                                     textAlign = effectiveAlign,
+                                    autoRomanize = autoRomanize,
                                     onClick = {
                                         line.timeMs?.let(onSeekTo)
                                     },
@@ -484,6 +524,7 @@ private fun AnimatedLyricRow(
     animationStyle: LyricsAnimationStyle,
     fontScale: Float,
     textAlign: TextAlign,
+    autoRomanize: Boolean,
     onClick: () -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
@@ -604,28 +645,47 @@ private fun AnimatedLyricRow(
         }
         .padding(horizontal = 14.dp, vertical = 8.dp)
 
-    if (styledText != null) {
-        Text(
-            text = styledText,
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontSize = baseFontSize,
-                lineHeight = baseLineHeight,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            textAlign = textAlign,
-            modifier = modifier,
-        )
-    } else {
-        Text(
-            text = line.text,
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontSize = baseFontSize,
-                lineHeight = baseLineHeight,
-                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-            ),
-            color = baseColor,
-            textAlign = textAlign,
-            modifier = modifier,
-        )
+    val romanized = remember(line.text, autoRomanize) {
+        if (autoRomanize) LyricsRomanizer.romanizeLine(line.text) else null
+    }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = if (textAlign == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        if (styledText != null) {
+            Text(
+                text = styledText,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = baseFontSize,
+                    lineHeight = baseLineHeight,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                textAlign = textAlign,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            Text(
+                text = line.text,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = baseFontSize,
+                    lineHeight = baseLineHeight,
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                ),
+                color = baseColor,
+                textAlign = textAlign,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (!romanized.isNullOrBlank()) {
+            Text(
+                text = romanized,
+                style = MonoSmStyle.copy(fontSize = (12f * fontScale).sp),
+                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                textAlign = textAlign,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }

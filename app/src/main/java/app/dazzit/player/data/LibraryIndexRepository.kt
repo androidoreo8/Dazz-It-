@@ -26,6 +26,7 @@ data class PersistedLibraryTrack(
     val title: String,
     val artist: String,
     val album: String,
+    val albumArtist: String = "",
     val codecName: String,
     val sampleRate: Int,
     val bitDepth: Int,
@@ -35,6 +36,9 @@ data class PersistedLibraryTrack(
     val isReferenceTone: Boolean = false,
     val sourceTag: String = "manual",
     val lastModifiedMs: Long = 0L,
+    val addedAtMs: Long = 0L,
+    val cueStartMs: Long = 0L,
+    val cueEndMs: Long = 0L,
 ) {
     fun toLibraryTrack(): LibraryTrack {
         val codec = LocalCodec.entries.firstOrNull { it.name == codecName } ?: LocalCodec.FLAC
@@ -43,12 +47,16 @@ data class PersistedLibraryTrack(
             title = title,
             artist = artist,
             album = album,
+            albumArtist = albumArtist,
             codec = codec,
             format = AudioFormat(sampleRate = sampleRate, bitDepth = bitDepth, channels = channels),
             durationMs = durationMs,
             bitrateKbps = bitrateKbps,
             uri = uriString?.let { Uri.parse(it) },
             isReferenceTone = isReferenceTone,
+            addedAtMs = if (addedAtMs > 0L) addedAtMs else lastModifiedMs,
+            cueStartMs = cueStartMs,
+            cueEndMs = cueEndMs,
         )
     }
 
@@ -64,6 +72,7 @@ data class PersistedLibraryTrack(
                 title = track.title,
                 artist = track.artist,
                 album = track.album,
+                albumArtist = track.albumArtist,
                 codecName = track.codec.name,
                 sampleRate = track.format.sampleRate,
                 bitDepth = track.format.bitDepth,
@@ -73,6 +82,9 @@ data class PersistedLibraryTrack(
                 isReferenceTone = track.isReferenceTone,
                 sourceTag = sourceTag,
                 lastModifiedMs = lastModifiedMs,
+                addedAtMs = if (track.addedAtMs > 0L) track.addedAtMs else lastModifiedMs,
+                cueStartMs = track.cueStartMs,
+                cueEndMs = track.cueEndMs,
             )
         }
     }

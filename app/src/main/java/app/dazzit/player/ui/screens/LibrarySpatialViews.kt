@@ -155,12 +155,16 @@ fun CardDeckLibraryStage(
     onActiveIndexChange: (Int) -> Unit,
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onHeaderReadout: (String?) -> Unit,
+    onLiveScrollPos: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val safeConfig = config.clamped()
     val remaining = (items.size - activeIndex).coerceAtLeast(0)
     LaunchedEffect(remaining) {
         onHeaderReadout("$remaining LEFT")
+    }
+    LaunchedEffect(activeIndex) {
+        onLiveScrollPos?.invoke(activeIndex.toFloat())
     }
 
     val dragAnim = remember { Animatable(0f) }
@@ -490,6 +494,7 @@ fun ClusterHoneycombStage(
     onActiveIndexChange: (Int) -> Unit,
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onHeaderReadout: (String?) -> Unit,
+    onLiveScrollPos: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val safeConfig = config.clamped()
@@ -584,6 +589,12 @@ fun ClusterHoneycombStage(
                 .distinctUntilChanged()
                 .drop(1)
                 .collect { emitUiTick() }
+        }
+    }
+
+    LaunchedEffect(visibleCount) {
+        snapshotFlow { centeredNodeIdx.toFloat() }.collect {
+            onLiveScrollPos?.invoke(it)
         }
     }
 
@@ -972,6 +983,7 @@ fun DoorFlipLibraryStage(
     onActiveIndexChange: (Int) -> Unit,
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onHeaderReadout: (String?) -> Unit,
+    onLiveScrollPos: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val safeConfig = config.clamped()
@@ -1004,6 +1016,10 @@ fun DoorFlipLibraryStage(
     val latestScrollMode by rememberUpdatedState(scrollMode)
     val latestMotion by rememberUpdatedState(motion)
     val latestConfig by rememberUpdatedState(safeConfig)
+
+    LaunchedEffect(doorPos, items.size) {
+        snapshotFlow { doorPos.value }.collect { onLiveScrollPos?.invoke(it) }
+    }
 
     LaunchedEffect(doorPos, items.size) {
         if (items.size > 1) {

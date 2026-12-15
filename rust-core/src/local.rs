@@ -203,7 +203,7 @@ pub fn play(
         "length unconfirmed"
     };
     Ok(format!(
-        "Software check {result}\\n{} Hz source and initial DAC clock · {} bit · DSP off · No resampling\\nDecoded PCM → USB CRC32 {checksum} · {count} frames · {length}\\n{} packet errors · {underruns} underruns · {} feedback reports\\nDAC output unverified. Digital capture required.",
+        "Software check {result}\n{} Hz source and initial DAC clock · {} bit · DSP off · No resampling\nDecoded PCM → USB CRC32 {checksum} · {count} frames · {length}\n{} packet errors · {underruns} underruns · {} feedback reports\nDAC output unverified. Digital capture required.",
         track.rate, track.bits, stats.packet_errors, stats.feedback_count
     ))
 }

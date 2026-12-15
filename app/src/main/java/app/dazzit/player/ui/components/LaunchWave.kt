@@ -1,16 +1,25 @@
 package app.dazzit.player.ui.components
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -19,16 +28,17 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import app.dazzit.player.R
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import kotlin.math.sin
 
 /**
  * Transparent launch wave overlay that shares exact phase and ribbon geometry with
- * [XmbPspGoWallpaper], dissolving directly into the live app wallpaper with zero dark flash.
+ * [XmbPspGoWallpaper], dissolving cleanly with an app-logo placeholder emblem (no splash text).
  */
 @Composable
 internal fun LaunchWave(
@@ -44,7 +54,7 @@ internal fun LaunchWave(
     LaunchedEffect(enabled) {
         if (enabled && motion.enabled) {
             waveState.directionalVelocity = 1.85f
-            clock.animateTo(1f, tween(motion.duration(1350).coerceAtLeast(350), easing = LinearEasing))
+            clock.animateTo(1f, tween(motion.duration(1280).coerceAtLeast(350), easing = FastOutSlowInEasing))
         }
         finished = true
     }
@@ -55,7 +65,7 @@ internal fun LaunchWave(
     val mint = Color(0xFF8FFFF0)
     val sky = Color(0xFF49BFFF)
 
-    val fadeOut = 1f - ramp(clock.value, 0.58f, 1.0f)
+    val fadeOut = 1f - ramp(clock.value, 0.62f, 1.0f)
 
     Box(
         Modifier
@@ -65,7 +75,8 @@ internal fun LaunchWave(
                 awaitPointerEventScope {
                     while (true) awaitPointerEvent().changes.forEach { it.consume() }
                 }
-            },
+            }
+            .testTag("launch_splash_overlay"),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -132,21 +143,35 @@ internal fun LaunchWave(
                 }
             }
         }
-        Text(
-            stringResource(R.string.app_name),
-            color = MaterialTheme.colorScheme.onBackground,
-            fontSize = 32.sp,
-            fontWeight = FontWeight.Light,
-            letterSpacing = 6.sp,
-            modifier = Modifier.graphicsLayer {
-                val reveal = ramp(clock.value, 0.08f, 0.44f)
-                val dismiss = 1f - ramp(clock.value, 0.62f, 0.96f)
-                alpha = reveal * dismiss
-                scaleX = 0.94f + 0.06f * reveal
-                scaleY = scaleX
-                translationY = -size.height * 0.32f * reveal
-            },
-        )
+
+        // App logo placeholder asset (swap img_splash_logo_* once custom emblem is ready)
+        Box(
+            modifier = Modifier
+                .size(104.dp)
+                .graphicsLayer {
+                    val reveal = ramp(clock.value, 0.06f, 0.40f)
+                    val dismiss = 1f - ramp(clock.value, 0.60f, 0.94f)
+                    alpha = reveal * dismiss
+                    val s = 0.86f + 0.14f * reveal
+                    scaleX = s
+                    scaleY = s
+                }
+                .clip(RoundedCornerShape(26.dp))
+                .border(
+                    width = 1.dp,
+                    color = primary.copy(alpha = 0.38f),
+                    shape = RoundedCornerShape(26.dp),
+                )
+                .testTag("launch_splash_logo_placeholder"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.img_splash_logo_1797308624502),
+                contentDescription = "App logo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 

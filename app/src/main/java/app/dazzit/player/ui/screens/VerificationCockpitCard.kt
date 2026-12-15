@@ -58,10 +58,15 @@ import app.dazzit.player.data.LiveSignalState
 import app.dazzit.player.data.VerificationCatalog
 import app.dazzit.player.data.VerificationPhase
 import app.dazzit.player.data.VerificationTelemetry
+import app.dazzit.player.hardware.SigningFingerprintHelper
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.outlined.Key
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VerificationCockpitCard(
     uiState: DazzitUiState,
@@ -103,7 +108,7 @@ internal fun VerificationCockpitCard(
             usbHasHardwareVolume = uiState.usbDacInfo?.hasHardwareVolume == true,
             opusReport = uiState.opusReport,
             oauthSignedIn = oauthSignedIn,
-            oauthModeLabel = if (BuildConfig.AUTH_ORIGIN.isNotBlank()) "External PKCE" else "Play Services",
+            oauthModeLabel = "InnerTube Cookie",
             savedSongCount = uiState.savedSongCount,
         )
     }
@@ -284,6 +289,52 @@ internal fun VerificationCockpitCard(
                         exit = shrinkVertically(spring()) + fadeOut(),
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
+                            if (phase == VerificationPhase.P4_1_STREAMING) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                        .testTag("probe_p41_readiness_strip"),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        ReadinessTag("Opus: ${uiState.opusReport}")
+                                        ReadinessTag("Buffer: ${uiState.streaming.mode.name}")
+                                        ReadinessTag("Prefer Local: ${if (uiState.streaming.preferLocal) "ON" else "OFF"}")
+                                        ReadinessTag("Mixed Queue: ${if (uiState.streaming.mixed) "ON" else "OFF"}")
+                                        ReadinessTag("Saved: ${uiState.savedSongCount}")
+                                        ReadinessTag("Status: ${uiState.outputStatus.name}")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val fp = SigningFingerprintHelper.readSigningFingerprint(context)
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cm.setPrimaryClip(ClipData.newPlainText("Dazz It! OAuth SHA-1", fp.formattedClipboardText()))
+                                            Toast.makeText(context, "Copied OAuth SHA-1", Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("probe_copy_oauth_sha1_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Key,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.size(8.dp))
+                                        Text("Copy OAuth SHA-1")
+                                    }
+                                }
+                            }
                             phaseItems.forEach { item ->
                                 HorizontalDivider(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
@@ -343,24 +394,42 @@ internal fun VerificationCockpitCard(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
-                                        if (live != null) {
-                                            val liveTint = when (live.state) {
-                                                LiveSignalState.READY -> MaterialTheme.colorScheme.primary
-                                                LiveSignalState.AWAITING -> MaterialTheme.colorScheme.tertiary
-                                                LiveSignalState.BLOCKED -> MaterialTheme.colorScheme.error
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            if (item.ownerBenchVerified) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f))
+                                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                                ) {
+                                                    Text(
+                                                        text = "TP65 VERIFIED",
+                                                        style = MonoSmStyle,
+                                                        color = MaterialTheme.colorScheme.secondary,
+                                                    )
+                                                }
                                             }
-                                            Spacer(Modifier.height(2.dp))
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(liveTint.copy(alpha = 0.14f))
-                                                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                                            ) {
-                                                Text(
-                                                    text = "LIVE · ${live.label}",
-                                                    style = MonoSmStyle,
-                                                    color = liveTint,
-                                                )
+                                            if (live != null) {
+                                                val liveTint = when (live.state) {
+                                                    LiveSignalState.READY -> MaterialTheme.colorScheme.primary
+                                                    LiveSignalState.AWAITING -> MaterialTheme.colorScheme.tertiary
+                                                    LiveSignalState.BLOCKED -> MaterialTheme.colorScheme.error
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(liveTint.copy(alpha = 0.14f))
+                                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                                ) {
+                                                    Text(
+                                                        text = "LIVE · ${live.label}",
+                                                        style = MonoSmStyle,
+                                                        color = liveTint,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -410,5 +479,20 @@ internal fun VerificationCockpitCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ReadinessTag(label: String) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Text(
+            text = label,
+            style = MonoSmStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
     }
 }

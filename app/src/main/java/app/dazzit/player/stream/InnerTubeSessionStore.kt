@@ -1,0 +1,387 @@
+package app.dazzit.player.stream
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKeys
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.security.GeneralSecurityException
+import java.security.MessageDigest
+import java.util.Locale
+
+internal data class InnerTubeSession(
+    val cookieHeader: String,
+    val sapisid: String,
+    val datasyncId: String? = null,
+    val pageId: String? = null,
+    val authUser: Int = 0,
+    val accountName: String? = null,
+    val accountHandle: String? = null,
+    val avatarUrl: String? = null,
+    val updatedAtEpochMs: Long = System.currentTimeMillis(),
+) {
+    val hasValidAuth: Boolean
+        get() = cookieHeader.isNotBlank() && sapisid.isNotBlank()
+}
+
+internal data class InnerTubeAccountProfile(
+    val accountName: String? = null,
+    val accountHandle: String? = null,
+    val avatarUrl: String? = null,
+    val datasyncId: String? = null,
+    val pageId: String? = null,
+)
+
+internal sealed interface CookieValidationResult {
+    data class Valid(val cookieHeader: String, val sapisid: String) : CookieValidationResult
+    data object MissingCookies : CookieValidationResult
+    data object MissingSapisid : CookieValidationResult
+}
+
+internal class InnerTubeSessionExpiredException(
+    val statusCode: Int,
+    message: String = "InnerTube session expired (HTTP $statusCode)",
+) : IOException(message)
+
+internal object InnerTubeCookieParser {
+
+    /**
+     * Parses a standard HTTP Cookie header (`k1=v1; k2=v2`) into a trimmed lookup map
+     * without discarding embedded `=` characters inside cookie values.
+     */
+    fun parseCookieMap(cookieHeader: String): LinkedHashMap<String, String> {
+        val out = linkedMapOf<String, String>()
+        if (cookieHeader.isBlank()) return out
+        cookieHeader.split(';').forEach { segment ->
+            val trimmed = segment.trim()
+            val eqIdx = trimmed.indexOf('=')
+            if (eqIdx > 0) {
+                val name = trimmed.substring(0, eqIdx).trim()
+                val value = trimmed.substring(eqIdx + 1).trim().removeSurrounding("\"")
+                if (name.isNotEmpty() && value.isNotEmpty()) {
+                    out[name] = value
+                }
+            }
+        }
+        return out
+    }
+
+    /**
+     * Merges multiple domain cookie strings (e.g. google.com + youtube.com + music.youtube.com)
+     * into a single deduplicated Cookie header preserving the newest value per key.
+     */
+    fun mergeCookieStrings(vararg rawStrings: String?): String {
+        val merged = linkedMapOf<String, String>()
+        rawStrings.forEach { raw ->
+            if (!raw.isNullOrBlank()) {
+                merged.putAll(parseCookieMap(raw))
+            }
+        }
+        return merged.entries.joinToString("; ") { (k, v) -> "$k=$v" }
+    }
+
+    /**
+     * Extracts SAPISID (with __Secure-3PAPISID fallback, matching Metrolist/InnerTune).
+     */
+    fun extractSapisid(cookieHeader: String): String? {
+        val map = parseCookieMap(cookieHeader)
+        return map["SAPISID"]?.takeIf { it.isNotBlank() }
+            ?: map["__Secure-3PAPISID"]?.takeIf { it.isNotBlank() }
+            ?: map["__Secure-1PAPISID"]?.takeIf { it.isNotBlank() }
+    }
+
+    fun validate(cookieHeader: String): CookieValidationResult {
+        val normalized = mergeCookieStrings(cookieHeader)
+        if (normalized.isBlank()) return CookieValidationResult.MissingCookies
+        val sapisid = extractSapisid(normalized) ?: return CookieValidationResult.MissingSapisid
+        return CookieValidationResult.Valid(cookieHeader = normalized, sapisid = sapisid)
+    }
+
+    /**
+     * Extracts Brand Account identifiers (`DATASYNC_ID` / `X-Goog-PageId`) and profile metadata
+     * from InnerTube `account/account_menu` responses or ytcfg payloads.
+     */
+    fun extractAccountProfile(payload: JSONObject): InnerTubeAccountProfile {
+        var name: String? = null
+        var handle: String? = null
+        var avatarUrl: String? = null
+        var datasyncId: String? = null
+        var pageId: String? = null
+
+        fun inspect(node: Any?) {
+            when (node) {
+                is JSONObject -> {
+                    val header = node.optJSONObject("activeAccountHeaderRenderer")
+                    if (header != null) {
+                        if (name == null) {
+                            name = header.optJSONObject("accountName")
+                                ?.optJSONArray("runs")?.optJSONObject(0)?.optString("text")
+                                ?.takeIf { it.isNotBlank() }
+                                ?: header.optJSONObject("accountName")?.optString("simpleText")
+                                    ?.takeIf { it.isNotBlank() }
+                        }
+                        if (handle == null) {
+                            handle = header.optJSONObject("channelHandle")
+                                ?.optJSONArray("runs")?.optJSONObject(0)?.optString("text")
+                                ?.takeIf { it.isNotBlank() }
+                                ?: header.optJSONObject("email")
+                                    ?.optJSONArray("runs")?.optJSONObject(0)?.optString("text")
+                                    ?.takeIf { it.isNotBlank() }
+                        }
+                        if (avatarUrl == null) {
+                            val thumbs = header.optJSONObject("accountPhoto")?.optJSONArray("thumbnails")
+                            if (thumbs != null && thumbs.length() > 0) {
+                                avatarUrl = thumbs.optJSONObject(thumbs.length() - 1)
+                                    ?.optString("url")
+                                    ?.takeIf { it.startsWith("https://") }
+                            }
+                        }
+                    }
+
+                    // Active selected account row or explicit delegated/page ID fields
+                    if (node.optBoolean("isSelected", false)) {
+                        val directPageId = node.optString("pageId").takeIf { it.isNotBlank() }
+                            ?: node.optJSONObject("serviceEndpoint")
+                                ?.optJSONObject("selectActiveIdentityEndpoint")
+                                ?.optString("supportedTokens")
+                        if (!directPageId.isNullOrBlank() && pageId == null && !directPageId.contains("{")) {
+                            pageId = directPageId
+                        }
+                    }
+
+                    val delegated = node.optString("delegatedSessionId").takeIf { it.isNotBlank() }
+                    if (delegated != null && pageId == null) {
+                        pageId = delegated
+                    }
+                    val ds = node.optString("datasyncId").takeIf { it.isNotBlank() }
+                        ?: node.optString("DATASYNC_ID").takeIf { it.isNotBlank() }
+                    if (ds != null && datasyncId == null) {
+                        datasyncId = ds
+                    }
+                    val explicitPageId = node.optString("pageId").takeIf { it.isNotBlank() }
+                    if (explicitPageId != null && pageId == null) {
+                        pageId = explicitPageId
+                    }
+                    val tokenVal = node.optString("accountToken").takeIf { it.isNotBlank() }
+                    if (tokenVal != null && pageId == null && tokenVal.length >= 16) {
+                        pageId = tokenVal
+                    }
+
+                    for (k in node.keys()) {
+                        inspect(node.opt(k))
+                    }
+                }
+                is JSONArray -> {
+                    for (i in 0 until node.length()) {
+                        inspect(node.opt(i))
+                    }
+                }
+            }
+        }
+
+        inspect(payload)
+        if (pageId == null && datasyncId != null) {
+            pageId = extractPageIdFromDatasync(datasyncId)
+        }
+        return InnerTubeAccountProfile(
+            accountName = name,
+            accountHandle = handle,
+            avatarUrl = avatarUrl,
+            datasyncId = datasyncId,
+            pageId = pageId,
+        )
+    }
+
+    /**
+     * Brand Accounts expose DATASYNC_ID formatted as `<delegated_page_id>||<gaia_user_id>`.
+     * Personal primary channels either omit the prefix (`||<gaia_user_id>`) or duplicate the ID.
+     */
+    fun extractPageIdFromDatasync(datasyncId: String?): String? {
+        if (datasyncId.isNullOrBlank()) return null
+        val parts = datasyncId.split("||")
+        if (parts.size < 2) return null
+        val delegated = parts[0].trim()
+        val primary = parts[1].trim()
+        return if (delegated.isNotEmpty() && delegated != primary) delegated else null
+    }
+}
+
+internal interface InnerTubeSessionStore {
+    val isSecureStorageAvailable: Boolean
+    fun loadSession(): InnerTubeSession?
+    fun saveSession(session: InnerTubeSession): Boolean
+    fun clearSession()
+}
+
+internal class EncryptedInnerTubeSessionStore(context: Context) : InnerTubeSessionStore {
+    private val appContext = context.applicationContext
+    @Volatile
+    private var memoryFallback: InnerTubeSession? = null
+
+    private val encryptedPrefs: SharedPreferences? by lazy {
+        try {
+            val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
+            EncryptedSharedPreferences.create(
+                "innertube_cookie_secure",
+                masterKeyAlias,
+                appContext,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            )
+        } catch (_: GeneralSecurityException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    override val isSecureStorageAvailable: Boolean
+        get() = encryptedPrefs != null
+
+    override fun loadSession(): InnerTubeSession? {
+        val prefs = encryptedPrefs ?: return memoryFallback
+        val rawCookie = prefs.getString(KEY_COOKIE, null)?.trim().orEmpty()
+        if (rawCookie.isEmpty()) return null
+        val sapisid = prefs.getString(KEY_SAPISID, null)?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: InnerTubeCookieParser.extractSapisid(rawCookie)
+            ?: return null
+        return InnerTubeSession(
+            cookieHeader = rawCookie,
+            sapisid = sapisid,
+            datasyncId = prefs.getString(KEY_DATASYNC_ID, null)?.takeIf { it.isNotBlank() },
+            pageId = prefs.getString(KEY_PAGE_ID, null)?.takeIf { it.isNotBlank() },
+            authUser = prefs.getInt(KEY_AUTH_USER, 0),
+            accountName = prefs.getString(KEY_ACCOUNT_NAME, null)?.takeIf { it.isNotBlank() },
+            accountHandle = prefs.getString(KEY_ACCOUNT_HANDLE, null)?.takeIf { it.isNotBlank() },
+            avatarUrl = prefs.getString(KEY_AVATAR_URL, null)?.takeIf { it.isNotBlank() },
+            updatedAtEpochMs = prefs.getLong(KEY_UPDATED_AT, System.currentTimeMillis()),
+        )
+    }
+
+    override fun saveSession(session: InnerTubeSession): Boolean {
+        if (!session.hasValidAuth) return false
+        memoryFallback = session
+        val prefs = encryptedPrefs ?: return false
+        prefs.edit()
+            .putString(KEY_COOKIE, session.cookieHeader)
+            .putString(KEY_SAPISID, session.sapisid)
+            .putString(KEY_DATASYNC_ID, session.datasyncId)
+            .putString(KEY_PAGE_ID, session.pageId)
+            .putInt(KEY_AUTH_USER, session.authUser)
+            .putString(KEY_ACCOUNT_NAME, session.accountName)
+            .putString(KEY_ACCOUNT_HANDLE, session.accountHandle)
+            .putString(KEY_AVATAR_URL, session.avatarUrl)
+            .putLong(KEY_UPDATED_AT, session.updatedAtEpochMs)
+            .apply()
+        return true
+    }
+
+    override fun clearSession() {
+        memoryFallback = null
+        encryptedPrefs?.edit()?.clear()?.apply()
+    }
+
+    private companion object {
+        const val KEY_COOKIE = "ytm_cookie_header"
+        const val KEY_SAPISID = "ytm_sapisid"
+        const val KEY_DATASYNC_ID = "ytm_datasync_id"
+        const val KEY_PAGE_ID = "ytm_page_id"
+        const val KEY_AUTH_USER = "ytm_auth_user"
+        const val KEY_ACCOUNT_NAME = "ytm_account_name"
+        const val KEY_ACCOUNT_HANDLE = "ytm_account_handle"
+        const val KEY_AVATAR_URL = "ytm_avatar_url"
+        const val KEY_UPDATED_AT = "ytm_updated_at"
+    }
+}
+
+internal object InnerTubeLocaleContext {
+    /**
+     * Resolves valid ISO language (`hl`) and ISO country (`gl`) codes for InnerTube
+     * `context.client` so authenticated feeds (FEmusic_home / Liked) do not return HTTP 400.
+     */
+    fun resolve(locale: Locale = Locale.getDefault()): Pair<String, String> {
+        val rawLang = locale.language.lowercase(Locale.US)
+        val hl = if (rawLang.matches(Regex("[a-z]{2,3}"))) rawLang else "en"
+        val rawCountry = locale.country.uppercase(Locale.US)
+        val gl = if (rawCountry.matches(Regex("[A-Z]{2}"))) rawCountry else "US"
+        return hl to gl
+    }
+}
+
+/**
+ * HTTP client middleware for YouTube Music InnerTube requests.
+ *
+ * Automatically attaches `Cookie`, `Origin: https://youtube.com`, `X-Goog-AuthUser`,
+ * optional Brand Account `X-Goog-PageId`, and dynamic `Authorization: SAPISIDHASH <ts>_<sha1>`.
+ */
+internal object InnerTubeAuthInterceptor {
+    private const val ORIGIN_HEADER = "https://youtube.com"
+    private const val MUSIC_ORIGIN = "https://music.youtube.com"
+
+    /**
+     * Builds the SAPISIDHASH signature required by YouTube internal endpoints:
+     *   payload = "$timestampSeconds $sapisid https://youtube.com"
+     *   digest  = lowercase 40-char hex SHA-1(UTF-8 bytes of payload)
+     *   header  = "SAPISIDHASH ${timestampSeconds}_$digest"
+     */
+    fun buildSapisidHash(
+        sapisid: String,
+        timestampSeconds: Long = System.currentTimeMillis() / 1000L,
+        origin: String = ORIGIN_HEADER,
+    ): String {
+        val raw = "$timestampSeconds $sapisid $origin"
+        val digestBytes = MessageDigest.getInstance("SHA-1").digest(raw.toByteArray(Charsets.UTF_8))
+        val hex = buildString(digestBytes.size * 2) {
+            for (b in digestBytes) {
+                val v = b.toInt() and 0xFF
+                if (v < 16) append('0')
+                append(Integer.toHexString(v))
+            }
+        }
+        return "SAPISIDHASH ${timestampSeconds}_$hex"
+    }
+
+    /**
+     * Generates all outgoing auth headers for an authenticated InnerTube session,
+     * returning an empty map cleanly when [session] is null or invalid.
+     */
+    fun buildHeaders(
+        session: InnerTubeSession?,
+        timestampSeconds: Long = System.currentTimeMillis() / 1000L,
+    ): Map<String, String> {
+        if (session == null || !session.hasValidAuth) return emptyMap()
+        val headers = linkedMapOf(
+            "Cookie" to session.cookieHeader,
+            "Origin" to ORIGIN_HEADER,
+            "Referer" to "$MUSIC_ORIGIN/",
+            "X-Origin" to MUSIC_ORIGIN,
+            "X-Goog-AuthUser" to session.authUser.coerceAtLeast(0).toString(),
+            "Authorization" to buildSapisidHash(session.sapisid, timestampSeconds, ORIGIN_HEADER),
+        )
+        val effectivePageId = session.pageId?.takeIf { it.isNotBlank() }
+            ?: InnerTubeCookieParser.extractPageIdFromDatasync(session.datasyncId)
+        if (!effectivePageId.isNullOrBlank()) {
+            headers["X-Goog-PageId"] = effectivePageId
+        }
+        return headers
+    }
+
+    fun apply(
+        connection: HttpURLConnection,
+        session: InnerTubeSession?,
+        timestampSeconds: Long = System.currentTimeMillis() / 1000L,
+    ) {
+        val authHeaders = buildHeaders(session, timestampSeconds)
+        if (authHeaders.isEmpty()) {
+            connection.setRequestProperty("Origin", MUSIC_ORIGIN)
+            return
+        }
+        authHeaders.forEach { (key, value) ->
+            connection.setRequestProperty(key, value)
+        }
+    }
+}

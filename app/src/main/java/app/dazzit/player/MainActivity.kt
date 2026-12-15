@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.viewModels
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -15,6 +16,10 @@ import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -24,6 +29,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -35,18 +41,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -66,12 +78,15 @@ import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.hardware.LibraryScanner
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.components.LaunchWave
+import app.dazzit.player.ui.components.LocalSharedPlayerTransition
 import app.dazzit.player.ui.components.PrimaryNavTab
+import app.dazzit.player.ui.components.SharedPlayerTransitionContext
 import app.dazzit.player.ui.components.XmbPspGoWallpaper
 import app.dazzit.player.ui.components.rememberXmbWaveState
 import app.dazzit.player.ui.screens.CoverFlowNowPlayingScreen
 import app.dazzit.player.ui.screens.DazzWazzItScreen
 import app.dazzit.player.ui.screens.HomeScreen
+import app.dazzit.player.ui.screens.InnerTubeLoginScreen
 import app.dazzit.player.ui.screens.LibraryScreen
 import app.dazzit.player.ui.screens.PeqScreen
 import app.dazzit.player.ui.screens.ProbeScreen
@@ -82,6 +97,7 @@ import app.dazzit.player.ui.theme.DazzitTheme
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -105,6 +121,9 @@ object ProbeRoute
 @Serializable
 object DazzWazzItRoute
 
+@Serializable
+object InnerTubeLoginRoute
+
 class MainActivity : ComponentActivity() {
 
     private val player by viewModels<DazzitViewModel>()
@@ -122,18 +141,23 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        player.musicLogin.handle(intent.data)
+        player.muzoConnect.handle(intent.data)
         player.setAppVisible(true)
     }
 
+    @OptIn(ExperimentalSharedTransitionApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        player.musicLogin.handle(intent?.data)
+        player.muzoConnect.handle(intent?.data)
         setContent {
             val vm = player
             val uiState by vm.uiState.collectAsStateWithLifecycle()
             val navController = rememberNavController()
+            val coroutineScope = rememberCoroutineScope()
+            var isPlayerExpanded by rememberSaveable { mutableStateOf(false) }
+            var returnToPlayerAfterEq by rememberSaveable { mutableStateOf(false) }
+            val sheetDragOffsetY = remember { Animatable(0f) }
             val motion = remember(
                 uiState.settings.animationsEnabled,
                 uiState.settings.animationSpeed,
@@ -330,19 +354,33 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val xmbPageIndex = when {
+                    isPlayerExpanded -> 3f
                     dest?.hasRoute<HomeRoute>() == true -> 0f
                     dest?.hasRoute<LibraryRoute>() == true -> 1f
                     dest?.hasRoute<SettingsRoute>() == true -> 2f
                     dest?.hasRoute<NowPlayingRoute>() == true -> 3f
                     else -> 4f
                 }
+                LaunchedEffect(isPlayerExpanded) {
+                    if (isPlayerExpanded) {
+                        sheetDragOffsetY.snapTo(0f)
+                    } else {
+                        sheetDragOffsetY.snapTo(0f)
+                        vm.showMiniplayer()
+                    }
+                }
+                BackHandler(enabled = isPlayerExpanded) {
+                    isPlayerExpanded = false
+                }
                 LaunchedEffect(
                     backStackEntry?.destination?.id,
+                    isPlayerExpanded,
                     uiState.settings.libraryTheme,
                     uiState.settings.defaultLibraryStyle,
                     uiState.settings.playerUiStyle,
                 ) {
                     val activeLocation = when {
+                        isPlayerExpanded -> "Player: ${uiState.settings.playerUiStyle.title}"
                         dest?.hasRoute<HomeRoute>() == true -> "Screen: Home"
                         dest?.hasRoute<LibraryRoute>() == true -> if (uiState.settings.libraryTheme == LibraryTheme.DEFAULT) {
                             "Library: Default (${uiState.settings.defaultLibraryStyle.title})"
@@ -376,7 +414,21 @@ class MainActivity : ComponentActivity() {
                 }
 
                 ProvideDazzitAdaptive {
-                Box(modifier = Modifier.fillMaxSize()) {
+                SharedTransitionLayout {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val maxHeightPx = with(LocalDensity.current) { maxHeight.toPx() }.coerceAtLeast(1f)
+                    val dismissProgress = if (isPlayerExpanded) {
+                        (sheetDragOffsetY.value / (maxHeightPx * 0.48f)).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    val backgroundScale by animateFloatAsState(
+                        targetValue = if (isPlayerExpanded) lerp(0.935f, 1.0f, dismissProgress) else 1.0f,
+                        animationSpec = motion.smoothSpringSpec(),
+                        label = "playerBackgroundScale",
+                    )
+                    val backgroundCornerDp = if (isPlayerExpanded) lerp(18f, 0f, dismissProgress).dp else 0.dp
+
                     XmbPspGoWallpaper(
                         pageIndex = xmbPageIndex,
                         darkTheme = uiState.settings.darkTheme,
@@ -385,6 +437,22 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                     )
 
+                    CompositionLocalProvider(
+                        LocalSharedPlayerTransition provides SharedPlayerTransitionContext(
+                            sharedTransitionScope = this@SharedTransitionLayout,
+                            isExpanded = isPlayerExpanded,
+                            activeSourceTab = activeTopTab,
+                        ),
+                    ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = backgroundScale
+                                scaleY = backgroundScale
+                            }
+                            .clip(RoundedCornerShape(backgroundCornerDp)),
+                    ) {
                     NavHost(
                         navController = navController,
                         startDestination = initialStartRoute,
@@ -407,7 +475,7 @@ class MainActivity : ComponentActivity() {
                             HomeScreen(
                                 onRecap = { navController.navigate(DazzWazzItRoute) },
                                 uiState = uiState,
-                                onOpenNowPlaying = { navController.navigate(NowPlayingRoute) },
+                                onOpenNowPlaying = { isPlayerExpanded = true },
                                 onNavigateTab = ::navigateTopLevel,
                                 onSelectTrack = vm::selectTrackAndPlay,
                                 onTogglePlayPause = vm::togglePlayPause,
@@ -416,6 +484,8 @@ class MainActivity : ComponentActivity() {
                                 onShufflePlay = vm::shufflePlay,
                                 onDismissMiniplayer = vm::dismissMiniplayer,
                                 onEnqueueTrack = vm::enqueueTrack,
+                                onOpenCookieLogin = { navController.navigate(InnerTubeLoginRoute) },
+                                onShareRecap = ::shareDazzWazzItSummary,
                             )
                         }
 
@@ -431,7 +501,7 @@ class MainActivity : ComponentActivity() {
                                 onShare = ::shareDazzWazzItSummary,
                                 onSelectTrack = { track ->
                                     vm.selectTrackAndPlay(track)
-                                    navController.navigate(NowPlayingRoute)
+                                    isPlayerExpanded = true
                                 },
                                 onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
                             )
@@ -473,6 +543,9 @@ class MainActivity : ComponentActivity() {
                                     onSetSmartTransitions = vm::setSmartTransitions,
                                     onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
                                     onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onToggleAutoRomanize = {
+                                        vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
+                                    },
                                     onPlayFromUpNext = vm::playFromUpNext,
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
@@ -508,6 +581,9 @@ class MainActivity : ComponentActivity() {
                                     onSetSmartTransitions = vm::setSmartTransitions,
                                     onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
                                     onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onToggleAutoRomanize = {
+                                        vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
+                                    },
                                     onPlayFromUpNext = vm::playFromUpNext,
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
@@ -519,7 +595,7 @@ class MainActivity : ComponentActivity() {
                         composable<LibraryRoute> {
                             LibraryScreen(
                                 uiState = uiState,
-                                onOpenNowPlaying = { navController.navigate(NowPlayingRoute) },
+                                onOpenNowPlaying = { isPlayerExpanded = true },
                                 onNavigateTab = ::navigateTopLevel,
                                 onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
                                 onAddFolder = ::launchAddFolder,
@@ -542,7 +618,10 @@ class MainActivity : ComponentActivity() {
                                 onSkipPrevious = vm::skipPrevious,
                                 onShufflePlay = vm::shufflePlay,
                                 onDismissMiniplayer = vm::dismissMiniplayer,
-                                onNavigateEq = { navController.navigate(EqRoute) },
+                                onNavigateEq = {
+                                    returnToPlayerAfterEq = false
+                                    navController.navigate(EqRoute)
+                                },
                                 onNavigateProbe = { navController.navigate(ProbeRoute) },
                             )
                         }
@@ -551,7 +630,7 @@ class MainActivity : ComponentActivity() {
                             SettingsScreen(
                                 uiState = uiState,
                                 onNavigateTab = ::navigateTopLevel,
-                                onOpenNowPlaying = { navController.navigate(NowPlayingRoute) },
+                                onOpenNowPlaying = { isPlayerExpanded = true },
                                 onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
                                 onSelectLibraryTheme = vm::setLibraryTheme,
                                 onSelectDefaultLibraryStyle = vm::setDefaultLibraryStyle,
@@ -602,6 +681,8 @@ class MainActivity : ComponentActivity() {
                                 onResetWall3DConfig = vm::resetWall3DConfig,
                                 onUpdateCoverFlowConfig = vm::setCoverFlowConfig,
                                 onResetCoverFlowConfig = vm::resetCoverFlowConfig,
+                                onUpdateBookSpreadConfig = vm::setBookSpreadConfig,
+                                onResetBookSpreadConfig = vm::resetBookSpreadConfig,
                                 onSetUiSoundsEnabled = vm::setUiSoundsEnabled,
                                 onSetUiSoundPreset = vm::setUiSoundPreset,
                                 onSetUiSoundVolume = vm::setUiSoundVolume,
@@ -610,6 +691,7 @@ class MainActivity : ComponentActivity() {
                                 onSetShowBottomLyricsCaption = vm::setShowBottomLyricsCaption,
                                 onSetLyricsCanvasBackdrop = vm::setLyricsCanvasBackdrop,
                                 onSetOnlineLyricsEnabled = vm::setOnlineLyricsEnabled,
+                                onSetAutoRomanizeLyrics = vm::setAutoRomanizeLyrics,
                                 onSetLyricsAnimationStyle = vm::setLyricsAnimationStyle,
                                 onSetLyricsFontScale = vm::setLyricsFontScale,
                                 onSetLyricsCenterAligned = vm::setLyricsCenterAligned,
@@ -621,13 +703,17 @@ class MainActivity : ComponentActivity() {
                                 onUsbPolicy = vm::setUsbPolicy,
                                 onReleaseUsb = vm::releaseUsb,
                                 onSetDsdOutputMode = vm::setDsdOutputMode,
-                                onOpenEq = { navController.navigate(EqRoute) },
+                                onOpenEq = {
+                                    returnToPlayerAfterEq = false
+                                    navController.navigate(EqRoute)
+                                },
                                 onOpenProbe = { navController.navigate(ProbeRoute) },
                                 onTogglePlayPause = vm::togglePlayPause,
                                 onSkipNext = vm::skipNext,
                                 onSkipPrevious = vm::skipPrevious,
                                 onShufflePlay = vm::shufflePlay,
                                 onDismissMiniplayer = vm::dismissMiniplayer,
+                                onPreviewAppUpdate = vm::setPreviewAppUpdateAvailable,
                             )
                         }
 
@@ -637,9 +723,18 @@ class MainActivity : ComponentActivity() {
                             popEnterTransition = { motion.pushEnter(fromRight = false) },
                             popExitTransition = { motion.pushExit(toLeft = false) },
                         ) {
+                            val exitEq: () -> Unit = {
+                                val restorePlayer = returnToPlayerAfterEq
+                                returnToPlayerAfterEq = false
+                                navController.popBackStack()
+                                if (restorePlayer) {
+                                    isPlayerExpanded = true
+                                }
+                            }
+                            BackHandler(onBack = exitEq)
                             PeqScreen(
                                 uiState = uiState,
-                                onBack = { navController.popBackStack() },
+                                onBack = exitEq,
                                 onToggleEq = vm::toggleEqEnabled,
                                 onSelectPreset = vm::selectEqPreset,
                                 onPreampChange = vm::updatePreampDb,
@@ -659,6 +754,24 @@ class MainActivity : ComponentActivity() {
                                 onBassChange = vm::setBassDb,
                                 onTrebleChange = vm::setTrebleDb,
                                 onSelectDitherMode = vm::setDitherMode,
+                            )
+                        }
+
+                        composable<InnerTubeLoginRoute>(
+                            enterTransition = { motion.sheetUpEnter() },
+                            exitTransition = { motion.sheetDownExit() },
+                            popEnterTransition = { motion.sheetUpEnter() },
+                            popExitTransition = { motion.sheetDownExit() },
+                        ) {
+                            InnerTubeLoginScreen(
+                                onCompleteSignIn = { cookies, datasync, pageId ->
+                                    val ok = vm.musicLogin.completeCookieSignIn(cookies, datasync, pageId)
+                                    if (ok) {
+                                        vm.setTransientStatus("Signed in with YouTube session")
+                                    }
+                                    ok
+                                },
+                                onClose = { navController.popBackStack() },
                             )
                         }
 
@@ -692,6 +805,171 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                    }
+
+                    // Full-screen Now Playing shared-element overlay with finger-tracked drag-to-dismiss
+                    AnimatedVisibility(
+                        visible = isPlayerExpanded,
+                        enter = if (!motion.enabled) EnterTransition.None else fadeIn(motion.microSpringSpec()),
+                        exit = if (!motion.enabled) ExitTransition.None else fadeOut(motion.microSpringSpec()),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        val sheetRadiusDp = lerp(0f, 28f, dismissProgress).dp
+                        val sheetShape = RoundedCornerShape(sheetRadiusDp)
+                        val canSharePlayerBounds = uiState.isMiniplayerVisible && activeTopTab != null
+                        val sharedBoundsModifier = if (canSharePlayerBounds) {
+                            with(this@SharedTransitionLayout) {
+                                Modifier.sharedBounds(
+                                    sharedContentState = rememberSharedContentState(key = "player_container"),
+                                    animatedVisibilityScope = this@AnimatedVisibility,
+                                    boundsTransform = { _, _ -> motion.smoothSpringSpec() },
+                                    clipInOverlayDuringTransition = OverlayClip(sheetShape),
+                                )
+                            }
+                        } else {
+                            Modifier
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    translationY = sheetDragOffsetY.value
+                                    val s = lerp(1.0f, 0.91f, dismissProgress)
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                                .then(sharedBoundsModifier)
+                                .clip(sheetShape),
+                        ) {
+                            val handleSheetDragDelta: (Float) -> Unit = { dy ->
+                                coroutineScope.launch {
+                                    sheetDragOffsetY.snapTo((sheetDragOffsetY.value + dy).coerceAtLeast(0f))
+                                }
+                            }
+                            val handleSheetDragEnd: (Float) -> Unit = { vy ->
+                                if (vy > 900f || sheetDragOffsetY.value > maxHeightPx * 0.22f) {
+                                    isPlayerExpanded = false
+                                } else {
+                                    coroutineScope.launch {
+                                        sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
+                                    }
+                                }
+                            }
+                            val handleSheetDragCancel: () -> Unit = {
+                                coroutineScope.launch {
+                                    sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
+                                }
+                            }
+                            when (uiState.settings.playerUiStyle) {
+                                PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(
+                                    uiState = uiState,
+                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
+                                    onMinimize = { isPlayerExpanded = false },
+                                    onNavigateHome = {
+                                        isPlayerExpanded = false
+                                        navigateTopLevel(PrimaryNavTab.HOME)
+                                    },
+                                    onNavigateLibrary = {
+                                        isPlayerExpanded = false
+                                        navigateTopLevel(PrimaryNavTab.LIBRARY)
+                                    },
+                                    onNavigateEq = {
+                                        returnToPlayerAfterEq = true
+                                        isPlayerExpanded = false
+                                        navController.navigate(EqRoute)
+                                    },
+                                    onNavigateProbe = {
+                                        isPlayerExpanded = false
+                                        navController.navigate(ProbeRoute)
+                                    },
+                                    onNavigateSettings = {
+                                        isPlayerExpanded = false
+                                        navigateTopLevel(PrimaryNavTab.SETTINGS)
+                                    },
+                                    onTogglePlayPause = vm::togglePlayPause,
+                                    onSkipNext = vm::skipNext,
+                                    onSkipPrevious = vm::skipPrevious,
+                                    onStopAndReset = vm::stopAndReset,
+                                    onRestartTrack = vm::restartTrack,
+                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
+                                    onSeekTo = vm::seekTo,
+                                    onVolumeChange = vm::setVolume,
+                                    onToggleLyrics = vm::toggleLyrics,
+                                    onPivotSmartDj = vm::pivotSmartDj,
+                                    onSelectTrack = vm::selectTrackAndPlay,
+                                    onSetSmartDjVoice = vm::setSmartDjVoice,
+                                    onSetSmartTransitions = vm::setSmartTransitions,
+                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
+                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onToggleAutoRomanize = {
+                                        vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
+                                    },
+                                    onPlayFromUpNext = vm::playFromUpNext,
+                                    onRemoveFromUpNext = vm::removeFromUpNext,
+                                    onMoveUpNext = vm::moveUpNext,
+                                    onClearUpNext = vm::clearUpNext,
+                                    sharedVisibilityScope = this@AnimatedVisibility,
+                                    onSheetDragDelta = handleSheetDragDelta,
+                                    onSheetDragEnd = handleSheetDragEnd,
+                                    onSheetDragCancel = handleSheetDragCancel,
+                                )
+                                PlayerUiStyle.DEFAULT -> XmbNowPlayingScreen(
+                                    uiState = uiState,
+                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
+                                    onMinimize = { isPlayerExpanded = false },
+                                    onNavigateHome = {
+                                        isPlayerExpanded = false
+                                        navigateTopLevel(PrimaryNavTab.HOME)
+                                    },
+                                    onNavigateLibrary = {
+                                        isPlayerExpanded = false
+                                        navigateTopLevel(PrimaryNavTab.LIBRARY)
+                                    },
+                                    onNavigateEq = {
+                                        returnToPlayerAfterEq = true
+                                        isPlayerExpanded = false
+                                        navController.navigate(EqRoute)
+                                    },
+                                    onNavigateProbe = {
+                                        isPlayerExpanded = false
+                                        navController.navigate(ProbeRoute)
+                                    },
+                                    onNavigateSettings = {
+                                        isPlayerExpanded = false
+                                        navigateTopLevel(PrimaryNavTab.SETTINGS)
+                                    },
+                                    onTogglePlayPause = vm::togglePlayPause,
+                                    onSkipNext = vm::skipNext,
+                                    onSkipPrevious = vm::skipPrevious,
+                                    onStopAndReset = vm::stopAndReset,
+                                    onRestartTrack = vm::restartTrack,
+                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
+                                    onSeekTo = vm::seekTo,
+                                    onVolumeChange = vm::setVolume,
+                                    onToggleLyrics = vm::toggleLyrics,
+                                    onDockIndexChange = vm::setXmbDockIndex,
+                                    onPivotSmartDj = vm::pivotSmartDj,
+                                    onSelectTrack = vm::selectTrackAndPlay,
+                                    onSetSmartDjVoice = vm::setSmartDjVoice,
+                                    onSetSmartTransitions = vm::setSmartTransitions,
+                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
+                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onToggleAutoRomanize = {
+                                        vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
+                                    },
+                                    onPlayFromUpNext = vm::playFromUpNext,
+                                    onRemoveFromUpNext = vm::removeFromUpNext,
+                                    onMoveUpNext = vm::moveUpNext,
+                                    onClearUpNext = vm::clearUpNext,
+                                    sharedVisibilityScope = this@AnimatedVisibility,
+                                    onSheetDragDelta = handleSheetDragDelta,
+                                    onSheetDragEnd = handleSheetDragEnd,
+                                    onSheetDragCancel = handleSheetDragCancel,
+                                )
+                            }
+                        }
+                    }
+                    }
 
                     // Global top floating pill notification
                     AnimatedVisibility(
@@ -699,14 +977,14 @@ class MainActivity : ComponentActivity() {
                         enter = if (!motion.enabled) {
                             EnterTransition.None
                         } else {
-                            slideInVertically(motion.tweenSpec<IntOffset>(300)) { -it } +
-                                fadeIn(motion.tweenSpec(260))
+                            slideInVertically(motion.smoothSpringSpec()) { -it } +
+                                fadeIn(motion.microSpringSpec())
                         },
                         exit = if (!motion.enabled) {
                             ExitTransition.None
                         } else {
-                            slideOutVertically(motion.tweenSpec<IntOffset>(220)) { -it } +
-                                fadeOut(motion.tweenSpec(200))
+                            slideOutVertically(motion.smoothSpringSpec()) { -it } +
+                                fadeOut(motion.microSpringSpec())
                         },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -756,6 +1034,7 @@ class MainActivity : ComponentActivity() {
                             pageIndex = xmbPageIndex,
                         )
                     }
+                }
                 }
                 }
             }

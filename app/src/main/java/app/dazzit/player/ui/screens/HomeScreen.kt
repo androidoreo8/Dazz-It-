@@ -1,10 +1,12 @@
 package app.dazzit.player.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,11 +44,16 @@ fun HomeScreen(
     onShufflePlay: () -> Unit,
     onDismissMiniplayer: () -> Unit = {},
     onEnqueueTrack: (LibraryTrack) -> Unit,
+    onOpenCookieLogin: () -> Unit = {},
+    onShareRecap: () -> Unit = {},
 ) {
     val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
+    val vm = playerModel()
+    val feedState = rememberMusicHomeFeedState(vm)
     val motion = LocalDazzitMotion.current
     val adaptive = LocalDazzitAdaptive.current
     val hPad = adaptive.horizontalPadding
+
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -60,12 +67,15 @@ fun HomeScreen(
             )
         }
 
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxSize()
                 .background(Color.Transparent),
         ) {
+            // Half-screen Soundscape top hero so the song lists start right around 50% of screen height.
+            val halfScreenHeroHeight = (maxHeight * 0.48f).coerceIn(250.dp, 460.dp)
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -73,26 +83,45 @@ fun HomeScreen(
                     .align(Alignment.Center),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                MusicHome(Modifier.weight(1f).fillMaxWidth().padding(horizontal = hPad), onSelectTrack, onEnqueueTrack, onRecap)
+                MusicHomeFeedList(
+                    uiState = uiState,
+                    feedState = feedState,
+                    halfScreenHeroHeight = halfScreenHeroHeight,
+                    horizontalPadding = hPad,
+                    onSelectTrack = onSelectTrack,
+                    onEnqueueTrack = onEnqueueTrack,
+                    onRecap = onRecap,
+                    onShareRecap = onShareRecap,
+                    onOpenCookieLogin = onOpenCookieLogin,
+                    onNavigateLibrary = { onNavigateTab(PrimaryNavTab.LIBRARY) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                )
 
-                // Fixed Footer: Miniplayer (or Reopen Pill) + Primary Nav (Home active)
+                // Bottom OneUI Thumb Zone: Filter Chips + Search Bar directly above Miniplayer (or directly above Nav Bar if Miniplayer is off)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.90f))
                         .padding(horizontal = hPad)
                         .padding(
-                            top = if (adaptive.isTinyScreen) 4.dp else 6.dp,
+                            top = if (adaptive.isTinyScreen) 6.dp else 8.dp,
                             bottom = adaptive.footerBottomPadding,
                         )
                         .navigationBarsPadding(),
                     verticalArrangement = Arrangement.spacedBy(adaptive.footerSpacing),
                 ) {
+                    MusicHomeBottomThumbDock(
+                        feedState = feedState,
+                        isSignedIn = vm.musicLogin.isSignedIn,
+                    )
+
                     AnimatedVisibility(
                         visible = uiState.isMiniplayerVisible,
                         enter = motion.expandVerticalEnter(),
                         exit = motion.shrinkVerticalExit() +
-                            if (motion.enabled) slideOutVertically(motion.tweenSpec(220)) { -it / 2 } else androidx.compose.animation.ExitTransition.None,
+                            if (motion.enabled) slideOutVertically(motion.tweenSpec(220)) { -it / 2 } else ExitTransition.None,
                     ) {
                         StitchMiniplayerCard(
                             track = activeOrFirst,
@@ -103,6 +132,7 @@ fun HomeScreen(
                             onShufflePlay = onShufflePlay,
                             onTogglePlayPause = onTogglePlayPause,
                             onDismissMiniplayer = onDismissMiniplayer,
+                            ownerTab = PrimaryNavTab.HOME,
                         )
                     }
 
@@ -117,6 +147,4 @@ fun HomeScreen(
             }
         }
     }
-
-
 }

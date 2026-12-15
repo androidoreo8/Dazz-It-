@@ -1,0 +1,433 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Home — XMB Audio</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#00666C',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#008189',
+        'light-on-primary-container': '#F4FEFF',
+        'light-secondary': '#575C82',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CDD1FE',
+        'light-on-secondary-container': '#54597F',
+        'light-tertiary': '#7B5500',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#9B6C00',
+        'light-on-tertiary-container': '#FFFBFF',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F6FAFA',
+        'light-on-background': '#171C1D',
+        'light-surface': '#F6FAFA',
+        'light-surface-dim': '#D6DBDB',
+        'light-surface-bright': '#F6FAFA',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F0F4F4',
+        'light-surface-container': '#EAEFEF',
+        'light-surface-container-high': '#E4E9E9',
+        'light-surface-container-highest': '#DFE3E3',
+        'light-on-surface': '#171C1D',
+        'light-surface-variant': '#D8E5E6',
+        'light-on-surface-variant': '#3D494A',
+        'light-outline': '#6D797A',
+        'light-outline-variant': '#BCC9CA',
+        'light-inverse-surface': '#2C3132',
+        'light-inverse-on-surface': '#EDF2F2',
+        'light-inverse-primary': '#69D6DF',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#69D6DF',
+        'dark-on-primary': '#00363A',
+        'dark-primary-container': '#239FA8',
+        'dark-on-primary-container': '#002123',
+        'dark-secondary': '#BFC4F0',
+        'dark-on-secondary': '#292E51',
+        'dark-secondary-container': '#3F4469',
+        'dark-on-secondary-container': '#AEB2DE',
+        'dark-tertiary': '#FFBA36',
+        'dark-on-tertiary': '#432C00',
+        'dark-tertiary-container': '#BF8600',
+        'dark-on-tertiary-container': '#2A1A00',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#0F1415',
+        'dark-on-background': '#DFE3E3',
+        'dark-surface': '#0F1415',
+        'dark-surface-dim': '#0F1415',
+        'dark-surface-bright': '#353A3A',
+        'dark-surface-container-lowest': '#0A0F10',
+        'dark-surface-container-low': '#171C1D',
+        'dark-surface-container': '#1B2121',
+        'dark-surface-container-high': '#262B2B',
+        'dark-surface-container-highest': '#303636',
+        'dark-on-surface': '#DFE3E3',
+        'dark-surface-variant': '#3D494A',
+        'dark-on-surface-variant': '#BCC9CA',
+        'dark-outline': '#879394',
+        'dark-outline-variant': '#3D494A',
+        'dark-inverse-surface': '#DFE3E3',
+        'dark-inverse-on-surface': '#2C3132',
+        'dark-inverse-primary': '#00696F',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '20px',
+      },
+      fontFamily: {
+        'display': ['"SUSE"', 'sans-serif'],
+        'headline': ['"SUSE"', 'sans-serif'],
+        'title': ['"Ubuntu Sans"', 'sans-serif'],
+        'body': ['"Ubuntu Sans"', 'sans-serif'],
+        'label': ['"Ubuntu Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg-mobile': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-md': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-sm': ['10px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'xmb-glide': '220ms',
+        'surface-enter': '250ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'xmb-glide': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'xmb-glide': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=SUSE:wght@400;600;700&amp;family=Ubuntu+Sans:wght@400;500;700&amp;family=Source+Code+Pro:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div class="relative min-h-[884px] w-full max-w-md mx-auto flex flex-col justify-between bg-dark-surface overflow-hidden" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Scrollable Upper Content: Seamless Bleeding Hero + Recently Played + Most Played -->
+    <div class="flex-1 flex flex-col gap-gutter-md pb-gutter-xs">
+
+      <!-- TOP HERO: Tall Full-Bleed Showcase (~60% of viewport height) -->
+      <header class="relative w-full pt-64 flex flex-col justify-end overflow-hidden">
+        <!-- Full-bleed background artwork -->
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrA1QcXWrX0PNh7cyioaACfAy8BioU9oUPoBszMh_husR7vkUdsYydOS21k4w_8RsfbA9yVGDDz1LKECvpzJ75Bt0PJOzCOD2Toveb9Mlpd1n9qYSL0vMbMk5g-WkrAmG6AmYqY1inJtPscyEmx-vqbyHI3aMT9t46BCE-vF525XbIAcly0Rw2alV55D1Y8Blylaj8gXpkHAJ2431Rn50QbpNCoLrNS3fAvAzBVcPuc7TLXVqcot6jJ3-_270Yk" alt="2026 Soundscape ambient backdrop" class="absolute inset-0 w-full h-full object-cover">
+
+        <!-- Seamless vertical fade into #0F1415 -->
+        <div class="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-dark-surface/40 to-dark-surface"></div>
+
+        <!-- Subtle Sony XMB Silk-Wave Atmospheric Lines -->
+        <svg class="pointer-events-none absolute inset-0 w-full h-full opacity-35" viewBox="0 0 390 520" fill="none" aria-hidden="true">
+          <path d="M-20 260C70 200 170 330 260 250C325 192 365 228 410 212" stroke="currentColor" class="text-dark-primary" stroke-width="1.25"></path>
+          <path d="M-20 295C85 240 185 355 275 280C340 226 375 258 410 245" stroke="currentColor" class="text-dark-secondary" stroke-width="0.75"></path>
+        </svg>
+
+        <!-- Layered Translucent "26" Watermark + Hero Copy & Sony XMB Action Pills -->
+        <div class="relative z-10 px-page-margin pb-gutter-sm pt-gutter-lg flex flex-col gap-gutter-sm">
+          <div class="pointer-events-none select-none font-display text-dark-on-surface/15 leading-none tracking-tighter" style="font-size: 112px; line-height: 0.8;" aria-hidden="true">
+            26
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <h1 data-component-id="typography-display" data-component-type="typography" data-component-variant="display" data-design-text-token="headline-lg-mobile" class="font-headline text-headline-lg-mobile text-dark-on-surface text-balance">Your yearly soundscape</h1>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface-variant">
+              384 lossless tracks · 42 hours in Hi-Res
+            </p>
+          </div>
+
+          <div class="flex items-center gap-gutter-sm pt-gutter-xs">
+            <button type="button" onclick="window.location.href=&#39;../now-playing/NowPlaying.html&#39;" class="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-full bg-dark-primary text-dark-on-primary transition-colors duration-state-change ease-state-change hover:bg-dark-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">View</span>
+              <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+            </button>
+            <button type="button" onclick="showHomeToast(&#39;Soundscape link copied&#39;)" class="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-full bg-dark-surface-container-high text-dark-on-surface transition-colors duration-state-change ease-state-change hover:bg-dark-surface-container-highest focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Share</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- SECTION 1: Recently Played (Large Borderless Album Covers) -->
+      <section aria-label="Recently Played" class="flex flex-col gap-gutter-xs">
+        <div class="px-page-margin flex items-center justify-between">
+          <button type="button" onclick="window.location.href=&#39;../library/Library.html&#39;" class="inline-flex items-center gap-gutter-xs text-dark-on-surface hover:text-dark-primary transition-colors duration-state-change ease-state-change">
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md">Recently Played</h2>
+            <span class="material-symbols-outlined text-dark-on-surface-variant" aria-hidden="true">chevron_right</span>
+          </button>
+        </div>
+
+        <div class="flex items-start gap-gutter-md overflow-x-auto no-scrollbar px-page-margin">
+          <!-- Album 1 -->
+          <button type="button" onclick="playQuickItem(&#39;Midnight Frequency&#39;, &#39;Kensuke Ushio&#39;, &#39;../../images/album_resonant_signals.jpg&#39;)" class="w-28 shrink-0 flex flex-col gap-gutter-xs text-left group focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary rounded-lg">
+            <div class="relative w-28 h-28 rounded-lg overflow-hidden bg-dark-surface-container">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAd3xcEqWawbnkyD7ZCocZ5qta-Aum_AkOEzddUQQ-p09XAW0hVnaWBc7QEnbVGAjefZruFpkqZuCI3GJhUo2Nh3d1FlfPDyEDJsVjkjZnKbqmZM933JLTYB3dsybXOWe7nag7aALoSczrt4xwTiWTcpR-gMJ143VAWXzrJqIqVD732zdIwlw4B2E0R9STdbQf3Is93QXdw88mVnHTMMBJ00dA_5oOKcy-oE0uVqeTfa2nGaSXP2zeIXC5s1n2t" alt="Resonant Signals album cover" class="w-full h-full object-cover">
+              <span class="absolute bottom-gutter-xs right-gutter-xs w-7 h-7 rounded-full bg-dark-surface/85 text-dark-primary flex items-center justify-center">
+                <span class="material-symbols-outlined" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">play_arrow</span>
+              </span>
+            </div>
+            <div class="flex flex-col">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg text-dark-on-surface truncate">Resonant Signals</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant truncate">Kensuke Ushio</span>
+            </div>
+          </button>
+
+          <!-- Album 2 -->
+          <button type="button" onclick="playQuickItem(&#39;Titanium Drift&#39;, &#39;Ken Ishii&#39;, &#39;../../images/album_neon_drift.jpg&#39;)" class="w-28 shrink-0 flex flex-col gap-gutter-xs text-left group focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary rounded-lg">
+            <div class="relative w-28 h-28 rounded-lg overflow-hidden bg-dark-surface-container">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrDa9srtJNBtfGBiuRnVrUm7qVISUOBoL2FHALmocBlpsd1pbSE6Cv_QofH9u2zGtaCmXhZzfPFE4XfwfDO-XHqc5z_rjDbMKITeuAb2ixB_w6CNzU0WS9ZG_5FMC8DT_OLIU6s6vHGyol-YOs-D3f_CrjFvNZu0CHk1cR-1UFaHbUl5j031cxuzaG3sWVxY47FBuHWblUtrGdHlqtUdkweICw4D68mLCi25dJMUpeqcu1nAY1WjizgDrA" alt="Neon Drift album cover" class="w-full h-full object-cover">
+            </div>
+            <div class="flex flex-col">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg text-dark-on-surface truncate">Neon Drift</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant truncate">Ken Ishii</span>
+            </div>
+          </button>
+
+          <!-- Album 3 -->
+          <button type="button" onclick="playQuickItem(&#39;Chrome Horizon&#39;, &#39;Mika Nakashima&#39;, &#39;../../images/album_velvet_static.jpg&#39;)" class="w-28 shrink-0 flex flex-col gap-gutter-xs text-left group focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary rounded-lg">
+            <div class="relative w-28 h-28 rounded-lg overflow-hidden bg-dark-surface-container">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAQFb_JuAK6jB-JNviccd7YyG6YeickGxz1aV7TcPE8U_4MgX5K318_322ahgf7zfMkGEc1iSCc-3Tct4iyI1oa0J3gA2rWIYmZ7THmo63Q1zl5qqOlAnoZskgmq2wxLyVjc3DXhk4K3YpLkrCMwziFjsdcmsJ1W5kgElKtR3HeNtCGMjHwaaYT_iD40eU1gFkcutaWmzeTgQpUfnhL77Oz_Fs25zdTJ_qeJ7Lulij2KF-1BvF-6JGCObssmw" alt="Velvet Static album cover" class="w-full h-full object-cover">
+            </div>
+            <div class="flex flex-col">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg text-dark-on-surface truncate">Velvet Static</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant truncate">Mika Nakashima</span>
+            </div>
+          </button>
+
+          <!-- Album 4 -->
+          <button type="button" onclick="playQuickItem(&#39;Afterglow Protocol&#39;, &#39;Ryoichi Kuroda&#39;, &#39;../../images/track_art_eclipse.jpg&#39;)" class="w-28 shrink-0 flex flex-col gap-gutter-xs text-left group focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary rounded-lg">
+            <div class="relative w-28 h-28 rounded-lg overflow-hidden bg-dark-surface-container">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrB8mReoR9Hus0PkY9_IXiz8DuGV_Yu_vkKkL9jcPs1vKEVshDRsFTZX7BxdnmbT-wW50Fw5L9MR9EHTwia8KVliAtKYIkRw8KmSAVyWla-OPb3j1Hnvrs3NxbeC1bSMve0eepLdnyp5HtxXLSkhmTOERHfIL1R9XdwQ03rN5h7POlLSfWI5M8VjcWOBxt8QgIJMkm9GZQG4Uyz_IOeiAfDOTaHYfO5FUSphrGeka6aWD4K1FF40P9-8fgg" alt="Eclipse Protocol album cover" class="w-full h-full object-cover">
+            </div>
+            <div class="flex flex-col">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg text-dark-on-surface truncate">Eclipse Protocol</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant truncate">Ryoichi Kuroda</span>
+            </div>
+          </button>
+        </div>
+      </section>
+
+      <!-- SECTION 2: Most Played (Seamless Borderless List defined by typography & spacing) -->
+      <section aria-label="Most Played" class="px-page-margin flex flex-col gap-gutter-xs">
+        <div class="flex items-center justify-between">
+          <button type="button" onclick="window.location.href=&#39;../library/Library.html&#39;" class="inline-flex items-center gap-gutter-xs text-dark-on-surface hover:text-dark-primary transition-colors duration-state-change ease-state-change">
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md">Most Played</h2>
+            <span class="material-symbols-outlined text-dark-on-surface-variant" aria-hidden="true">chevron_right</span>
+          </button>
+        </div>
+
+        <div class="flex flex-col gap-gutter-xs">
+          <!-- Rank 1 -->
+          <button type="button" onclick="playQuickItem(&#39;Midnight Frequency&#39;, &#39;Kensuke Ushio&#39;, &#39;../../images/album_resonant_signals.jpg&#39;)" class="flex items-center gap-gutter-md py-gutter-xs text-left group focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary rounded-lg">
+            <span data-design-text-token="mono-md" class="w-5 text-center font-mono text-mono-md text-dark-primary tabular-nums">1</span>
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrAd3xcEqWawbnkyD7ZCocZ5qta-Aum_AkOEzddUQQ-p09XAW0hVnaWBc7QEnbVGAjefZruFpkqZuCI3GJhUo2Nh3d1FlfPDyEDJsVjkjZnKbqmZM933JLTYB3dsybXOWe7nag7aALoSczrt4xwTiWTcpR-gMJ143VAWXzrJqIqVD732zdIwlw4B2E0R9STdbQf3Is93QXdw88mVnHTMMBJ00dA_5oOKcy-oE0uVqeTfa2nGaSXP2zeIXC5s1n2t" alt="Midnight Frequency artwork" class="w-10 h-10 rounded-sm object-cover shrink-0">
+            <div class="min-w-0 flex-1 flex flex-col">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg text-dark-on-surface group-hover:text-dark-primary transition-colors duration-state-change ease-state-change truncate">Midnight Frequency</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant truncate">Kensuke Ushio · 48 plays</span>
+            </div>
+            <span class="material-symbols-outlined text-dark-on-surface-variant group-hover:text-dark-primary transition-colors duration-state-change ease-state-change shrink-0" aria-hidden="true">more_horiz</span>
+          </button>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- Lower Stack: Exact Same Miniplayer from Library + Primary Page Nav (Home / Library / Settings) -->
+    <footer class="relative z-20 px-page-margin pb-gutter-lg pt-gutter-xs flex flex-col gap-gutter-sm bg-dark-surface">
+
+      <!-- Miniplayer Card (click to open player, swipe left/right to skip/reverse, shuffle + play/pause same WxH) -->
+      <section id="miniplayer-card" aria-label="Miniplayer" class="flex items-stretch rounded-lg overflow-hidden bg-dark-surface-container border border-dark-outline-variant">
+        <div id="miniplayer-body" role="button" tabindex="0" aria-label="Open Now Playing: Midnight Frequency by Kensuke Ushio" class="flex-1 min-w-0 flex items-center gap-gutter-md p-gutter-sm cursor-pointer select-none touch-pan-y">
+          <img id="mini-art" src="https://lh3.googleusercontent.com/aida/ALJJyrAd3xcEqWawbnkyD7ZCocZ5qta-Aum_AkOEzddUQQ-p09XAW0hVnaWBc7QEnbVGAjefZruFpkqZuCI3GJhUo2Nh3d1FlfPDyEDJsVjkjZnKbqmZM933JLTYB3dsybXOWe7nag7aALoSczrt4xwTiWTcpR-gMJ143VAWXzrJqIqVD732zdIwlw4B2E0R9STdbQf3Is93QXdw88mVnHTMMBJ00dA_5oOKcy-oE0uVqeTfa2nGaSXP2zeIXC5s1n2t" alt="Midnight Frequency artwork" class="w-12 h-12 rounded-sm object-cover shrink-0">
+          <div class="min-w-0 flex-1 flex flex-col gap-gutter-xs">
+            <span id="mini-title" data-design-text-token="label-lg" class="font-label text-label-lg text-dark-on-surface truncate">Midnight Frequency</span>
+            <span id="mini-artist" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant truncate">Kensuke Ushio</span>
+          </div>
+        </div>
+
+        <button id="miniplayer-shuffle-btn" data-component-id="button-icon-transport" data-component-type="button" data-component-variant="icon" type="button" aria-label="Shuffle all tracks" onclick="shuffleHome()" class="w-14 shrink-0 bg-dark-surface-container-high text-dark-on-surface border-l border-dark-outline-variant flex items-center justify-center transition-colors duration-state-change ease-state-change hover:text-dark-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary">
+          <span class="material-symbols-outlined">shuffle</span>
+        </button>
+
+        <button id="miniplayer-play-btn" data-component-id="button-icon-transport" data-component-type="button" data-component-variant="icon" type="button" aria-label="Pause playback" class="w-14 shrink-0 bg-dark-primary text-dark-on-primary flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-dark-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary">
+          <span class="material-symbols-outlined" style="font-variation-settings: &#39;FILL&#39; 1;">pause</span>
+        </button>
+      </section>
+
+      <!-- Primary Page Navigation: Home (left, active) | Library (center) | Settings (right) -->
+      <nav aria-label="Primary navigation" class="grid grid-cols-3 items-center pt-gutter-xs">
+        <button type="button" aria-label="Home" aria-current="page" class="flex items-center justify-center py-gutter-sm text-dark-primary">
+          <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5"></path>
+            <path d="M5.5 8.5V20h13V8.5"></path>
+            <path d="M10 20v-5.5h4V20"></path>
+          </svg>
+        </button>
+
+        <button type="button" aria-label="Library" onclick="window.location.href=&#39;../library/Library.html&#39;" class="flex items-center justify-center py-gutter-sm text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+          <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18V5l11-2v13"></path>
+            <circle cx="6.5" cy="18" r="2.5"></circle>
+            <circle cx="17.5" cy="16" r="2.5"></circle>
+          </svg>
+        </button>
+
+        <button type="button" aria-label="Settings" onclick="showHomeToast(&#39;Settings coming next&#39;)" class="flex items-center justify-center py-gutter-sm text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+          <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="7" width="18" height="13" rx="2"></rect>
+            <path d="M8.5 7V5a1.5 1.5 0 0 1 1.5-1.5h4A1.5 1.5 0 0 1 15.5 5v2"></path>
+            <path d="M3 12h18"></path>
+            <path d="M10 12v2.5h4V12"></path>
+          </svg>
+        </button>
+      </nav>
+    </footer>
+  </div>
+
+  <!-- Transient XMB Status Toast -->
+  <div id="home-toast" aria-live="polite" class="pointer-events-none opacity-0 transition-opacity duration-state-change ease-state-change fixed bottom-28 left-1/2 -translate-x-1/2 z-30 px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container-highest border border-dark-primary">
+    <span id="home-toast-text" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary whitespace-nowrap"></span>
+  </div>
+
+  <script data-stitch-original-script="3dc2daf2388d16d5===../../images/album_resonant_signals.jpg|||abaf36e8396f827a===../../images/track_art_eclipse.jpg|||72544d5e044c5dde===../../images/track_art_horizon.jpg|||39fa6c70959adef4===../../images/album_neon_drift.jpg">
+    const miniTracks = [
+      { title: 'Midnight Frequency', artist: 'Kensuke Ushio', art: 'https://lh3.googleusercontent.com/aida/ALJJyrAd3xcEqWawbnkyD7ZCocZ5qta-Aum_AkOEzddUQQ-p09XAW0hVnaWBc7QEnbVGAjefZruFpkqZuCI3GJhUo2Nh3d1FlfPDyEDJsVjkjZnKbqmZM933JLTYB3dsybXOWe7nag7aALoSczrt4xwTiWTcpR-gMJ143VAWXzrJqIqVD732zdIwlw4B2E0R9STdbQf3Is93QXdw88mVnHTMMBJ00dA_5oOKcy-oE0uVqeTfa2nGaSXP2zeIXC5s1n2t' },
+      { title: 'Afterglow Protocol', artist: 'Ryoichi Kuroda', art: 'https://lh3.googleusercontent.com/aida/ALJJyrB8mReoR9Hus0PkY9_IXiz8DuGV_Yu_vkKkL9jcPs1vKEVshDRsFTZX7BxdnmbT-wW50Fw5L9MR9EHTwia8KVliAtKYIkRw8KmSAVyWla-OPb3j1Hnvrs3NxbeC1bSMve0eepLdnyp5HtxXLSkhmTOERHfIL1R9XdwQ03rN5h7POlLSfWI5M8VjcWOBxt8QgIJMkm9GZQG4Uyz_IOeiAfDOTaHYfO5FUSphrGeka6aWD4K1FF40P9-8fgg' },
+      { title: 'Chrome Horizon', artist: 'Mika Nakashima', art: 'https://lh3.googleusercontent.com/aida/ALJJyrB0EG53xOIqjvsgz8L8olmHxokf20wiHijPhsLplnSHi5Ns-lvq5rxeyn_1ohjEXY1VRnLF7_vIowz72yPBOVJoa3YDLEwswBcJrTXJd1491vB2sMUW-GgolcTPxXUjhv8uMW9SiBJhk0uzj1OSxlZw2ysrWKOy1jFONqDvU10NKfEYWDLeC8kI1xHA9DORe2pU7L-8DQD3J8kM5eOiA_c50pNLFQOSqSVyMzFz05rTLrrjOYt9zmlVOd0' },
+      { title: 'Titanium Drift', artist: 'Ken Ishii', art: 'https://lh3.googleusercontent.com/aida/ALJJyrDa9srtJNBtfGBiuRnVrUm7qVISUOBoL2FHALmocBlpsd1pbSE6Cv_QofH9u2zGtaCmXhZzfPFE4XfwfDO-XHqc5z_rjDbMKITeuAb2ixB_w6CNzU0WS9ZG_5FMC8DT_OLIU6s6vHGyol-YOs-D3f_CrjFvNZu0CHk1cR-1UFaHbUl5j031cxuzaG3sWVxY47FBuHWblUtrGdHlqtUdkweICw4D68mLCi25dJMUpeqcu1nAY1WjizgDrA' }
+    ];
+    let miniIdx = 0;
+    let isPlaying = true;
+
+    const miniBody = document.getElementById('miniplayer-body');
+    const miniPlayBtn = document.getElementById('miniplayer-play-btn');
+    const toastEl = document.getElementById('home-toast');
+    const toastText = document.getElementById('home-toast-text');
+    let toastTimer = null;
+
+    function showHomeToast(msg) {
+      toastText.textContent = msg;
+      toastEl.classList.remove('opacity-0');
+      toastEl.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.remove('opacity-100');
+        toastEl.classList.add('opacity-0');
+      }, 1600);
+    }
+
+    function updateMiniplayer(track) {
+      document.getElementById('mini-art').src = track.art;
+      document.getElementById('mini-art').alt = `${track.title} artwork`;
+      document.getElementById('mini-title').textContent = track.title;
+      document.getElementById('mini-artist').textContent = track.artist;
+      miniBody.setAttribute('aria-label', `Open Now Playing: ${track.title} by ${track.artist}`);
+    }
+
+    function playQuickItem(title, artist, art) {
+      updateMiniplayer({ title, artist, art });
+      isPlaying = true;
+      miniPlayBtn.querySelector('.material-symbols-outlined').textContent = 'pause';
+      miniPlayBtn.setAttribute('aria-label', 'Pause playback');
+      showHomeToast(`Playing ${title}`);
+    }
+
+    function shuffleHome() {
+      miniIdx = Math.floor(Math.random() * miniTracks.length);
+      const t = miniTracks[miniIdx];
+      playQuickItem(t.title, t.artist, t.art);
+    }
+
+    miniPlayBtn.addEventListener('click', () => {
+      isPlaying = !isPlaying;
+      miniPlayBtn.querySelector('.material-symbols-outlined').textContent = isPlaying ? 'pause' : 'play_arrow';
+      miniPlayBtn.setAttribute('aria-label', isPlaying ? 'Pause playback' : 'Resume playback');
+    });
+
+    // Miniplayer tap -> Now Playing, swipe left/right -> skip/reverse
+    let miniStartX = null;
+    miniBody.addEventListener('pointerdown', (e) => {
+      miniStartX = e.clientX;
+    });
+    miniBody.addEventListener('pointerup', (e) => {
+      if (miniStartX === null) return;
+      const dx = e.clientX - miniStartX;
+      miniStartX = null;
+      if (dx < -28) {
+        miniIdx = (miniIdx + 1) % miniTracks.length;
+        updateMiniplayer(miniTracks[miniIdx]);
+      } else if (dx > 28) {
+        miniIdx = (miniIdx - 1 + miniTracks.length) % miniTracks.length;
+        updateMiniplayer(miniTracks[miniIdx]);
+      } else {
+        window.location.href = '../now-playing/NowPlaying.html';
+      }
+    });
+    miniBody.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        window.location.href = '../now-playing/NowPlaying.html';
+      }
+    });
+  </script>
+
+
+</body></html>

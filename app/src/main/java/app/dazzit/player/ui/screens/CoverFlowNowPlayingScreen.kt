@@ -1,12 +1,16 @@
 package app.dazzit.player.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -16,6 +20,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +48,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lyrics
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.outlined.Settings
@@ -96,13 +102,16 @@ import app.dazzit.player.ui.PlaybackMode
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import app.dazzit.player.ui.components.AmbientAlbumMeshBackdrop
 import app.dazzit.player.ui.components.BottomLyricsCaptionStrip
 import app.dazzit.player.ui.components.CanvasLyricsStage
 import app.dazzit.player.ui.components.CoverFlowCarousel
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.LibraryBrowserItem
+import app.dazzit.player.ui.components.LocalSharedPlayerTransition
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
+import app.dazzit.player.ui.components.XmbAudioPipelineSheet
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -115,7 +124,7 @@ import kotlin.math.abs
  * Second Music Player UI inspired by dark Cover Flow showcase with mirrored floor reflections.
  * Adapts to mini DAPs, compact phones, landscape 2-pane, and wide tablets.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun CoverFlowNowPlayingScreen(
     uiState: DazzitUiState,
@@ -141,10 +150,15 @@ fun CoverFlowNowPlayingScreen(
     onSetSmartTransitions: (Boolean) -> Unit = {},
     onLoadLrcFile: () -> Unit = {},
     onRefreshLyrics: () -> Unit = {},
+    onToggleAutoRomanize: () -> Unit = {},
     onPlayFromUpNext: (Int) -> Unit = {},
     onRemoveFromUpNext: (Int) -> Unit = {},
     onMoveUpNext: (Int, Int) -> Unit = { _, _ -> },
     onClearUpNext: () -> Unit = {},
+    sharedVisibilityScope: AnimatedVisibilityScope? = null,
+    onSheetDragDelta: ((Float) -> Unit)? = null,
+    onSheetDragEnd: ((Float) -> Unit)? = null,
+    onSheetDragCancel: (() -> Unit)? = null,
 ) {
     val activeTrack = uiState.activeTrack ?: uiState.queue.firstOrNull()
     val settings = uiState.settings
@@ -152,6 +166,7 @@ fun CoverFlowNowPlayingScreen(
     val adaptive = LocalDazzitAdaptive.current
 
     var showInfoSheet by remember { mutableStateOf(false) }
+    var showPipelineSheet by remember { mutableStateOf(false) }
     var showSmartDjSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showVolumeHud by remember { mutableStateOf(false) }
@@ -167,12 +182,13 @@ fun CoverFlowNowPlayingScreen(
         interactionEpoch,
         settings.controlsFadeSeconds,
         showInfoSheet,
+        showPipelineSheet,
         showSmartDjSheet,
         showQueueSheet,
         uiState.isPlaying,
     ) {
         controlsVisible = true
-        if (uiState.isPlaying && settings.controlsFadeSeconds > 0 && !showInfoSheet && !showSmartDjSheet && !showQueueSheet) {
+        if (uiState.isPlaying && settings.controlsFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSmartDjSheet && !showQueueSheet) {
             delay(settings.controlsFadeSeconds * 1000L)
             controlsVisible = false
         }
@@ -245,19 +261,17 @@ fun CoverFlowNowPlayingScreen(
     val latestShowLyrics by rememberUpdatedState(uiState.showLyrics)
     val latestOnToggleLyrics by rememberUpdatedState(onToggleLyrics)
     val latestOnMinimize by rememberUpdatedState(onMinimize)
+    val latestDragDelta by rememberUpdatedState(onSheetDragDelta)
+    val latestDragEnd by rememberUpdatedState(onSheetDragEnd)
+    val latestDragCancel by rememberUpdatedState(onSheetDragCancel)
+    val sharedCtx = LocalSharedPlayerTransition.current
 
     val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    0.55f to MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.65f),
-                    1.0f to MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                ),
-            )
+            .background(MaterialTheme.colorScheme.surface)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -270,6 +284,22 @@ fun CoverFlowNowPlayingScreen(
             }
             .testTag("coverflow_player_screen"),
     ) {
+        AmbientAlbumMeshBackdrop(
+            trackUri = activeTrack?.uri,
+            isPlaying = uiState.isPlaying,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.60f to MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.45f),
+                        1.0f to MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                    ),
+                ),
+        )
         val useSplit = adaptive.useSplitLandscapeLayout
 
         Column(
@@ -299,7 +329,7 @@ fun CoverFlowNowPlayingScreen(
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .applePressScale(0.90f)
+                        .applePressScale(0.92f)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f))
                         .clickable(onClick = onMinimize)
@@ -354,6 +384,19 @@ fun CoverFlowNowPlayingScreen(
                         )
                     }
                     IconButton(
+                        onClick = { showPipelineSheet = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .testTag("cf_pipeline_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Memory,
+                            contentDescription = "Audio Pipeline",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
                         onClick = { showInfoSheet = true },
                         modifier = Modifier
                             .size(48.dp)
@@ -400,14 +443,36 @@ fun CoverFlowNowPlayingScreen(
                             .fillMaxHeight()
                             .pointerInput(Unit) {
                                 var dragY = 0f
+                                var draggingDown = false
+                                val velocityTracker = VelocityTracker()
                                 detectVerticalDragGestures(
-                                    onDragStart = { dragY = 0f },
-                                    onDragCancel = { dragY = 0f },
-                                    onVerticalDrag = { c, d -> c.consume(); dragY += d },
+                                    onDragStart = {
+                                        dragY = 0f
+                                        draggingDown = false
+                                        velocityTracker.resetTracking()
+                                    },
+                                    onDragCancel = {
+                                        dragY = 0f
+                                        if (draggingDown) latestDragCancel?.invoke()
+                                        draggingDown = false
+                                    },
+                                    onVerticalDrag = { c, d ->
+                                        c.consume()
+                                        velocityTracker.addPosition(c.uptimeMillis, c.position)
+                                        dragY += d
+                                        if (dragY > 10f || draggingDown) {
+                                            draggingDown = true
+                                            latestDragDelta?.invoke(d)
+                                        }
+                                    },
                                     onDragEnd = {
-                                        if (dragY < -48f && !latestShowLyrics) latestOnToggleLyrics()
+                                        val vy = velocityTracker.calculateVelocity().y
+                                        if (draggingDown && latestDragEnd != null) {
+                                            latestDragEnd?.invoke(vy)
+                                        } else if (dragY < -48f && !latestShowLyrics) latestOnToggleLyrics()
                                         else if (dragY > 48f) latestOnMinimize()
                                         dragY = 0f
+                                        draggingDown = false
                                     },
                                 )
                             },
@@ -423,6 +488,7 @@ fun CoverFlowNowPlayingScreen(
                             onSeekTo = onSeekTo,
                             onLoadLrcFile = onLoadLrcFile,
                             onRefreshLyrics = onRefreshLyrics,
+                            onToggleAutoRomanize = onToggleAutoRomanize,
                             onOpenInfo = { showInfoSheet = true },
                             onOpenAudioFile = onOpenAudioFile,
                         )
@@ -453,6 +519,7 @@ fun CoverFlowNowPlayingScreen(
                             positionMs = uiState.positionMs,
                             isLoading = uiState.isLoadingLyrics,
                             visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
+                            autoRomanize = settings.autoRomanizeLyrics,
                             onOpenFullLyrics = onToggleLyrics,
                         )
                         Box(modifier = Modifier.graphicsLayer { alpha = seekbarAlpha }) {
@@ -511,20 +578,55 @@ fun CoverFlowNowPlayingScreen(
                         )
                     }
 
+                    val artSharedMod = if (sharedCtx != null && sharedVisibilityScope != null) {
+                        with(sharedCtx.sharedTransitionScope) {
+                            Modifier.sharedElement(
+                                sharedContentState = rememberSharedContentState(key = "player_artwork"),
+                                animatedVisibilityScope = sharedVisibilityScope,
+                                boundsTransform = { _, _ -> motion.smoothSpringSpec() },
+                            )
+                        }
+                    } else {
+                        Modifier
+                    }
+
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
+                            .then(artSharedMod)
                             .pointerInput(Unit) {
                                 var dragY = 0f
+                                var draggingDown = false
+                                val velocityTracker = VelocityTracker()
                                 detectVerticalDragGestures(
-                                    onDragStart = { dragY = 0f },
-                                    onDragCancel = { dragY = 0f },
-                                    onVerticalDrag = { c, d -> c.consume(); dragY += d },
+                                    onDragStart = {
+                                        dragY = 0f
+                                        draggingDown = false
+                                        velocityTracker.resetTracking()
+                                    },
+                                    onDragCancel = {
+                                        dragY = 0f
+                                        if (draggingDown) latestDragCancel?.invoke()
+                                        draggingDown = false
+                                    },
+                                    onVerticalDrag = { c, d ->
+                                        c.consume()
+                                        velocityTracker.addPosition(c.uptimeMillis, c.position)
+                                        dragY += d
+                                        if (dragY > 10f || draggingDown) {
+                                            draggingDown = true
+                                            latestDragDelta?.invoke(d)
+                                        }
+                                    },
                                     onDragEnd = {
-                                        if (dragY < -48f && !latestShowLyrics) latestOnToggleLyrics()
+                                        val vy = velocityTracker.calculateVelocity().y
+                                        if (draggingDown && latestDragEnd != null) {
+                                            latestDragEnd?.invoke(vy)
+                                        } else if (dragY < -48f && !latestShowLyrics) latestOnToggleLyrics()
                                         else if (dragY > 48f) latestOnMinimize()
                                         dragY = 0f
+                                        draggingDown = false
                                     },
                                 )
                             },
@@ -540,6 +642,7 @@ fun CoverFlowNowPlayingScreen(
                             onSeekTo = onSeekTo,
                             onLoadLrcFile = onLoadLrcFile,
                             onRefreshLyrics = onRefreshLyrics,
+                            onToggleAutoRomanize = onToggleAutoRomanize,
                             onOpenInfo = { showInfoSheet = true },
                             onOpenAudioFile = onOpenAudioFile,
                         )
@@ -547,8 +650,8 @@ fun CoverFlowNowPlayingScreen(
 
                     AnimatedVisibility(
                         visible = !isImmersiveLyricsFullscreen,
-                        enter = fadeIn(motion.tweenSpec(260)) + expandVertically(motion.tweenSpec(280)),
-                        exit = fadeOut(motion.tweenSpec(220)) + shrinkVertically(motion.tweenSpec(260)),
+                        enter = fadeIn(motion.microSpringSpec()) + expandVertically(motion.smoothSpringSpec()),
+                        exit = fadeOut(motion.microSpringSpec()) + shrinkVertically(motion.smoothSpringSpec()),
                     ) {
                     Column(
                         modifier = Modifier
@@ -562,6 +665,7 @@ fun CoverFlowNowPlayingScreen(
                             positionMs = uiState.positionMs,
                             isLoading = uiState.isLoadingLyrics,
                             visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
+                            autoRomanize = settings.autoRomanizeLyrics,
                             onOpenFullLyrics = onToggleLyrics,
                         )
                         Box(modifier = Modifier.graphicsLayer { alpha = seekbarAlpha }) {
@@ -598,6 +702,15 @@ fun CoverFlowNowPlayingScreen(
                 }
             }
         }
+    }
+
+    if (showPipelineSheet) {
+        XmbAudioPipelineSheet(
+            uiState = uiState,
+            onDismiss = { showPipelineSheet = false },
+            onOpenEq = onNavigateEq,
+            onOpenProbe = onNavigateProbe,
+        )
     }
 
     if (showInfoSheet) {
@@ -661,6 +774,7 @@ private fun CoverFlowStageBody(
     onSeekTo: (Long) -> Unit,
     onLoadLrcFile: () -> Unit,
     onRefreshLyrics: () -> Unit,
+    onToggleAutoRomanize: () -> Unit,
     onOpenInfo: () -> Unit,
     onOpenAudioFile: () -> Unit,
 ) {
@@ -734,9 +848,11 @@ private fun CoverFlowStageBody(
                 animationStyle = settings.lyricsAnimationStyle,
                 fontScale = settings.lyricsFontScale,
                 centerAligned = settings.lyricsCenterAligned,
+                autoRomanize = settings.autoRomanizeLyrics,
                 onSeekTo = onSeekTo,
                 onLoadLrcFile = onLoadLrcFile,
                 onRefreshLyrics = onRefreshLyrics,
+                onToggleAutoRomanize = onToggleAutoRomanize,
                 headerTrailing = {
                     FidelityStatusPill(
                         status = uiState.outputStatus,
@@ -831,6 +947,7 @@ private fun CoverFlowTransportBar(
     onCyclePlaybackMode: (Int) -> Unit,
 ) {
     val adaptive = LocalDazzitAdaptive.current
+    val motion = LocalDazzitMotion.current
     val settings = uiState.settings
     val navTarget = settings.playerNavButtonTarget
     val btnSize = adaptive.transportButtonSize
@@ -915,7 +1032,7 @@ private fun CoverFlowTransportBar(
                 onClick = onSkipPrevious,
                 modifier = Modifier
                     .size(btnSize)
-                    .applePressScale(0.90f)
+                    .applePressScale(0.92f)
                     .testTag("cf_prev_button"),
             ) {
                 Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous track", tint = MaterialTheme.colorScheme.onSurface)
@@ -926,7 +1043,7 @@ private fun CoverFlowTransportBar(
             Box(
                 modifier = Modifier
                     .size(playSize)
-                    .applePressScale(0.90f)
+                    .applePressScale(0.92f)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)
                     .pointerInput(Unit) { detectTapGestures(onTap = { latestTogglePlay() }) }
@@ -953,19 +1070,34 @@ private fun CoverFlowTransportBar(
                     .testTag("cf_play_button"),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = if (uiState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (uiState.isPlaying) "Pause" else "Play",
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(if (adaptive.isTinyScreen) 28.dp else 32.dp),
-                )
+                AnimatedContent(
+                    targetState = uiState.isPlaying,
+                    transitionSpec = {
+                        if (!motion.enabled) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            (scaleIn(motion.microSpringSpec(), initialScale = 0.72f) +
+                                fadeIn(motion.microSpringSpec())) togetherWith
+                                (scaleOut(motion.microSpringSpec(), targetScale = 0.72f) +
+                                    fadeOut(motion.microSpringSpec()))
+                        }
+                    },
+                    label = "cfPlayIconMorph",
+                ) { playing ->
+                    Icon(
+                        imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (playing) "Pause" else "Play",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(if (adaptive.isTinyScreen) 28.dp else 32.dp),
+                    )
+                }
             }
 
             IconButton(
                 onClick = onSkipNext,
                 modifier = Modifier
                     .size(btnSize)
-                    .applePressScale(0.90f)
+                    .applePressScale(0.92f)
                     .testTag("cf_next_button"),
             ) {
                 Icon(Icons.Outlined.SkipNext, contentDescription = "Next track", tint = MaterialTheme.colorScheme.onSurface)
@@ -985,7 +1117,7 @@ private fun CoverFlowTransportBar(
         Box(
             modifier = Modifier
                 .size(btnSize)
-                .applePressScale(0.90f)
+                .applePressScale(0.92f)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)

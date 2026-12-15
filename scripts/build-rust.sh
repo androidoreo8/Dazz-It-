@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Builds the Rust engine for Android and copies the .so into the app(s).
+# Builds the Rust engine for Android and copies the .so into app/src/main/jniLibs.
 # Run from anywhere. Needs: rustup target, cargo-ndk, ANDROID_NDK_HOME.
 #
-# By default writes to both:
-#   - android-shell/app/src/main/jniLibs   (current integrated shell)
-#   - app/src/main/jniLibs                (UI app – ready for when you wire UniFFI)
+# By default writes to:
+#   - app/src/main/jniLibs                (unified Android app)
 #
 # Override with:
-#   DAZZIT_OUT=android-shell|ui|both   (default: both)
+#   DAZZIT_OUT=ui|android-shell|both   (default: ui)
 #   DAZZIT_DEBUG=1                     (build debug instead of release)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -17,7 +16,7 @@ cd "$(dirname "$0")/.."
 PROFILE_FLAG="--release"
 [ "${DAZZIT_DEBUG:-}" = "1" ] && PROFILE_FLAG=""
 
-OUT_MODE="${DAZZIT_OUT:-both}"
+OUT_MODE="${DAZZIT_OUT:-ui}"
 
 build_to() {
   local dest="$1"

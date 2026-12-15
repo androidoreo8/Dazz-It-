@@ -78,8 +78,8 @@ import kotlin.math.ln
 import kotlin.math.pow
 
 private enum class DspSectionTab(val label: String) {
-    PARAMETRIC("Parametric"),
     GRAPHIC_10("10-Band GEQ"),
+    PARAMETRIC("Squig / PEQ"),
     TONE_DITHER("Tone & Dither"),
 }
 
@@ -111,7 +111,7 @@ fun PeqScreen(
     val context = LocalContext.current
     var showImportDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
-    var activeTab by remember { mutableStateOf(DspSectionTab.PARAMETRIC) }
+    var activeTab by remember { mutableStateOf(DspSectionTab.GRAPHIC_10) }
     var importNameDraft by remember { mutableStateOf("Custom AutoEq") }
     var importTextDraft by remember {
         mutableStateOf("Preamp: -4.0 dB\nFilter 1: ON PK Fc 1000 Hz Gain 4.0 dB Q 1.41")
@@ -197,37 +197,6 @@ fun PeqScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                item {
-                    // Enable toggle + Import/Export row
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Enable Parametric EQ", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = if (uiState.eqEnabled && PeqEngine.changesAudio(uiState.eqPreset)) {
-                                    "DSP active"
-                                } else {
-                                    "Bypassed"
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = uiState.eqEnabled,
-                            onCheckedChange = onToggleEq,
-                            modifier = Modifier.testTag("eq_enable_switch"),
-                        )
-                    }
-                }
-
                 item {
                     // Output Device Auto-EQ pinning
                     Column(
@@ -328,6 +297,36 @@ fun PeqScreen(
                 }
 
                 if (activeTab == DspSectionTab.PARAMETRIC) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Enable PEQ", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = if (uiState.eqEnabled && PeqEngine.changesAudio(uiState.eqPreset)) {
+                                        "Active"
+                                    } else {
+                                        "Bypassed"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = uiState.eqEnabled,
+                                onCheckedChange = onToggleEq,
+                                modifier = Modifier.testTag("eq_enable_switch"),
+                            )
+                        }
+                    }
+
                     item {
                         // Preset pills
                         Row(

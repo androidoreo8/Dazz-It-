@@ -1,0 +1,23 @@
+# Rust
+/target/
+rust-core/target/
+
+# Android / Gradle
+.gradle/
+build/
+app/build/
+.cxx/
+local.properties
+.idea/
+*.iml
+.DS_Store
+*.hprof
+
+# Generated native & UniFFI artifacts (never commit)
+app/src/generated/
+app/src/main/jniLibs/
+
+# Local generated keystores
+debug.keystore
+*.jks
+*.keystore

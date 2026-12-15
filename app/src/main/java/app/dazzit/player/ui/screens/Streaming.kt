@@ -1,187 +1,1203 @@
 package app.dazzit.player.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Logout
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SwitchAccount
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import app.dazzit.player.stream.*
+import app.dazzit.player.R
+import app.dazzit.player.data.HomeFeedMode
+import app.dazzit.player.data.formatWrappedDuration
+import app.dazzit.player.stream.CacheMode
+import app.dazzit.player.stream.HomeCardSlide
+import app.dazzit.player.stream.HomeRecommendationPage
+import app.dazzit.player.stream.InnerTubeSessionExpiredException
+import app.dazzit.player.stream.MuzoConnect
+import app.dazzit.player.stream.RecommendationEngine
+import app.dazzit.player.stream.Resolver
+import app.dazzit.player.stream.StreamSettings
+import app.dazzit.player.stream.catalogue
+import app.dazzit.player.stream.fetchYouTubeHomeShelves
+import app.dazzit.player.stream.fetchYouTubeRewind
+import app.dazzit.player.stream.likedMusic
+import app.dazzit.player.ui.AppUpdateState
+import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
-import com.google.android.gms.auth.api.identity.AuthorizationRequest
-import com.google.android.gms.auth.api.identity.Identity
-import com.google.android.gms.common.api.Scope
+import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
+import app.dazzit.player.ui.theme.LocalDazzitMotion
+import app.dazzit.player.ui.theme.MonoMdStyle
+import app.dazzit.player.ui.theme.MonoSmStyle
+import app.dazzit.player.ui.theme.SuseFontFamily
+import app.dazzit.player.ui.theme.applePressScale
+import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 @Composable
 internal fun playerModel(): DazzitViewModel = viewModel(viewModelStoreOwner = LocalActivity.current as ComponentActivity)
 
-@Composable
-internal fun MusicHome(modifier: Modifier, play: (LibraryTrack) -> Unit, enqueue: (LibraryTrack) -> Unit, onRecap: () -> Unit) {
-    val vm = playerModel()
-    val activity = LocalActivity.current as ComponentActivity
-    val keyboard = LocalSoftwareKeyboardController.current
-    var input by rememberSaveable { mutableStateOf("") }
-    var query by rememberSaveable { mutableStateOf("") }
-    var page by remember { mutableStateOf("Discover") }
-    val token = vm.musicLogin.token
-    val authError = vm.musicLogin.error
-    var results by remember { mutableStateOf(emptyList<LibraryTrack>()) }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
-    var reload by remember { mutableIntStateOf(0) }
-    val client = remember(activity) { Identity.getAuthorizationClient(activity) }
-    fun authorized(access: String?) {
-        vm.musicLogin.finish(access, if (access == null) "Sign-in unavailable" else null)
-        if (access != null) page = "Liked"
-    }
-    LaunchedEffect(token) {
-        if (token != null) page = "Liked"
-    }
-    LaunchedEffect(authError) {
-        if (!authError.isNullOrBlank()) message = authError
-    }
-    val login = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        authorized(runCatching { client.getAuthorizationResultFromIntent(result.data).accessToken }.getOrNull())
-    }
-    fun search() {
-        keyboard?.hide()
-        query = input.trim()
-        page = "Discover"
+@Stable
+internal class MusicHomeFeedState(
+    initialInput: String = "",
+) {
+    var input by mutableStateOf(initialInput)
+    var query by mutableStateOf("")
+    var showLikedOnly by mutableStateOf(false)
+    var results by mutableStateOf(emptyList<LibraryTrack>())
+    var youtubeRewind by mutableStateOf<HomeRecommendationPage?>(null)
+    var youtubePages by mutableStateOf<List<HomeRecommendationPage>>(emptyList())
+    var youtubeContinuation by mutableStateOf<String?>(null)
+    var localBatchCount by mutableIntStateOf(1)
+    var loadMoreNonce by mutableIntStateOf(0)
+    var busy by mutableStateOf(false)
+    var message by mutableStateOf("")
+    var reload by mutableIntStateOf(0)
+
+    fun toggleLikedOnly() {
+        showLikedOnly = !showLikedOnly
+        if (showLikedOnly) {
+            input = ""
+            query = ""
+        }
         reload++
     }
-    LaunchedEffect(page, query, token, reload) {
-        busy = true
-        message = ""
-        results = emptyList()
-        val access = token
+
+    fun triggerSearch() {
+        query = input.trim()
+        showLikedOnly = false
+        reload++
+    }
+
+    fun requestMorePages() {
+        localBatchCount = (localBatchCount + 1).coerceAtMost(200)
+        loadMoreNonce++
+    }
+
+    fun retry() {
+        reload++
+    }
+}
+
+@Composable
+internal fun rememberMusicHomeFeedState(
+    vm: DazzitViewModel = playerModel(),
+): MusicHomeFeedState {
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
+    val feedState = remember { MusicHomeFeedState() }
+    val session = vm.musicLogin.session
+    val authError = vm.musicLogin.error
+    val mode = uiState.settings.homeFeedMode
+
+    LaunchedEffect(session?.sapisid, mode) {
+        if (session == null || mode == HomeFeedMode.LOCAL) {
+            feedState.showLikedOnly = false
+        }
+    }
+
+    LaunchedEffect(authError) {
+        if (!authError.isNullOrBlank()) {
+            feedState.message = authError
+        }
+    }
+
+    LaunchedEffect(mode, feedState.showLikedOnly, feedState.query, session?.sapisid, session?.pageId, feedState.reload) {
+        feedState.busy = true
+        feedState.message = ""
+        feedState.localBatchCount = 1
+        if (mode == HomeFeedMode.LOCAL) {
+            feedState.youtubeRewind = null
+            feedState.youtubePages = emptyList()
+            feedState.youtubeContinuation = null
+            feedState.results = emptyList()
+            feedState.busy = false
+            return@LaunchedEffect
+        }
         try {
-            results = withContext(Dispatchers.IO) {
-                when (page) {
-                    "Saved" -> vm.songs.saved()
-                    "Liked" -> likedMusic(requireNotNull(access))
-                    else -> catalogue(query)
+            withContext(Dispatchers.IO) {
+                val rewind = fetchYouTubeRewind(session)
+                val browse = if (feedState.query.isBlank() && !feedState.showLikedOnly) {
+                    fetchYouTubeHomeShelves(session, continuation = null)
+                } else {
+                    null
                 }
+                val tracks = when {
+                    feedState.showLikedOnly && session != null -> likedMusic(session)
+                    feedState.query.isNotBlank() -> catalogue(feedState.query, session)
+                    browse != null && browse.pages.isNotEmpty() ->
+                        browse.pages.flatMap { it.tracks }.distinctBy { it.id }
+                    else -> catalogue("", session)
+                }
+                feedState.youtubeRewind = rewind
+                if (browse != null) {
+                    feedState.youtubePages = browse.pages
+                    feedState.youtubeContinuation = browse.nextContinuation
+                }
+                feedState.results = tracks
             }
-            if (results.isEmpty()) message = "No songs found"
+            if (feedState.results.isEmpty() && mode == HomeFeedMode.ONLINE) {
+                feedState.message = "No songs found"
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
+        } catch (_: InnerTubeSessionExpiredException) {
+            vm.musicLogin.handleSessionExpired()
+            feedState.showLikedOnly = false
+            feedState.message = "Session expired — sign in again"
         } catch (_: Exception) {
-            message = "Music unavailable"
-        } finally { busy = false }
+            if (mode == HomeFeedMode.ONLINE) {
+                feedState.message = "Music unavailable"
+            }
+        } finally {
+            feedState.busy = false
+        }
     }
-    LazyColumn(modifier.statusBarsPadding(), contentPadding = PaddingValues(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("YouTube Music", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-                TextButton(onClick = {
-                    if (token != null) {
-                        vm.musicLogin.finish(null)
-                        page = "Discover"
-                    } else if (app.dazzit.player.BuildConfig.AUTH_ORIGIN.isNotBlank()) {
-                        vm.musicLogin.openBrowser(activity)
-                    } else {
-                        val request = AuthorizationRequest.builder().setRequestedScopes(
-                            listOf(Scope("https://www.googleapis.com/auth/youtube.readonly"))).build()
-                        client.authorize(request).addOnSuccessListener(activity) { auth ->
-                            val intent = auth.pendingIntent
-                            if (intent == null) authorized(auth.accessToken)
-                            else login.launch(IntentSenderRequest.Builder(intent).build())
-                        }.addOnFailureListener(activity) { authorized(null) }
-                    }
-                }) { Text(if (token == null) "Sign in" else "Use guest") }
-            }
-            OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), singleLine = true,
-                placeholder = { Text("Search songs") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { search() }),
-                trailingIcon = { IconButton(onClick = { search() }) { Icon(Icons.Default.Search, "Search") } })
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (name in listOfNotNull("Discover", "Saved", if (token != null) "Liked" else null)) {
-                    FilterChip(page == name, {
-                        page = name
-                        if (name == "Discover") { input = ""; query = "" }
-                        reload++
-                    }, { Text(name) })
+
+    LaunchedEffect(feedState.loadMoreNonce, mode, session?.sapisid) {
+        val token = feedState.youtubeContinuation
+        if (feedState.loadMoreNonce > 0 && mode != HomeFeedMode.LOCAL && !token.isNullOrBlank()) {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    fetchYouTubeHomeShelves(session, continuation = token)
                 }
-            }
-            TextButton(onClick = onRecap) { Text("Listening recap") }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (message.isNotEmpty()) {
-                Text(message)
-                TextButton(onClick = { reload++ }) { Text("Retry") }
+            }.onSuccess { more ->
+                val existingIds = feedState.youtubePages.map { it.id }.toSet()
+                val fresh = more.pages.filterNot { it.id in existingIds }
+                if (fresh.isNotEmpty()) {
+                    feedState.youtubePages = feedState.youtubePages + fresh
+                }
+                feedState.youtubeContinuation = more.nextContinuation
             }
         }
-        items(results, key = { it.id }) { song ->
-            Row(Modifier.fillMaxWidth().clickable { play(song) }.padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (song.coverUrl.isNotBlank()) {
-                    coil.compose.AsyncImage(
-                        model = if (page == "Saved") java.io.File(activity.cacheDir, "songs/${song.videoId}/cover")
-                            else song.coverUrl,
-                        contentDescription = null,
-                        modifier = Modifier.padding(end = 12.dp).size(52.dp),
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+    }
+
+    return feedState
+}
+
+/**
+ * Scrollable Home body featuring the 65%-height swipeable Recommendation Card (with progressive
+ * bottom transparency fade), top-left Mixed/Online/Local mode switcher on the app logo, and
+ * mode-driven song recommendations below.
+ */
+@Composable
+internal fun MusicHomeFeedList(
+    uiState: DazzitUiState,
+    feedState: MusicHomeFeedState,
+    halfScreenHeroHeight: Dp,
+    horizontalPadding: Dp,
+    onSelectTrack: (LibraryTrack) -> Unit,
+    onEnqueueTrack: (LibraryTrack) -> Unit,
+    onRecap: () -> Unit,
+    onShareRecap: () -> Unit,
+    onOpenCookieLogin: () -> Unit,
+    onNavigateLibrary: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val vm = playerModel()
+    val activity = LocalActivity.current as ComponentActivity
+    val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
+    val isSignedIn = vm.musicLogin.isSignedIn
+    val avatarUrl = vm.musicLogin.avatarUrl
+    val accountName = vm.musicLogin.accountName
+    val mode = uiState.settings.homeFeedMode
+    val topArtistHints = remember(uiState.dazzWazzItSummary.topArtists) {
+        uiState.dazzWazzItSummary.topArtists.map { it.artist }
+    }
+
+    val localRecPages = remember(
+        uiState.queue,
+        topArtistHints,
+        feedState.localBatchCount,
+        uiState.settings.localRecentlyAddedLimit,
+    ) {
+        buildList {
+            for (batch in 0 until feedState.localBatchCount) {
+                addAll(
+                    RecommendationEngine.buildLocalRecommendationPages(
+                        localQueue = uiState.queue,
+                        topArtistHints = topArtistHints,
+                        batchIndex = batch,
+                        batchSize = 4,
+                        recentlyAddedLimit = uiState.settings.localRecentlyAddedLimit,
+                    ),
+                )
+            }
+        }
+    }
+
+    val recommendationSlides = remember(
+        mode,
+        feedState.youtubeRewind,
+        feedState.youtubePages,
+        localRecPages,
+        activeOrFirst?.id,
+    ) {
+        RecommendationEngine.assembleHomeRecommendationSlides(
+            mode = mode,
+            youtubeRewind = feedState.youtubeRewind,
+            youtubePages = feedState.youtubePages,
+            localPages = localRecPages,
+            activeLocalTrack = activeOrFirst,
+        )
+    }
+
+    val pagerState = rememberPagerState(pageCount = { recommendationSlides.size.coerceAtLeast(1) })
+    LaunchedEffect(pagerState.currentPage, recommendationSlides.size, mode) {
+        if (recommendationSlides.isNotEmpty() && pagerState.currentPage >= recommendationSlides.lastIndex - 1) {
+            feedState.requestMorePages()
+        }
+    }
+
+    val recentlyPlayedTracks = remember(uiState.queue, uiState.settings.localRecentlyAddedLimit) {
+        uiState.queue
+            .filter { !it.isReferenceTone }
+            .sortedByDescending { it.addedAtMs }
+            .take(minOf(10, uiState.settings.localRecentlyAddedLimit))
+    }
+
+    val displayedSongs = remember(
+        mode,
+        feedState.query,
+        feedState.showLikedOnly,
+        feedState.results,
+        uiState.queue,
+        topArtistHints,
+        uiState.settings.localRecentlyAddedLimit,
+        uiState.settings.streamingRecentlyAddedLimit,
+    ) {
+        val queryTrim = feedState.query.trim()
+        if (queryTrim.isNotBlank()) {
+            val localMatches = if (mode == HomeFeedMode.ONLINE) {
+                emptyList()
+            } else {
+                uiState.queue.filter { t ->
+                    !t.isReferenceTone && (
+                        t.title.contains(queryTrim, ignoreCase = true) ||
+                            t.artist.contains(queryTrim, ignoreCase = true) ||
+                            t.album.contains(queryTrim, ignoreCase = true)
+                        )
+                }
+            }
+            val onlineMatches = if (mode == HomeFeedMode.LOCAL) emptyList() else feedState.results
+            (onlineMatches + localMatches).distinctBy { it.id }
+        } else if (feedState.showLikedOnly) {
+            feedState.results.take(uiState.settings.streamingRecentlyAddedLimit)
+        } else {
+            RecommendationEngine.buildHomeSongFeed(
+                mode = mode,
+                streamingTracks = feedState.results,
+                localQueue = uiState.queue,
+                topArtistHints = topArtistHints,
+                localLimit = uiState.settings.localRecentlyAddedLimit,
+                streamingLimit = uiState.settings.streamingRecentlyAddedLimit,
+            )
+        }
+    }
+
+    var modeMenuExpanded by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // TOP 65% VIEWPORT: Swipeable Recommendation Card with Progressive Bottom Alpha Fade
+        item(key = "home_soundscape_hero") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(halfScreenHeroHeight)
+                    .testTag("home_recommendation_card"),
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("home_recommendation_pager"),
+                ) { pageIdx ->
+                    val slide = recommendationSlides.getOrNull(pageIdx) ?: HomeCardSlide(
+                        id = "fallback",
+                        title = "Dazz wazz it!",
+                        sourceTag = mode.title,
+                        isDazzWazzIt = true,
+                        localCoverUri = activeOrFirst?.uri,
+                    )
+                    HomeRecommendationCardPage(
+                        slide = slide,
+                        horizontalPadding = horizontalPadding,
+                        pageIndex = pageIdx,
+                        pageCount = recommendationSlides.size,
+                        onViewRecap = onRecap,
+                        onShareRecap = onShareRecap,
+                        onPlaySlide = {
+                            val tracks = slide.tracks
+                            if (tracks.isNotEmpty()) {
+                                vm.playTrackList(tracks, 0, false)
+                            } else {
+                                onRecap()
+                            }
+                        },
                     )
                 }
-                Column(Modifier.weight(1f)) {
-                    Text(song.title, style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(song.artist, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+                // Top Header Bar: App Logo Mode Switcher (Left) + Sign-In / Avatar / Update Pill (Right)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = horizontalPadding, vertical = 10.dp)
+                        .align(Alignment.TopCenter),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                            modifier = Modifier
+                                .applePressScale(0.92f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
+                                    RoundedCornerShape(14.dp),
+                                )
+                                .clickable { modeMenuExpanded = true }
+                                .testTag("home_mode_dropdown_trigger"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.img_splash_logo_1797308624502),
+                                    contentDescription = "Dazz It! Feed Mode: ${mode.title}",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .testTag("home_top_app_icon"),
+                                )
+                                Text(
+                                    text = mode.title,
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Icon(
+                                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                                    contentDescription = "Switch Home Mode",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+
+                        DropdownMenu(
+                            expanded = modeMenuExpanded,
+                            onDismissRequest = { modeMenuExpanded = false },
+                        ) {
+                            HomeFeedMode.entries.forEach { option ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(
+                                                text = option.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                            )
+                                            Text(
+                                                text = option.subtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    },
+                                    trailingIcon = if (mode == option) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Check,
+                                                contentDescription = "Selected",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        modeMenuExpanded = false
+                                        vm.setHomeFeedMode(option)
+                                    },
+                                    modifier = Modifier.testTag("home_mode_option_${option.name.lowercase()}"),
+                                )
+                            }
+                        }
+                    }
+
+                    HomeAccountAndUpdateControl(
+                        isSignedIn = isSignedIn,
+                        avatarUrl = avatarUrl,
+                        accountName = accountName,
+                        appUpdate = uiState.appUpdate,
+                        onSignInClick = onOpenCookieLogin,
+                        onRefreshProfile = { vm.musicLogin.refreshAccountProfile() },
+                        onSignOut = {
+                            vm.musicLogin.signOut(clearWebViewCookies = true)
+                            feedState.showLikedOnly = false
+                        },
+                        onUpdateClick = {
+                            val url = uiState.appUpdate.downloadUrl
+                            if (!url.isNullOrBlank()) {
+                                runCatching {
+                                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }
+                            } else {
+                                vm.setTransientStatus("App update backend lands in Phase 8")
+                            }
+                        },
+                    )
                 }
-                IconButton(onClick = { enqueue(song) }) { Icon(Icons.Default.Add, "Add to queue") }
+            }
+        }
+
+        // Recently Played Local Shelf (visible in Local & Mixed modes when not searching)
+        if (recentlyPlayedTracks.isNotEmpty() && mode != HomeFeedMode.ONLINE && feedState.query.isBlank() && !feedState.showLikedOnly) {
+            item(key = "home_recently_played") {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPadding)
+                            .clickable(onClick = onNavigateLibrary),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Recently Played",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = SuseFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = "Open Library",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = horizontalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        itemsIndexed(recentlyPlayedTracks, key = { _, track -> "recent_${track.id}" }) { index, track ->
+                            Column(
+                                modifier = Modifier
+                                    .width(110.dp)
+                                    .applePressScale(0.95f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelectTrack(track) }
+                                    .testTag("home_recent_tile_$index"),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(110.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainer),
+                                ) {
+                                    StitchTrackArtwork(
+                                        uri = track.uri,
+                                        contentDescription = track.title,
+                                        maxDimPx = 280,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    if (index == 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(6.dp)
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.PlayArrow,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = track.artist,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section Header for Mode-Driven Song List
+        item(key = "home_feed_header") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalPadding),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = when {
+                            feedState.query.isNotBlank() -> "Search · ${feedState.query}"
+                            feedState.showLikedOnly -> "Liked Tracks"
+                            mode == HomeFeedMode.LOCAL -> "Local Picks"
+                            mode == HomeFeedMode.ONLINE -> "YouTube Music"
+                            else -> "Mixed For You"
+                        },
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = SuseFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (feedState.message.isNotEmpty() && mode != HomeFeedMode.LOCAL) {
+                        TextButton(onClick = { feedState.retry() }) {
+                            Text("Retry")
+                        }
+                    }
+                }
+                if (feedState.busy) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                if (feedState.message.isNotEmpty() && displayedSongs.isEmpty()) {
+                    Text(
+                        text = feedState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        items(displayedSongs, key = { it.id }) { song ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectTrack(song) }
+                    .padding(horizontal = horizontalPadding, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (song.coverUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = song.coverUrl,
+                        contentDescription = song.title,
+                        modifier = Modifier
+                            .padding(end = 12.dp)
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    StitchTrackArtwork(
+                        uri = song.uri,
+                        contentDescription = song.title,
+                        maxDimPx = 160,
+                        modifier = Modifier
+                            .padding(end = 12.dp)
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = song.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = song.artist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = { onEnqueueTrack(song) }) {
+                    Icon(Icons.Default.Add, contentDescription = "Add to queue")
+                }
             }
         }
     }
 }
 
 @Composable
+private fun HomeRecommendationCardPage(
+    slide: HomeCardSlide,
+    horizontalPadding: Dp,
+    pageIndex: Int,
+    pageCount: Int,
+    onViewRecap: () -> Unit,
+    onShareRecap: () -> Unit,
+    onPlaySlide: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("home_rec_page_$pageIndex"),
+    ) {
+        // Artwork progressively fades transparent toward the bottom (no sharp hard edge cutoff)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.Black,
+                            0.46f to Color.Black.copy(alpha = 0.80f),
+                            0.78f to Color.Black.copy(alpha = 0.28f),
+                            1.0f to Color.Transparent,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                },
+        ) {
+            if (slide.coverUrl.isNotBlank()) {
+                AsyncImage(
+                    model = slide.coverUrl,
+                    contentDescription = slide.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                StitchTrackArtwork(
+                    uri = slide.localCoverUri,
+                    contentDescription = slide.title,
+                    maxDimPx = 720,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        XmbSilkWaveBackdrop(
+            modifier = Modifier.fillMaxSize(),
+            alpha = 0.24f,
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomStart)
+                .padding(horizontal = horizontalPadding, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (!slide.isDazzWazzIt) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                ) {
+                    Text(
+                        text = slide.sourceTag.uppercase(),
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            // Title only — subtext ("0 local tracks...") intentionally removed on Dazz wazz it!
+            Text(
+                text = if (slide.isDazzWazzIt) "Dazz wazz it!" else slide.title,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontFamily = SuseFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag(if (slide.isDazzWazzIt) "home_dazz_wazz_it_title" else "home_rec_page_title_$pageIndex"),
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (slide.isDazzWazzIt) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .applePressScale(0.92f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onViewRecap)
+                            .testTag("home_hero_view_recap_btn"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "View",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .applePressScale(0.92f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onShareRecap)
+                            .testTag("home_hero_share_recap_btn"),
+                    ) {
+                        Text(
+                            text = "Share",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .applePressScale(0.92f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onPlaySlide)
+                            .testTag("home_rec_play_btn_$pageIndex"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = if (slide.isYouTubeRewind) "Play Rewind" else "Play Mix",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                if (pageCount > 1) {
+                    Text(
+                        text = "${pageIndex + 1} / $pageCount",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Top-right Sign-In / Signed-In Account Display Picture button.
+ * Morphs smoothly into a rounded Pill with a Download icon next to it when an update is available.
+ */
+@Composable
+private fun HomeAccountAndUpdateControl(
+    isSignedIn: Boolean,
+    avatarUrl: String?,
+    accountName: String?,
+    appUpdate: AppUpdateState,
+    onSignInClick: () -> Unit,
+    onRefreshProfile: () -> Unit,
+    onSignOut: () -> Unit,
+    onUpdateClick: () -> Unit,
+) {
+    val motion = LocalDazzitMotion.current
+    var showAccountMenu by remember { mutableStateOf(false) }
+
+    Box {
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+            modifier = Modifier
+                .animateContentSize(motion.microSpringSpec())
+                .border(
+                    width = 1.dp,
+                    color = if (appUpdate.updateAvailable) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                )
+                .testTag("home_account_update_btn"),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.padding(
+                    horizontal = if (appUpdate.updateAvailable || !isSignedIn) 8.dp else 4.dp,
+                    vertical = 4.dp,
+                ),
+            ) {
+                if (appUpdate.updateAvailable) {
+                    Row(
+                        modifier = Modifier
+                            .applePressScale(0.92f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable(onClick = onUpdateClick)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("home_app_update_download_btn"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Download,
+                            contentDescription = "Download app update",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Update",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                }
+
+                if (isSignedIn) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .applePressScale(0.92f)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .clickable { showAccountMenu = true }
+                            .testTag("home_account_avatar_btn"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!avatarUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = avatarUrl,
+                                contentDescription = accountName ?: "Signed-in account",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            val initial = accountName?.trim()?.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
+                            Text(
+                                text = initial,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .applePressScale(0.92f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onSignInClick)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("home_signin_btn"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AccountCircle,
+                            contentDescription = "Sign in",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = "Sign in",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+
+        DropdownMenu(
+            expanded = showAccountMenu,
+            onDismissRequest = { showAccountMenu = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text(accountName ?: "YouTube Account") },
+                onClick = { showAccountMenu = false },
+                enabled = false,
+            )
+            DropdownMenuItem(
+                text = { Text("Refresh profile") },
+                leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null) },
+                onClick = {
+                    showAccountMenu = false
+                    onRefreshProfile()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Switch account") },
+                leadingIcon = { Icon(Icons.Outlined.SwitchAccount, contentDescription = null) },
+                onClick = {
+                    showAccountMenu = false
+                    onSignInClick()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Sign out") },
+                leadingIcon = { Icon(Icons.Outlined.Logout, contentDescription = null) },
+                onClick = {
+                    showAccountMenu = false
+                    onSignOut()
+                },
+            )
+        }
+    }
+}
+
+/**
+ * OneUI Thumb-Zone Search Bar (plus optional Liked chip when signed in) placed right above
+ * Miniplayer (or Nav Bar when hidden). "Discover" and "Saved" tabs removed from Home.
+ */
+@Composable
+internal fun MusicHomeBottomThumbDock(
+    feedState: MusicHomeFeedState,
+    homeFeedMode: HomeFeedMode,
+    isSignedIn: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (isSignedIn && homeFeedMode != HomeFeedMode.LOCAL) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = feedState.showLikedOnly,
+                    onClick = { feedState.toggleLikedOnly() },
+                    label = { Text("Liked") },
+                    modifier = Modifier.testTag("home_feed_chip_liked"),
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = feedState.input,
+            onValueChange = { feedState.input = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("home_bottom_search_field"),
+            singleLine = true,
+            shape = RoundedCornerShape(999.dp),
+            placeholder = { Text("Search songs") },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = {
+                    keyboard?.hide()
+                    feedState.triggerSearch()
+                },
+            ),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+            ),
+            trailingIcon = {
+                IconButton(
+                    onClick = {
+                        keyboard?.hide()
+                        feedState.triggerSearch()
+                    },
+                    modifier = Modifier.testTag("home_bottom_search_btn"),
+                ) {
+                    Icon(Icons.Default.Search, contentDescription = "Search")
+                }
+            },
+        )
+    }
+}
+
+@Composable
 internal fun StreamingSettings(options: StreamSettings, report: String) {
     val vm = playerModel()
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MuzoConnectCard(vm.muzoConnect)
         Text("Playback Buffer", style = MaterialTheme.typography.titleMedium)
         CacheMode.entries.forEach { mode ->
-            Row(Modifier.fillMaxWidth().clickable { vm.streamOptions(options.copy(mode = mode)) },
-                verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { vm.streamOptions(options.copy(mode = mode)) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 RadioButton(options.mode == mode, null)
                 Column(Modifier.padding(12.dp)) {
                     Text(mode.label)
-                    Text(mode.hint, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        mode.hint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
         Text("Stream Resolver", style = MaterialTheme.typography.titleMedium)
         Resolver.entries.forEach { resolver ->
-            Row(Modifier.fillMaxWidth().clickable { vm.streamOptions(options.copy(preferred = resolver)) },
-                verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { vm.streamOptions(options.copy(preferred = resolver)) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 RadioButton(options.preferred == resolver, null)
                 Text(resolver.name, Modifier.padding(12.dp))
             }
         }
-        @Composable fun setting(label: String, enabled: Boolean, change: (Boolean) -> StreamSettings) {
+        @Composable
+        fun setting(label: String, enabled: Boolean, change: (Boolean) -> StreamSettings) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, Modifier.weight(1f))
                 Switch(enabled, { vm.streamOptions(change(it)) })
@@ -200,5 +1216,95 @@ internal fun StreamingSettings(options: StreamSettings, report: String) {
         }
         Text("Songs, artwork, metadata", style = MaterialTheme.typography.bodySmall)
         TextButton(onClick = vm::clearSongs) { Text("Clear Cache") }
+    }
+}
+
+@Composable
+private fun MuzoConnectCard(muzo: MuzoConnect) {
+    val activity = LocalActivity.current as ComponentActivity
+    val session = muzo.session
+    val error = muzo.error
+    val busy = muzo.busy
+    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Link,
+                    contentDescription = "Muzo Connect",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text("Muzo Connect", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = if (session != null) {
+                            "Connected · ${session.user}"
+                        } else {
+                            "data.kouzu.in · PKCE"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (session?.isNewUser == true) {
+                    AssistChip(
+                        onClick = {},
+                        label = { Text("New account") },
+                    )
+                }
+            }
+            if (session != null) {
+                Text(
+                    text = "Key stored securely",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Text(
+                    text = "Link via browser",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!error.isNullOrBlank()) {
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (busy) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (session == null) {
+                    Button(
+                        onClick = { muzo.startConnect(activity) },
+                        enabled = !busy,
+                        modifier = Modifier.testTag("muzo_connect_button"),
+                    ) {
+                        Text(if (busy) "Connecting…" else "Connect Muzo")
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = { muzo.disconnect() },
+                        modifier = Modifier.testTag("muzo_disconnect_button"),
+                    ) {
+                        Text("Disconnect")
+                    }
+                }
+            }
+        }
     }
 }

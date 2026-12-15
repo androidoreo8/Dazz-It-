@@ -1,9 +1,12 @@
 package app.dazzit.player.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,6 +21,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,6 +55,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lyrics
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.outlined.Settings
@@ -101,12 +107,16 @@ import app.dazzit.player.ui.PlaybackMode
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import app.dazzit.player.ui.components.AmbientAlbumMeshBackdrop
 import app.dazzit.player.ui.components.BottomLyricsCaptionStrip
 import app.dazzit.player.ui.components.CanvasLyricsStage
+import app.dazzit.player.ui.components.EmbeddedArtCache
 import app.dazzit.player.ui.components.FidelityStatusPill
+import app.dazzit.player.ui.components.LocalSharedPlayerTransition
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.XmbAudioPipelineSheet
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -115,7 +125,7 @@ import app.dazzit.player.ui.theme.applePressScale
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun XmbNowPlayingScreen(
     uiState: DazzitUiState,
@@ -142,14 +152,20 @@ fun XmbNowPlayingScreen(
     onSetSmartTransitions: (Boolean) -> Unit = {},
     onLoadLrcFile: () -> Unit = {},
     onRefreshLyrics: () -> Unit = {},
+    onToggleAutoRomanize: () -> Unit = {},
     onPlayFromUpNext: (Int) -> Unit = {},
     onRemoveFromUpNext: (Int) -> Unit = {},
     onMoveUpNext: (Int, Int) -> Unit = { _, _ -> },
     onClearUpNext: () -> Unit = {},
+    sharedVisibilityScope: AnimatedVisibilityScope? = null,
+    onSheetDragDelta: ((Float) -> Unit)? = null,
+    onSheetDragEnd: ((Float) -> Unit)? = null,
+    onSheetDragCancel: (() -> Unit)? = null,
 ) {
     val activeTrack = uiState.activeTrack
     val settings = uiState.settings
     var showInfoSheet by remember { mutableStateOf(false) }
+    var showPipelineSheet by remember { mutableStateOf(false) }
     var showSmartDjSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showVolumeHud by remember { mutableStateOf(false) }
@@ -170,12 +186,13 @@ fun XmbNowPlayingScreen(
         interactionEpoch,
         settings.controlsFadeSeconds,
         showInfoSheet,
+        showPipelineSheet,
         showSmartDjSheet,
         showQueueSheet,
         uiState.isPlaying,
     ) {
         controlsVisible = true
-        if (uiState.isPlaying && settings.controlsFadeSeconds > 0 && !showInfoSheet && !showSmartDjSheet && !showQueueSheet) {
+        if (uiState.isPlaying && settings.controlsFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSmartDjSheet && !showQueueSheet) {
             delay(settings.controlsFadeSeconds * 1000L)
             controlsVisible = false
         }
@@ -185,23 +202,19 @@ fun XmbNowPlayingScreen(
         interactionEpoch,
         settings.textFadeSeconds,
         showInfoSheet,
+        showPipelineSheet,
         showSmartDjSheet,
         showQueueSheet,
         uiState.isPlaying,
     ) {
         textVisible = true
-        if (uiState.isPlaying && settings.textFadeSeconds > 0 && !showInfoSheet && !showSmartDjSheet && !showQueueSheet) {
+        if (uiState.isPlaying && settings.textFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSmartDjSheet && !showQueueSheet) {
             delay(settings.textFadeSeconds * 1000L)
             textVisible = false
         }
     }
 
     val fadedAlpha = if (settings.fadeGhostOpacity) 0.14f else 0f
-    val topButtonsAlpha by animateFloatAsState(
-        targetValue = if (controlsVisible || !settings.fadeTopButtons) 1f else fadedAlpha,
-        animationSpec = motion.tweenSpec(380),
-        label = "topButtonsAlpha",
-    )
     val actionDockAlpha by animateFloatAsState(
         targetValue = if (controlsVisible || !settings.fadeActionDock) 1f else fadedAlpha,
         animationSpec = motion.tweenSpec(380),
@@ -225,22 +238,26 @@ fun XmbNowPlayingScreen(
 
     val dockItems = remember {
         listOf(
+            XmbDockAction(id = "minimize", label = "Minimize", icon = Icons.Outlined.KeyboardArrowDown),
             XmbDockAction(id = "open", label = "Open File", icon = Icons.Outlined.FolderOpen),
             XmbDockAction(id = "info", label = "Info", icon = Icons.Outlined.Info),
-            XmbDockAction(id = "queue", label = "Queue", icon = Icons.AutoMirrored.Outlined.QueueMusic),
+            XmbDockAction(id = "pipeline", label = "Pipeline", icon = Icons.Outlined.Memory),
             XmbDockAction(id = "lyrics", label = "Lyrics", icon = Icons.Outlined.Lyrics),
             XmbDockAction(id = "equalizer", label = "Equalizer", icon = Icons.Outlined.Tune),
+            XmbDockAction(id = "queue", label = "Queue", icon = Icons.AutoMirrored.Outlined.QueueMusic),
             XmbDockAction(id = "settings", label = "Settings", icon = Icons.Outlined.Settings),
         )
     }
 
     fun executeDockAction(action: XmbDockAction) {
         when (action.id) {
+            "minimize" -> onMinimize()
             "open" -> onOpenAudioFile()
             "info" -> showInfoSheet = true
-            "queue" -> showQueueSheet = true
+            "pipeline" -> showPipelineSheet = true
             "lyrics" -> onToggleLyrics()
             "equalizer" -> onNavigateEq()
+            "queue" -> showQueueSheet = true
             "settings" -> onNavigateSettings()
         }
     }
@@ -248,13 +265,22 @@ fun XmbNowPlayingScreen(
     val latestShowLyrics by rememberUpdatedState(uiState.showLyrics)
     val latestOnToggleLyrics by rememberUpdatedState(onToggleLyrics)
     val latestOnMinimize by rememberUpdatedState(onMinimize)
+    val latestDragDelta by rememberUpdatedState(onSheetDragDelta)
+    val latestDragEnd by rememberUpdatedState(onSheetDragEnd)
+    val latestDragCancel by rememberUpdatedState(onSheetDragCancel)
+    val sharedCtx = LocalSharedPlayerTransition.current
 
     val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
+    val artworkScale by animateFloatAsState(
+        targetValue = if (uiState.isPlaying) 1.0f else 0.85f,
+        animationSpec = motion.smoothSpringSpec(),
+        label = "xmbArtworkPlayScale",
+    )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Transparent)
+            .background(MaterialTheme.colorScheme.surface)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -266,6 +292,11 @@ fun XmbNowPlayingScreen(
                 }
             },
     ) {
+        AmbientAlbumMeshBackdrop(
+            trackUri = activeTrack?.uri,
+            isPlaying = uiState.isPlaying,
+            modifier = Modifier.fillMaxSize(),
+        )
         if (settings.showArtworkWaveOverlay) {
             XmbSilkWaveBackdrop(
                 modifier = Modifier
@@ -283,20 +314,41 @@ fun XmbNowPlayingScreen(
                 modifier = stageMod
                     .pointerInput(Unit) {
                         var stageDragY = 0f
+                        var draggingDownSheet = false
+                        val velocityTracker = VelocityTracker()
                         detectVerticalDragGestures(
-                            onDragStart = { stageDragY = 0f },
-                            onDragCancel = { stageDragY = 0f },
+                            onDragStart = {
+                                stageDragY = 0f
+                                draggingDownSheet = false
+                                velocityTracker.resetTracking()
+                            },
+                            onDragCancel = {
+                                stageDragY = 0f
+                                if (draggingDownSheet) {
+                                    latestDragCancel?.invoke()
+                                }
+                                draggingDownSheet = false
+                            },
                             onVerticalDrag = { change, dragAmount ->
                                 change.consume()
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
                                 stageDragY += dragAmount
+                                if (stageDragY > 10f || draggingDownSheet) {
+                                    draggingDownSheet = true
+                                    latestDragDelta?.invoke(dragAmount)
+                                }
                             },
                             onDragEnd = {
-                                if (stageDragY < -48f && !latestShowLyrics) {
+                                val vy = velocityTracker.calculateVelocity().y
+                                if (draggingDownSheet && latestDragEnd != null) {
+                                    latestDragEnd?.invoke(vy)
+                                } else if (stageDragY < -48f && !latestShowLyrics) {
                                     latestOnToggleLyrics()
                                 } else if (stageDragY > 48f) {
                                     latestOnMinimize()
                                 }
                                 stageDragY = 0f
+                                draggingDownSheet = false
                             },
                         )
                     },
@@ -307,123 +359,94 @@ fun XmbNowPlayingScreen(
                         if (!motion.enabled) {
                             EnterTransition.None togetherWith ExitTransition.None
                         } else {
-                            (slideInVertically(motion.tweenSpec(340)) { if (targetState) it / 8 else -it / 8 } +
-                                fadeIn(motion.tweenSpec(320))) togetherWith
-                                (slideOutVertically(motion.tweenSpec(260)) { if (targetState) -it / 8 else it / 8 } +
-                                    fadeOut(motion.tweenSpec(240)))
+                            (slideInVertically(motion.smoothSpringSpec()) { if (targetState) it / 8 else -it / 8 } +
+                                fadeIn(motion.microSpringSpec())) togetherWith
+                                (slideOutVertically(motion.smoothSpringSpec()) { if (targetState) -it / 8 else it / 8 } +
+                                    fadeOut(motion.microSpringSpec()))
                         }
                     },
                     label = "playerStageTransition",
                 ) { showingLyrics ->
                     if (!showingLyrics) {
                         Box(modifier = Modifier.fillMaxSize()) {
-                            AnimatedContent(
-                                targetState = activeTrack?.id,
-                                transitionSpec = {
-                                    if (!motion.enabled) {
-                                        EnterTransition.None togetherWith ExitTransition.None
-                                    } else {
-                                        (fadeIn(motion.tweenSpec(300)) + scaleIn(motion.tweenSpec(340), initialScale = 0.97f)) togetherWith
-                                            fadeOut(motion.tweenSpec(220))
-                                    }
-                                },
-                                label = "artworkCrossfade",
-                            ) { _ ->
-                                StitchTrackArtwork(
-                                    uri = activeTrack?.uri,
-                                    contentDescription = activeTrack?.title ?: "Track artwork",
-                                    modifier = Modifier.fillMaxSize(),
-                                )
+                            val artworkSharedModifier = if (sharedCtx != null && sharedVisibilityScope != null) {
+                                with(sharedCtx.sharedTransitionScope) {
+                                    Modifier.sharedElement(
+                                        sharedContentState = rememberSharedContentState(key = "player_artwork"),
+                                        animatedVisibilityScope = sharedVisibilityScope,
+                                        boundsTransform = { _, _ -> motion.smoothSpringSpec() },
+                                    )
+                                }
+                            } else {
+                                Modifier
                             }
+
+                            // Full-bleed edge-to-edge gradient artwork (minimal top chrome)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = artworkScale
+                                        scaleY = artworkScale
+                                    }
+                                    .then(artworkSharedModifier)
+                                    .clickable { showInfoSheet = true }
+                                    .testTag("now_playing_hero_artwork"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                AnimatedContent(
+                                    targetState = activeTrack?.id,
+                                    transitionSpec = {
+                                        if (!motion.enabled) {
+                                            EnterTransition.None togetherWith ExitTransition.None
+                                        } else {
+                                            (fadeIn(motion.microSpringSpec()) + scaleIn(motion.smoothSpringSpec(), initialScale = 0.96f)) togetherWith
+                                                fadeOut(motion.microSpringSpec())
+                                        }
+                                    },
+                                    label = "artworkCrossfade",
+                                ) { _ ->
+                                    StitchTrackArtwork(
+                                        uri = activeTrack?.uri,
+                                        contentDescription = activeTrack?.title ?: "Track artwork",
+                                        maxDimPx = 960,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+
+                            // Seamless vertical fade into surface background
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .background(
                                         Brush.verticalGradient(
                                             0.0f to Color.Transparent,
-                                            0.52f to MaterialTheme.colorScheme.surface.copy(alpha = 0.42f),
+                                            0.46f to MaterialTheme.colorScheme.surface.copy(alpha = 0.42f),
                                             1.0f to MaterialTheme.colorScheme.surface,
                                         ),
                                     ),
                             )
+
                             if (settings.showArtworkWaveOverlay) {
                                 XmbSilkWaveBackdrop(
                                     modifier = Modifier.fillMaxSize(),
-                                    alpha = 0.26f,
+                                    alpha = 0.28f,
                                 )
                             }
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .statusBarsPadding()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    .graphicsLayer { alpha = topButtonsAlpha },
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .applePressScale(0.90f)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.35f))
-                                        .clickable(onClick = onMinimize)
-                                        .testTag("now_playing_top_minimize"),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.KeyboardArrowDown,
-                                        contentDescription = "Minimize",
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .applePressScale(0.90f)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.35f))
-                                        .clickable { showInfoSheet = true }
-                                        .testTag("now_playing_top_info"),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Info,
-                                        contentDescription = "File Info",
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            }
-
-                            Column(
+                            // Subtle 2-line synced lyric preview anchored cleanly in the gradient fade
+                            BottomLyricsCaptionStrip(
+                                lyrics = uiState.activeLyrics,
+                                positionMs = uiState.positionMs,
+                                isLoading = uiState.isLoadingLyrics,
+                                visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
+                                autoRomanize = settings.autoRomanizeLyrics,
+                                onOpenFullLyrics = onToggleLyrics,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
-                                    .graphicsLayer { alpha = textAlpha }
-                                    .clickable { showInfoSheet = true }
-                                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    text = if (activeTrack != null) {
-                                        "${activeTrack.codec.name} · ${activeTrack.format.formatted()}"
-                                    } else {
-                                        "Open Audio Files"
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    textAlign = TextAlign.Center,
-                                )
-                                Text(
-                                    text = uiState.outputFacts?.let {
-                                        "${it.deviceType.name} · ${it.mixerBehaviorGranted.name}"
-                                    } ?: uiState.outputStatus.name,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
+                                    .padding(horizontal = hPad, vertical = 10.dp),
+                            )
                         }
                     } else {
                         CanvasLyricsStage(
@@ -437,9 +460,11 @@ fun XmbNowPlayingScreen(
                             animationStyle = settings.lyricsAnimationStyle,
                             fontScale = settings.lyricsFontScale,
                             centerAligned = settings.lyricsCenterAligned,
+                            autoRomanize = settings.autoRomanizeLyrics,
                             onSeekTo = onSeekTo,
                             onLoadLrcFile = onLoadLrcFile,
                             onRefreshLyrics = onRefreshLyrics,
+                            onToggleAutoRomanize = onToggleAutoRomanize,
                             headerLeading = {
                                 Box(
                                     modifier = Modifier
@@ -561,15 +586,6 @@ fun XmbNowPlayingScreen(
                         ),
                     verticalArrangement = Arrangement.spacedBy(if (isCompactVertical) 6.dp else 10.dp),
                 ) {
-                // Bottom caption strip (ON by default when artwork stage is showing)
-                BottomLyricsCaptionStrip(
-                    lyrics = uiState.activeLyrics,
-                    positionMs = uiState.positionMs,
-                    isLoading = uiState.isLoadingLyrics,
-                    visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
-                    onOpenFullLyrics = onToggleLyrics,
-                    modifier = Modifier.padding(bottom = 2.dp),
-                )
 
                 // Smooth exponential-momentum detached action dock (zero subtext underneath)
                 Column(
@@ -644,7 +660,7 @@ fun XmbNowPlayingScreen(
                             .align(navAlign)
                             .zIndex(2f)
                             .size(navBtnSize)
-                            .applePressScale(0.90f)
+                            .applePressScale(0.92f)
                             .clip(CircleShape)
                             .clickable {
                                 if (navTarget == PlayerNavButtonTarget.HOME) {
@@ -694,7 +710,7 @@ fun XmbNowPlayingScreen(
                         Box(
                             modifier = Modifier
                                 .size(navBtnSize)
-                                .applePressScale(0.90f)
+                                .applePressScale(0.92f)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
@@ -748,8 +764,8 @@ fun XmbNowPlayingScreen(
                                     if (!motion.enabled) {
                                         EnterTransition.None togetherWith ExitTransition.None
                                     } else {
-                                        (scaleIn(motion.springSpec(0.8f, 520f), initialScale = 0.78f) + fadeIn(motion.tweenSpec(160))) togetherWith
-                                            (scaleOut(motion.tweenSpec(120), targetScale = 0.78f) + fadeOut(motion.tweenSpec(120)))
+                                        (scaleIn(motion.microSpringSpec(), initialScale = 0.78f) + fadeIn(motion.microSpringSpec())) togetherWith
+                                            (scaleOut(motion.microSpringSpec(), targetScale = 0.78f) + fadeOut(motion.microSpringSpec()))
                                     }
                                 },
                                 label = "modeIconTransition",
@@ -767,7 +783,7 @@ fun XmbNowPlayingScreen(
                         Box(
                             modifier = Modifier
                                 .size(adaptive.playButtonSize)
-                                .applePressScale(0.90f)
+                                .applePressScale(0.92f)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary)
                                 .pointerInput(Unit) {
@@ -818,8 +834,8 @@ fun XmbNowPlayingScreen(
                                     if (!motion.enabled) {
                                         EnterTransition.None togetherWith ExitTransition.None
                                     } else {
-                                        (scaleIn(motion.springSpec(0.78f, 540f), initialScale = 0.72f) + fadeIn(motion.tweenSpec(160))) togetherWith
-                                            (scaleOut(motion.tweenSpec(120), targetScale = 0.72f) + fadeOut(motion.tweenSpec(120)))
+                                        (scaleIn(motion.microSpringSpec(), initialScale = 0.72f) + fadeIn(motion.microSpringSpec())) togetherWith
+                                            (scaleOut(motion.microSpringSpec(), targetScale = 0.72f) + fadeOut(motion.microSpringSpec()))
                                     }
                                 },
                                 label = "playIconTransition",
@@ -943,5 +959,14 @@ fun XmbNowPlayingScreen(
                 onClearUpNext = onClearUpNext,
             )
         }
+    }
+
+    if (showPipelineSheet) {
+        XmbAudioPipelineSheet(
+            uiState = uiState,
+            onDismiss = { showPipelineSheet = false },
+            onOpenEq = onNavigateEq,
+            onOpenProbe = onNavigateProbe,
+        )
     }
 }
