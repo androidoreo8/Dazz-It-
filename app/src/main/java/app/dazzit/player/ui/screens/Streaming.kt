@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -54,7 +55,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
@@ -114,6 +114,7 @@ import app.dazzit.player.ui.AppUpdateState
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -142,8 +143,12 @@ internal class MusicHomeFeedState(
     var localBatchCount by mutableIntStateOf(1)
     var loadMoreNonce by mutableIntStateOf(0)
     var busy by mutableStateOf(false)
+    var youtubeSettled by mutableStateOf(false)
     var message by mutableStateOf("")
     var reload by mutableIntStateOf(0)
+
+    fun shouldShowModeSwitchLoading(mode: HomeFeedMode): Boolean =
+        mode != HomeFeedMode.LOCAL && (busy || !youtubeSettled)
 
     fun triggerSearch() {
         query = input.trim()
@@ -178,6 +183,7 @@ internal fun rememberMusicHomeFeedState(
 
     LaunchedEffect(mode, feedState.query, session?.sapisid, session?.pageId, feedState.reload) {
         feedState.busy = true
+        feedState.youtubeSettled = false
         feedState.message = ""
         feedState.localBatchCount = 1
         if (mode == HomeFeedMode.LOCAL) {
@@ -185,6 +191,7 @@ internal fun rememberMusicHomeFeedState(
             feedState.youtubePages = emptyList()
             feedState.youtubeContinuation = null
             feedState.results = emptyList()
+            feedState.youtubeSettled = true
             feedState.busy = false
             return@LaunchedEffect
         }
@@ -228,6 +235,7 @@ internal fun rememberMusicHomeFeedState(
             }
         } finally {
             feedState.busy = false
+            feedState.youtubeSettled = true
         }
     }
 
@@ -441,19 +449,35 @@ internal fun MusicHomeFeedList(
                                 .clickable { modeMenuExpanded = true }
                                 .testTag("home_mode_dropdown_trigger"),
                         ) {
+                            val showModeSwitchLoading = feedState.shouldShowModeSwitchLoading(mode)
                             Box(
                                 modifier = Modifier.fillMaxSize().padding(4.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_home_mode_logo),
-                                    contentDescription = "Dazz It! Feed Mode",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .testTag("home_top_app_icon"),
-                                )
+                                Crossfade(
+                                    targetState = showModeSwitchLoading,
+                                    label = "homeModeSwitchIcon",
+                                    modifier = Modifier.fillMaxSize(),
+                                ) { loading ->
+                                    if (loading) {
+                                        QuestLoadingIndicator(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .testTag("home_mode_loading_icon"),
+                                            contentDescription = "Loading YouTube Music feed",
+                                        )
+                                    } else {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.ic_home_mode_logo),
+                                            contentDescription = "Dazz It! Feed Mode",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .testTag("home_top_app_icon"),
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -652,7 +676,23 @@ internal fun MusicHomeFeedList(
                     }
                 }
                 if (feedState.busy) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        QuestLoadingIndicator(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .testTag("home_feed_loading_icon"),
+                            contentDescription = "Loading feed",
+                        )
+                        Text(
+                            text = "Loading feed…",
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 if (feedState.message.isNotEmpty() && displayedSongs.isEmpty()) {
                     Text(
@@ -1235,7 +1275,23 @@ private fun MuzoConnectCard(muzo: MuzoConnect) {
                 )
             }
             if (busy) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    QuestLoadingIndicator(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .testTag("muzo_loading_indicator"),
+                        contentDescription = "Connecting to Muzo",
+                    )
+                    Text(
+                        text = "Waiting for Muzo authorization…",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (session == null) {

@@ -40,9 +40,11 @@ import app.dazzit.player.ui.components.XmbAudioPipelineTelemetry
 import app.dazzit.player.ui.components.buildCategoryItems
 import app.dazzit.player.ui.components.computeScrubTargetIndex
 import app.dazzit.player.ui.components.computeWrappedScrollFraction
+import app.dazzit.player.ui.components.evaluateQuestLogoLoopMotion
 import app.dazzit.player.ui.components.evaluateQuestLogoMotion
 import app.dazzit.player.ui.components.resolveBatteryTierColor
 import app.dazzit.player.ui.components.sampleAlphabetLetters
+import app.dazzit.player.ui.screens.MusicHomeFeedState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -667,5 +669,55 @@ class ExperienceOverhaulTests {
         assertEquals(1f, end.dotAlpha, 0.01f)
         assertEquals(2.2f, end.ringScale, 0.01f)
         assertEquals(0f, end.ringAlpha, 0.01f)
+    }
+
+    @Test
+    fun loadingQuestLogoLoopKeyframesAndHomeModeSwitchStateBehaveCorrectly() {
+        val start = evaluateQuestLogoLoopMotion(0f)
+        assertEquals(180f, start.dRotationDeg, 0.01f)
+        assertEquals(0f, start.dTranslateY, 0.01f)
+        assertEquals(135f, start.dotTranslateY, 0.01f)
+        assertEquals(0f, start.dotAlpha, 0.01f)
+        assertEquals(0f, start.ringAlpha, 0.01f)
+
+        val dSettled = evaluateQuestLogoLoopMotion(0.32f)
+        assertEquals(360f, dSettled.dRotationDeg, 0.01f)
+        assertEquals(0f, dSettled.dTranslateY, 0.01f)
+
+        val dotImpact = evaluateQuestLogoLoopMotion(0.48f)
+        assertEquals(-8f, dotImpact.dotTranslateY, 0.01f)
+        assertEquals(1.12f, dotImpact.dotScale, 0.01f)
+        assertEquals(1f, dotImpact.dotAlpha, 0.01f)
+
+        val peakRing = evaluateQuestLogoLoopMotion(0.50f)
+        assertEquals(1.0f, peakRing.ringScale, 0.01f)
+        assertEquals(0.65f, peakRing.ringAlpha, 0.01f)
+
+        val holdStart = evaluateQuestLogoLoopMotion(0.65f)
+        assertEquals(360f, holdStart.dRotationDeg, 0.01f)
+        assertEquals(0f, holdStart.dotTranslateY, 0.01f)
+        assertEquals(1f, holdStart.dotAlpha, 0.01f)
+
+        val end = evaluateQuestLogoLoopMotion(1f)
+        assertEquals(540f, end.dRotationDeg, 0.01f)
+        assertEquals(0f, end.dTranslateY, 0.01f)
+        assertEquals(135f, end.dotTranslateY, 0.01f)
+        assertEquals(0f, end.dotAlpha, 0.01f)
+        assertEquals(2.1f, end.ringScale, 0.01f)
+        assertEquals(0f, end.ringAlpha, 0.01f)
+
+        val feedState = MusicHomeFeedState()
+        assertFalse(feedState.shouldShowModeSwitchLoading(HomeFeedMode.LOCAL))
+        assertTrue(feedState.shouldShowModeSwitchLoading(HomeFeedMode.MIXED))
+        assertTrue(feedState.shouldShowModeSwitchLoading(HomeFeedMode.ONLINE))
+
+        feedState.youtubeSettled = true
+        feedState.busy = false
+        assertFalse(feedState.shouldShowModeSwitchLoading(HomeFeedMode.MIXED))
+        assertFalse(feedState.shouldShowModeSwitchLoading(HomeFeedMode.ONLINE))
+
+        feedState.busy = true
+        assertTrue(feedState.shouldShowModeSwitchLoading(HomeFeedMode.MIXED))
+        assertFalse(feedState.shouldShowModeSwitchLoading(HomeFeedMode.LOCAL))
     }
 }

@@ -60,7 +60,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -111,6 +110,7 @@ import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.PlaylistNameDialog
 import app.dazzit.player.ui.components.PrimaryNavTab
+import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.StitchCollapsibleMiniplayerSlot
 import app.dazzit.player.ui.components.StitchMiniplayerCard
 import app.dazzit.player.ui.components.StitchPrimaryNavBar
@@ -508,30 +508,28 @@ fun LibraryScreen(
             }
 
             if (uiState.isScanningLibrary) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
                         .padding(bottom = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    LinearProgressIndicator(
+                    QuestLoadingIndicator(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .clip(CircleShape),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            .size(24.dp)
+                            .testTag("library_scan_loading_indicator"),
+                        contentDescription = "Scanning library",
                     )
-                    uiState.scanProgressLabel?.let { label ->
-                        Text(
-                            text = label,
-                            style = MonoSmStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Text(
+                        text = uiState.scanProgressLabel ?: "Scanning library…",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
 

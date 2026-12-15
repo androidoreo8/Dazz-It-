@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import app.dazzit.player.ui.components.QuestLoadingIndicator
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -179,7 +180,23 @@ fun MetadataConflictsSheet(
             }
 
             if (isScanning) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    QuestLoadingIndicator(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .testTag("conflicts_loading_indicator"),
+                        contentDescription = "Scanning metadata and covers",
+                    )
+                    Text(
+                        text = "Scanning metadata & covers…",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             if (conflicts.isNotEmpty()) {
@@ -551,7 +568,23 @@ fun CoverAndMetadataRepairSheet(
             )
 
             if (isSearching) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    QuestLoadingIndicator(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .testTag("repair_search_loading_indicator"),
+                        contentDescription = "Searching metadata matches",
+                    )
+                    Text(
+                        text = "Searching matches…",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             if (searchResults.isNotEmpty()) {
@@ -721,7 +754,23 @@ fun PotentialDuplicatesSheet(
             }
 
             if (isScanning) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    QuestLoadingIndicator(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .testTag("duplicates_loading_indicator"),
+                        contentDescription = "Scanning for duplicates",
+                    )
+                    Text(
+                        text = "Scanning for potential duplicates…",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             if (groups.isNotEmpty()) {
@@ -1116,12 +1165,26 @@ fun BatchEnrichSheet(
                         progress = { frac.coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Text(
-                        text = progress.summaryMessage
-                            ?: "Processing ${progress.processed} / ${progress.total} · ${progress.lyricsWritten} lyrics · ${progress.coverWritten} covers · ${progress.metadataWritten} tags",
-                        style = MonoSmStyle,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (progress.isRunning) {
+                            QuestLoadingIndicator(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .testTag("batch_enrich_loading_indicator"),
+                                contentDescription = "Batch enriching tracks",
+                            )
+                        }
+                        Text(
+                            text = progress.summaryMessage
+                                ?: "Processing ${progress.processed} / ${progress.total} · ${progress.lyricsWritten} lyrics · ${progress.coverWritten} covers · ${progress.metadataWritten} tags",
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
 

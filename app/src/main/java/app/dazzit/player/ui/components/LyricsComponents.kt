@@ -37,7 +37,6 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.UploadFile
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -353,9 +352,11 @@ fun CanvasLyricsStage(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(28.dp),
-                                color = MaterialTheme.colorScheme.primary,
+                            QuestLoadingIndicator(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .testTag("lyrics_loading_indicator"),
+                                contentDescription = "Loading lyrics",
                             )
                             Text(
                                 text = "Resolving synced lyrics...",
