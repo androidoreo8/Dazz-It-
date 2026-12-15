@@ -16,4 +16,4 @@ See [the UI contract](GEMINI-UI.md). Preview is explicit. Display the origin, so
 
 Catalogs up to 1 MiB and 2,000 entries. Public HTTPS DNS names on port 443 only. Each redirect is checked. Two 512 KiB audio windows are cached per descriptor. The stream needs correct 206 responses and Content-Range. Changed lengths or changed validators fail closed. Seeking reopens the remote file. Network stalls can still cause underruns. No claim of verified bit-perfect network output.
 
-This is a backend contract for Gemini. An arbitrary project's source tree or an instance list does not supply a catalog. Authentication, dynamic search adapters, provider-specific APIs and larger-scale buffering belong to P9.
+This is a backend contract for Gemini. An arbitrary project's source tree or an instance list does not supply a catalog. Authentication, dynamic search adapters, provider-specific APIs and larger-scale buffering belong to a future provider phase.

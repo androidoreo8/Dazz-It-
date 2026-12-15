@@ -6,9 +6,9 @@
 
 A native Android music player whose core promise is **bit-perfect lossless local playback**. Around that core:
 
-- **YouTube Music** as a catalog-expansion source. Lossy, never labeled bit-perfect.
+- **YouTube Music** as a catalog-expansion source (`Mixed` / `Online` / `Local` Home feed switch). Lossy, never labeled bit-perfect.
 - **Player-to-player bit-perfect streaming** between two instances of this app (USB cable or local network).
-- **Three selectable library UI themes** over one shared data layer.
+- **Seven selectable Library UIs & five Now Playing themes** over one shared data layer.
 
 The audio engine, streaming protocol, library scanner and YouTube client are written in **Rust**. Everything that touches an Android framework API is **Kotlin**. **UniFFI** connects them.
 
@@ -68,10 +68,10 @@ Planned on the same engine: graphic EQ (fixed-frequency bands), bass/treble tone
 - **USB cable topology:** sender is USB Host, receiver is USB Accessory (AOA). AOA bulk endpoints are a raw byte pipe. AOA native audio is deprecated since Android 8.0 and not used.
 - **System audio capture:** dropped permanently.
 - **YouTube Music:** metadata and stream extraction are separate (section 8). Lossy, never bit-perfect.
-- **Library UIs:** three themes, one data layer: Flick-style (primary phone UI), Apple Watch-style grid (quick-launcher overlay), JRiver-style (D-pad focus for DAPs).
-- **Telegram FLAC download:** last (P9). In-app Telegram session, user-configured bot, file-receive handler. Bring your own bot; none shipped or endorsed.
+- **Library & Player UIs:** seven Library themes (`Default`/Arcs, `Card Deck`, `Cluster`, `Door Flip`, `3D Wall`, `Cover Flow`, `Book Spread`) and five Now Playing themes (`Default`, `Cover Flow`, `Cassette Tape`, `Vinyl Turntable`, `CD Player`) over one shared data layer; DAP D-pad focus remains planned under P7.
+- **Library organization & playlists:** compilation `"Various Artists"` (`VA`) auto-grouping, separate customizable `Recently Added` limits (`50` default) for local vs. streamed tracks, `Saved` Library tab between `Playlists` and `Folders`, and playlist import/export (`M3U`, `M3U8`, `PLS`, `XSPF`, `WPL`, `ASX`, `JSPF`, `CUE` with start/end boundaries).
 - **Exclusive vs. mixing:** exclusive is default (one source at a time). Mixing is explicit opt-in and drops the label to `Processing`.
-- **Modules:** P0 uses a single Gradle module (`app`). It is split into `player-ui`, `media` and `transport` modules when P2 begins.
+- **Modules:** uses a single Gradle module (`app`) for now; splitting into `player-ui`, `media`, and `transport` remains deferred until P5/cleanup.
 
 ### RenegotiatingHardware transition table
 
@@ -149,7 +149,8 @@ Payload is interleaved PCM at the track's native rate and depth. Payload length 
 
 ## 8. YouTube Music
 
-- **Metadata:** `ytmusicapi` (11philip22) or direct InnerTube. P4.1 uses optional read-only Google OAuth for liked music. Browser builds use an HTTPS OAuth service with PKCE. Unconfigured builds use Google Play services. See [setup](docs/p4-playback.md).
+- **Metadata & Auth:** direct InnerTube (including `FEmusic_listening_overview` Rewind and home shelves) plus NewPipeExtractor fallback. P4.1 supports cookie-based InnerTube login (`EncryptedInnerTubeSessionStore` + `SAPISIDHASH` / `X-Goog-PageId`) and PKCE / Play Services OAuth for liked music. See [setup](docs/p4-playback.md).
+- **Home feed switch:** Home app-logo dropdown toggles `Mixed` (local + YouTube interleaved recommendations), `Online` (YouTube Rewind & shelves), or `Local` (`"Dazz wazz it!"` + local mixes). When YouTube Rewind is available in `Mixed`/`Online`, it leads page 1 and shifts `"Dazz wazz it!"` to page 2.
 - **Stream resolution:** needs signature/cipher solving (`rquickjs` in Rust or NewPipeExtractor in Kotlin) behind a `StreamResolver` trait so it can be swapped or disabled.
 - **Fragility and policy:** extractors break when YouTube changes, and this sits in a terms-of-service gray zone. Keep it off the critical path, make failure a non-event, consider an optional module.
 - **Opus gate:** streams are typically Opus or AAC. Symphonia does not natively include an Opus decoder (verify). Evaluate a libopus binding or an Android `MediaCodec` bridge in a standalone spike. Verify the first decoded Opus buffer during P4.1.
@@ -157,23 +158,22 @@ Payload is interleaved PCM at the track's native rate and depth. Payload length 
 
 ## 9. Roadmap
 
-Each phase produces something runnable. Fidelity is proven before UI work.
+Sorted sequentially by phase. Each phase produces something runnable; fidelity is proven before streaming work.
 
-- **P0, boundary and toolchain spike (done).** `api.rs`, UniFFI bindings, CI scripts (`.github/workflows/ci.yml`) verified on real hardware.
-- **P1a, hardware probe (done).** Result on the owner's tablet (Lenovo TB321FU, Android 15, USB DAC): Android lists the DAC's formats (48 kHz to 384 kHz, 16/24/32 bit) but offers **no** system bit-perfect mixer behavior. Tier A is therefore unavailable on this hardware, and **Tier B is the primary route to bit-perfect here.**
-- **P1b, engine on Tier C (implemented via transitional Kotlin `MediaCodec`/`AudioTrack`).** Audio plays with Rust `fidelity.rs` enforcing `Processing` on managed mixer paths; unified Rust Symphonia/Oboe migration remains open.
-- **P1c, Tier B spike (implemented; Probe CRC32 verified for 44.1 kHz/16-bit).** Descriptor parser, rate queries, alt-setting choice, bit-exact packing, feedback-driven `usbfs.rs` isochronous worker, hardware volume, and isolated Symphonia integrity check are built and unit-tested. Full live playback retest on physical DAC remains pending.
-- **P1.5, DSP chain (implemented, awaiting hardware & AutoEq verification).** Parametric EQ, 10-band graphic EQ, tone shelves, AutoEq/APO import/export, device presets, headroom guard, and TPDF dither wired to Rust `Player` fidelity gating (`set_eq`, `set_dither_active`).
-- **P2, library and Flick UI (implemented ahead of schedule; single `:app` module retained for now).** Library scanner, queue, playlists, synced lyrics, `PlaybackService`, `MediaSession`, notifications, and multiple selectable Library UIs built.
-- **P3, Tier B production hardening (implemented, awaiting physical DAC check):** live `UsbDirectPcmSink`, feedback pacing, UAC2 Feature Unit hardware volume/mute, hot-plug monitor, AudioTrack fallback notice, and USB launch policy.
-- **P3.5, DSD (implemented, awaiting physical DAC check).** Native raw DSD and DoP64/128 output (`DirectDsd`), plus Rust `DsdFilter` PCM decimation. `DirectDsd` remains conservatively `Assumed` (`Processing`) until physical DAC playback is verified. Optional PCM-to-DSD modulator not yet started.
-- **P4 / P4.1, YouTube Music & Opus verification (current phase — implemented, awaiting on-device verification).** Guest InnerTube discovery, NewPipeExtractor fallback, PKCE / Play Services OAuth Liked, range streaming, `SongCache` (`Auto`/`Ahead`/`Full`), `Prefer Local`, `Mixed Queue`, and Opus PCM decode telemetry.
-- **P5, streaming receiver (next after P3/P3.5/P4.1 device checks).** **Exit:** a peer streams native-rate BPA1 PCM and this device plays it bit-perfect.
-- **P6, streaming sender.** **Exit:** two devices, bit-perfect end to end over USB and Wi-Fi.
-- **P7, extra themes** (Cluster/Watch grid, 3D Wall, Cover Flow, Door Flip, Card Deck implemented; DAP D-pad focus pending).
-- **P8, polish and hardening:** gapless verification across codecs, underrun counter, permission audit, multi-ABI CI, automated app-update feed & signed release verification (powering the Home update pill).
-- **P9, Telegram FLAC download** (BYOB).
-- **P10, future:** fourth theme, remote receiver controls, optional PCM-to-DSD modulator.
+- **P0 — Boundary & toolchain spike (done).** `api.rs`, UniFFI bindings, CI scripts (`.github/workflows/ci.yml`) verified on real hardware.
+- **P1a — Hardware probe (done).** Confirmed on Lenovo TB321FU (Android 15) + EPZ TP65: Android offers **no** system bit-perfect mixer behavior (`Tier A`), making **Tier B** the primary bit-perfect route.
+- **P1b — Engine on Tier C (implemented via transitional Kotlin `MediaCodec`/`AudioTrack`).** Audio plays with Rust `fidelity.rs` enforcing `Processing` on managed mixer paths; unified Rust Symphonia/Oboe migration remains open.
+- **P1c — Tier B spike (verified on bench hardware).** UAC2 descriptor parser, rate queries, alt-setting selection, bit-exact packing, `usbfs.rs` isochronous worker, and 44.1 kHz/16-bit Direct USB PCM verified on TB321FU + EPZ TP65.
+- **P1.5 — DSP chain (implemented, awaiting AutoEq/device preset hardware check).** Parametric EQ, 10-band graphic EQ, tone shelves, AutoEq/APO import/export, device presets, headroom guard, and TPDF dither wired to Rust `Player` fidelity gating (`set_eq`, `set_dither_active`).
+- **P2 — Library, playlists & UX overhaul (implemented in code, awaiting visual check on device).** Parallel library scanner, `VA` album grouping, customizable local/streaming `Recently Added` limits (default `50`), `M3U`/`M3U8`/`PLS`/`XSPF`/`WPL`/`ASX`/`JSPF`/`CUE` playlists, synced + offline-Romanized lyrics, `PlaybackService`/`MediaSession`, OneUI Home/Settings/Player overhaul, battery indicator bar, and scroll-driven miniplayer morphing.
+- **P3 — Tier B production hardening (core verified on bench; endurance checks pending).** High-rate PCM (up to 768 kHz), FLAC Bit-Perfect, and UAC2 hardware volume verified on TB321FU + EPZ TP65; multi-rate change renegotiation, 10-minute drift endurance, hot-plug, and AudioTrack fallback checks remain open.
+- **P3.5 — DSD output (Native DSD64 verified on bench; DoP check pending).** Native raw DSD and DoP64/128 output (`DirectDsd`), plus Rust `DsdFilter` PCM decimation. Native DSD64 is verified on TB321FU + EPZ TP65; `DirectDsd` remains conservative (`Assumed`/`Processing`) until full DoP/hardware path validation completes.
+- **P4 / P4.1 — YouTube Music & Opus verification (current phase — implemented, awaiting live device verification).** Cookie-based InnerTube auth (`SAPISIDHASH`), `FEmusic_listening_overview` YouTube Rewind (page 1), `"Dazz wazz it!"` Home showcase (`Mixed`/`Online`/`Local`), NewPipeExtractor fallback, PKCE/OAuth Liked, range streaming, `SongCache` (`Auto`/`Ahead`/`Full`) synced to Library `Saved` tab, and Opus decode telemetry.
+- **P5 — Streaming receiver (next after remaining P3/P3.5/P4.1 device checks).** **Exit:** a peer streams native-rate BPA1 PCM and this device plays it bit-perfect.
+- **P6 — Streaming sender.** **Exit:** two devices, bit-perfect end to end over USB and Wi-Fi.
+- **P7 — Extra UI themes (largely implemented ahead of schedule; DAP D-pad pending).** Library `Cluster`, `3D Wall`, `Cover Flow`, `Door Flip`, `Card Deck`, `Book Spread`, plus Now Playing `Cover Flow`, `Cassette Tape`, `Vinyl Turntable`, and `CD Player` implemented; DAP D-pad focus navigation remains pending.
+- **P8 — Polish & hardening.** Cross-codec gapless verification, underrun counters, permission audit, multi-ABI CI, automated app-update feed & signed release verification (powering the Home update pill), package ID & license finalization.
+- **P9 — Future.** Remote receiver controls and optional PCM-to-DSD sigma-delta modulator.
 
 ## 10. Bit-perfect verification checklist
 
