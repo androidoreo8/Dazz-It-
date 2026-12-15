@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 
 data class BatteryAndPinState(
@@ -41,22 +42,35 @@ fun resolveBatteryTierColor(percent: Int): Color {
     }
 }
 
-private fun extractBatteryPercent(intent: Intent?): Int {
-    if (intent == null) return 100
-    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-    return if (level >= 0 && scale > 0) {
-        ((level * 100f) / scale.toFloat()).toInt().coerceIn(0, 100)
-    } else {
-        100
-    }
-}
+private fun readBatterySnapshot(context: Context, stickyIntent: Intent?): Pair<Int, Boolean> {
+    val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+    var percent = -1
+    var charging = false
 
-private fun extractIsCharging(intent: Intent?): Boolean {
-    if (intent == null) return false
-    val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-    return status == BatteryManager.BATTERY_STATUS_CHARGING ||
-        status == BatteryManager.BATTERY_STATUS_FULL
+    if (stickyIntent != null) {
+        val level = stickyIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = stickyIntent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        if (level >= 0 && scale > 0) {
+            percent = ((level * 100f) / scale.toFloat()).toInt().coerceIn(0, 100)
+        }
+        val status = stickyIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+    }
+
+    if (percent < 0 && bm != null) {
+        val bmCap = runCatching { bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) }.getOrDefault(-1)
+        if (bmCap in 0..100) {
+            percent = bmCap
+        }
+    }
+    if (!charging && bm != null) {
+        val bmStatus = runCatching { bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_STATUS) }.getOrDefault(-1)
+        charging = bmStatus == BatteryManager.BATTERY_STATUS_CHARGING ||
+            bmStatus == BatteryManager.BATTERY_STATUS_FULL
+    }
+
+    return (if (percent in 0..100) percent else 100) to charging
 }
 
 private fun queryIsScreenPinned(context: Context): Boolean {
@@ -69,23 +83,38 @@ private fun queryIsScreenPinned(context: Context): Boolean {
 @Composable
 fun rememberBatteryAndPinState(): BatteryAndPinState {
     val context = LocalContext.current
-    var percent by remember { mutableIntStateOf(100) }
-    var isCharging by remember { mutableStateOf(false) }
+    val initialSnap = remember(context) {
+        val sticky = runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                null,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }.getOrNull()
+        readBatterySnapshot(context, sticky)
+    }
+    var percent by remember { mutableIntStateOf(initialSnap.first) }
+    var isCharging by remember { mutableStateOf(initialSnap.second) }
     var isScreenPinned by remember { mutableStateOf(queryIsScreenPinned(context)) }
 
     DisposableEffect(context) {
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-        val initial = runCatching { context.registerReceiver(null, filter) }.getOrNull()
-        percent = extractBatteryPercent(initial)
-        isCharging = extractIsCharging(initial)
-
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                percent = extractBatteryPercent(intent)
-                isCharging = extractIsCharging(intent)
+                val (pct, chg) = readBatterySnapshot(context, intent)
+                percent = pct
+                isCharging = chg
             }
         }
-        runCatching { context.registerReceiver(receiver, filter) }
+        runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                receiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
         onDispose {
             runCatching { context.unregisterReceiver(receiver) }
         }
@@ -94,7 +123,18 @@ fun rememberBatteryAndPinState(): BatteryAndPinState {
     LaunchedEffect(context) {
         while (true) {
             isScreenPinned = queryIsScreenPinned(context)
-            delay(2_500L)
+            val sticky = runCatching {
+                ContextCompat.registerReceiver(
+                    context,
+                    null,
+                    IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                    ContextCompat.RECEIVER_EXPORTED,
+                )
+            }.getOrNull()
+            val (pct, chg) = readBatterySnapshot(context, sticky)
+            percent = pct
+            isCharging = chg
+            delay(3_000L)
         }
     }
 

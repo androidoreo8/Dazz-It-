@@ -30,10 +30,12 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -45,10 +47,7 @@ import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Lyrics
-import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.outlined.Settings
@@ -56,8 +55,6 @@ import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.ShuffleOn
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -144,6 +141,7 @@ fun CoverFlowNowPlayingScreen(
     onSeekTo: (Long) -> Unit,
     onVolumeChange: (Float) -> Unit,
     onToggleLyrics: () -> Unit,
+    onDockIndexChange: (Int) -> Unit = {},
     onPivotSmartDj: () -> Unit = {},
     onSelectTrack: (LibraryTrack) -> Unit = {},
     onSetSmartDjVoice: (Boolean) -> Unit = {},
@@ -155,6 +153,9 @@ fun CoverFlowNowPlayingScreen(
     onRemoveFromUpNext: (Int) -> Unit = {},
     onMoveUpNext: (Int, Int) -> Unit = { _, _ -> },
     onClearUpNext: () -> Unit = {},
+    onToggleLikeTrack: (LibraryTrack?) -> Unit = {},
+    onAddTrackToPlaylist: (String, LibraryTrack) -> Unit = { _, _ -> },
+    onCreatePlaylist: (String, List<LibraryTrack>) -> Unit = { _, _ -> },
     sharedVisibilityScope: AnimatedVisibilityScope? = null,
     onSheetDragDelta: ((Float) -> Unit)? = null,
     onSheetDragEnd: ((Float) -> Unit)? = null,
@@ -169,6 +170,7 @@ fun CoverFlowNowPlayingScreen(
     var showPipelineSheet by remember { mutableStateOf(false) }
     var showSmartDjSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showPlaylistSheet by remember { mutableStateOf(false) }
     var showVolumeHud by remember { mutableStateOf(false) }
     var interactionEpoch by remember { mutableIntStateOf(0) }
     var controlsVisible by remember { mutableStateOf(true) }
@@ -185,10 +187,11 @@ fun CoverFlowNowPlayingScreen(
         showPipelineSheet,
         showSmartDjSheet,
         showQueueSheet,
+        showPlaylistSheet,
         uiState.isPlaying,
     ) {
         controlsVisible = true
-        if (uiState.isPlaying && settings.controlsFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSmartDjSheet && !showQueueSheet) {
+        if (uiState.isPlaying && settings.controlsFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSmartDjSheet && !showQueueSheet && !showPlaylistSheet) {
             delay(settings.controlsFadeSeconds * 1000L)
             controlsVisible = false
         }
@@ -198,12 +201,14 @@ fun CoverFlowNowPlayingScreen(
         interactionEpoch,
         settings.textFadeSeconds,
         showInfoSheet,
+        showPipelineSheet,
         showSmartDjSheet,
         showQueueSheet,
+        showPlaylistSheet,
         uiState.isPlaying,
     ) {
         textVisible = true
-        if (uiState.isPlaying && settings.textFadeSeconds > 0 && !showInfoSheet && !showSmartDjSheet && !showQueueSheet) {
+        if (uiState.isPlaying && settings.textFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSmartDjSheet && !showQueueSheet && !showPlaylistSheet) {
             delay(settings.textFadeSeconds * 1000L)
             textVisible = false
         }
@@ -214,6 +219,11 @@ fun CoverFlowNowPlayingScreen(
         targetValue = if (controlsVisible || !settings.fadeTopButtons) 1f else fadedAlpha,
         animationSpec = motion.tweenSpec(360),
         label = "cfTopAlpha",
+    )
+    val actionDockAlpha by animateFloatAsState(
+        targetValue = if (controlsVisible || !settings.fadeActionDock) 1f else fadedAlpha,
+        animationSpec = motion.tweenSpec(360),
+        label = "cfDockAlpha",
     )
     val seekbarAlpha by animateFloatAsState(
         targetValue = if (controlsVisible || !settings.fadeSeekbar) 1f else fadedAlpha,
@@ -230,6 +240,21 @@ fun CoverFlowNowPlayingScreen(
         animationSpec = motion.tweenSpec(360),
         label = "cfTextAlpha",
     )
+
+    val isLiked = activeTrack != null && activeTrack.id in settings.likedTrackIds
+    val dockItems = remember(isLiked) { buildStandardPlayerDockItems(isLiked) }
+
+    fun executeDockAction(action: XmbDockAction) {
+        when (action.id) {
+            "info" -> showInfoSheet = true
+            "pipeline" -> showPipelineSheet = true
+            "lyrics" -> onToggleLyrics()
+            "equalizer" -> onNavigateEq()
+            "queue" -> showQueueSheet = true
+            "like" -> onToggleLikeTrack(activeTrack)
+            "add_to_playlist" -> showPlaylistSheet = true
+        }
+    }
 
     val carouselItems = remember(uiState.queue, activeTrack?.id) {
         val list = if (uiState.queue.isNotEmpty()) uiState.queue else listOfNotNull(activeTrack)
@@ -343,72 +368,11 @@ fun CoverFlowNowPlayingScreen(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onToggleLyrics,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .testTag("cf_lyrics_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Lyrics,
-                            contentDescription = "Lyrics",
-                            tint = if (uiState.showLyrics) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(
-                        onClick = { showQueueSheet = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .testTag("cf_queue_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.QueueMusic,
-                            contentDescription = "Queue",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(
-                        onClick = onNavigateEq,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .testTag("cf_eq_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Tune,
-                            contentDescription = "Equalizer",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(
-                        onClick = { showPipelineSheet = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .testTag("cf_pipeline_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Memory,
-                            contentDescription = "Audio Pipeline",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FidelityStatusPill(
+                        status = uiState.outputStatus,
                         onClick = { showInfoSheet = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .testTag("cf_info_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Info,
-                            contentDescription = "File Info",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    )
                     if (!adaptive.isTinyScreen) {
                         IconButton(
                             onClick = onNavigateSettings,
@@ -488,6 +452,7 @@ fun CoverFlowNowPlayingScreen(
                             onSeekTo = onSeekTo,
                             onLoadLrcFile = onLoadLrcFile,
                             onRefreshLyrics = onRefreshLyrics,
+                            onCloseLyrics = onToggleLyrics,
                             onToggleAutoRomanize = onToggleAutoRomanize,
                             onOpenInfo = { showInfoSheet = true },
                             onOpenAudioFile = onOpenAudioFile,
@@ -522,6 +487,27 @@ fun CoverFlowNowPlayingScreen(
                             autoRomanize = settings.autoRomanizeLyrics,
                             onOpenFullLyrics = onToggleLyrics,
                         )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer { alpha = actionDockAlpha },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            XmbSwipingDock(
+                                items = dockItems,
+                                selectedIndex = uiState.xmbDockIndex.coerceIn(0, dockItems.lastIndex),
+                                onIndexChange = onDockIndexChange,
+                                onActivateItem = { idx -> executeDockAction(dockItems[idx]) },
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(32.dp)
+                                    .height(2.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                        }
                         Box(modifier = Modifier.graphicsLayer { alpha = seekbarAlpha }) {
                             SeekbarWithVolumeHud(
                                 positionMs = uiState.positionMs,
@@ -642,6 +628,7 @@ fun CoverFlowNowPlayingScreen(
                             onSeekTo = onSeekTo,
                             onLoadLrcFile = onLoadLrcFile,
                             onRefreshLyrics = onRefreshLyrics,
+                            onCloseLyrics = onToggleLyrics,
                             onToggleAutoRomanize = onToggleAutoRomanize,
                             onOpenInfo = { showInfoSheet = true },
                             onOpenAudioFile = onOpenAudioFile,
@@ -658,7 +645,7 @@ fun CoverFlowNowPlayingScreen(
                             .fillMaxWidth()
                             .padding(horizontal = adaptive.horizontalPadding)
                             .padding(bottom = if (adaptive.isTinyScreen) 8.dp else 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(if (adaptive.isTinyScreen) 8.dp else 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (adaptive.isTinyScreen) 6.dp else 10.dp),
                     ) {
                         BottomLyricsCaptionStrip(
                             lyrics = uiState.activeLyrics,
@@ -668,6 +655,27 @@ fun CoverFlowNowPlayingScreen(
                             autoRomanize = settings.autoRomanizeLyrics,
                             onOpenFullLyrics = onToggleLyrics,
                         )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer { alpha = actionDockAlpha },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            XmbSwipingDock(
+                                items = dockItems,
+                                selectedIndex = uiState.xmbDockIndex.coerceIn(0, dockItems.lastIndex),
+                                onIndexChange = onDockIndexChange,
+                                onActivateItem = { idx -> executeDockAction(dockItems[idx]) },
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(32.dp)
+                                    .height(2.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                        }
                         Box(modifier = Modifier.graphicsLayer { alpha = seekbarAlpha }) {
                             SeekbarWithVolumeHud(
                                 positionMs = uiState.positionMs,
@@ -761,6 +769,21 @@ fun CoverFlowNowPlayingScreen(
             )
         }
     }
+
+    if (showPlaylistSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showPlaylistSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            AddToPlaylistSheet(
+                track = activeTrack,
+                playlists = uiState.customPlaylists,
+                onAddToPlaylist = onAddTrackToPlaylist,
+                onCreatePlaylist = onCreatePlaylist,
+                onDismiss = { showPlaylistSheet = false },
+            )
+        }
+    }
 }
 
 @Composable
@@ -774,6 +797,7 @@ private fun CoverFlowStageBody(
     onSeekTo: (Long) -> Unit,
     onLoadLrcFile: () -> Unit,
     onRefreshLyrics: () -> Unit,
+    onCloseLyrics: () -> Unit,
     onToggleAutoRomanize: () -> Unit,
     onOpenInfo: () -> Unit,
     onOpenAudioFile: () -> Unit,
@@ -852,6 +876,7 @@ private fun CoverFlowStageBody(
                 onSeekTo = onSeekTo,
                 onLoadLrcFile = onLoadLrcFile,
                 onRefreshLyrics = onRefreshLyrics,
+                onCloseLyrics = onCloseLyrics,
                 onToggleAutoRomanize = onToggleAutoRomanize,
                 headerTrailing = {
                     FidelityStatusPill(

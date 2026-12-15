@@ -6,7 +6,6 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -139,22 +138,15 @@ data class DazzitMotionConfig(
     }
 
     fun iceGlideKeyframes(
-        from: Float,
-        to: Float,
+        @Suppress("UNUSED_PARAMETER") from: Float,
+        @Suppress("UNUSED_PARAMETER") to: Float,
         baseMs: Int = 520,
     ): FiniteAnimationSpec<Float> {
-        if (!enabled) return snap()
-        val totalMs = duration(baseMs)
-        val delta = to - from
-        return keyframes {
-            durationMillis = totalMs
-            from at 0 using AppleEase
-            (from + delta * 0.48f) at (totalMs * 0.18f).roundToInt().coerceAtLeast(1) using AppleEase
-            (from + delta * 0.77f) at (totalMs * 0.42f).roundToInt().coerceAtLeast(2) using AppleIceGlideEasing
-            (from + delta * 0.93f) at (totalMs * 0.68f).roundToInt().coerceAtLeast(3) using AppleIceGlideEasing
-            (from + delta * 0.985f) at (totalMs * 0.86f).roundToInt().coerceAtLeast(4) using AppleIceGlideEasing
-            to at totalMs
-        }
+        if (!enabled || baseMs <= 0) return snap()
+        return tween(
+            durationMillis = duration(baseMs),
+            easing = AppleIceGlideEasing,
+        )
     }
 
     fun tabEnter(directionSign: Int = 0): EnterTransition {

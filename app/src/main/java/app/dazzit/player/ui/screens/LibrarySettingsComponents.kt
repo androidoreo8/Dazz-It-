@@ -45,6 +45,7 @@ import app.dazzit.player.data.CoverFlowConfig
 import app.dazzit.player.data.DefaultLibraryStyle
 import app.dazzit.player.data.DoorFlipConfig
 import app.dazzit.player.data.Wall3DConfig
+import app.dazzit.player.data.Wall3DOrientation
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
@@ -391,7 +392,7 @@ internal fun ClusterCustomizationPanel(
         label = "Orb Size",
         valueText = "${config.nodeSizeDp.roundToInt()}dp",
         value = config.nodeSizeDp,
-        range = 56f..148f,
+        range = 72f..190f,
         step = 4f,
         tag = "cluster_size_slider",
         onValueChange = { onUpdateConfig(config.copy(nodeSizeDp = it)) },
@@ -574,12 +575,28 @@ internal fun DoorFlipCustomizationPanel(
     ResetConfigButton(tag = "door_reset_button", onClick = onReset)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Wall3DCustomizationPanel(
     config: Wall3DConfig,
     onUpdateConfig: (Wall3DConfig) -> Unit,
     onReset: () -> Unit,
 ) {
+    PanelSubLabel("Orientation & Scroll")
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Wall3DOrientation.entries.forEach { mode ->
+            CompactChoiceChip(
+                label = mode.title,
+                selected = config.orientation == mode,
+                tag = "wall_orientation_${mode.name.lowercase()}",
+                onClick = { onUpdateConfig(config.copy(orientation = mode)) },
+            )
+        }
+    }
     ConfigIntSlider(
         label = "Visible Rows",
         value = config.rows,

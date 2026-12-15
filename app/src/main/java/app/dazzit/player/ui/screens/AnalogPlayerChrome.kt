@@ -164,6 +164,9 @@ internal fun AnalogNowPlayingShell(
     onRemoveFromUpNext: (Int) -> Unit,
     onMoveUpNext: (Int, Int) -> Unit,
     onClearUpNext: () -> Unit,
+    onToggleLikeTrack: (LibraryTrack?) -> Unit,
+    onAddTrackToPlaylist: (String, LibraryTrack) -> Unit,
+    onCreatePlaylist: (String, List<LibraryTrack>) -> Unit,
     onSheetDragDelta: ((Float) -> Unit)?,
     onSheetDragEnd: ((Float) -> Unit)?,
     onSheetDragCancel: (() -> Unit)?,
@@ -179,6 +182,7 @@ internal fun AnalogNowPlayingShell(
     var showPipelineSheet by remember { mutableStateOf(false) }
     var showSmartDjSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showPlaylistSheet by remember { mutableStateOf(false) }
     var showVolumeHud by remember { mutableStateOf(false) }
     var interactionEpoch by remember { mutableIntStateOf(0) }
     var controlsVisible by remember { mutableStateOf(true) }
@@ -199,10 +203,11 @@ internal fun AnalogNowPlayingShell(
         showPipelineSheet,
         showSmartDjSheet,
         showQueueSheet,
+        showPlaylistSheet,
         uiState.isPlaying,
     ) {
         controlsVisible = true
-        if (uiState.isPlaying && settings.controlsFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSmartDjSheet && !showQueueSheet) {
+        if (uiState.isPlaying && settings.controlsFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSmartDjSheet && !showQueueSheet && !showPlaylistSheet) {
             delay(settings.controlsFadeSeconds * 1000L)
             controlsVisible = false
         }
@@ -215,10 +220,11 @@ internal fun AnalogNowPlayingShell(
         showPipelineSheet,
         showSmartDjSheet,
         showQueueSheet,
+        showPlaylistSheet,
         uiState.isPlaying,
     ) {
         textVisible = true
-        if (uiState.isPlaying && settings.textFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSmartDjSheet && !showQueueSheet) {
+        if (uiState.isPlaying && settings.textFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSmartDjSheet && !showQueueSheet && !showPlaylistSheet) {
             delay(settings.textFadeSeconds * 1000L)
             textVisible = false
         }
@@ -246,29 +252,18 @@ internal fun AnalogNowPlayingShell(
         label = "analogTextAlpha",
     )
 
-    val dockItems = remember {
-        listOf(
-            XmbDockAction(id = "minimize", label = "Minimize", icon = Icons.Outlined.KeyboardArrowDown),
-            XmbDockAction(id = "open", label = "Open File", icon = Icons.Outlined.FolderOpen),
-            XmbDockAction(id = "info", label = "Info", icon = Icons.Outlined.Info),
-            XmbDockAction(id = "pipeline", label = "Pipeline", icon = Icons.Outlined.Memory),
-            XmbDockAction(id = "lyrics", label = "Lyrics", icon = Icons.Outlined.Lyrics),
-            XmbDockAction(id = "equalizer", label = "Equalizer", icon = Icons.Outlined.Tune),
-            XmbDockAction(id = "queue", label = "Queue", icon = Icons.AutoMirrored.Outlined.QueueMusic),
-            XmbDockAction(id = "settings", label = "Settings", icon = Icons.Outlined.Settings),
-        )
-    }
+    val isLiked = activeTrack != null && activeTrack.id in settings.likedTrackIds
+    val dockItems = remember(isLiked) { buildStandardPlayerDockItems(isLiked) }
 
     fun executeDockAction(action: XmbDockAction) {
         when (action.id) {
-            "minimize" -> onMinimize()
-            "open" -> onOpenAudioFile()
             "info" -> showInfoSheet = true
             "pipeline" -> showPipelineSheet = true
             "lyrics" -> onToggleLyrics()
             "equalizer" -> onNavigateEq()
             "queue" -> showQueueSheet = true
-            "settings" -> onNavigateSettings()
+            "like" -> onToggleLikeTrack(activeTrack)
+            "add_to_playlist" -> showPlaylistSheet = true
         }
     }
 
@@ -437,25 +432,8 @@ internal fun AnalogNowPlayingShell(
                             onSeekTo = onSeekTo,
                             onLoadLrcFile = onLoadLrcFile,
                             onRefreshLyrics = onRefreshLyrics,
+                            onCloseLyrics = onToggleLyrics,
                             onToggleAutoRomanize = onToggleAutoRomanize,
-                            headerLeading = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .applePressScale(0.90f)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
-                                        .clickable(onClick = onMinimize)
-                                        .testTag("now_playing_lyrics_minimize"),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.KeyboardArrowDown,
-                                        contentDescription = "Minimize",
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            },
                             headerTrailing = {
                                 FidelityStatusPill(
                                     status = uiState.outputStatus,
@@ -837,5 +815,20 @@ internal fun AnalogNowPlayingShell(
             onOpenEq = onNavigateEq,
             onOpenProbe = onNavigateProbe,
         )
+    }
+
+    if (showPlaylistSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showPlaylistSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            AddToPlaylistSheet(
+                track = activeTrack,
+                playlists = uiState.customPlaylists,
+                onAddToPlaylist = onAddTrackToPlaylist,
+                onCreatePlaylist = onCreatePlaylist,
+                onDismiss = { showPlaylistSheet = false },
+            )
+        }
     }
 }

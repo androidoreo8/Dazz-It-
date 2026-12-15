@@ -1,11 +1,13 @@
 package app.dazzit.player.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -30,12 +32,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -52,6 +56,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BatteryStd
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DarkMode
@@ -72,6 +77,7 @@ import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material.icons.outlined.SlowMotionVideo
 import androidx.compose.material.icons.outlined.Speed
@@ -91,13 +97,17 @@ import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Waves
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -121,14 +131,18 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.data.ArcLibraryConfig
 import app.dazzit.player.data.BookSpreadConfig
@@ -170,6 +184,7 @@ import app.dazzit.player.ui.components.StitchPrimaryNavBar
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.components.StitchPrimaryNavRail
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
+import app.dazzit.player.ui.components.observeVerticalScrollForChrome
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -279,6 +294,8 @@ fun SettingsScreen(
     var expandedTheme by rememberSaveable {
         mutableStateOf<LibraryTheme?>(null)
     }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     val activeCategory = uiState.settings.lastSettingsCategory
     var selectedSubmenuId by rememberSaveable(activeCategory) { mutableStateOf<String?>(null) }
     var expandedSubmenuId by rememberSaveable(activeCategory) { mutableStateOf<String?>(null) }
@@ -286,6 +303,7 @@ fun SettingsScreen(
     val settings = uiState.settings
     val motion = LocalDazzitMotion.current
     val adaptive = LocalDazzitAdaptive.current
+    val density = LocalDensity.current
     val telemetry by PerformanceTelemetry.snapshot.collectAsStateWithLifecycle()
     val clipboardManager = LocalClipboardManager.current
     val collapseState = rememberScrollChromeCollapseState()
@@ -295,6 +313,13 @@ fun SettingsScreen(
         animationSpec = motion.smoothSpringSpec(),
         label = "settingsCollapseFraction",
     )
+
+    if (searchExpanded) {
+        BackHandler {
+            searchExpanded = false
+            searchQuery = ""
+        }
+    }
 
     LaunchedEffect(activeCategory) {
         if (activeCategory == SettingsCategory.ADVANCED) {
@@ -314,6 +339,8 @@ fun SettingsScreen(
                 onOpenNowPlaying = onOpenNowPlaying,
             )
         }
+
+        var shadowSurfaceHeightPx by remember { mutableIntStateOf(0) }
 
         Box(
             modifier = Modifier
@@ -336,33 +363,351 @@ fun SettingsScreen(
                     .align(Alignment.Center),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Minimal Header (no top-right category label)
-                Box(
+                // Minimal Header + Expandable Search Bar
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = adaptive.horizontalPadding)
-                        .padding(
-                            top = if (adaptive.isTinyScreen) 8.dp else 16.dp,
-                            bottom = if (adaptive.isTinyScreen) 4.dp else 6.dp,
-                        ),
+                        .statusBarsPadding(),
                 ) {
-                    Text(
-                        text = "Settings",
-                        style = if (adaptive.isTinyScreen) {
-                            MaterialTheme.typography.titleLarge
-                        } else {
-                            MaterialTheme.typography.headlineMedium
-                        },
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = adaptive.horizontalPadding)
+                            .padding(
+                                top = if (adaptive.isTinyScreen) 8.dp else 16.dp,
+                                bottom = if (adaptive.isTinyScreen) 4.dp else 6.dp,
+                            ),
+                    ) {
+                        Text(
+                            text = "Settings",
+                            style = if (adaptive.isTinyScreen) {
+                                MaterialTheme.typography.titleLarge
+                            } else {
+                                MaterialTheme.typography.headlineMedium
+                            },
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = searchExpanded,
+                        enter = motion.expandVerticalEnter(240),
+                        exit = motion.shrinkVerticalExit(200),
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            placeholder = { Text("Search settings...") },
+                            leadingIcon = {
+                                Icon(Icons.Outlined.Search, contentDescription = null)
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = adaptive.horizontalPadding)
+                                .padding(bottom = 8.dp)
+                                .testTag("settings_search_input"),
+                        )
+                    }
                 }
 
+                val normalizedQuery = searchQuery.trim().lowercase(Locale.US)
+                if (normalizedQuery.isNotBlank()) {
+                    fun matches(vararg keywords: String): Boolean =
+                        keywords.any { it.lowercase(Locale.US).contains(normalizedQuery) }
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .nestedScroll(collapseState.nestedScrollConnection)
+                            .observeVerticalScrollForChrome(collapseState)
+                            .testTag("settings_search_results"),
+                        contentPadding = PaddingValues(horizontal = adaptive.horizontalPadding, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        var matchCount = 0
+
+                        // PLAYER UI
+                        if (matches("style", "player ui", "cassette", "vinyl", "cd player", "cover flow", "seekbar", "wave")) {
+                            matchCount++
+                            item(key = "srch_style_seekbar") {
+                                SectionHeader("Player Interface")
+                                Spacer(Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PlayerUiStyle.entries.forEach { playerStyle ->
+                                        SelectableOptionCard(
+                                            icon = if (playerStyle == PlayerUiStyle.COVERFLOW) Icons.Outlined.ViewCarousel else Icons.Outlined.Album,
+                                            title = "Player Style · ${playerStyle.title}",
+                                            badge = null,
+                                            selected = settings.playerUiStyle == playerStyle,
+                                            tag = "settings_search_player_style_${playerStyle.name.lowercase()}",
+                                            onClick = { onSelectPlayerUiStyle(playerStyle) },
+                                        )
+                                    }
+                                    SeekbarStyle.entries.forEach { style ->
+                                        SelectableOptionCard(
+                                            icon = if (style == SeekbarStyle.CENTERED_WAVE) Icons.Outlined.GraphicEq else Icons.Outlined.LinearScale,
+                                            title = "Seekbar · ${style.title}",
+                                            badge = null,
+                                            selected = settings.seekbarStyle == style,
+                                            tag = "settings_search_seekbar_${style.name.lowercase()}",
+                                            onClick = { onSelectSeekbarStyle(style) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (matches("gesture", "swipe", "play up", "play down", "mode left", "mode right", "transport")) {
+                            matchCount++
+                            item(key = "srch_gestures") {
+                                SectionHeader("Transport Gestures")
+                                Spacer(Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SettingsNavRow(Icons.Outlined.ArrowUpward, "Play · Up", settings.playSwipeUpAction.title, { editingSlot = GestureSlot.PLAY_UP }, "settings_search_play_up")
+                                    SettingsNavRow(Icons.Outlined.ArrowDownward, "Play · Down", settings.playSwipeDownAction.title, { editingSlot = GestureSlot.PLAY_DOWN }, "settings_search_play_down")
+                                    SettingsNavRow(Icons.AutoMirrored.Outlined.ArrowBack, "Mode · Left", settings.modeSwipeLeftAction.title, { editingSlot = GestureSlot.MODE_LEFT }, "settings_search_mode_left")
+                                    SettingsNavRow(Icons.AutoMirrored.Outlined.ArrowForward, "Mode · Right", settings.modeSwipeRightAction.title, { editingSlot = GestureSlot.MODE_RIGHT }, "settings_search_mode_right")
+                                }
+                            }
+                        }
+                        if (matches("fade", "auto-fade", "ghost", "timer", "hud", "controls")) {
+                            matchCount++
+                            item(key = "srch_autofade") {
+                                SectionHeader("Auto-Fade")
+                                Spacer(Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SettingsNavRow(Icons.Outlined.Timer, "Controls Auto-Fade", formatFadeSeconds(settings.controlsFadeSeconds), { editingFadeSlot = FadeTimerSlot.CONTROLS }, "settings_search_controls_fade")
+                                    SettingsNavRow(Icons.Outlined.Subtitles, "Track Text Auto-Fade", formatFadeSeconds(settings.textFadeSeconds), { editingFadeSlot = FadeTimerSlot.TEXT }, "settings_search_text_fade")
+                                    SettingsNavRow(Icons.Outlined.VisibilityOff, "Status HUD Auto-Fade", formatFadeSeconds(settings.hudFadeSeconds), { editingFadeSlot = FadeTimerSlot.HUD }, "settings_search_hud_fade")
+                                    SettingsSwitchRow(Icons.Outlined.BlurOn, "Ghost Fade", settings.fadeGhostOpacity, "settings_search_ghost_fade", onSetFadeGhostOpacity)
+                                }
+                            }
+                        }
+                        if (matches("animation", "speed", "status bar", "battery", "startup", "remaining", "wave overlay", "center player", "chrome")) {
+                            matchCount++
+                            item(key = "srch_display_chrome") {
+                                SectionHeader("Display & Chrome")
+                                Spacer(Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (matches("animation", "speed")) {
+                                        SettingsSwitchRow(Icons.Outlined.SlowMotionVideo, "Animations", settings.animationsEnabled, "settings_search_animations", onSetAnimationsEnabled)
+                                        AnimationSpeedSliderCard(settings.animationsEnabled, settings.animationSpeed, onSetAnimationSpeed)
+                                    }
+                                    if (matches("status bar", "battery", "hide")) {
+                                        SettingsSwitchRow(Icons.Outlined.Fullscreen, "Hide Status Bar", settings.hideStatusBar, "settings_search_hide_status", onSetHideStatusBar)
+                                        SettingsSwitchRow(Icons.Outlined.BatteryStd, "Battery Indicator", settings.batteryBarIndicatorEnabled, "settings_search_battery_bar", onSetBatteryBarIndicatorEnabled)
+                                    }
+                                    if (matches("startup", "page")) {
+                                        StartupPageRow(settings.startupPageMode, onSetStartupPageMode)
+                                    }
+                                    if (matches("remaining", "time", "wave", "center player")) {
+                                        SettingsSwitchRow(Icons.Outlined.Schedule, "Remaining Time", settings.showRemainingTime, "settings_search_remaining_time", onSetShowRemainingTime)
+                                        SettingsSwitchRow(Icons.Outlined.Waves, "Wave Overlay", settings.showArtworkWaveOverlay, "settings_search_wave_overlay", onSetShowArtworkWaveOverlay)
+                                        PlayerNavTargetRow(settings.playerNavButtonTarget, onSetPlayerNavButtonTarget)
+                                    }
+                                }
+                            }
+                        }
+                        if (matches("lyric", "romanize", "caption", "backdrop", "font", "size", "align", "cache", "japanese", "chinese", "korean")) {
+                            matchCount++
+                            item(key = "srch_lyrics") {
+                                SectionHeader("Lyrics & Romanization")
+                                Spacer(Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SettingsSwitchRow(Icons.Outlined.Translate, "Auto-Romanize", settings.autoRomanizeLyrics, "settings_search_auto_romanize", onSetAutoRomanizeLyrics)
+                                    SettingsSwitchRow(Icons.Outlined.Subtitles, "Bottom Captions", settings.showBottomLyricsCaption, "settings_search_bottom_caption", onSetShowBottomLyricsCaption)
+                                    SettingsSwitchRow(Icons.Outlined.AutoAwesome, "Canvas Backdrop", settings.lyricsCanvasBackdrop, "settings_search_lyrics_backdrop", onSetLyricsCanvasBackdrop)
+                                    SettingsSwitchRow(Icons.Outlined.CloudDownload, "Online Lyrics", settings.onlineLyricsEnabled, "settings_search_online_lyrics", onSetOnlineLyricsEnabled)
+                                    SettingsSwitchRow(Icons.Outlined.FormatAlignCenter, "Center Align", settings.lyricsCenterAligned, "settings_search_lyrics_align", onSetLyricsCenterAligned)
+                                    LyricsFontScaleSliderCard(settings.lyricsFontScale, onSetLyricsFontScale)
+                                    SettingsNavRow(Icons.Outlined.DeleteOutline, "Clear Lyrics Cache", "Clear", onClearLyricsCache, "settings_search_clear_lyrics")
+                                }
+                            }
+                        }
+                        if (matches("scroll", "physics", "auto-play", "first-tap", "smart transition", "smart dj", "voice")) {
+                            matchCount++
+                            item(key = "srch_behavior") {
+                                SectionHeader("Scroll & Smart DJ")
+                                Spacer(Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SettingsSwitchRow(Icons.Outlined.PlayCircleOutline, "Auto-Play Select", settings.autoPlayOnLibrarySelect, "settings_search_autoplay", onSetAutoPlayOnLibrarySelect)
+                                    SettingsSwitchRow(Icons.Outlined.TouchApp, "First-Tap Play", settings.firstTapInstaPlay, "settings_search_first_tap", onSetFirstTapInstaPlay)
+                                    SettingsSwitchRow(Icons.Outlined.AutoAwesome, "Smart Transitions", settings.smartTransitions, "settings_search_smart_transitions", onSetSmartTransitions)
+                                    SettingsSwitchRow(Icons.Outlined.RecordVoiceOver, "Smart DJ Voice", settings.smartDjVoice, "settings_search_smart_dj", onSetSmartDjVoice)
+                                }
+                            }
+                        }
+
+                        // STREAMING
+                        if (matches("stream", "youtube", "opus", "stats", "merge", "recently added", "limit")) {
+                            matchCount++
+                            item(key = "srch_streaming") {
+                                SectionHeader("Streaming")
+                                Spacer(Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (matches("stream", "youtube", "opus")) {
+                                        StreamingSettings(uiState.streaming, uiState.opusReport)
+                                    }
+                                    SettingsSwitchRow(Icons.AutoMirrored.Outlined.CompareArrows, "Merge Stats", settings.mergeListeningStats, "settings_search_merge_stats", onSetMergeListeningStats)
+                                    SettingsNavRow(Icons.Outlined.Schedule, "Streaming Recently Added Limit", "${settings.streamingRecentlyAddedLimit} tracks", { editingRecentLimitKind = RecentLimitKind.STREAMING }, "settings_search_streaming_limit")
+                                }
+                            }
+                        }
+
+                        // AUDIO / DAC
+                        if (matches("dac", "usb", "probe", "bit-perfect", "direct usb", "dsd", "dop", "scan", "add & scan", "facts", "buffer")) {
+                            matchCount++
+                            item(key = "srch_dac") {
+                                val realCount = uiState.queue.count { !it.isReferenceTone }
+                                SectionHeader("Audio & DAC")
+                                Spacer(Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SettingsNavRow(Icons.Outlined.ManageSearch, "Add & Scan", if (uiState.isScanningLibrary) "Scanning..." else "$realCount tracks", { showIndexingScanSheet = true }, "settings_search_open_files")
+                                    SettingsNavRow(Icons.Outlined.Usb, "USB DAC Probe", uiState.usbDacName ?: uiState.outputFacts?.deviceType?.name ?: "Scan", onOpenProbe, "settings_search_open_probe")
+                                    SettingsSwitchRow(Icons.Outlined.Verified, "Bit-Perfect Mode", settings.tierABitPerfectEnabled, "settings_search_tier_a", onSetTierABitPerfectEnabled)
+                                    SettingsSwitchRow(Icons.Outlined.Usb, "Direct USB", settings.tierBUsbExclusiveEnabled, "settings_search_tier_b", onSetTierBUsbExclusiveEnabled)
+                                    if (matches("dsd", "dop")) {
+                                        DsdOutputMode.entries.forEach { mode ->
+                                            SelectableOptionCard(Icons.Outlined.GraphicEq, "DSD · ${mode.title}", mode.badge, settings.dsdOutputMode == mode, "settings_search_dsd_${mode.name.lowercase()}", mode.subtitle) {
+                                                onSetDsdOutputMode(mode)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // LIBRARY UI
+                        LibraryTheme.entries.filter {
+                            matches(it.title, it.name, "library theme", "customize", "orientation", "zoom")
+                        }.forEach { theme ->
+                            matchCount++
+                            item(key = "srch_lib_theme_${theme.name}") {
+                                val isSelected = settings.libraryTheme == theme
+                                val isExpanded = expandedTheme == theme
+                                val icon = when (theme) {
+                                    LibraryTheme.DEFAULT -> Icons.Outlined.Apps
+                                    LibraryTheme.CARD_DECK -> Icons.Outlined.Style
+                                    LibraryTheme.CLUSTER -> Icons.Outlined.GridView
+                                    LibraryTheme.DOOR_FLIP -> Icons.Outlined.DoorSliding
+                                    LibraryTheme.WALL_3D -> Icons.Outlined.ViewInAr
+                                    LibraryTheme.COVER_FLOW -> Icons.Outlined.ViewCarousel
+                                    LibraryTheme.PHYSICAL_BOOK -> Icons.Outlined.MenuBook
+                                }
+                                ExpandableLibraryThemeCard(
+                                    icon = icon,
+                                    title = theme.title,
+                                    badge = "Library Theme",
+                                    selected = isSelected,
+                                    expanded = isExpanded,
+                                    tag = "settings_search_lib_theme_${theme.name.lowercase()}",
+                                    onClick = {
+                                        if (!isSelected) onSelectLibraryTheme(theme)
+                                        else expandedTheme = if (isExpanded) null else theme
+                                    },
+                                ) {
+                                    when (theme) {
+                                        LibraryTheme.DEFAULT -> ArcCustomizationPanel(settings.defaultLibraryStyle, settings.arcConfig, {
+                                            onSelectLibraryTheme(LibraryTheme.DEFAULT)
+                                            onSelectDefaultLibraryStyle(it)
+                                        }, onUpdateArcConfig, onResetArcConfig)
+                                        LibraryTheme.CARD_DECK -> CardDeckCustomizationPanel(settings.cardDeckConfig, onUpdateCardDeckConfig, onResetCardDeckConfig)
+                                        LibraryTheme.CLUSTER -> ClusterCustomizationPanel(settings.clusterConfig, onUpdateClusterConfig, onResetClusterConfig)
+                                        LibraryTheme.DOOR_FLIP -> DoorFlipCustomizationPanel(settings.doorFlipConfig, onUpdateDoorFlipConfig, onResetDoorFlipConfig)
+                                        LibraryTheme.WALL_3D -> Wall3DCustomizationPanel(settings.wall3DConfig, onUpdateWall3DConfig, onResetWall3DConfig)
+                                        LibraryTheme.COVER_FLOW -> CoverFlowCustomizationPanel(settings.coverFlowConfig, onUpdateCoverFlowConfig, onResetCoverFlowConfig)
+                                        LibraryTheme.PHYSICAL_BOOK -> BookSpreadCustomizationPanel(settings.bookSpreadConfig, onUpdateBookSpreadConfig, onResetBookSpreadConfig)
+                                    }
+                                }
+                            }
+                        }
+                        if (matches("sound", "ui sound", "sfx", "click", "volume", "rescan", "indexing", "recently added", "local", "folder")) {
+                            matchCount++
+                            item(key = "srch_sounds_indexing") {
+                                val realCount = uiState.queue.count { !it.isReferenceTone }
+                                SectionHeader("Library Sounds & Indexing")
+                                Spacer(Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (matches("sound", "ui sound", "sfx", "click", "volume")) {
+                                        SettingsSwitchRow(Icons.Outlined.VolumeUp, "Navigation Sounds", settings.uiSoundsEnabled, "settings_search_ui_sounds", onSetUiSoundsEnabled)
+                                        UiSoundVolumeSliderCard(settings.uiSoundsEnabled, settings.uiSoundVolume, onSetUiSoundVolume)
+                                        SettingsSwitchRow(Icons.Outlined.VolumeOff, "Mute Playback Sounds", settings.muteUiSoundsWhilePlaying, "settings_search_ui_sounds_mute", onSetMuteUiSoundsWhilePlaying)
+                                    }
+                                    if (matches("rescan", "indexing", "recently added", "local", "folder", "scan")) {
+                                        SettingsNavRow(Icons.Outlined.Schedule, "Auto-Rescan", formatRescanInterval(settings.rescanIntervalValue, settings.rescanIntervalUnit), { editingRescanInterval = true }, "settings_search_rescan_interval")
+                                        SettingsNavRow(Icons.Outlined.ManageSearch, "Add & Scan", if (uiState.isScanningLibrary) "Scanning..." else "$realCount tracks", { showIndexingScanSheet = true }, "settings_search_rescan_now")
+                                        SettingsNavRow(Icons.Outlined.Schedule, "Local Recently Added Limit", "${settings.localRecentlyAddedLimit} tracks", { editingRecentLimitKind = RecentLimitKind.LOCAL }, "settings_search_local_limit")
+                                    }
+                                }
+                            }
+                        }
+
+                        // DSP / PEQ
+                        if (matches("eq", "equalizer", "peq", "geq", "dsp", "dither", "tone")) {
+                            matchCount++
+                            item(key = "srch_dsp") {
+                                val modeSummary = when {
+                                    settings.graphicEqEnabled -> "10-Band GEQ"
+                                    uiState.eqEnabled -> uiState.eqPreset.name
+                                    else -> "Bypass"
+                                }
+                                SectionHeader("DSP & Equalizer")
+                                Spacer(Modifier.height(6.dp))
+                                SettingsNavRow(Icons.Outlined.GraphicEq, "Equalizer", modeSummary, onOpenEq, "settings_search_open_eq")
+                            }
+                        }
+
+                        // ADVANCED
+                        if (matches("update", "dark", "theme", "telemetry", "diagnostic", "report", "memory", "fps", "jank")) {
+                            matchCount++
+                            item(key = "srch_advanced") {
+                                SectionHeader("Advanced & Diagnostics")
+                                Spacer(Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SettingsSwitchRow(Icons.Outlined.DarkMode, "Dark Surface", settings.darkTheme, "settings_search_dark_theme", onToggleDarkTheme)
+                                    SettingsSwitchRow(Icons.Outlined.CloudDownload, "Update Pill Preview", uiState.appUpdate.updateAvailable, "settings_search_app_update", onPreviewAppUpdate)
+                                    SettingsSwitchRow(Icons.Outlined.Analytics, "Performance Telemetry", settings.performanceTelemetryEnabled, "settings_search_telemetry", onSetPerformanceTelemetryEnabled)
+                                }
+                            }
+                        }
+
+                        if (matchCount == 0) {
+                            item(key = "srch_empty") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 36.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        text = "No matching settings",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    TextButton(onClick = { searchQuery = "" }) {
+                                        Text("Clear search")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
                 AnimatedContent(
                     targetState = activeCategory,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .observeVerticalScrollForChrome(collapseState),
                     transitionSpec = {
                         if (!motion.enabled) {
                             EnterTransition.None togetherWith ExitTransition.None
@@ -1218,76 +1563,204 @@ fun SettingsScreen(
                         }
                     }
                 }
-            }
-
-            // Lower Stack: Miniplayer -> 5-icon XMB Category Tabs -> Primary Page Nav
-            val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
-                    .padding(horizontal = adaptive.horizontalPadding)
-                    .padding(top = 6.dp, bottom = adaptive.footerBottomPadding)
-                    .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(0.dp),
-            ) {
-                AnimatedVisibility(
-                    visible = uiState.isMiniplayerVisible,
-                    enter = motion.expandVerticalEnter(280),
-                    exit = motion.shrinkVerticalExit(220),
-                ) {
-                    StitchCollapsibleMiniplayerSlot(
-                        collapseFraction = collapseFraction,
-                        bottomGap = adaptive.footerSpacing,
-                    ) {
-                        StitchMiniplayerCard(
-                            track = activeOrFirst,
-                            isPlaying = uiState.isPlaying,
-                            onOpenNowPlaying = onOpenNowPlaying,
-                            onSkipNext = onSkipNext,
-                            onSkipPrevious = onSkipPrevious,
-                            onShufflePlay = onShufflePlay,
-                            onTogglePlayPause = onTogglePlayPause,
-                            onDismissMiniplayer = onDismissMiniplayer,
-                            positionMs = uiState.positionMs,
-                            durationMs = uiState.durationMs,
-                            onSeekTo = onSeekTo,
-                            ownerTab = PrimaryNavTab.SETTINGS,
-                        )
-                    }
                 }
 
-                XmbSettingsCategoryBar(
-                    selectedIndex = selectedTab,
-                    onSelect = { idx ->
-                        onSelectSettingsCategory(SettingsCategory.entries[idx])
-                    },
-                )
+                Spacer(modifier = Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
+            }
 
-                if (!adaptive.useNavigationRail) {
-                    Spacer(modifier = Modifier.height(adaptive.footerSpacing))
-                    StitchPrimaryNavBar(
-                        activeTab = PrimaryNavTab.SETTINGS,
-                        onSelectTab = onNavigateTab,
-                        onOpenNowPlaying = onOpenNowPlaying,
-                        hideStatusBar = settings.hideStatusBar,
-                        batteryBarEnabled = settings.batteryBarIndicatorEnabled,
-                        collapseFraction = collapseFraction,
-                        collapsedMiniplayerVisible = uiState.isMiniplayerVisible,
-                        miniplayerTrack = activeOrFirst,
-                        isPlaying = uiState.isPlaying,
-                        positionMs = uiState.positionMs,
-                        durationMs = uiState.durationMs,
-                        onSeekTo = onSeekTo,
-                        onSkipNext = onSkipNext,
-                        onSkipPrevious = onSkipPrevious,
-                        onShufflePlay = onShufflePlay,
-                        onTogglePlayPause = onTogglePlayPause,
-                    )
+            // Lower Stack: Shadowed container (shortened-from-left Miniplayer -> XMB Category Tabs -> NavBar)
+            // + independent Floating Search Pill on bottom-left (outside the shadow container).
+            val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
+            var pillWidthPx by remember { mutableIntStateOf(0) }
+            var pillHeightPx by remember { mutableIntStateOf(0) }
+            var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
+            var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }
+            val surfaceTopPadding = with(density) { lerp(6.dp.toPx(), 3.dp.toPx(), collapseFraction).toDp() }
+            val measuredPillWidthDp = if (pillWidthPx > 0) {
+                with(density) { pillWidthPx.toDp() }
+            } else {
+                56.dp
+            }
+            val pillReserveWidthDp by animateDpAsState(
+                targetValue = measuredPillWidthDp + 8.dp,
+                animationSpec = motion.smoothSpringSpec(),
+                label = "settingsPillReserveWidth",
+            )
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = adaptive.contentMaxWidth)
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { shadowSurfaceHeightPx = it.height },
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                shadowElevation = 8.dp,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = adaptive.horizontalPadding)
+                            .padding(top = surfaceTopPadding),
+                    ) {
+                        AnimatedVisibility(
+                            visible = uiState.isMiniplayerVisible,
+                            enter = motion.expandVerticalEnter(280),
+                            exit = motion.shrinkVerticalExit(220),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onSizeChanged { miniplayerSlotHeightPx = it.height },
+                            ) {
+                                StitchCollapsibleMiniplayerSlot(
+                                    collapseFraction = collapseFraction,
+                                    bottomGap = adaptive.footerSpacing,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Spacer(modifier = Modifier.width(pillReserveWidthDp))
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            StitchMiniplayerCard(
+                                                track = activeOrFirst,
+                                                isPlaying = uiState.isPlaying,
+                                                onOpenNowPlaying = onOpenNowPlaying,
+                                                onSkipNext = onSkipNext,
+                                                onSkipPrevious = onSkipPrevious,
+                                                onShufflePlay = onShufflePlay,
+                                                onTogglePlayPause = onTogglePlayPause,
+                                                onDismissMiniplayer = onDismissMiniplayer,
+                                                positionMs = uiState.positionMs,
+                                                durationMs = uiState.durationMs,
+                                                onSeekTo = onSeekTo,
+                                                ownerTab = PrimaryNavTab.SETTINGS,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onSizeChanged { lowerChromeHeightPx = it.height }
+                            .padding(horizontal = adaptive.horizontalPadding)
+                            .padding(bottom = adaptive.footerBottomPadding)
+                            .navigationBarsPadding(),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                    ) {
+                        XmbSettingsCategoryBar(
+                            selectedIndex = selectedTab,
+                            onSelect = { idx ->
+                                searchExpanded = false
+                                searchQuery = ""
+                                onSelectSettingsCategory(SettingsCategory.entries[idx])
+                            },
+                        )
+
+                        if (!adaptive.useNavigationRail) {
+                            Spacer(modifier = Modifier.height(adaptive.footerSpacing))
+                            StitchPrimaryNavBar(
+                                activeTab = PrimaryNavTab.SETTINGS,
+                                onSelectTab = onNavigateTab,
+                                onOpenNowPlaying = onOpenNowPlaying,
+                                hideStatusBar = settings.hideStatusBar,
+                                batteryBarEnabled = settings.batteryBarIndicatorEnabled,
+                                collapseFraction = collapseFraction,
+                                collapsedMiniplayerVisible = uiState.isMiniplayerVisible,
+                                miniplayerTrack = activeOrFirst,
+                                isPlaying = uiState.isPlaying,
+                                positionMs = uiState.positionMs,
+                                durationMs = uiState.durationMs,
+                                onSeekTo = onSeekTo,
+                                onSkipNext = onSkipNext,
+                                onSkipPrevious = onSkipPrevious,
+                                onShufflePlay = onShufflePlay,
+                                onTogglePlayPause = onTogglePlayPause,
+                            )
+                        }
+                    }
+                }
+            }
+
+            val floatingClearGapPx = with(density) { (surfaceTopPadding + 10.dp).toPx() }
+            val collapsedPillBottomOffsetPx = lowerChromeHeightPx + floatingClearGapPx
+            val footerGapPx = with(density) { adaptive.footerSpacing.toPx() }
+            val expandedCenterOffsetPx = if (uiState.isMiniplayerVisible && miniplayerSlotHeightPx > 0 && pillHeightPx > 0) {
+                val bodyH = (miniplayerSlotHeightPx - footerGapPx).coerceAtLeast(pillHeightPx.toFloat())
+                lowerChromeHeightPx + footerGapPx +
+                    ((bodyH - pillHeightPx) * 0.5f).coerceAtLeast(0f)
+            } else {
+                collapsedPillBottomOffsetPx
+            }
+            val pillBottomOffsetPx = if (uiState.isMiniplayerVisible) {
+                lerp(expandedCenterOffsetPx, collapsedPillBottomOffsetPx, collapseFraction)
+            } else {
+                collapsedPillBottomOffsetPx
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .widthIn(max = adaptive.contentMaxWidth)
+                    .padding(horizontal = adaptive.horizontalPadding),
+                contentAlignment = Alignment.BottomStart,
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .offset { IntOffset(0, -pillBottomOffsetPx.roundToInt()) }
+                        .onSizeChanged {
+                            pillWidthPx = it.width
+                            pillHeightPx = it.height
+                        }
+                        .testTag("settings_bottom_search_dock"),
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                    tonalElevation = 4.dp,
+                    shadowElevation = 6.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = {
+                                if (searchExpanded) {
+                                    searchExpanded = false
+                                    searchQuery = ""
+                                } else {
+                                    searchExpanded = true
+                                }
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .applePressScale(0.92f)
+                                .clip(CircleShape)
+                                .testTag("settings_search_toggle"),
+                        ) {
+                            Icon(
+                                imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
+                                contentDescription = if (searchExpanded) "Close settings search" else "Search settings",
+                                tint = if (searchExpanded || searchQuery.isNotBlank()) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
-    }
     }
 
     val gestureSlot = editingSlot

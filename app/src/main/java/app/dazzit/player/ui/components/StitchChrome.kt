@@ -718,7 +718,9 @@ fun StitchMiniplayerCard(
                             modifier = Modifier
                                 .size(artSize)
                                 .then(artworkSharedMod)
-                                .clip(RoundedCornerShape(6.dp)),
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = { latestOnOpenNowPlaying() })
+                                .testTag("miniplayer_artwork"),
                         )
 
                         Column(
@@ -999,8 +1001,10 @@ fun StitchPrimaryNavBar(
 ) {
     val motion = LocalDazzitMotion.current
     val adaptive = LocalDazzitAdaptive.current
+    val density = LocalDensity.current
     val batteryState = rememberBatteryAndPinState()
-    val showBatteryBar = batteryBarEnabled && (hideStatusBar || batteryState.isScreenPinned)
+    val statusBarHiddenByInsets = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density) == 0
+    val showBatteryBar = batteryBarEnabled && (hideStatusBar || batteryState.isScreenPinned || statusBarHiddenByInsets)
     val batteryColor by animateColorAsState(
         targetValue = resolveBatteryTierColor(batteryState.percent),
         animationSpec = motion.tweenSpec(300),
@@ -1026,14 +1030,14 @@ fun StitchPrimaryNavBar(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.62f))
                     .testTag("nav_battery_indicator"),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
                         .fillMaxWidth(batteryFraction)
-                        .background(batteryColor.copy(alpha = 0.14f)),
+                        .background(batteryColor.copy(alpha = 0.16f)),
                 )
             }
         }
@@ -1147,6 +1151,7 @@ fun StitchPrimaryNavBar(
                         isPlaying = isPlaying,
                         positionMs = positionMs,
                         durationMs = durationMs,
+                        onOpenNowPlaying = onOpenNowPlaying,
                         onSeekTo = onSeekTo,
                         onSkipNext = onSkipNext,
                         onSkipPrevious = onSkipPrevious,
@@ -1168,11 +1173,18 @@ fun StitchPrimaryNavBar(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
+                    .fillMaxWidth()
                     .height(3.dp)
-                    .fillMaxWidth(batteryFraction)
-                    .background(batteryColor)
-                    .testTag("nav_battery_strip"),
-            )
+                    .background(Color.Black.copy(alpha = 0.24f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(batteryFraction)
+                        .background(batteryColor)
+                        .testTag("nav_battery_strip"),
+                )
+            }
         }
     }
 }
@@ -1183,6 +1195,7 @@ private fun StitchCompactNavMiniplayer(
     isPlaying: Boolean,
     positionMs: Long,
     durationMs: Long,
+    onOpenNowPlaying: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -1191,6 +1204,7 @@ private fun StitchCompactNavMiniplayer(
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalDazzitMotion.current
+    val latestOpenNowPlaying by rememberUpdatedState(onOpenNowPlaying)
     val latestNext by rememberUpdatedState(onSkipNext)
     val latestPrev by rememberUpdatedState(onSkipPrevious)
     val latestShuffle by rememberUpdatedState(onShufflePlay)
@@ -1281,7 +1295,9 @@ private fun StitchCompactNavMiniplayer(
                     maxDimPx = 128,
                     modifier = Modifier
                         .size(34.dp)
-                        .clip(RoundedCornerShape(5.dp)),
+                        .clip(RoundedCornerShape(5.dp))
+                        .clickable { latestOpenNowPlaying() }
+                        .testTag("nav_morphed_miniplayer_artwork"),
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(

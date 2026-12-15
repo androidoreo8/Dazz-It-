@@ -1463,6 +1463,209 @@ class DazzitCoreTests {
         core.setDsdDecimating(false)
         assertEquals(OutputStatus.BIT_PERFECT, core.currentStatus())
     }
+
+    @Test
+    fun wall3DHorizontalDefaultAndClusterSizeDefaultsAreConfigured() {
+        val wallDef = app.dazzit.player.data.Wall3DConfig()
+        assertEquals(app.dazzit.player.data.Wall3DOrientation.HORIZONTAL, wallDef.orientation)
+
+        val horizGrid = app.dazzit.player.ui.screens.computeWall3DGrid(
+            totalItems = 20,
+            configuredRows = 3,
+            configuredColumns = 6,
+            orientation = app.dazzit.player.data.Wall3DOrientation.HORIZONTAL,
+        )
+        assertEquals(20, horizGrid.visibleCount)
+        assertEquals(3, horizGrid.rows)
+        assertEquals(7, horizGrid.columns)
+
+        val vertGrid = app.dazzit.player.ui.screens.computeWall3DGrid(
+            totalItems = 20,
+            configuredRows = 3,
+            configuredColumns = 6,
+            orientation = app.dazzit.player.data.Wall3DOrientation.VERTICAL,
+        )
+        assertEquals(20, vertGrid.visibleCount)
+        assertEquals(4, vertGrid.rows)
+        assertEquals(6, vertGrid.columns)
+
+        val clusterDef = app.dazzit.player.data.ClusterConfig()
+        assertEquals(132f, clusterDef.nodeSizeDp, 0.001f)
+        assertEquals(190f, clusterDef.copy(nodeSizeDp = 260f).clamped().nodeSizeDp, 0.001f)
+        assertEquals(72f, clusterDef.copy(nodeSizeDp = 20f).clamped().nodeSizeDp, 0.001f)
+    }
+
+    @Test
+    fun lyricsRomanizerDistinguishesJapaneseKanjiChineseAndKorean() {
+        val romanizer = app.dazzit.player.hardware.LyricsRomanizer
+        val jaLines = listOf(
+            "夜空の星を見上げて",
+            "永遠",
+            "愛してる",
+        )
+        val songScript = romanizer.detectSongScript(
+            lines = jaLines,
+            titleHint = "夜空",
+            artistHint = "Yoasobi",
+        )
+        assertEquals(app.dazzit.player.hardware.LyricsScript.JAPANESE, songScript)
+        // Pure Kanji line inside a Japanese song must stay Japanese and use Japanese readings
+        assertEquals(
+            app.dazzit.player.hardware.LyricsScript.JAPANESE,
+            romanizer.detectLineScript("永遠", songHint = songScript),
+        )
+        assertEquals("eien", romanizer.romanizeLine("永遠", scriptHint = songScript))
+        assertEquals("yozora", romanizer.romanizeLine("夜空", scriptHint = songScript))
+
+        // Simplified Chinese cues must classify as Chinese
+        val zhScript = romanizer.detectSongScript(listOf("这首歌给你听", "我们的梦"))
+        assertEquals(app.dazzit.player.hardware.LyricsScript.CHINESE, zhScript)
+        assertEquals(
+            app.dazzit.player.hardware.LyricsScript.CHINESE,
+            romanizer.detectLineScript("这首歌给你听", songHint = zhScript),
+        )
+
+        // Hangul classifies and romanizes cleanly
+        val koScript = romanizer.detectSongScript(listOf("사랑해"))
+        assertEquals(app.dazzit.player.hardware.LyricsScript.KOREAN, koScript)
+        assertEquals("saranghae", romanizer.romanizeLine("사랑해", scriptHint = koScript))
+    }
+
+    @Test
+    fun audioAnalysisEngineComputesFidelityScoreFlacDsdAndMastering() {
+        val engine = app.dazzit.player.core.AudioAnalysisEngine
+        val hiResTrack = LibraryTrack(
+            id = 1L,
+            title = "Studio Master",
+            artist = "Bench Artist",
+            album = "Reference",
+            codec = LocalCodec.FLAC,
+            format = AudioFormat(192_000, 24, 2),
+            durationMs = 180_000L,
+            bitrateKbps = 5200,
+        )
+        val bitPerfectScore = engine.computeFidelityScore(
+            status = OutputStatus.BIT_PERFECT,
+            facts = goodFacts().copy(
+                mixerBehaviorGranted = MixerBehavior.EXCLUSIVE_DIRECT,
+                volumeMode = VolumeMode.HARDWARE,
+            ),
+            track = hiResTrack,
+            dspActive = false,
+            appVolume = 1.0f,
+            usbTakeoverEnabled = true,
+            directDsdPath = null,
+            streamUnderruns = 0,
+        )
+        val processingScore = engine.computeFidelityScore(
+            status = OutputStatus.PROCESSING,
+            facts = goodFacts().copy(
+                mixerBehaviorGranted = MixerBehavior.DEFAULT,
+                volumeMode = VolumeMode.SOFTWARE,
+                effectsActive = true,
+            ),
+            track = hiResTrack,
+            dspActive = true,
+            appVolume = 0.7f,
+            usbTakeoverEnabled = false,
+            directDsdPath = null,
+            streamUnderruns = 2,
+        )
+        val lossyScore = engine.computeFidelityScore(
+            status = OutputStatus.LOSSY,
+            facts = goodFacts().copy(deviceType = OutputDeviceType.BLUETOOTH),
+            track = hiResTrack.copy(codec = LocalCodec.OPUS, format = AudioFormat(48_000, 16, 2), bitrateKbps = 128),
+            dspActive = false,
+            appVolume = 1.0f,
+            usbTakeoverEnabled = false,
+            directDsdPath = null,
+            streamUnderruns = 0,
+        )
+        assertEquals(10, bitPerfectScore.score)
+        assertTrue(processingScore.score in 1..9)
+        assertTrue(lossyScore.score in 1..5)
+        assertTrue(bitPerfectScore.score > processingScore.score)
+        assertTrue(processingScore.score > lossyScore.score)
+
+        // Synthetic genuine FLAC STREAMINFO header: 44.1kHz, 16-bit, 2ch, non-zero MD5
+        val flacHeader = ByteArray(42)
+        flacHeader[0] = 'f'.code.toByte()
+        flacHeader[1] = 'L'.code.toByte()
+        flacHeader[2] = 'a'.code.toByte()
+        flacHeader[3] = 'C'.code.toByte()
+        flacHeader[4] = 0x00 // STREAMINFO
+        flacHeader[8] = 0x10; flacHeader[9] = 0x00 // minBlock = 4096
+        flacHeader[10] = 0x10; flacHeader[11] = 0x00 // maxBlock = 4096
+        // 44100 (0x0AC44) -> 20 bits; 2ch -> ch-1 = 1; 16-bit -> bps-1 = 15
+        flacHeader[18] = 0x0A
+        flacHeader[19] = 0xC4.toByte()
+        flacHeader[20] = 0x42
+        flacHeader[21] = 0xF0.toByte()
+        flacHeader[26] = 0x12 // non-zero MD5 marker byte
+        val flacReport = engine.analyzeFlacHeaderBytes(
+            headerBytes = flacHeader,
+            fileSizeBytes = 20_000_000L,
+            reportedBitrateKbps = 900,
+            reportedDurationMs = 180_000L,
+            reportedFormat = AudioFormat(44_100, 16, 2),
+        )
+        assertTrue(flacReport.isGenuineFlac)
+        assertEquals(true, flacReport.md5Verified)
+        assertEquals(44_100, flacReport.headerSampleRateHz)
+        assertEquals(16, flacReport.headerBitsPerSample)
+
+        // Synthetic DSF header: 2.8224 MHz 1-bit DSD64
+        val dsfHeader = ByteArray(64)
+        "DSD ".toByteArray().copyInto(dsfHeader, 0)
+        "fmt ".toByteArray().copyInto(dsfHeader, 28)
+        val sr = 2_822_400
+        dsfHeader[52] = (sr and 0xFF).toByte()
+        dsfHeader[53] = ((sr ushr 8) and 0xFF).toByte()
+        dsfHeader[54] = ((sr ushr 16) and 0xFF).toByte()
+        dsfHeader[55] = ((sr ushr 24) and 0xFF).toByte()
+        dsfHeader[56] = 1 // 1-bit
+        val dsfReport = engine.analyzeDsdHeaderBytes(
+            headerBytes = dsfHeader,
+            track = hiResTrack.copy(codec = LocalCodec.DSF, format = AudioFormat(2_822_400, 1, 2)),
+            directDsdPath = "Direct USB Native DSD",
+            dsdReport = null,
+        )
+        assertTrue(dsfReport.isGenuineDsd)
+        assertTrue(dsfReport.rateTier.startsWith("DSD64"))
+
+        val mastering = engine.analyzeMastering(
+            track = hiResTrack,
+            uiState = app.dazzit.player.ui.DazzitUiState(outputStatus = OutputStatus.BIT_PERFECT),
+        )
+        assertTrue(mastering.nyquistKhz > 90f)
+        assertTrue(mastering.dynamicFloorDb < -140f)
+    }
+
+    @Test
+    fun batteryIndicatorColorTiersMatchThresholdSpec() {
+        assertEquals(
+            androidx.compose.ui.graphics.Color.White,
+            app.dazzit.player.ui.components.resolveBatteryTierColor(81),
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(0xFF4CAF50),
+            app.dazzit.player.ui.components.resolveBatteryTierColor(80),
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(0xFF4CAF50),
+            app.dazzit.player.ui.components.resolveBatteryTierColor(21),
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(0xFFFFC107),
+            app.dazzit.player.ui.components.resolveBatteryTierColor(20),
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(0xFFFFC107),
+            app.dazzit.player.ui.components.resolveBatteryTierColor(11),
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(0xFFEF5350),
+            app.dazzit.player.ui.components.resolveBatteryTierColor(10),
+        )
+    }
 }
-
-

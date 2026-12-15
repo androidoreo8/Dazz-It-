@@ -419,6 +419,7 @@ data class UserSettings(
     val localRecentlyAddedLimit: Int = 50,
     val streamingRecentlyAddedLimit: Int = 50,
     val batteryBarIndicatorEnabled: Boolean = true,
+    val likedTrackIds: Set<String> = emptySet(),
 )
 
 private val ConfigJson = Json {
@@ -514,6 +515,7 @@ class SettingsRepository(private val context: Context) {
         val LOCAL_RECENTLY_ADDED_LIMIT = intPreferencesKey("local_recently_added_limit")
         val STREAMING_RECENTLY_ADDED_LIMIT = intPreferencesKey("streaming_recently_added_limit")
         val BATTERY_BAR_INDICATOR_ENABLED = booleanPreferencesKey("battery_bar_indicator_enabled")
+        val LIKED_TRACK_IDS_JSON = stringPreferencesKey("liked_track_ids_json")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data.map { prefs ->
@@ -619,6 +621,7 @@ class SettingsRepository(private val context: Context) {
             localRecentlyAddedLimit = (prefs[Keys.LOCAL_RECENTLY_ADDED_LIMIT] ?: 50).coerceIn(10, 500),
             streamingRecentlyAddedLimit = (prefs[Keys.STREAMING_RECENTLY_ADDED_LIMIT] ?: 50).coerceIn(10, 500),
             batteryBarIndicatorEnabled = prefs[Keys.BATTERY_BAR_INDICATOR_ENABLED] ?: true,
+            likedTrackIds = decodeOrDefault(prefs[Keys.LIKED_TRACK_IDS_JSON]) { emptyList<String>() }.toSet(),
         )
     }
 
@@ -1000,5 +1003,21 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setBatteryBarIndicatorEnabled(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.BATTERY_BAR_INDICATOR_ENABLED] = enabled }
+    }
+
+    suspend fun toggleTrackLiked(trackId: String): Boolean {
+        var nowLiked = false
+        context.dazzitDataStore.edit { prefs ->
+            val current = decodeOrDefault(prefs[Keys.LIKED_TRACK_IDS_JSON]) { emptyList<String>() }.toMutableSet()
+            nowLiked = if (trackId in current) {
+                current.remove(trackId)
+                false
+            } else {
+                current.add(trackId)
+                true
+            }
+            prefs[Keys.LIKED_TRACK_IDS_JSON] = ConfigJson.encodeToString(current.toList())
+        }
+        return nowLiked
     }
 }

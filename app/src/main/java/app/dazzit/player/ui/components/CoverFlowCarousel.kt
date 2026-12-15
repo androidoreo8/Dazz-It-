@@ -83,6 +83,8 @@ fun CoverFlowCarousel(
 
     val animIdx = remember { Animatable(safeActive.toFloat()) }
     var isDragging by remember { mutableStateOf(false) }
+    var liveDragPos by remember { mutableFloatStateOf(safeActive.toFloat()) }
+    var settlingTarget by remember { mutableStateOf<Int?>(null) }
     var dragAccumPx by remember { mutableFloatStateOf(0f) }
     var startDragIndex by remember { mutableFloatStateOf(safeActive.toFloat()) }
 
@@ -94,12 +96,15 @@ fun CoverFlowCarousel(
     val latestSensitivity by rememberUpdatedState(safeConfig.swipeSensitivity)
 
     LaunchedEffect(animIdx, items.size) {
-        snapshotFlow { animIdx.value }.collect { onLiveScrollPos?.invoke(it) }
+        snapshotFlow { if (isDragging) liveDragPos else animIdx.value }.collect { onLiveScrollPos?.invoke(it) }
     }
 
     LaunchedEffect(animIdx, items.size, enableUiSoundTick) {
         if (enableUiSoundTick && items.size > 1) {
-            snapshotFlow { animIdx.value.roundToInt().coerceIn(0, items.lastIndex) }
+            snapshotFlow {
+                val p = if (isDragging) liveDragPos else animIdx.value
+                p.roundToInt().coerceIn(0, items.lastIndex)
+            }
                 .distinctUntilChanged()
                 .drop(1)
                 .collect { emitUiTick() }
@@ -107,7 +112,7 @@ fun CoverFlowCarousel(
     }
 
     LaunchedEffect(safeActive, motion.enabled, items.size) {
-        if (!isDragging && abs(animIdx.value - safeActive.toFloat()) > 0.004f) {
+        if (!isDragging && settlingTarget != safeActive && abs(animIdx.value - safeActive.toFloat()) > 0.004f) {
             if (motion.enabled) {
                 val fromPos = animIdx.value
                 animIdx.animateTo(
@@ -145,9 +150,12 @@ fun CoverFlowCarousel(
                     val tracker = VelocityTracker()
                     detectHorizontalDragGestures(
                         onDragStart = {
+                            val currentPos = animIdx.value
                             isDragging = true
+                            settlingTarget = null
+                            liveDragPos = currentPos
                             dragAccumPx = 0f
-                            startDragIndex = animIdx.value
+                            startDragIndex = currentPos
                             tracker.resetTracking()
                             scope.launch { animIdx.stop() }
                         },
@@ -159,36 +167,34 @@ fun CoverFlowCarousel(
                             val last = (count - 1).toFloat()
                             val sensDrag = dragAmount * latestSensitivity
                             dragAccumPx += sensDrag
-                            scope.launch {
-                                when (latestScrollMode) {
-                                    LibraryScrollMode.ONE_STEP -> {
-                                        val nudge = (-dragAccumPx / (stepPx * 1.4f)).coerceIn(-0.48f, 0.48f)
-                                        animIdx.snapTo((startDragIndex + nudge).coerceIn(0f, last))
-                                    }
-                                    LibraryScrollMode.EXPONENTIAL -> {
-                                        val mag = abs(sensDrag)
-                                        val boost = 1f + (mag / 48f).coerceIn(0f, 1.4f)
-                                        val next = (animIdx.value - (sensDrag * boost) / stepPx)
-                                            .coerceIn(-0.35f, last + 0.35f)
-                                        animIdx.snapTo(next)
-                                    }
-                                    LibraryScrollMode.LINEAR,
-                                    LibraryScrollMode.FIXED,
-                                    -> {
-                                        val next = (animIdx.value - sensDrag / stepPx)
-                                            .coerceIn(-0.35f, last + 0.35f)
-                                        animIdx.snapTo(next)
-                                    }
+                            liveDragPos = when (latestScrollMode) {
+                                LibraryScrollMode.ONE_STEP -> {
+                                    val nudge = (-dragAccumPx / (stepPx * 1.4f)).coerceIn(-0.48f, 0.48f)
+                                    (startDragIndex + nudge).coerceIn(0f, last)
+                                }
+                                LibraryScrollMode.EXPONENTIAL -> {
+                                    val mag = abs(sensDrag)
+                                    val boost = 1f + (mag / 48f).coerceIn(0f, 1.4f)
+                                    (liveDragPos - (sensDrag * boost) / stepPx)
+                                        .coerceIn(-0.35f, last + 0.35f)
+                                }
+                                LibraryScrollMode.LINEAR,
+                                LibraryScrollMode.FIXED,
+                                -> {
+                                    (liveDragPos - sensDrag / stepPx)
+                                        .coerceIn(-0.35f, last + 0.35f)
                                 }
                             }
                         },
                         onDragEnd = {
-                            isDragging = false
                             val count = latestSize
-                            if (count <= 0) return@detectHorizontalDragGestures
+                            if (count <= 0) {
+                                isDragging = false
+                                return@detectHorizontalDragGestures
+                            }
                             val last = count - 1
                             val vx = tracker.calculateVelocity().x * latestSensitivity
-                            val fromPos = animIdx.value
+                            val fromPos = liveDragPos
                             val target = when (latestScrollMode) {
                                 LibraryScrollMode.ONE_STEP -> {
                                     val dir = when {
@@ -212,9 +218,12 @@ fun CoverFlowCarousel(
                                     (fromPos + throwSlots).roundToInt().coerceIn(0, last)
                                 }
                             }
+                            settlingTarget = target
+                            isDragging = false
                             latestOnChange(target)
                             val settleMs = (440 + (abs(target - fromPos) * 70f).roundToInt()).coerceIn(420, 780)
                             scope.launch {
+                                animIdx.snapTo(fromPos)
                                 if (latestMotion.enabled) {
                                     animIdx.animateTo(
                                         targetValue = target.toFloat(),
@@ -227,14 +236,17 @@ fun CoverFlowCarousel(
                                 } else {
                                     animIdx.snapTo(target.toFloat())
                                 }
+                                if (settlingTarget == target) settlingTarget = null
                             }
                         },
                         onDragCancel = {
-                            isDragging = false
-                            val fromPos = animIdx.value
+                            val fromPos = liveDragPos
                             val target = fromPos.roundToInt().coerceIn(0, (latestSize - 1).coerceAtLeast(0))
+                            settlingTarget = target
+                            isDragging = false
                             latestOnChange(target)
                             scope.launch {
+                                animIdx.snapTo(fromPos)
                                 if (latestMotion.enabled) {
                                     animIdx.animateTo(
                                         targetValue = target.toFloat(),
@@ -247,13 +259,14 @@ fun CoverFlowCarousel(
                                 } else {
                                     animIdx.snapTo(target.toFloat())
                                 }
+                                if (settlingTarget == target) settlingTarget = null
                             }
                         },
                     )
                 },
             contentAlignment = Alignment.Center,
         ) {
-            val cur = animIdx.value
+            val cur = if (isDragging) liveDragPos else animIdx.value
             val centerIdx = cur.roundToInt().coerceIn(0, items.lastIndex)
             val minSlot = max(0, centerIdx - 5)
             val maxSlot = min(items.lastIndex, centerIdx + 5)

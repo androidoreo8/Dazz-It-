@@ -105,7 +105,7 @@ data class CardDeckConfig(
 
 @Serializable
 data class ClusterConfig(
-    val nodeSizeDp: Float = 108f,
+    val nodeSizeDp: Float = 132f,
     val hexSpacing: Float = 1.0f,
     val zoomEnabled: Boolean = true,
     val minZoom: Float = 0.55f,
@@ -120,7 +120,7 @@ data class ClusterConfig(
         val safeMin = minZoom.coerceIn(0.30f, 1.0f)
         val safeMax = maxZoom.coerceIn(maxOf(safeMin + 0.15f, 1.05f), 3.0f)
         return copy(
-            nodeSizeDp = nodeSizeDp.coerceIn(56f, 148f),
+            nodeSizeDp = nodeSizeDp.coerceIn(72f, 190f),
             hexSpacing = hexSpacing.coerceIn(0.65f, 1.55f),
             minZoom = safeMin,
             maxZoom = safeMax,
@@ -199,8 +199,14 @@ enum class LyricsAnimationStyle(
     }
 }
 
+enum class Wall3DOrientation(val title: String) {
+    HORIZONTAL("Horizontal"),
+    VERTICAL("Vertical"),
+}
+
 @Serializable
 data class Wall3DConfig(
+    val orientation: Wall3DOrientation = Wall3DOrientation.HORIZONTAL,
     val rows: Int = 3,
     val columns: Int = 6,
     val tileSizeDp: Float = 104f,

@@ -465,13 +465,13 @@ internal fun MusicHomeFeedList(
                                 .testTag("home_mode_dropdown_trigger"),
                         ) {
                             Box(
-                                modifier = Modifier.fillMaxSize().padding(5.dp),
+                                modifier = Modifier.fillMaxSize().padding(4.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Image(
-                                    painter = painterResource(id = R.drawable.img_splash_logo_1797308624502),
+                                    painter = painterResource(id = R.drawable.ic_home_mode_logo),
                                     contentDescription = "Dazz It! Feed Mode",
-                                    contentScale = ContentScale.Crop,
+                                    contentScale = ContentScale.Fit,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .clip(RoundedCornerShape(10.dp))

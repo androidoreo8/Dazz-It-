@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -55,6 +56,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.core.AudioAnalysisEngine
 import app.dazzit.player.core.MixerBehavior
 import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.core.VolumeMode
@@ -249,6 +251,39 @@ fun XmbAudioPipelineSheet(
         XmbAudioPipelineTelemetry.buildNodes(uiState)
     }
 
+    val fidelityScore = remember(
+        uiState.outputStatus,
+        uiState.outputFacts,
+        uiState.activeTrack?.id,
+        uiState.eqEnabled,
+        uiState.eqPreset,
+        uiState.settings.graphicEqEnabled,
+        uiState.settings.graphicEqBandsDb,
+        uiState.settings.toneEnabled,
+        uiState.settings.bassDb,
+        uiState.settings.trebleDb,
+        uiState.volume,
+        uiState.settings.usbTakeoverEnabled,
+        uiState.directDsdPath,
+        uiState.streamUnderruns,
+    ) {
+        val dspChanged = DspChainComposer.changesAudio(
+            peqEnabled = uiState.eqEnabled,
+            peqPreset = uiState.eqPreset,
+            extras = uiState.dspExtras(),
+        )
+        AudioAnalysisEngine.computeFidelityScore(
+            status = uiState.outputStatus,
+            facts = uiState.outputFacts,
+            track = uiState.activeTrack,
+            dspActive = dspChanged,
+            appVolume = uiState.volume,
+            usbTakeoverEnabled = uiState.settings.usbTakeoverEnabled,
+            directDsdPath = uiState.directDsdPath,
+            streamUnderruns = uiState.streamUnderruns,
+        )
+    }
+
     val pulseTransition = rememberInfiniteTransition(label = "xmbPipelineSheetPulse")
     val pulsePos by pulseTransition.animateFloat(
         initialValue = -0.2f,
@@ -339,6 +374,91 @@ fun XmbAudioPipelineSheet(
                         end = Offset((centerPx + span).coerceAtMost(w), y),
                         strokeWidth = 4f,
                     )
+                }
+            }
+
+            // Audio Fidelity Score (1 lowest to 10 highest)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                    .testTag("pipeline_fidelity_score_card"),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "AUDIO FIDELITY SCORE",
+                                style = MonoSmStyle,
+                                color = accent,
+                            )
+                            Text(
+                                text = fidelityScore.tierLabel,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(accent.copy(alpha = 0.16f))
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "${fidelityScore.score}",
+                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                color = accent,
+                                modifier = Modifier.testTag("pipeline_fidelity_score_value"),
+                            )
+                            Text(
+                                text = "/10",
+                                style = MonoSmStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 3.dp),
+                            )
+                        }
+                    }
+
+                    LinearProgressIndicator(
+                        progress = { (fidelityScore.score / 10f).coerceIn(0.1f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = accent,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    )
+
+                    Text(
+                        text = fidelityScore.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    if (fidelityScore.breakdown.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            fidelityScore.breakdown.take(4).forEach { point ->
+                                Text(
+                                    text = "• $point",
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

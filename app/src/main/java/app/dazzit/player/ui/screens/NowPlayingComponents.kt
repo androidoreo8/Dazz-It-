@@ -37,18 +37,29 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lyrics
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -73,14 +84,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.core.AudioAnalysisEngine
 import app.dazzit.player.core.OutputFacts
 import app.dazzit.player.data.SeekbarStyle
+import app.dazzit.player.ui.CustomPlaylist
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.FidelityStatusPill
@@ -100,6 +115,20 @@ data class XmbDockAction(
     val id: String,
     val label: String,
     val icon: ImageVector,
+)
+
+fun buildStandardPlayerDockItems(isLiked: Boolean): List<XmbDockAction> = listOf(
+    XmbDockAction(id = "info", label = "Stream Info", icon = Icons.Outlined.Info),
+    XmbDockAction(id = "pipeline", label = "Pipeline", icon = Icons.Outlined.Memory),
+    XmbDockAction(id = "lyrics", label = "Lyrics", icon = Icons.Outlined.Lyrics),
+    XmbDockAction(id = "equalizer", label = "Equalizer", icon = Icons.Outlined.Tune),
+    XmbDockAction(id = "queue", label = "Queue", icon = Icons.AutoMirrored.Outlined.QueueMusic),
+    XmbDockAction(
+        id = "like",
+        label = if (isLiked) "Liked" else "Like",
+        icon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+    ),
+    XmbDockAction(id = "add_to_playlist", label = "Playlist", icon = Icons.AutoMirrored.Outlined.PlaylistAdd),
 )
 
 /**
@@ -633,15 +662,40 @@ fun FileInfoSheet(
     onOpenProbe: () -> Unit,
     onOpenEq: () -> Unit,
 ) {
+    val context = LocalContext.current
     val track = uiState.activeTrack
     val facts: OutputFacts? = uiState.outputFacts
+    val flacReport = remember(track?.id, track?.uri, track?.codec, track?.bitrateKbps, track?.durationMs) {
+        AudioAnalysisEngine.analyzeFlacGenuineness(context, track)
+    }
+    val dsdReport = remember(track?.id, track?.uri, track?.codec, uiState.directDsdPath, uiState.dsdReport) {
+        AudioAnalysisEngine.analyzeDsdGenuineness(context, track, uiState.directDsdPath, uiState.dsdReport)
+    }
+    val masteringReport = remember(
+        track?.id,
+        uiState.outputStatus,
+        uiState.eqEnabled,
+        uiState.eqPreset,
+        uiState.settings.graphicEqEnabled,
+        uiState.settings.graphicEqBandsDb,
+        uiState.settings.toneEnabled,
+        uiState.settings.bassDb,
+        uiState.settings.trebleDb,
+        uiState.settings.ditherMode,
+        uiState.streamBufferMs,
+        uiState.streamUnderruns,
+    ) {
+        AudioAnalysisEngine.analyzeMastering(track, uiState)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 16.dp)
-            .navigationBarsPadding(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .navigationBarsPadding()
+            .testTag("stream_info_sheet"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -649,7 +703,7 @@ fun FileInfoSheet(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "File Info",
+                text = "Stream Info",
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -658,42 +712,114 @@ fun FileInfoSheet(
 
         if (track != null) {
             val player = playerModel()
-            androidx.compose.material3.TextButton(onClick = player::switchSource) {
+            TextButton(onClick = player::switchSource) {
                 Text(if (track.videoId == null) "Switch to Stream" else "Switch to Library")
             }
         }
-        InfoRow("Title", track?.title ?: "None")
-        InfoRow("Artist", track?.artist ?: "—")
-        InfoRow("Album", track?.album ?: "—")
-        InfoRow("Codec", track?.codec?.name ?: "—")
-        InfoRow("Format", track?.format?.formatted() ?: "—")
-        if (track?.codec?.isDsd() == true) {
-            InfoRow("DSD Mode", uiState.settings.dsdOutputMode.title)
-            InfoRow("DSD Path", uiState.directDsdPath ?: "Awaiting playback")
-            uiState.dsdReport?.let { InfoRow("Integrity", it) }
-        }
-        InfoRow("Bitrate", track?.let { "${it.bitrateKbps} kbps" } ?: "—")
-        InfoRow("Duration", track?.let { formatDurationMs(it.durationMs) } ?: "—")
-        InfoRow(
-            "Location",
-            track?.let {
+
+        // 1. Stream, File & Playback Analysis
+        AnalysisSectionCard(
+            title = "STREAM · FILE · PLAYBACK ANALYSIS",
+            verdict = uiState.playbackState.describe(),
+            isHighlighted = true,
+            testTag = "stream_info_playback_card",
+        ) {
+            InfoRow("Title", track?.title ?: "None")
+            InfoRow("Artist", track?.artist ?: "—")
+            InfoRow("Album", track?.album ?: "—")
+            InfoRow(
+                "Source",
                 when {
-                    it.isReferenceTone -> "Internal Reference"
-                    it.uri != null -> it.uri.lastPathSegment ?: it.uri.toString()
-                    else -> "Local"
-                }
-            } ?: "—",
-        )
-        InfoRow("Output", facts?.deviceType?.name ?: "Unprobed")
-        InfoRow("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT")
-        InfoRow("Engine State", uiState.playbackState.describe())
-        InfoRow("Stream Buffer", "${uiState.streamBufferMs} ms · ${uiState.streamUnderruns} underruns")
-        InfoRow("EQ", if (uiState.eqEnabled) uiState.eqPreset.name else "Off")
+                    track == null -> "Idle"
+                    track.videoId != null -> "InnerTube / NewPipe Stream"
+                    track.isReferenceTone -> "Internal Reference"
+                    else -> "Local Audio File"
+                },
+            )
+            InfoRow("Codec", track?.codec?.name ?: "—")
+            InfoRow("Format", track?.format?.formatted() ?: "—")
+            InfoRow("Bitrate", track?.let { "${it.bitrateKbps} kbps" } ?: "—")
+            InfoRow("Duration", track?.let { formatDurationMs(it.durationMs) } ?: "—")
+            InfoRow(
+                "Location",
+                track?.let {
+                    when {
+                        it.isReferenceTone -> "Internal Reference"
+                        it.uri != null -> it.uri.lastPathSegment ?: it.uri.toString()
+                        it.videoId != null -> "YouTube (${it.videoId})"
+                        else -> "Local"
+                    }
+                } ?: "—",
+            )
+            InfoRow("Output Sink", facts?.deviceType?.name ?: "Unprobed")
+            InfoRow("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT")
+            InfoRow("Buffer", "${uiState.streamBufferMs} ms · ${uiState.streamUnderruns} underruns")
+            InfoRow("EQ", if (uiState.eqEnabled) uiState.eqPreset.name else "Off")
+        }
+
+        // 2. FLAC Genuineness Analysis
+        AnalysisSectionCard(
+            title = "FLAC GENUINENESS ANALYSIS",
+            verdict = flacReport.verdict,
+            isHighlighted = flacReport.isGenuineFlac,
+            testTag = "stream_info_flac_card",
+        ) {
+            flacReport.md5Verified?.let {
+                InfoRow("Audio MD5", if (it) "Present" else "Zeroed")
+            }
+            flacReport.compressionPercent?.let { pct ->
+                InfoRow("PCM Density", "$pct% (${flacReport.rawPcmKbps ?: 0} kbps raw)")
+            }
+            flacReport.details.forEach { detail ->
+                Text(
+                    text = "• $detail",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // 3. DSD Genuineness Analysis
+        AnalysisSectionCard(
+            title = "DSD GENUINENESS ANALYSIS",
+            verdict = dsdReport.verdict,
+            isHighlighted = dsdReport.isGenuineDsd,
+            testTag = "stream_info_dsd_card",
+        ) {
+            InfoRow("Container", dsdReport.containerFormat)
+            InfoRow("PDM Tier", dsdReport.rateTier)
+            InfoRow("Transport", dsdReport.transportPath)
+            dsdReport.details.forEach { detail ->
+                Text(
+                    text = "• $detail",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // 4. Mastering Analysis
+        AnalysisSectionCard(
+            title = "MASTERING ANALYSIS",
+            verdict = masteringReport.integrityVerdict,
+            isHighlighted = track != null,
+            testTag = "stream_info_mastering_card",
+        ) {
+            InfoRow("Bandwidth", masteringReport.bandwidthProfile)
+            InfoRow("Headroom", masteringReport.clippingRisk)
+            masteringReport.details.forEach { detail ->
+                Text(
+                    text = "• $detail",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 8.dp),
+                .padding(top = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Surface(
@@ -728,6 +854,64 @@ fun FileInfoSheet(
                     modifier = Modifier.padding(vertical = 14.dp),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun AnalysisSectionCard(
+    title: String,
+    verdict: String,
+    isHighlighted: Boolean,
+    testTag: String,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val accent = if (isHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                1.dp,
+                if (isHighlighted) accent.copy(alpha = 0.28f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                RoundedCornerShape(16.dp),
+            )
+            .testTag(testTag),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    style = MonoSmStyle,
+                    color = accent,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(accent.copy(alpha = 0.14f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = verdict,
+                        style = MonoSmStyle,
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            content()
         }
     }
 }
@@ -1125,6 +1309,173 @@ fun QueueSheet(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp),
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AddToPlaylistSheet(
+    track: LibraryTrack?,
+    playlists: List<CustomPlaylist>,
+    onAddToPlaylist: (String, LibraryTrack) -> Unit,
+    onCreatePlaylist: (String, List<LibraryTrack>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var newName by remember { mutableStateOf("") }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .navigationBarsPadding()
+            .testTag("add_to_playlist_sheet"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Column {
+                    Text(
+                        text = "Add to Playlist",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (track != null) {
+                        Text(
+                            text = "${track.title} · ${track.artist}",
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Outlined.Close, contentDescription = "Close")
+            }
+        }
+
+        if (track == null) {
+            Text(
+                text = "Load a track first to add it to a playlist.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    placeholder = { Text("New playlist name") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("add_to_playlist_new_input"),
+                )
+                Button(
+                    enabled = newName.trim().isNotEmpty(),
+                    onClick = {
+                        val clean = newName.trim()
+                        if (clean.isNotEmpty()) {
+                            onCreatePlaylist(clean, listOf(track))
+                            newName = ""
+                            onDismiss()
+                        }
+                    },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("add_to_playlist_create_btn"),
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(" Create")
+                }
+            }
+
+            if (playlists.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "No playlists yet — create one above.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    itemsIndexed(playlists, key = { _, p -> p.id }) { _, pl ->
+                        val alreadyPresent = track.id in pl.trackIds
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 52.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .clickable {
+                                    onAddToPlaylist(pl.id, track)
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .testTag("add_to_playlist_item_${pl.id}"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = pl.name,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${pl.trackIds.size} tracks",
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (alreadyPresent) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = "Already in playlist",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.Add,
+                                    contentDescription = "Add to ${pl.name}",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }

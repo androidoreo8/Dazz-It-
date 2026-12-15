@@ -570,6 +570,7 @@ class MainActivity : ComponentActivity() {
                                     onSeekTo = vm::seekTo,
                                     onVolumeChange = vm::setVolume,
                                     onToggleLyrics = vm::toggleLyrics,
+                                    onDockIndexChange = vm::setXmbDockIndex,
                                     onPivotSmartDj = vm::pivotSmartDj,
                                     onSelectTrack = vm::selectTrackAndPlay,
                                     onSetSmartDjVoice = vm::setSmartDjVoice,
@@ -583,6 +584,9 @@ class MainActivity : ComponentActivity() {
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
                                     onClearUpNext = vm::clearUpNext,
+                                    onToggleLikeTrack = vm::toggleLikeTrack,
+                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                    onCreatePlaylist = vm::createPlaylist,
                                 )
                                 PlayerUiStyle.CASSETTE -> CassetteNowPlayingScreen(
                                     uiState = uiState,
@@ -621,6 +625,9 @@ class MainActivity : ComponentActivity() {
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
                                     onClearUpNext = vm::clearUpNext,
+                                    onToggleLikeTrack = vm::toggleLikeTrack,
+                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                    onCreatePlaylist = vm::createPlaylist,
                                 )
                                 PlayerUiStyle.VINYL -> VinylNowPlayingScreen(
                                     uiState = uiState,
@@ -659,6 +666,9 @@ class MainActivity : ComponentActivity() {
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
                                     onClearUpNext = vm::clearUpNext,
+                                    onToggleLikeTrack = vm::toggleLikeTrack,
+                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                    onCreatePlaylist = vm::createPlaylist,
                                 )
                                 PlayerUiStyle.CD_PLAYER -> CdPlayerNowPlayingScreen(
                                     uiState = uiState,
@@ -697,6 +707,9 @@ class MainActivity : ComponentActivity() {
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
                                     onClearUpNext = vm::clearUpNext,
+                                    onToggleLikeTrack = vm::toggleLikeTrack,
+                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                    onCreatePlaylist = vm::createPlaylist,
                                 )
                                 PlayerUiStyle.DEFAULT -> XmbNowPlayingScreen(
                                     uiState = uiState,
@@ -735,6 +748,9 @@ class MainActivity : ComponentActivity() {
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
                                     onClearUpNext = vm::clearUpNext,
+                                    onToggleLikeTrack = vm::toggleLikeTrack,
+                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                    onCreatePlaylist = vm::createPlaylist,
                                 )
                             }
                         }
@@ -1049,6 +1065,7 @@ class MainActivity : ComponentActivity() {
                                     onSeekTo = vm::seekTo,
                                     onVolumeChange = vm::setVolume,
                                     onToggleLyrics = vm::toggleLyrics,
+                                    onDockIndexChange = vm::setXmbDockIndex,
                                     onPivotSmartDj = vm::pivotSmartDj,
                                     onSelectTrack = vm::selectTrackAndPlay,
                                     onSetSmartDjVoice = vm::setSmartDjVoice,
@@ -1062,6 +1079,9 @@ class MainActivity : ComponentActivity() {
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
                                     onClearUpNext = vm::clearUpNext,
+                                    onToggleLikeTrack = vm::toggleLikeTrack,
+                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                    onCreatePlaylist = vm::createPlaylist,
                                     sharedVisibilityScope = this@AnimatedVisibility,
                                     onSheetDragDelta = handleSheetDragDelta,
                                     onSheetDragEnd = handleSheetDragEnd,
@@ -1115,6 +1135,9 @@ class MainActivity : ComponentActivity() {
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
                                     onClearUpNext = vm::clearUpNext,
+                                    onToggleLikeTrack = vm::toggleLikeTrack,
+                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                    onCreatePlaylist = vm::createPlaylist,
                                     sharedVisibilityScope = this@AnimatedVisibility,
                                     onSheetDragDelta = handleSheetDragDelta,
                                     onSheetDragEnd = handleSheetDragEnd,
@@ -1168,6 +1191,9 @@ class MainActivity : ComponentActivity() {
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
                                     onClearUpNext = vm::clearUpNext,
+                                    onToggleLikeTrack = vm::toggleLikeTrack,
+                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                    onCreatePlaylist = vm::createPlaylist,
                                     sharedVisibilityScope = this@AnimatedVisibility,
                                     onSheetDragDelta = handleSheetDragDelta,
                                     onSheetDragEnd = handleSheetDragEnd,
@@ -1221,6 +1247,9 @@ class MainActivity : ComponentActivity() {
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
                                     onClearUpNext = vm::clearUpNext,
+                                    onToggleLikeTrack = vm::toggleLikeTrack,
+                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                    onCreatePlaylist = vm::createPlaylist,
                                     sharedVisibilityScope = this@AnimatedVisibility,
                                     onSheetDragDelta = handleSheetDragDelta,
                                     onSheetDragEnd = handleSheetDragEnd,
@@ -1274,6 +1303,9 @@ class MainActivity : ComponentActivity() {
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
                                     onClearUpNext = vm::clearUpNext,
+                                    onToggleLikeTrack = vm::toggleLikeTrack,
+                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                    onCreatePlaylist = vm::createPlaylist,
                                     sharedVisibilityScope = this@AnimatedVisibility,
                                     onSheetDragDelta = handleSheetDragDelta,
                                     onSheetDragEnd = handleSheetDragEnd,

@@ -6,10 +6,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,13 +47,12 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -67,8 +67,6 @@ import app.dazzit.player.data.CardGradientStyle
 import app.dazzit.player.data.ClusterConfig
 import app.dazzit.player.data.DoorFlipConfig
 import app.dazzit.player.data.LibraryScrollMode
-import app.dazzit.player.data.Wall3DConfig
-import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.components.LibraryCardArtworkLayer
 import app.dazzit.player.ui.components.StitchTrackArtwork
@@ -76,7 +74,6 @@ import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.components.cardSubtitleColorForGradient
 import app.dazzit.player.ui.components.cardTitleColorForGradient
 import androidx.compose.runtime.snapshotFlow
-import app.dazzit.player.ui.theme.AppleEase
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalUiSoundTick
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -168,6 +165,8 @@ fun CardDeckLibraryStage(
     }
 
     val dragAnim = remember { Animatable(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+    var liveDragX by remember { mutableFloatStateOf(0f) }
     val flyProgress = remember { Animatable(0f) }
     var flyingItemIdx by remember { mutableStateOf<Int?>(null) }
     var flyDirection by remember { mutableIntStateOf(1) }
@@ -206,6 +205,8 @@ fun CardDeckLibraryStage(
                     val velocityTracker = VelocityTracker()
                     detectHorizontalDragGestures(
                         onDragStart = {
+                            isDragging = true
+                            liveDragX = dragAnim.value
                             velocityTracker.resetTracking()
                             scope.launch { dragAnim.stop() }
                         },
@@ -213,14 +214,12 @@ fun CardDeckLibraryStage(
                             change.consume()
                             velocityTracker.addPosition(change.uptimeMillis, change.position)
                             val sens = latestConfig.throwSensitivity
-                            scope.launch {
-                                dragAnim.snapTo(dragAnim.value + delta * sens)
-                            }
+                            liveDragX += delta * sens
                         },
                         onDragEnd = {
                             val list = latestItems
                             val idx = latestIdx
-                            val dx = dragAnim.value
+                            val dx = liveDragX
                             val vx = velocityTracker.calculateVelocity().x * latestConfig.throwSensitivity
                             val mode = latestScrollMode
 
@@ -241,7 +240,6 @@ fun CardDeckLibraryStage(
                                     LibraryScrollMode.ONE_STEP -> 1
                                 }
                                 if (dir > 0f && idx < list.lastIndex) {
-                                    // Forward seek: preserve exact finger release position & angle cleanly!
                                     val releasedX = dx.coerceAtLeast(0f)
                                     val releasedXdp = releasedX / density.density
                                     val releasedYdp = -min(30f, releasedXdp * 0.14f)
@@ -251,6 +249,8 @@ fun CardDeckLibraryStage(
                                     flyStartRotZ = releasedRot
                                     flyingItemIdx = idx
                                     flyDirection = 1
+                                    liveDragX = 0f
+                                    isDragging = false
                                     val nextIdx = (idx + steps).coerceAtMost(list.lastIndex)
                                     emitUiTick()
                                     latestOnIdx(nextIdx)
@@ -270,13 +270,14 @@ fun CardDeckLibraryStage(
                                         flyingItemIdx = null
                                     }
                                 } else if (dir < 0f && idx > 0) {
-                                    // Backward seek: keep current top card anchored, and drop previous card cleanly back on top!
                                     val prevIdx = (idx - steps).coerceAtLeast(0)
                                     flyStartXPx = with(density) { 220.dp.toPx() }
                                     flyStartYDp = -52f
                                     flyStartRotZ = 15f
                                     flyingItemIdx = prevIdx
                                     flyDirection = -1
+                                    liveDragX = 0f
+                                    isDragging = false
                                     emitUiTick()
                                     latestOnIdx(prevIdx)
                                     scope.launch {
@@ -295,13 +296,14 @@ fun CardDeckLibraryStage(
                                         flyingItemIdx = null
                                     }
                                 } else {
+                                    isDragging = false
                                     scope.launch {
-                                        val curDrag = dragAnim.value
-                                        if (latestMotion.enabled && abs(curDrag) > 0.5f) {
+                                        dragAnim.snapTo(dx)
+                                        if (latestMotion.enabled && abs(dx) > 0.5f) {
                                             dragAnim.animateTo(
                                                 targetValue = 0f,
                                                 animationSpec = latestMotion.iceGlideKeyframes(
-                                                    from = curDrag,
+                                                    from = dx,
                                                     to = 0f,
                                                     baseMs = 340,
                                                 ),
@@ -312,13 +314,14 @@ fun CardDeckLibraryStage(
                                     }
                                 }
                             } else {
+                                isDragging = false
                                 scope.launch {
-                                    val curDrag = dragAnim.value
-                                    if (latestMotion.enabled && abs(curDrag) > 0.5f) {
+                                    dragAnim.snapTo(dx)
+                                    if (latestMotion.enabled && abs(dx) > 0.5f) {
                                         dragAnim.animateTo(
                                             targetValue = 0f,
                                             animationSpec = latestMotion.iceGlideKeyframes(
-                                                from = curDrag,
+                                                from = dx,
                                                 to = 0f,
                                                 baseMs = 340,
                                             ),
@@ -330,8 +333,10 @@ fun CardDeckLibraryStage(
                             }
                         },
                         onDragCancel = {
+                            val curDrag = liveDragX
+                            isDragging = false
                             scope.launch {
-                                val curDrag = dragAnim.value
+                                dragAnim.snapTo(curDrag)
                                 if (latestMotion.enabled && abs(curDrag) > 0.5f) {
                                     dragAnim.animateTo(
                                         targetValue = 0f,
@@ -397,18 +402,18 @@ fun CardDeckLibraryStage(
                             .fillMaxSize()
                             .zIndex(if (isTop) 2f else 1f)
                             .graphicsLayer {
+                                val currentDragX = if (isDragging) liveDragX else dragAnim.value
                                 if (isTop && !isPuttingCardBack) {
-                                    val dx = dragAnim.value
-                                    if (dx > 0f && activeIndex < items.lastIndex) {
-                                        val dxDp = dx / density.density
-                                        translationX = dx
+                                    if (currentDragX > 0f && activeIndex < items.lastIndex) {
+                                        val dxDp = currentDragX / density.density
+                                        translationX = currentDragX
                                         translationY = -min(30f, dxDp * 0.14f).dp.toPx()
                                         rotationZ = min(20f, dxDp * 0.08f)
                                         scaleX = 1f
                                         scaleY = 1f
                                     } else {
                                         // Left drag never pulls the top card left! Just a subtle tactile settle while triggering back-seek.
-                                        val press = (abs(dx.coerceAtMost(0f)) / 220f).coerceIn(0f, 1f)
+                                        val press = (abs(currentDragX.coerceAtMost(0f)) / 220f).coerceIn(0f, 1f)
                                         translationX = 0f
                                         translationY = 0f
                                         rotationZ = 0f
@@ -424,7 +429,7 @@ fun CardDeckLibraryStage(
                                     scaleY = s
                                     alpha = 0.96f - 0.08f * t
                                 } else {
-                                    val pull = (max(dragAnim.value, 0f) / 220f).coerceIn(0f, 1f)
+                                    val pull = (max(currentDragX, 0f) / 220f).coerceIn(0f, 1f)
                                     val s = 0.96f + 0.04f * pull
                                     scaleX = s
                                     scaleY = s
@@ -502,10 +507,10 @@ fun ClusterHoneycombStage(
     val coords = remember(visibleCount) { buildHexSpiralCoords(visibleCount) }
 
     val density = LocalDensity.current
-    val hexRadiusPx = with(density) { (58f * safeConfig.hexSpacing * (safeConfig.nodeSizeDp / 96f)).dp.toPx() }
+    val hexRadiusPx = with(density) { (64f * safeConfig.hexSpacing * (safeConfig.nodeSizeDp / 96f)).dp.toPx() }
     val nodeSizeDp = safeConfig.nodeSizeDp.dp
     val nodeHalfPx = with(density) { (nodeSizeDp / 2).toPx() }
-    val maxDistPx = with(density) { (255f * safeConfig.hexSpacing).dp.toPx() }
+    val maxDistPx = with(density) { (295f * safeConfig.hexSpacing * (safeConfig.nodeSizeDp / 108f)).dp.toPx() }
 
     fun hexToPixel(q: Int, r: Int): Offset {
         val x = hexRadiusPx * (sqrt(3f) * q + (sqrt(3f) / 2f) * r)
@@ -536,8 +541,10 @@ fun ClusterHoneycombStage(
     val emitUiTick = LocalUiSoundTick.current
     val panXAnim = remember(visibleCount) { Animatable(0f) }
     val panYAnim = remember(visibleCount) { Animatable(0f) }
+    var isGesturing by remember { mutableStateOf(false) }
+    var livePanX by remember(visibleCount) { mutableFloatStateOf(0f) }
+    var livePanY by remember(visibleCount) { mutableFloatStateOf(0f) }
     var userZoom by remember { mutableFloatStateOf(1.0f) }
-    val zoomAnim = remember { Animatable(1.0f) }
     var coastJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val latestItems by rememberUpdatedState(items)
@@ -552,7 +559,6 @@ fun ClusterHoneycombStage(
             1.0f
         }
         userZoom = clampedZ
-        zoomAnim.snapTo(clampedZ)
     }
 
     LaunchedEffect(userZoom, visibleCount, safeConfig.zoomEnabled) {
@@ -566,8 +572,8 @@ fun ClusterHoneycombStage(
     val centeredNodeIdx by remember(coords, hexRadiusPx) {
         derivedStateOf {
             if (coords.isEmpty()) return@derivedStateOf 0
-            val px = panXAnim.value
-            val py = panYAnim.value
+            val px = if (isGesturing) livePanX else panXAnim.value
+            val py = if (isGesturing) livePanY else panYAnim.value
             var bestIdx = 0
             var bestDist = Float.MAX_VALUE
             for (i in coords.indices) {
@@ -600,7 +606,7 @@ fun ClusterHoneycombStage(
 
     LaunchedEffect(activeIndex, visibleCount) {
         if (visibleCount > 0 && activeIndex in 0 until visibleCount) {
-            if (centeredNodeIdx != activeIndex) {
+            if (!isGesturing && centeredNodeIdx != activeIndex) {
                 coastJob?.cancel()
                 val targetPos = hexToPixel(coords[activeIndex].first, coords[activeIndex].second)
                 if (latestMotion.enabled) {
@@ -621,250 +627,224 @@ fun ClusterHoneycombStage(
             .fillMaxSize()
             .clipToBounds()
             .pointerInput(coords, hexRadiusPx, safeConfig.zoomEnabled, safeConfig.minZoom, safeConfig.maxZoom) {
-                var isGesturing = false
-                var moved = false
-                var dragStartPanX = 0f
-                var dragStartPanY = 0f
-                var accumX = 0f
-                var accumY = 0f
                 val velocityTracker = VelocityTracker()
-                detectTransformGestures { centroid, pan, zoomChange, _ ->
-                    if (coords.isEmpty()) return@detectTransformGestures
-                    if (!isGesturing) {
-                        isGesturing = true
-                        moved = false
-                        coastJob?.cancel()
-                        velocityTracker.resetTracking()
-                        scope.launch {
-                            panXAnim.stop()
-                            panYAnim.stop()
-                        }
-                        dragStartPanX = panXAnim.value
-                        dragStartPanY = panYAnim.value
-                        accumX = 0f
-                        accumY = 0f
-                    }
-                    if (latestConfig.zoomEnabled && abs(zoomChange - 1f) > 0.005f) {
-                        userZoom = (userZoom * zoomChange).coerceIn(latestConfig.minZoom, latestConfig.maxZoom)
-                        scope.launch { zoomAnim.snapTo(userZoom) }
-                    }
-                    val mode = latestScrollMode
-                    val sens = latestConfig.swipeSensitivity
-                    val gain = if (mode == LibraryScrollMode.EXPONENTIAL) {
-                        val d = hypot(pan.x, pan.y)
-                        1f + (exp(min(d / 28f, 1.75f)) - 1f) * 0.55f
-                    } else 1f
-                    val zoomDiv = userZoom.coerceAtLeast(0.4f)
-                    accumX += pan.x * sens * gain / zoomDiv
-                    accumY += pan.y * sens * gain / zoomDiv
-                    velocityTracker.addPosition(System.currentTimeMillis(), centroid)
-                    if (hypot(accumX, accumY) > 6f) moved = true
-                    val candidate = if (mode == LibraryScrollMode.ONE_STEP) {
-                        val limit = hexRadiusPx * 1.15f
-                        val mag = hypot(accumX, accumY)
-                        val scale = if (mag > limit && mag > 0f) limit / mag else 1f
-                        clampPan(dragStartPanX + accumX * scale, dragStartPanY + accumY * scale)
-                    } else {
-                        clampPan(dragStartPanX + accumX, dragStartPanY + accumY)
-                    }
-                    scope.launch {
-                        panXAnim.snapTo(candidate.x)
-                        panYAnim.snapTo(candidate.y)
-                    }
-                    if (!moved && abs(zoomChange - 1f) < 0.001f && pan == Offset.Zero) {
-                        isGesturing = false
-                    }
-                }
-            }
-            .pointerInput(coords, hexRadiusPx) {
-                var moved = false
-                var dragStartPanX = 0f
-                var dragStartPanY = 0f
-                var startNodeIdx = 0
-                var accumX = 0f
-                var accumY = 0f
-                val velocityTracker = VelocityTracker()
-                detectDragGestures(
-                    onDragStart = {
-                        moved = false
-                        coastJob?.cancel()
-                        velocityTracker.resetTracking()
-                        scope.launch {
-                            panXAnim.stop()
-                            panYAnim.stop()
-                        }
-                        dragStartPanX = panXAnim.value
-                        dragStartPanY = panYAnim.value
-                        startNodeIdx = centeredNodeIdx
-                        accumX = 0f
-                        accumY = 0f
-                    },
-                    onDrag = { change, drag ->
-                        change.consume()
-                        velocityTracker.addPosition(change.uptimeMillis, change.position)
-                        val mode = latestScrollMode
-                        val sens = latestConfig.swipeSensitivity
-                        val gain = if (mode == LibraryScrollMode.EXPONENTIAL) {
-                            val d = hypot(drag.x, drag.y)
-                            1f + (exp(min(d / 28f, 1.75f)) - 1f) * 0.55f
-                        } else 1f
-                        val zoomDiv = userZoom.coerceAtLeast(0.4f)
-                        accumX += (drag.x * sens * gain) / zoomDiv
-                        accumY += (drag.y * sens * gain) / zoomDiv
-                        if (hypot(accumX, accumY) > 6f) moved = true
-                        val clamped = if (mode == LibraryScrollMode.ONE_STEP) {
-                            val limit = hexRadiusPx * 1.15f
-                            val mag = hypot(accumX, accumY)
-                            val scale = if (mag > limit && mag > 0f) limit / mag else 1f
-                            clampPan(dragStartPanX + accumX * scale, dragStartPanY + accumY * scale)
-                        } else {
-                            clampPan(dragStartPanX + accumX, dragStartPanY + accumY)
-                        }
-                        scope.launch {
-                            panXAnim.snapTo(clamped.x)
-                            panYAnim.snapTo(clamped.y)
-                        }
-                    },
-                    onDragEnd = {
-                        if (moved && coords.isNotEmpty()) {
-                            val mode = latestScrollMode
-                            val vel = velocityTracker.calculateVelocity()
-                            val zoomDiv = userZoom.coerceAtLeast(0.4f)
-                            val sens = latestConfig.swipeSensitivity
-                            var vx = (vel.x * sens) / zoomDiv
-                            var vy = (vel.y * sens) / zoomDiv
+                awaitEachGesture {
+                    val firstDown = awaitFirstDown(requireUnconsumed = false)
+                    if (coords.isEmpty()) return@awaitEachGesture
 
-                            coastJob?.cancel()
-                            coastJob = scope.launch {
-                                if (latestMotion.enabled &&
-                                    (mode == LibraryScrollMode.EXPONENTIAL || mode == LibraryScrollMode.LINEAR) &&
-                                    hypot(vx, vy) > 95f
-                                ) {
-                                    if (mode == LibraryScrollMode.EXPONENTIAL) {
-                                        val spd = hypot(vx, vy)
-                                        val boost = 1f + (exp(min(spd / 1350f, 1.35f)) - 1f) * 0.42f
-                                        vx *= boost
-                                        vy *= boost
-                                    }
-                                    val dampingRate = if (mode == LibraryScrollMode.EXPONENTIAL) 2.75f else 4.05f
-                                    var px = panXAnim.value
-                                    var py = panYAnim.value
-                                    var lastNanos = 0L
-                                    while (hypot(vx, vy) > 75f) {
-                                        var keepGoing = true
-                                        withFrameNanos { nanos ->
-                                            val dt = if (lastNanos == 0L) 0.016f else ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-                                            lastNanos = nanos
-                                            val next = clampPan(px + vx * dt, py + vy * dt)
-                                            val movedStep = hypot(next.x - px, next.y - py)
-                                            px = next.x
-                                            py = next.y
-                                            val damp = exp(-dampingRate * dt)
-                                            vx *= damp
-                                            vy *= damp
-                                            if (movedStep < 0.05f && hypot(vx, vy) > 120f) {
-                                                keepGoing = false
-                                            }
-                                        }
-                                        panXAnim.snapTo(px)
-                                        panYAnim.snapTo(py)
-                                        if (!keepGoing) break
-                                    }
+                    coastJob?.cancel()
+                    val touchSlop = viewConfiguration.touchSlop
+                    var gestureClaimed = false
+                    var movedPan = false
+                    var dragStartPanX = panXAnim.value
+                    var dragStartPanY = panYAnim.value
+                    var startNodeIdx = centeredNodeIdx
+                    var accumX = 0f
+                    var accumY = 0f
+                    var rawAccumX = 0f
+                    var rawAccumY = 0f
+                    var wasPinching = false
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) break
+
+                        val zoomChange = event.calculateZoom()
+                        val pan = event.calculatePan()
+                        val isMultiTouch = pressed.size >= 2
+
+                        if (isMultiTouch) {
+                            wasPinching = true
+                        }
+
+                        rawAccumX += pan.x
+                        rawAccumY += pan.y
+
+                        if (!gestureClaimed && (isMultiTouch || hypot(rawAccumX, rawAccumY) > touchSlop || abs(zoomChange - 1f) > 0.02f)) {
+                            gestureClaimed = true
+                            isGesturing = true
+                            livePanX = panXAnim.value
+                            livePanY = panYAnim.value
+                            dragStartPanX = livePanX
+                            dragStartPanY = livePanY
+                            startNodeIdx = centeredNodeIdx
+                            accumX = 0f
+                            accumY = 0f
+                            velocityTracker.resetTracking()
+                            scope.launch {
+                                panXAnim.stop()
+                                panYAnim.stop()
+                            }
+                        }
+
+                        if (gestureClaimed) {
+                            if (!gestureClaimed || pan == Offset.Zero && abs(zoomChange - 1f) <= 0.001f) {
+                                // Still consume while multi-touch active so parent never intercepts pinch
+                                if (isMultiTouch) {
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
                                 }
+                                continue
+                            }
 
-                                val snapIdx = when (mode) {
-                                    LibraryScrollMode.EXPONENTIAL,
-                                    LibraryScrollMode.LINEAR,
-                                    LibraryScrollMode.FIXED,
-                                    -> centeredNodeIdx
-                                    LibraryScrollMode.ONE_STEP -> {
-                                        if (hypot(accumX, accumY) < 22f) {
-                                            startNodeIdx
-                                        } else {
-                                            val (q0, r0) = coords[startNodeIdx]
-                                            val p0 = hexToPixel(q0, r0)
-                                            var bestNeighbor = startNodeIdx
-                                            var bestDot = Float.NEGATIVE_INFINITY
-                                            for (i in coords.indices) {
-                                                val (q, r) = coords[i]
-                                                val hexDist = (abs(q - q0) + abs(q + r - q0 - r0) + abs(r - r0)) / 2
-                                                if (hexDist == 1) {
-                                                    val p = hexToPixel(q, r)
-                                                    val dot = (p.x - p0.x) * (-accumX) + (p.y - p0.y) * (-accumY)
-                                                    if (dot > bestDot) {
-                                                        bestDot = dot
-                                                        bestNeighbor = i
-                                                    }
+                            if (latestConfig.zoomEnabled && isMultiTouch && abs(zoomChange - 1f) > 0.002f) {
+                                userZoom = (userZoom * zoomChange).coerceIn(latestConfig.minZoom, latestConfig.maxZoom)
+                            }
+
+                            val mode = latestScrollMode
+                            val sens = latestConfig.swipeSensitivity
+                            val gain = if (mode == LibraryScrollMode.EXPONENTIAL && !isMultiTouch) {
+                                val d = hypot(pan.x, pan.y)
+                                1f + (exp(min(d / 28f, 1.75f)) - 1f) * 0.55f
+                            } else 1f
+                            val zoomDiv = userZoom.coerceAtLeast(0.4f)
+                            accumX += pan.x * sens * gain / zoomDiv
+                            accumY += pan.y * sens * gain / zoomDiv
+                            if (hypot(accumX, accumY) > 6f) movedPan = true
+
+                            if (!isMultiTouch && !wasPinching) {
+                                val lead = pressed.first()
+                                velocityTracker.addPosition(lead.uptimeMillis, lead.position)
+                            }
+
+                            val candidate = if (mode == LibraryScrollMode.ONE_STEP && !isMultiTouch) {
+                                val limit = hexRadiusPx * 1.15f
+                                val mag = hypot(accumX, accumY)
+                                val scale = if (mag > limit && mag > 0f) limit / mag else 1f
+                                clampPan(dragStartPanX + accumX * scale, dragStartPanY + accumY * scale)
+                            } else {
+                                clampPan(dragStartPanX + accumX, dragStartPanY + accumY)
+                            }
+                            livePanX = candidate.x
+                            livePanY = candidate.y
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    }
+
+                    if (gestureClaimed) {
+                        val finalX = livePanX
+                        val finalY = livePanY
+                        isGesturing = false
+                        val mode = latestScrollMode
+                        val vel = if (wasPinching) Offset.Zero else velocityTracker.calculateVelocity().let { Offset(it.x, it.y) }
+                        val zoomDiv = userZoom.coerceAtLeast(0.4f)
+                        val sens = latestConfig.swipeSensitivity
+                        var vx = (vel.x * sens) / zoomDiv
+                        var vy = (vel.y * sens) / zoomDiv
+
+                        coastJob?.cancel()
+                        coastJob = scope.launch {
+                            panXAnim.snapTo(finalX)
+                            panYAnim.snapTo(finalY)
+                            if (movedPan && !wasPinching && latestMotion.enabled &&
+                                (mode == LibraryScrollMode.EXPONENTIAL || mode == LibraryScrollMode.LINEAR) &&
+                                hypot(vx, vy) > 95f
+                            ) {
+                                if (mode == LibraryScrollMode.EXPONENTIAL) {
+                                    val spd = hypot(vx, vy)
+                                    val boost = 1f + (exp(min(spd / 1350f, 1.35f)) - 1f) * 0.42f
+                                    vx *= boost
+                                    vy *= boost
+                                }
+                                val dampingRate = if (mode == LibraryScrollMode.EXPONENTIAL) 2.75f else 4.05f
+                                var px = panXAnim.value
+                                var py = panYAnim.value
+                                var lastNanos = 0L
+                                while (hypot(vx, vy) > 75f) {
+                                    var keepGoing = true
+                                    withFrameNanos { nanos ->
+                                        val dt = if (lastNanos == 0L) 0.016f else ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                                        lastNanos = nanos
+                                        val next = clampPan(px + vx * dt, py + vy * dt)
+                                        val movedStep = hypot(next.x - px, next.y - py)
+                                        px = next.x
+                                        py = next.y
+                                        val damp = exp(-dampingRate * dt)
+                                        vx *= damp
+                                        vy *= damp
+                                        if (movedStep < 0.05f && hypot(vx, vy) > 120f) {
+                                            keepGoing = false
+                                        }
+                                    }
+                                    panXAnim.snapTo(px)
+                                    panYAnim.snapTo(py)
+                                    if (!keepGoing) break
+                                }
+                            }
+
+                            val snapIdx = when (mode) {
+                                LibraryScrollMode.EXPONENTIAL,
+                                LibraryScrollMode.LINEAR,
+                                LibraryScrollMode.FIXED,
+                                -> centeredNodeIdx
+                                LibraryScrollMode.ONE_STEP -> {
+                                    if (hypot(accumX, accumY) < 22f || wasPinching) {
+                                        centeredNodeIdx
+                                    } else {
+                                        val (q0, r0) = coords[startNodeIdx]
+                                        val p0 = hexToPixel(q0, r0)
+                                        var bestNeighbor = startNodeIdx
+                                        var bestDot = Float.NEGATIVE_INFINITY
+                                        for (i in coords.indices) {
+                                            val (q, r) = coords[i]
+                                            val hexDist = (abs(q - q0) + abs(q + r - q0 - r0) + abs(r - r0)) / 2
+                                            if (hexDist == 1) {
+                                                val p = hexToPixel(q, r)
+                                                val dot = (p.x - p0.x) * (-accumX) + (p.y - p0.y) * (-accumY)
+                                                if (dot > bestDot) {
+                                                    bestDot = dot
+                                                    bestNeighbor = i
                                                 }
                                             }
-                                            bestNeighbor
                                         }
+                                        bestNeighbor
                                     }
                                 }
+                            }
 
-                                val targetPos = hexToPixel(coords[snapIdx].first, coords[snapIdx].second)
-                                if (latestItems.isNotEmpty() && snapIdx in latestItems.indices) {
-                                    onActiveIndexChange(snapIdx)
+                            val targetPos = hexToPixel(coords[snapIdx].first, coords[snapIdx].second)
+                            if (latestItems.isNotEmpty() && snapIdx in latestItems.indices) {
+                                onActiveIndexChange(snapIdx)
+                            }
+                            if (latestMotion.enabled) {
+                                val sx = panXAnim.value
+                                val sy = panYAnim.value
+                                val jx = launch {
+                                    panXAnim.animateTo(-targetPos.x, latestMotion.iceGlideKeyframes(sx, -targetPos.x, 420))
                                 }
-                                if (latestMotion.enabled) {
-                                    val sx = panXAnim.value
-                                    val sy = panYAnim.value
-                                    val jx = launch {
-                                        panXAnim.animateTo(-targetPos.x, latestMotion.iceGlideKeyframes(sx, -targetPos.x, 420))
-                                    }
-                                    val jy = launch {
-                                        panYAnim.animateTo(-targetPos.y, latestMotion.iceGlideKeyframes(sy, -targetPos.y, 420))
-                                    }
-                                    jx.join()
-                                    jy.join()
-                                } else {
-                                    panXAnim.snapTo(-targetPos.x)
-                                    panYAnim.snapTo(-targetPos.y)
+                                val jy = launch {
+                                    panYAnim.animateTo(-targetPos.y, latestMotion.iceGlideKeyframes(sy, -targetPos.y, 420))
                                 }
+                                jx.join()
+                                jy.join()
+                            } else {
+                                panXAnim.snapTo(-targetPos.x)
+                                panYAnim.snapTo(-targetPos.y)
                             }
                         }
-                    },
-                    onDragCancel = {
-                        if (coords.isNotEmpty()) {
-                            coastJob?.cancel()
-                            val targetPos = hexToPixel(coords[centeredNodeIdx].first, coords[centeredNodeIdx].second)
-                            coastJob = scope.launch {
-                                if (latestMotion.enabled) {
-                                    val sx = panXAnim.value
-                                    val sy = panYAnim.value
-                                    val jx = launch {
-                                        panXAnim.animateTo(-targetPos.x, latestMotion.iceGlideKeyframes(sx, -targetPos.x, 400))
-                                    }
-                                    val jy = launch {
-                                        panYAnim.animateTo(-targetPos.y, latestMotion.iceGlideKeyframes(sy, -targetPos.y, 400))
-                                    }
-                                    jx.join()
-                                    jy.join()
-                                } else {
-                                    panXAnim.snapTo(-targetPos.x)
-                                    panYAnim.snapTo(-targetPos.y)
-                                }
-                            }
-                        }
-                    },
-                )
+                    } else {
+                        isGesturing = false
+                    }
+                    firstDown.let {}
+                }
             }
             .testTag("cluster_honeycomb_stage"),
     ) {
         val cx = constraints.maxWidth * 0.5f
         val cy = constraints.maxHeight * 0.5f
-        val effZoom = zoomAnim.value.coerceAtLeast(0.2f)
-        val cullHalfW = (cx / effZoom + nodeHalfPx * 2.4f) * 1.28f
-        val cullHalfH = (cy / effZoom + nodeHalfPx * 2.4f) * 1.28f
-        val curPanX = panXAnim.value
-        val curPanY = panYAnim.value
+        val activeZoom = if (safeConfig.zoomEnabled) userZoom.coerceIn(safeConfig.minZoom, safeConfig.maxZoom) else 1.0f
+        val effZoom = activeZoom.coerceAtLeast(0.25f)
+        val cullHalfW = (cx / effZoom + nodeHalfPx * 2.4f) * 1.32f
+        val cullHalfH = (cy / effZoom + nodeHalfPx * 2.4f) * 1.32f
+        val curPanX = if (isGesturing) livePanX else panXAnim.value
+        val curPanY = if (isGesturing) livePanY else panYAnim.value
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = zoomAnim.value
-                    scaleY = zoomAnim.value
+                    scaleX = activeZoom
+                    scaleY = activeZoom
                 },
         ) {
             coords.forEachIndexed { nodeIdx, (q, r) ->
@@ -879,11 +859,13 @@ fun ClusterHoneycombStage(
                     Box(
                         modifier = Modifier
                             .offset {
-                                val rawDx = basePos.x + panXAnim.value
-                                val rawDy = basePos.y + panYAnim.value
+                                val activePanX = if (isGesturing) livePanX else panXAnim.value
+                                val activePanY = if (isGesturing) livePanY else panYAnim.value
+                                val rawDx = basePos.x + activePanX
+                                val rawDy = basePos.y + activePanY
                                 val dist = hypot(rawDx, rawDy)
                                 val norm = (dist / maxDistPx).coerceIn(0f, 1f)
-                                val warp = 1f - 0.16f * safeConfig.fisheyeStrength * norm * norm
+                                val warp = 1f - 0.14f * safeConfig.fisheyeStrength * norm * norm
                                 val dx = rawDx * warp
                                 val dy = rawDy * warp
                                 IntOffset(
@@ -894,14 +876,16 @@ fun ClusterHoneycombStage(
                             .size(nodeSizeDp)
                             .zIndex(if (isCentered) 100f else 10f)
                             .graphicsLayer {
-                                val rawDx = basePos.x + panXAnim.value
-                                val rawDy = basePos.y + panYAnim.value
+                                val activePanX = if (isGesturing) livePanX else panXAnim.value
+                                val activePanY = if (isGesturing) livePanY else panYAnim.value
+                                val rawDx = basePos.x + activePanX
+                                val rawDy = basePos.y + activePanY
                                 val dist = hypot(rawDx, rawDy)
                                 val norm = (dist / maxDistPx).coerceIn(0f, 1f)
                                 val fish = safeConfig.fisheyeStrength
-                                val nodeScale = (1f + 0.18f * fish - norm.pow(0.85f) * (0.45f + 0.45f * fish))
-                                    .coerceAtLeast(0.32f)
-                                val nodeAlpha = (1f - norm.pow(1.5f) * 0.55f).coerceAtLeast(0.45f)
+                                val nodeScale = (1.04f + 0.16f * fish - norm.pow(0.85f) * (0.40f + 0.42f * fish))
+                                    .coerceAtLeast(0.36f)
+                                val nodeAlpha = (1f - norm.pow(1.6f) * 0.48f).coerceAtLeast(0.48f)
                                 scaleX = nodeScale
                                 scaleY = nodeScale
                                 alpha = nodeAlpha
@@ -949,17 +933,26 @@ fun ClusterHoneycombStage(
                             .semantics { contentDescription = "${item.title} by ${item.subtitle}" }
                             .testTag("cluster_node_$nodeIdx"),
                     ) {
-                        LibraryCardArtworkLayer(
-                            uri = item.primaryTrack.uri,
-                            trackKey = item.id,
-                            contentDescription = "${item.title} artwork",
-                            gradientStyle = safeConfig.gradientStyle,
-                            resolutionPx = safeConfig.artResolution.maxDimPx,
-                            isHorizontalGradient = false,
-                            isFocused = isCentered,
-                            shape = CircleShape,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        if (safeConfig.gradientStyle == CardGradientStyle.DEFAULT) {
+                            StitchTrackArtwork(
+                                uri = item.primaryTrack.uri,
+                                contentDescription = "${item.title} artwork",
+                                maxDimPx = safeConfig.artResolution.maxDimPx,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            LibraryCardArtworkLayer(
+                                uri = item.primaryTrack.uri,
+                                trackKey = item.id,
+                                contentDescription = "${item.title} artwork",
+                                gradientStyle = safeConfig.gradientStyle,
+                                resolutionPx = safeConfig.artResolution.maxDimPx,
+                                isHorizontalGradient = false,
+                                isFocused = isCentered,
+                                shape = CircleShape,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
                 }
             }
@@ -995,6 +988,7 @@ fun DoorFlipLibraryStage(
 
     val doorPos = remember(items.size) { Animatable(activeIndex.toFloat()) }
     var isDragging by remember { mutableStateOf(false) }
+    var liveDoorPos by remember(items.size) { mutableFloatStateOf(activeIndex.toFloat()) }
     var shakeEnergy by remember { mutableFloatStateOf(0f) }
     var impactEnergy by remember { mutableFloatStateOf(0f) }
     var strideFov by remember { mutableFloatStateOf(1f) }
@@ -1018,12 +1012,15 @@ fun DoorFlipLibraryStage(
     val latestConfig by rememberUpdatedState(safeConfig)
 
     LaunchedEffect(doorPos, items.size) {
-        snapshotFlow { doorPos.value }.collect { onLiveScrollPos?.invoke(it) }
+        snapshotFlow { if (isDragging) liveDoorPos else doorPos.value }.collect { onLiveScrollPos?.invoke(it) }
     }
 
     LaunchedEffect(doorPos, items.size) {
         if (items.size > 1) {
-            snapshotFlow { floor(doorPos.value + 0.14f).toInt() }
+            snapshotFlow {
+                val p = if (isDragging) liveDoorPos else doorPos.value
+                floor(p + 0.14f).toInt()
+            }
                 .distinctUntilChanged()
                 .drop(1)
                 .collect { emitUiTick() }
@@ -1042,13 +1039,13 @@ fun DoorFlipLibraryStage(
     // Running-down-hallway camera shake + heavy door threshold bash/slam impact simulation (dt-independent)
     LaunchedEffect(Unit) {
         var lastNanos = 0L
-        var prevPos = doorPos.value
+        var prevPos = if (isDragging) liveDoorPos else doorPos.value
         while (true) {
             withFrameNanos { nanos ->
                 val dt = if (lastNanos == 0L) 0.016f else ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNanos = nanos
 
-                val curPos = doorPos.value
+                val curPos = if (isDragging) liveDoorPos else doorPos.value
                 val speed = (curPos - prevPos) / dt
                 val absSpeed = abs(speed)
 
@@ -1113,11 +1110,13 @@ fun DoorFlipLibraryStage(
                 val dragScale = 210f * (0.75f + safeConfig.doorWeight * 0.25f)
                 detectHorizontalDragGestures(
                     onDragStart = {
+                        val currentPos = doorPos.value
                         isDragging = true
+                        liveDoorPos = currentPos
                         totalDragX = 0f
                         velocityTracker.resetTracking()
                         scope.launch { doorPos.stop() }
-                        dragStartDoor = doorPos.value
+                        dragStartDoor = currentPos
                     },
                     onHorizontalDrag = { change, delta ->
                         change.consume()
@@ -1127,7 +1126,7 @@ fun DoorFlipLibraryStage(
                         if (latestItems.isNotEmpty()) {
                             val mode = latestScrollMode
                             val continuous = latestConfig.continuousScroll && mode != LibraryScrollMode.ONE_STEP
-                            if (continuous) {
+                            liveDoorPos = if (continuous) {
                                 val stepDelta = when (mode) {
                                     LibraryScrollMode.EXPONENTIAL -> {
                                         val raw = -sensDelta / dragScale
@@ -1137,24 +1136,23 @@ fun DoorFlipLibraryStage(
                                     LibraryScrollMode.FIXED -> -sensDelta / (dragScale * 1.1f)
                                     LibraryScrollMode.ONE_STEP -> -sensDelta / (dragScale * 1.1f)
                                 }
-                                scope.launch {
-                                    doorPos.snapTo(doorPos.value + stepDelta)
-                                }
+                                liveDoorPos + stepDelta
                             } else {
                                 val progress = (-totalDragX / (dragScale * 1.1f)).coerceIn(-0.85f, 0.85f)
-                                scope.launch {
-                                    doorPos.snapTo(dragStartDoor + progress)
-                                }
+                                dragStartDoor + progress
                             }
                         }
                     },
                     onDragEnd = {
-                        isDragging = false
                         val list = latestItems
-                        if (list.isEmpty()) return@detectHorizontalDragGestures
+                        if (list.isEmpty()) {
+                            isDragging = false
+                            return@detectHorizontalDragGestures
+                        }
                         val mode = latestScrollMode
                         val vx = velocityTracker.calculateVelocity().x * latestConfig.swipeSensitivity
                         val baseSlot = dragStartDoor.roundToInt()
+                        val curPos = liveDoorPos
                         val continuous = latestConfig.continuousScroll && mode != LibraryScrollMode.ONE_STEP
                         val targetSlot = if (!continuous) {
                             when {
@@ -1168,7 +1166,7 @@ fun DoorFlipLibraryStage(
                                     val expCoast = if (abs(vx) > 220f) {
                                         -sign(vx) * (exp(min(abs(vx) / 1020f, 2.2f)) - 1f) * 1.50f
                                     } else 0f
-                                    val rawTarget = (doorPos.value + expCoast).roundToInt()
+                                    val rawTarget = (curPos + expCoast).roundToInt()
                                     if (rawTarget != baseSlot) {
                                         rawTarget
                                     } else when {
@@ -1178,7 +1176,7 @@ fun DoorFlipLibraryStage(
                                     }
                                 }
                                 LibraryScrollMode.LINEAR -> {
-                                    val rawTarget = (doorPos.value - vx / 950f).roundToInt()
+                                    val rawTarget = (curPos - vx / 950f).roundToInt()
                                     if (rawTarget != baseSlot) {
                                         rawTarget
                                     } else when {
@@ -1188,7 +1186,7 @@ fun DoorFlipLibraryStage(
                                     }
                                 }
                                 LibraryScrollMode.FIXED -> {
-                                    val moved = doorPos.value.roundToInt()
+                                    val moved = curPos.roundToInt()
                                     if (moved != baseSlot) {
                                         moved
                                     } else when {
@@ -1206,13 +1204,14 @@ fun DoorFlipLibraryStage(
                                 }
                             }
                         }
-                        val curPos = doorPos.value
+                        isDragging = false
                         val stepCount = abs(targetSlot.toFloat() - curPos).coerceAtLeast(1f)
                         val durMs = ((420f + (stepCount - 1f) * 135f) * (0.85f + 0.15f * latestConfig.doorWeight))
                             .roundToInt()
                             .coerceIn(380, 1650)
                         latestOnIdx(wrapIndex(targetSlot, list.size))
                         scope.launch {
+                            doorPos.snapTo(curPos)
                             if (latestMotion.enabled) {
                                 doorPos.animateTo(
                                     targetValue = targetSlot.toFloat(),
@@ -1228,10 +1227,11 @@ fun DoorFlipLibraryStage(
                         }
                     },
                     onDragCancel = {
-                        isDragging = false
                         val baseSlot = dragStartDoor.roundToInt()
-                        val curPos = doorPos.value
+                        val curPos = liveDoorPos
+                        isDragging = false
                         scope.launch {
+                            doorPos.snapTo(curPos)
                             if (latestMotion.enabled) {
                                 doorPos.animateTo(
                                     targetValue = baseSlot.toFloat(),
@@ -1293,7 +1293,7 @@ fun DoorFlipLibraryStage(
                     )
                 }
 
-                val frac = doorPos.value - floor(doorPos.value)
+                val frac = (if (isDragging) liveDoorPos else doorPos.value).let { it - floor(it) }
                 for (ring in -1..(safeConfig.hallwayDepth + 1)) {
                     val depth = (ring - frac).coerceAtLeast(-0.8f)
                     val s = 0.56f.pow(depth)
@@ -1334,7 +1334,7 @@ fun DoorFlipLibraryStage(
                 .height((safeConfig.doorHeightDp * doorScale).dp),
             contentAlignment = Alignment.Center,
         ) {
-            val curDoorPos = doorPos.value
+            val curDoorPos = if (isDragging) liveDoorPos else doorPos.value
             val lowSlot = floor(curDoorPos).toInt() - 1
             val highSlot = ceil(curDoorPos).toInt() + safeConfig.hallwayDepth
 
@@ -1377,7 +1377,8 @@ fun DoorFlipLibraryStage(
                             .fillMaxSize()
                             .zIndex(20f - relNow)
                             .graphicsLayer {
-                                val r = slot - doorPos.value
+                                val activeDoorPos = if (isDragging) liveDoorPos else doorPos.value
+                                val r = slot - activeDoorPos
                                 cameraDistance = 14f * density.density
                                 if (r >= 0f) {
                                     // Standing before door or rushing down corridor toward distant doors

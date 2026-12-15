@@ -29,9 +29,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -85,12 +87,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.PlaylistFormat
@@ -294,6 +300,9 @@ fun LibraryScreen(
                 onOpenNowPlaying = onOpenNowPlaying,
             )
         }
+
+        val density = LocalDensity.current
+        var shadowSurfaceHeightPx by remember { mutableIntStateOf(0) }
 
         Box(
             modifier = Modifier
@@ -742,205 +751,292 @@ fun LibraryScreen(
                 }
             }
 
-            // Lower Stack: Bottom-right Action Dock (OneUI thumb zone) -> Miniplayer -> Category Tabs -> Primary Page Nav
+                Spacer(modifier = Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
+            }
+
+            // Lower Stack: Shadowed container (shortened-from-left Miniplayer -> Category Tabs -> NavBar)
+            // + independent Floating Action Pill on bottom-left (outside the shadow container).
             val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
-            Column(
+            val showFloatingPill = activeDrillDownItem == null && !isEmptyUnfilteredLibrary
+            var pillWidthPx by remember { mutableIntStateOf(0) }
+            var pillHeightPx by remember { mutableIntStateOf(0) }
+            var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
+            var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }
+            val surfaceTopPadding = if (isCompactVertical) 4.dp else with(density) {
+                lerp(6.dp.toPx(), 3.dp.toPx(), collapseFraction).toDp()
+            }
+            val fallbackPillWidthDp = remember(selectedCategory, items.isNotEmpty()) {
+                val hasMiddleButton = selectedCategory == LibraryCategory.PLAYLISTS ||
+                    (selectedCategory == LibraryCategory.SONGS && items.isNotEmpty())
+                if (hasMiddleButton) 156.dp else 106.dp
+            }
+            val measuredPillWidthDp = if (pillWidthPx > 0) {
+                with(density) { pillWidthPx.toDp() }
+            } else {
+                fallbackPillWidthDp
+            }
+            val pillReserveWidthDp by androidx.compose.animation.core.animateDpAsState(
+                targetValue = if (showFloatingPill) measuredPillWidthDp + 8.dp else 0.dp,
+                animationSpec = motion.smoothSpringSpec(),
+                label = "libraryPillReserveWidth",
+            )
+
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
-                    .padding(horizontal = hPad)
-                    .padding(
-                        top = if (isCompactVertical) 4.dp else 6.dp,
-                        bottom = adaptive.footerBottomPadding,
-                    )
-                    .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(0.dp),
+                    .widthIn(max = adaptive.stageMaxWidth)
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { shadowSurfaceHeightPx = it.height },
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                shadowElevation = 8.dp,
             ) {
-                if (activeDrillDownItem == null && !isEmptyUnfilteredLibrary) {
-                    Row(
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("library_bottom_action_dock"),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(horizontal = hPad)
+                            .padding(top = surfaceTopPadding),
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f),
-                            tonalElevation = 2.dp,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        if (isEmptyUnfilteredLibrary) {
+                            Button(
+                                onClick = { showImportSheet = true },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = adaptive.miniplayerMinHeight)
+                                    .applePressScale(0.98f)
+                                    .testTag("library_empty_add_to_library_button"),
                             ) {
-                                IconButton(
-                                    onClick = {
-                                        if (searchExpanded) {
-                                            searchExpanded = false
-                                            searchQuery = ""
-                                        } else {
-                                            searchExpanded = true
-                                        }
-                                    },
+                                Icon(
+                                    imageVector = Icons.Outlined.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text(
+                                    text = "Add to Library",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(adaptive.footerSpacing))
+                        } else {
+                            AnimatedVisibility(
+                                visible = uiState.isMiniplayerVisible,
+                                enter = motion.expandVerticalEnter(280),
+                                exit = motion.shrinkVerticalExit(220),
+                            ) {
+                                Box(
                                     modifier = Modifier
-                                        .size(48.dp)
-                                        .applePressScale(0.92f)
-                                        .clip(CircleShape)
-                                        .testTag("library_search_toggle"),
+                                        .fillMaxWidth()
+                                        .onSizeChanged { miniplayerSlotHeightPx = it.height },
                                 ) {
-                                    Icon(
-                                        imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
-                                        contentDescription = if (searchExpanded) "Close search" else "Search library",
-                                        tint = if (searchExpanded || searchQuery.isNotBlank()) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    )
-                                }
-                                if (selectedCategory == LibraryCategory.PLAYLISTS) {
-                                    IconButton(
-                                        onClick = { showCreatePlaylistDialog = true },
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .applePressScale(0.92f)
-                                            .clip(CircleShape)
-                                            .testTag("library_new_playlist_button"),
+                                    StitchCollapsibleMiniplayerSlot(
+                                        collapseFraction = collapseFraction,
+                                        bottomGap = adaptive.footerSpacing,
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
-                                            contentDescription = "New playlist",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                } else if (selectedCategory == LibraryCategory.SONGS && items.isNotEmpty()) {
-                                    val focusedItem = items.getOrNull(activeIndex.coerceIn(0, items.lastIndex))
-                                    if (focusedItem != null) {
-                                        IconButton(
-                                            onClick = {
-                                                actionTargetFromPlaylistId = null
-                                                actionTargetTrack = focusedItem.primaryTrack
-                                            },
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .applePressScale(0.92f)
-                                                .clip(CircleShape)
-                                                .testTag("library_active_more_button"),
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.MoreHoriz,
-                                                contentDescription = "Track actions",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
+                                            if (pillReserveWidthDp > 0.dp) {
+                                                Spacer(modifier = Modifier.width(pillReserveWidthDp))
+                                            }
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                StitchMiniplayerCard(
+                                                    track = activeOrFirst,
+                                                    isPlaying = uiState.isPlaying,
+                                                    onOpenNowPlaying = onOpenNowPlaying,
+                                                    onSkipNext = onSkipNext,
+                                                    onSkipPrevious = onSkipPrevious,
+                                                    onShufflePlay = onShufflePlay,
+                                                    onTogglePlayPause = onTogglePlayPause,
+                                                    onDismissMiniplayer = onDismissMiniplayer,
+                                                    positionMs = uiState.positionMs,
+                                                    durationMs = uiState.durationMs,
+                                                    onSeekTo = onSeekTo,
+                                                    ownerTab = PrimaryNavTab.LIBRARY,
+                                                )
+                                            }
                                         }
                                     }
-                                }
-                                IconButton(
-                                    onClick = { showImportSheet = true },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .applePressScale(0.92f)
-                                        .clip(CircleShape)
-                                        .testTag("library_add_files_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Add,
-                                        contentDescription = "Add and Scan",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
                                 }
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(adaptive.footerSpacing))
-                }
 
-                if (isEmptyUnfilteredLibrary) {
-                    Button(
-                        onClick = { showImportSheet = true },
-                        shape = RoundedCornerShape(10.dp),
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = adaptive.miniplayerMinHeight)
-                            .applePressScale(0.98f)
-                            .testTag("library_empty_add_to_library_button"),
+                            .onSizeChanged { lowerChromeHeightPx = it.height }
+                            .padding(horizontal = hPad)
+                            .padding(bottom = adaptive.footerBottomPadding)
+                            .navigationBarsPadding(),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
+                        LibraryCategoryTabs(
+                            selected = selectedCategory,
+                            compact = isCompactVertical,
+                            onSelect = { cat ->
+                                if (cat != selectedCategory) emitUiTick()
+                                selectedCategory = cat
+                                activeIndex = 0
+                                activeDrillDownId = null
+                            },
                         )
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text(
-                            text = "Add to Library",
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(adaptive.footerSpacing))
-                } else {
-                    AnimatedVisibility(
-                        visible = uiState.isMiniplayerVisible,
-                        enter = motion.expandVerticalEnter(280),
-                        exit = motion.shrinkVerticalExit(220),
-                    ) {
-                        StitchCollapsibleMiniplayerSlot(
-                            collapseFraction = collapseFraction,
-                            bottomGap = adaptive.footerSpacing,
-                        ) {
-                            StitchMiniplayerCard(
-                                track = activeOrFirst,
-                                isPlaying = uiState.isPlaying,
+
+                        if (!adaptive.useNavigationRail) {
+                            Spacer(modifier = Modifier.height(adaptive.footerSpacing))
+                            StitchPrimaryNavBar(
+                                activeTab = PrimaryNavTab.LIBRARY,
+                                onSelectTab = onNavigateTab,
                                 onOpenNowPlaying = onOpenNowPlaying,
+                                hideStatusBar = uiState.settings.hideStatusBar,
+                                batteryBarEnabled = uiState.settings.batteryBarIndicatorEnabled,
+                                collapseFraction = collapseFraction,
+                                collapsedMiniplayerVisible = uiState.isMiniplayerVisible && !isEmptyUnfilteredLibrary,
+                                miniplayerTrack = activeOrFirst,
+                                isPlaying = uiState.isPlaying,
+                                positionMs = uiState.positionMs,
+                                durationMs = uiState.durationMs,
+                                onSeekTo = onSeekTo,
                                 onSkipNext = onSkipNext,
                                 onSkipPrevious = onSkipPrevious,
                                 onShufflePlay = onShufflePlay,
                                 onTogglePlayPause = onTogglePlayPause,
-                                onDismissMiniplayer = onDismissMiniplayer,
-                                positionMs = uiState.positionMs,
-                                durationMs = uiState.durationMs,
-                                onSeekTo = onSeekTo,
-                                ownerTab = PrimaryNavTab.LIBRARY,
                             )
                         }
                     }
                 }
+            }
 
-                LibraryCategoryTabs(
-                    selected = selectedCategory,
-                    compact = isCompactVertical,
-                    onSelect = { cat ->
-                        if (cat != selectedCategory) emitUiTick()
-                        selectedCategory = cat
-                        activeIndex = 0
-                        activeDrillDownId = null
-                    },
-                )
+            if (showFloatingPill) {
+                val floatingClearGapPx = with(density) { (surfaceTopPadding + 10.dp).toPx() }
+                val collapsedPillBottomOffsetPx = lowerChromeHeightPx + floatingClearGapPx
+                val footerGapPx = with(density) { adaptive.footerSpacing.toPx() }
+                val expandedCenterOffsetPx = if (uiState.isMiniplayerVisible && miniplayerSlotHeightPx > 0 && pillHeightPx > 0) {
+                    val bodyH = (miniplayerSlotHeightPx - footerGapPx).coerceAtLeast(pillHeightPx.toFloat())
+                    lowerChromeHeightPx + footerGapPx +
+                        ((bodyH - pillHeightPx) * 0.5f).coerceAtLeast(0f)
+                } else {
+                    collapsedPillBottomOffsetPx
+                }
+                val pillBottomOffsetPx = if (uiState.isMiniplayerVisible) {
+                    lerp(expandedCenterOffsetPx, collapsedPillBottomOffsetPx, collapseFraction)
+                } else {
+                    collapsedPillBottomOffsetPx
+                }
 
-                if (!adaptive.useNavigationRail) {
-                    Spacer(modifier = Modifier.height(adaptive.footerSpacing))
-                    StitchPrimaryNavBar(
-                        activeTab = PrimaryNavTab.LIBRARY,
-                        onSelectTab = onNavigateTab,
-                        onOpenNowPlaying = onOpenNowPlaying,
-                        hideStatusBar = uiState.settings.hideStatusBar,
-                        batteryBarEnabled = uiState.settings.batteryBarIndicatorEnabled,
-                        collapseFraction = collapseFraction,
-                        collapsedMiniplayerVisible = uiState.isMiniplayerVisible && !isEmptyUnfilteredLibrary,
-                        miniplayerTrack = activeOrFirst,
-                        isPlaying = uiState.isPlaying,
-                        positionMs = uiState.positionMs,
-                        durationMs = uiState.durationMs,
-                        onSeekTo = onSeekTo,
-                        onSkipNext = onSkipNext,
-                        onSkipPrevious = onSkipPrevious,
-                        onShufflePlay = onShufflePlay,
-                        onTogglePlayPause = onTogglePlayPause,
-                    )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .widthIn(max = adaptive.stageMaxWidth)
+                        .padding(horizontal = hPad),
+                    contentAlignment = Alignment.BottomStart,
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .offset { IntOffset(0, -pillBottomOffsetPx.roundToInt()) }
+                            .onSizeChanged {
+                                pillWidthPx = it.width
+                                pillHeightPx = it.height
+                            }
+                            .testTag("library_bottom_action_dock"),
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                        tonalElevation = 4.dp,
+                        shadowElevation = 6.dp,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    if (searchExpanded) {
+                                        searchExpanded = false
+                                        searchQuery = ""
+                                    } else {
+                                        searchExpanded = true
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .applePressScale(0.92f)
+                                    .clip(CircleShape)
+                                    .testTag("library_search_toggle"),
+                            ) {
+                                Icon(
+                                    imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
+                                    contentDescription = if (searchExpanded) "Close search" else "Search library",
+                                    tint = if (searchExpanded || searchQuery.isNotBlank()) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                            if (selectedCategory == LibraryCategory.PLAYLISTS) {
+                                IconButton(
+                                    onClick = { showCreatePlaylistDialog = true },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .applePressScale(0.92f)
+                                        .clip(CircleShape)
+                                        .testTag("library_new_playlist_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                        contentDescription = "New playlist",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            } else if (selectedCategory == LibraryCategory.SONGS && items.isNotEmpty()) {
+                                val focusedItem = items.getOrNull(activeIndex.coerceIn(0, items.lastIndex))
+                                if (focusedItem != null) {
+                                    IconButton(
+                                        onClick = {
+                                            actionTargetFromPlaylistId = null
+                                            actionTargetTrack = focusedItem.primaryTrack
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .applePressScale(0.92f)
+                                            .clip(CircleShape)
+                                            .testTag("library_active_more_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.MoreHoriz,
+                                            contentDescription = "Track actions",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(
+                                onClick = { showImportSheet = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .applePressScale(0.92f)
+                                    .clip(CircleShape)
+                                    .testTag("library_add_files_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Add,
+                                    contentDescription = "Add and Scan",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
-    }
     }
 
     if (showImportSheet) {

@@ -1804,6 +1804,20 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun toggleLikeTrack(track: LibraryTrack? = _uiState.value.activeTrack) {
+        val target = track ?: return
+        _uiState.update { state ->
+            val currentLikes = state.settings.likedTrackIds
+            val nowLiked = target.id !in currentLikes
+            val updatedLikes = if (nowLiked) currentLikes + target.id else currentLikes - target.id
+            state.copy(
+                settings = state.settings.copy(likedTrackIds = updatedLikes),
+                transientStatus = if (nowLiked) "Liked · ${target.title}" else "Removed like · ${target.title}",
+            )
+        }
+        viewModelScope.launch { settingsRepo.toggleTrackLiked(target.id) }
+    }
+
     fun deletePlaylist(playlistId: String) {
         _uiState.update { state ->
             val updated = state.customPlaylists.filterNot { it.id == playlistId }

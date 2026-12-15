@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.UploadFile
@@ -66,10 +67,12 @@ import app.dazzit.player.data.LyricsAnimationStyle
 import app.dazzit.player.hardware.LyricLine
 import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.hardware.LyricsRomanizer
+import app.dazzit.player.hardware.LyricsScript
 import app.dazzit.player.hardware.TrackLyrics
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
+import app.dazzit.player.ui.theme.applePressScale
 
 /**
  * Default-on compact live caption strip rendered cleanly at the bottom of Player artwork/stage.
@@ -99,8 +102,11 @@ fun BottomLyricsCaptionStrip(
             else -> lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
         }
     } ?: return
-    val romanized = remember(displayText, autoRomanize, isLoading) {
-        if (!isLoading && autoRomanize) LyricsRomanizer.romanizeLine(displayText) else null
+    val songScript = remember(lyrics) {
+        lyrics?.lines?.map { it.text }?.let { LyricsRomanizer.detectSongScript(it) }
+    }
+    val romanized = remember(displayText, autoRomanize, isLoading, songScript) {
+        if (!isLoading && autoRomanize) LyricsRomanizer.romanizeLine(displayText, songScript) else null
     }
 
     Box(
@@ -188,6 +194,7 @@ fun CanvasLyricsStage(
     onSeekTo: (Long) -> Unit,
     onLoadLrcFile: () -> Unit,
     onRefreshLyrics: () -> Unit = {},
+    onCloseLyrics: (() -> Unit)? = null,
     autoRomanize: Boolean = true,
     onToggleAutoRomanize: (() -> Unit)? = null,
     headerLeading: @Composable (() -> Unit)? = null,
@@ -197,6 +204,11 @@ fun CanvasLyricsStage(
     val motion = LocalDazzitMotion.current
     val activeLineIdx = remember(lyrics, positionMs) {
         lyrics?.let { LyricsResolver.activeLineIndex(it, positionMs) } ?: -1
+    }
+    val songScript = remember(lyrics, track?.title, track?.artist) {
+        lyrics?.lines?.map { it.text }?.let {
+            LyricsRomanizer.detectSongScript(it, track?.title, track?.artist)
+        }
     }
     val lyricsListState = rememberLazyListState()
 
@@ -304,23 +316,6 @@ fun CanvasLyricsStage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        if (onToggleAutoRomanize != null) {
-                            Text(
-                                text = "Rom",
-                                style = MonoSmStyle,
-                                color = if (autoRomanize) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(
-                                        if (autoRomanize) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
-                                    )
-                                    .clickable(onClick = onToggleAutoRomanize)
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                                    .testTag("lyrics_romanize_toggle"),
-                            )
-                        }
                         if (lyrics != null) {
                             val badge = buildString {
                                 append(lyrics.sourceLabel)
@@ -335,38 +330,6 @@ fun CanvasLyricsStage(
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f))
                                     .padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
-                        }
-                        if (track != null && !track.isReferenceTone) {
-                            IconButton(
-                                onClick = onRefreshLyrics,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f))
-                                    .testTag("lyrics_refresh_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Refresh,
-                                    contentDescription = "Refresh lyrics",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = onLoadLrcFile,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f))
-                                .testTag("lyrics_load_lrc_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.UploadFile,
-                                contentDescription = "Load LRC lyrics",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
                             )
                         }
                         headerTrailing?.invoke()
@@ -501,9 +464,119 @@ fun CanvasLyricsStage(
                                     fontScale = fontScale,
                                     textAlign = effectiveAlign,
                                     autoRomanize = autoRomanize,
+                                    scriptHint = songScript,
                                     onClick = {
                                         line.timeMs?.let(onSeekTo)
                                     },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (chromeAlpha > 0.02f) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 2.dp)
+                        .graphicsLayer { alpha = chromeAlpha },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Bottom-Left: Close Lyrics View + Romanize toggle
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (onCloseLyrics != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .applePressScale(0.90f)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.74f))
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
+                                    .clickable(onClick = onCloseLyrics)
+                                    .testTag("now_playing_lyrics_close"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                                    contentDescription = "Close lyrics view",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        if (onToggleAutoRomanize != null) {
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+                                    .applePressScale(0.92f)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        if (autoRomanize) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (autoRomanize) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                        RoundedCornerShape(999.dp),
+                                    )
+                                    .clickable(onClick = onToggleAutoRomanize)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .testTag("lyrics_romanize_toggle"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Rom",
+                                    style = MonoSmStyle,
+                                    color = if (autoRomanize) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    // Bottom-Right: Add Lyrics File + Refresh Lyrics
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        IconButton(
+                            onClick = onLoadLrcFile,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .applePressScale(0.90f)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.74f))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
+                                .testTag("lyrics_load_lrc_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.UploadFile,
+                                contentDescription = "Add lyrics file",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        if (track != null && !track.isReferenceTone) {
+                            IconButton(
+                                onClick = onRefreshLyrics,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .applePressScale(0.90f)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.74f))
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
+                                    .testTag("lyrics_refresh_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Refresh,
+                                    contentDescription = "Refresh lyrics",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
@@ -525,6 +598,7 @@ private fun AnimatedLyricRow(
     fontScale: Float,
     textAlign: TextAlign,
     autoRomanize: Boolean,
+    scriptHint: LyricsScript?,
     onClick: () -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
@@ -645,8 +719,8 @@ private fun AnimatedLyricRow(
         }
         .padding(horizontal = 14.dp, vertical = 8.dp)
 
-    val romanized = remember(line.text, autoRomanize) {
-        if (autoRomanize) LyricsRomanizer.romanizeLine(line.text) else null
+    val romanized = remember(line.text, autoRomanize, scriptHint) {
+        if (autoRomanize) LyricsRomanizer.romanizeLine(line.text, scriptHint) else null
     }
 
     Column(
