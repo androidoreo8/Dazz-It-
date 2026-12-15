@@ -461,6 +461,13 @@ object LyricsRomanizer {
         "屋上" to "okujou",
         "夏休み" to "natsuyasumi",
         "誕生日" to "tanjoubi",
+        "貴方" to "anata",
+        "彼女" to "kanojo",
+        "部屋" to "heya",
+        "透明" to "toumei",
+        "答え" to "kotae",
+        "間違" to "machigai",
+        "薔薇" to "bara",
     )
 
     private val JA_KUN_STEMS = mapOf(
@@ -489,8 +496,8 @@ object LyricsRomanizer {
     )
 
     private val JA_SINGLE_KANJI = mapOf(
-        '私' to "watashi", '僕' to "boku", '俺' to "ore", '君' to "kimi", '貴方' to "anata",
-        '彼' to "kare", '彼女' to "kanojo", '誰' to "dare", '何' to "nani", '人' to "hito",
+        '私' to "watashi", '僕' to "boku", '俺' to "ore", '君' to "kimi",
+        '彼' to "kare", '誰' to "dare", '何' to "nani", '人' to "hito",
         '男' to "otoko", '女' to "onna", '子' to "ko", '友' to "tomo", '親' to "oya",
         '愛' to "ai", '恋' to "koi", '心' to "kokoro", '魂' to "tamashii", '命' to "inochi",
         '夢' to "yume", '涙' to "namida", '笑' to "emi", '顔' to "kao", '瞳' to "hitomi",
@@ -509,16 +516,16 @@ object LyricsRomanizer {
         '雷' to "kaminari", '虹' to "niji", '炎' to "honoo", '火' to "hi", '水' to "mizu",
         '氷' to "koori", '海' to "umi", '波' to "nami", '川' to "kawa", '湖' to "mizuumi",
         '山' to "yama", '森' to "mori", '林' to "hayashi", '木' to "ki", '花' to "hana",
-        '桜' to "sakura", '薔薇' to "bara", '草' to "kusa", '葉' to "ha", '鳥' to "tori",
+        '桜' to "sakura", '草' to "kusa", '葉' to "ha", '鳥' to "tori",
         '翼' to "tsubasa", '羽' to "hane", '蝶' to "chou", '猫' to "neko", '犬' to "inu",
         '龍' to "ryuu", '竜' to "ryuu", '狼' to "ookami", '狐' to "kitsune", '魚' to "sakana",
         '道' to "michi", '街' to "machi", '町' to "machi", '都' to "miyako", '国' to "kuni",
-        '家' to "ie", '部屋' to "heya", '窓' to "mado", '扉' to "tobira", '鍵' to "kagi",
+        '家' to "ie", '窓' to "mado", '扉' to "tobira", '鍵' to "kagi",
         '橋' to "hashi", '駅' to "eki", '船' to "fune", '車' to "kuruma", '傘' to "kasa",
         '鏡' to "kagami", '鐘' to "kane", '剣' to "tsurugi", '盾' to "tate", '矢' to "ya",
         '色' to "iro", '白' to "shiro", '黒' to "kuro", '赤' to "aka", '青' to "ao",
         '蒼' to "ao", '紅' to "kurenai", '緑' to "midori", '紫' to "murasaki", '銀' to "gin",
-        '金' to "kin", '灰' to "hai", '透明' to "toumei",
+        '金' to "kin", '灰' to "hai",
         '一' to "ichi", '二' to "ni", '三' to "san", '四' to "yon", '五' to "go",
         '六' to "roku", '七' to "nana", '八' to "hachi", '九' to "kyuu", '十' to "juu",
         '百' to "hyaku", '千' to "sen", '万' to "man", '零' to "zero", '無' to "mu",
@@ -529,8 +536,8 @@ object LyricsRomanizer {
         '気' to "ki", '生' to "sei", '死' to "shi", '終' to "owari", '始' to "hajimari",
         '世' to "yo", '界' to "kai", '場' to "ba", '所' to "tokoro", '先' to "saki",
         '方' to "hou", '物' to "mono", '事' to "koto", '形' to "katachi", '姿' to "sugata",
-        '印' to "shirushi", '証' to "akashi", '謎' to "nazo", '答え' to "kotae", '答' to "kotae",
-        '正' to "tada", '間違' to "machigai", '悪' to "aku", '善' to "zen", '毒' to "doku",
+        '印' to "shirushi", '証' to "akashi", '謎' to "nazo", '答' to "kotae",
+        '正' to "tada", '悪' to "aku", '善' to "zen", '毒' to "doku",
         '薬' to "kusuri", '酒' to "sake", '味' to "aji", '香' to "kaori", '匂' to "nioi",
     )
 

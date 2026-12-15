@@ -263,7 +263,7 @@ fun XmbAudioPipelineSheet(
         uiState.settings.bassDb,
         uiState.settings.trebleDb,
         uiState.volume,
-        uiState.settings.usbTakeoverEnabled,
+        uiState.settings.tierBUsbExclusiveEnabled,
         uiState.directDsdPath,
         uiState.streamUnderruns,
     ) {
@@ -278,7 +278,7 @@ fun XmbAudioPipelineSheet(
             track = uiState.activeTrack,
             dspActive = dspChanged,
             appVolume = uiState.volume,
-            usbTakeoverEnabled = uiState.settings.usbTakeoverEnabled,
+            usbTakeoverEnabled = uiState.settings.tierBUsbExclusiveEnabled,
             directDsdPath = uiState.directDsdPath,
             streamUnderruns = uiState.streamUnderruns,
         )

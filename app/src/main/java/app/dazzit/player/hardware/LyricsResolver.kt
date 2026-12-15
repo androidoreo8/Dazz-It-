@@ -47,6 +47,11 @@ data class TrackLyrics(
     val isWordSynced: Boolean = false,
 )
 
+data class ResolvedLyricsPayload(
+    val parsed: TrackLyrics,
+    val rawText: String,
+)
+
 @Serializable
 private data class CachedLyricsEntry(
     val rawText: String,
@@ -412,6 +417,108 @@ object LyricsResolver {
         bestPlain
     }
 
+    suspend fun resolveRawAndParsedForTrack(
+        context: Context,
+        track: LibraryTrack,
+        lrcUriOverride: Uri? = null,
+        onlineEnabled: Boolean = true,
+    ): ResolvedLyricsPayload? = withContext(Dispatchers.IO) {
+        if (lrcUriOverride != null) {
+            readUriText(context, lrcUriOverride)?.let { raw ->
+                parseLyricsText(raw, "Custom LRC")?.let { parsed ->
+                    return@withContext ResolvedLyricsPayload(parsed, formatTrackLyricsAsLrc(parsed, raw))
+                }
+            }
+        }
+
+        val uri = track.uri
+        var bestPlain: ResolvedLyricsPayload? = null
+
+        if (uri != null) {
+            findSiblingLrcText(context, uri)?.let { (ext, raw) ->
+                parseLyricsText(raw, ext.uppercase(Locale.US))?.let { parsed ->
+                    val formatted = formatTrackLyricsAsLrc(parsed, raw)
+                    if (parsed.isSynced) return@withContext ResolvedLyricsPayload(parsed, formatted)
+                    bestPlain = ResolvedLyricsPayload(parsed, formatted)
+                }
+            }
+
+            extractEmbeddedLyrics(context, uri)?.let { embedded ->
+                val formatted = formatTrackLyricsAsLrc(embedded, null)
+                if (embedded.isSynced) return@withContext ResolvedLyricsPayload(embedded, formatted)
+                if (bestPlain == null) bestPlain = ResolvedLyricsPayload(embedded, formatted)
+            }
+        }
+
+        if (track.isReferenceTone || track.videoId != null || !onlineEnabled) {
+            return@withContext bestPlain
+        }
+
+        readCachedOnlineRawAndParsed(context, track)?.let { cached ->
+            if (cached.parsed.isSynced) return@withContext cached
+            if (bestPlain == null) bestPlain = cached
+        }
+
+        val onlineCandidate = fetchBestOnlineLyrics(track)
+        if (onlineCandidate != null) {
+            val (parsed, rawText, tier) = onlineCandidate
+            writeCachedOnline(context, track, rawText, parsed.sourceLabel, tier)
+            val formatted = formatTrackLyricsAsLrc(parsed, rawText)
+            if (parsed.isSynced) return@withContext ResolvedLyricsPayload(parsed, formatted)
+            if (bestPlain == null) bestPlain = ResolvedLyricsPayload(parsed, formatted)
+        }
+
+        bestPlain
+    }
+
+    private fun readCachedOnlineRawAndParsed(context: Context, track: LibraryTrack): ResolvedLyricsPayload? {
+        val file = cacheFileFor(context, track)
+        if (!file.exists()) return null
+        return try {
+            val cached = RelaxedJson.decodeFromString<CachedLyricsEntry>(file.readText())
+            val parsed = parseLyricsText(cached.rawText, cached.sourceLabel) ?: return null
+            ResolvedLyricsPayload(parsed, formatTrackLyricsAsLrc(parsed, cached.rawText))
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun formatTrackLyricsAsLrc(parsed: TrackLyrics, rawHint: String? = null): String {
+        if (!rawHint.isNullOrBlank() && TIMESTAMP_REGEX.containsMatchIn(rawHint) && !rawHint.trimStart().startsWith("<")) {
+            return rawHint.trim()
+        }
+        return parsed.lines.joinToString("\n") { line ->
+            val t = line.timeMs
+            if (t == null) {
+                line.text
+            } else if (line.words.isNotEmpty()) {
+                val linePrefix = formatLrcTimestamp(t)
+                val wordStr = line.words.joinToString("") { w ->
+                    "${formatWordTimestamp(w.timeMs)}${w.text}"
+                }
+                "$linePrefix$wordStr"
+            } else {
+                "${formatLrcTimestamp(t)}${line.text}"
+            }
+        }
+    }
+
+    private fun formatLrcTimestamp(ms: Long): String {
+        val safe = ms.coerceAtLeast(0L)
+        val mins = safe / 60_000L
+        val secs = (safe % 60_000L) / 1_000L
+        val centis = (safe % 1_000L) / 10L
+        return String.format(Locale.US, "[%02d:%02d.%02d]", mins, secs, centis)
+    }
+
+    private fun formatWordTimestamp(ms: Long): String {
+        val safe = ms.coerceAtLeast(0L)
+        val mins = safe / 60_000L
+        val secs = (safe % 60_000L) / 1_000L
+        val centis = (safe % 1_000L) / 10L
+        return String.format(Locale.US, "<%02d:%02d.%02d>", mins, secs, centis)
+    }
+
     private fun tierOf(parsed: TrackLyrics): Int = when {
         parsed.isWordSynced -> TIER_WORD_SYNCED
         parsed.isSynced -> TIER_LINE_SYNCED
@@ -710,34 +817,38 @@ object LyricsResolver {
     private fun extractEmbeddedLyrics(context: Context, uri: Uri): TrackLyrics? {
         return try {
             context.contentResolver.openInputStream(uri)?.use { rawStream ->
-                val stream = BufferedInputStream(rawStream, 64 * 1024)
-                stream.mark(64)
-                val header = ByteArray(16)
-                val read = stream.read(header)
-                stream.reset()
-                if (read < 4) return null
-
-                when {
-                    header[0] == 'I'.code.toByte() && header[1] == 'D'.code.toByte() && header[2] == '3'.code.toByte() ->
-                        parseId3v2Lyrics(stream)
-
-                    header[0] == 'f'.code.toByte() && header[1] == 'L'.code.toByte() && header[2] == 'a'.code.toByte() && header[3] == 'C'.code.toByte() ->
-                        parseFlacVorbisLyrics(stream)?.let { parseLyricsText(it, "Embedded") }
-
-                    read >= 8 && header[4] == 'f'.code.toByte() && header[5] == 't'.code.toByte() && header[6] == 'y'.code.toByte() && header[7] == 'p'.code.toByte() ->
-                        parseMp4Lyrics(stream)?.let { parseLyricsText(it, "Embedded") }
-
-                    header[0] == 'O'.code.toByte() && header[1] == 'g'.code.toByte() && header[2] == 'g'.code.toByte() && header[3] == 'S'.code.toByte() ->
-                        parseOggCommentLyrics(stream)?.let { parseLyricsText(it, "Embedded") }
-
-                    read >= 12 && header[0] == 'R'.code.toByte() && header[1] == 'I'.code.toByte() && header[2] == 'F'.code.toByte() && header[3] == 'F'.code.toByte() ->
-                        parseRiffEmbeddedId3(stream)
-
-                    else -> parseApeTagFallback(stream)?.let { parseLyricsText(it, "Embedded") }
-                }
+                extractEmbeddedLyricsFromStream(rawStream)
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    internal fun extractEmbeddedLyricsFromStream(rawStream: InputStream): TrackLyrics? {
+        val stream = BufferedInputStream(rawStream, 64 * 1024)
+        stream.mark(64)
+        val header = ByteArray(16)
+        val read = stream.read(header)
+        stream.reset()
+        if (read < 4) return null
+
+        return when {
+            header[0] == 'I'.code.toByte() && header[1] == 'D'.code.toByte() && header[2] == '3'.code.toByte() ->
+                parseId3v2Lyrics(stream)
+
+            header[0] == 'f'.code.toByte() && header[1] == 'L'.code.toByte() && header[2] == 'a'.code.toByte() && header[3] == 'C'.code.toByte() ->
+                parseFlacVorbisLyrics(stream)?.let { parseLyricsText(it, "Embedded") }
+
+            read >= 8 && header[4] == 'f'.code.toByte() && header[5] == 't'.code.toByte() && header[6] == 'y'.code.toByte() && header[7] == 'p'.code.toByte() ->
+                parseMp4Lyrics(stream)?.let { parseLyricsText(it, "Embedded") }
+
+            header[0] == 'O'.code.toByte() && header[1] == 'g'.code.toByte() && header[2] == 'g'.code.toByte() && header[3] == 'S'.code.toByte() ->
+                parseOggCommentLyrics(stream)?.let { parseLyricsText(it, "Embedded") }
+
+            read >= 12 && header[0] == 'R'.code.toByte() && header[1] == 'I'.code.toByte() && header[2] == 'F'.code.toByte() && header[3] == 'F'.code.toByte() ->
+                parseRiffEmbeddedId3(stream)
+
+            else -> parseApeTagFallback(stream)?.let { parseLyricsText(it, "Embedded") }
         }
     }
 

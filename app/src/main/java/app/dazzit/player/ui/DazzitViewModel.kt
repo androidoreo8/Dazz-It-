@@ -63,6 +63,7 @@ import app.dazzit.player.data.LibraryScrollMode
 import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.ListeningStatsRepository
 import app.dazzit.player.data.LyricsAnimationStyle
+import app.dazzit.player.data.LyricsSaveDestination
 import app.dazzit.player.data.ModeSwipeAction
 import app.dazzit.player.data.PerformanceTelemetry
 import app.dazzit.player.data.PersistedLibraryTrack
@@ -83,13 +84,20 @@ import app.dazzit.player.data.Wall3DConfig
 import app.dazzit.player.data.computeDazzWazzItSummary
 import app.dazzit.player.data.folderLabelFromTreeUri
 import app.dazzit.player.data.rescanIntervalMillis
+import app.dazzit.player.hardware.ArtworkLoader
 import app.dazzit.player.hardware.AudioProbe
+import app.dazzit.player.hardware.AudioTagWriter
+import app.dazzit.player.hardware.DismissedDiagnosticsState
+import app.dazzit.player.hardware.DuplicateGroup
 import app.dazzit.player.hardware.GaplessQueueBridge
 import app.dazzit.player.hardware.GaplessTrackCandidate
 import app.dazzit.player.hardware.LibraryScanner
 import app.dazzit.player.hardware.LocalAudioEngine
 import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.hardware.MediaSessionSnapshot
+import app.dazzit.player.hardware.MetadataAndArtResolver
+import app.dazzit.player.hardware.MetadataCoverConflict
+import app.dazzit.player.hardware.OnlineMetadataCandidate
 import app.dazzit.player.hardware.PlaybackSessionBridge
 import app.dazzit.player.hardware.PlaybackSessionTransport
 import app.dazzit.player.hardware.SmartDjVoice
@@ -97,6 +105,7 @@ import app.dazzit.player.hardware.TrackLyrics
 import app.dazzit.player.hardware.UiSoundEngine
 import app.dazzit.player.hardware.UsbDirectPcmSink
 import app.dazzit.player.hardware.UsbProbe
+import app.dazzit.player.ui.components.EmbeddedArtCache
 import app.dazzit.player.ui.components.PrimaryNavTab
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -154,6 +163,17 @@ data class AppUpdateState(
     val updateAvailable: Boolean = false,
     val latestVersion: String? = null,
     val downloadUrl: String? = null,
+)
+
+data class BatchEnrichProgress(
+    val isRunning: Boolean = false,
+    val processed: Int = 0,
+    val total: Int = 0,
+    val lyricsWritten: Int = 0,
+    val coverWritten: Int = 0,
+    val metadataWritten: Int = 0,
+    val conflictsFound: Int = 0,
+    val summaryMessage: String? = null,
 )
 
 data class DazzitUiState(
@@ -215,6 +235,13 @@ data class DazzitUiState(
     val savedSongCount: Int = 0,
     val savedTracks: List<LibraryTrack> = emptyList(),
     val appUpdate: AppUpdateState = AppUpdateState(),
+    val metadataConflicts: List<MetadataCoverConflict> = emptyList(),
+    val isScanningConflicts: Boolean = false,
+    val potentialDuplicates: List<DuplicateGroup> = emptyList(),
+    val isScanningDuplicates: Boolean = false,
+    val repairSearchResults: List<OnlineMetadataCandidate> = emptyList(),
+    val isSearchingRepairMetadata: Boolean = false,
+    val batchEnrichProgress: BatchEnrichProgress? = null,
 ) {
     fun dspExtras(): DspToneAndGraphicState = DspToneAndGraphicState(
         graphicEqEnabled = settings.graphicEqEnabled,
@@ -243,6 +270,13 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private var scanJob: Job? = null
     private var lyricsJob: Job? = null
     private var renegotiationJob: Job? = null
+    private var conflictScanJob: Job? = null
+    private var duplicateScanJob: Job? = null
+    private var batchEnrichJob: Job? = null
+    private var repairSearchJob: Job? = null
+    private var autoEnrichJob: Job? = null
+    private var dismissedDiagnosticsState: DismissedDiagnosticsState =
+        MetadataAndArtResolver.loadDismissedState(application)
     private val customLrcUris = mutableMapOf<String, Uri>()
     private var indexState = LibraryIndexState()
     private val statsPersistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -1376,6 +1410,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         if (_uiState.value.activeTrack == null && added.isNotEmpty()) {
             selectTrackAndPlay(added.first())
         }
+        triggerAutoMetadataEnrichmentIfEnabled(added)
     }
 
     fun addFolderToLibrary(treeUri: Uri, depth: LibraryScanDepth) {
@@ -1519,6 +1554,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                         transientStatus = "Full Rescan complete · ${uiTracks.count { t -> !t.isReferenceTone }} tracks",
                     )
                 }
+                triggerAutoMetadataEnrichmentIfEnabled(uiTracks)
             }
         }
     }
@@ -1591,6 +1627,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     val firstReal = uiTracks.first { !it.isReferenceTone }
                     _uiState.update { it.copy(activeTrack = firstReal, durationMs = firstReal.durationMs) }
                 }
+                triggerAutoMetadataEnrichmentIfEnabled(uiTracks)
             }
         }
     }
@@ -3113,6 +3150,592 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 } else {
                     "App update pill preview cleared"
                 },
+            )
+        }
+    }
+
+    // ---- Online Metadata, Cover Art & Library Diagnostics Tools ----
+
+    fun setOnlineMetadataAndArtEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setOnlineMetadataAndArtEnabled(enabled)
+            if (enabled) {
+                triggerAutoMetadataEnrichmentIfEnabled(_uiState.value.queue)
+            }
+        }
+    }
+
+    fun setLyricsSaveDestination(destination: LyricsSaveDestination) {
+        viewModelScope.launch {
+            settingsRepo.setLyricsSaveDestination(destination)
+        }
+    }
+
+    private fun triggerAutoMetadataEnrichmentIfEnabled(tracks: List<LibraryTrack>) {
+        if (!_uiState.value.settings.onlineMetadataAndArtEnabled) return
+        val localTracks = tracks.filter { !it.isReferenceTone && it.videoId == null && it.uri != null }
+        if (localTracks.isEmpty()) return
+
+        autoEnrichJob?.cancel()
+        autoEnrichJob = viewModelScope.launch(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            val newConflicts = mutableListOf<MetadataCoverConflict>()
+            var updatedAnyTrack = false
+
+            for (track in localTracks.take(40)) {
+                val uri = track.uri ?: continue
+                val facts = MetadataAndArtResolver.inspectTrackFacts(ctx, track)
+                val needsMeta = facts.existingTitleTag == null &&
+                    MetadataAndArtResolver.isPlaceholderTitle(track.title, facts.fileName) ||
+                    MetadataAndArtResolver.isPlaceholderArtist(track.artist) ||
+                    MetadataAndArtResolver.isPlaceholderAlbum(track.album)
+                val hasArt = facts.hasEmbeddedArtwork || facts.hasSiblingFolderArt || facts.hasOverrideArtwork ||
+                    MetadataAndArtResolver.artworkAutoCacheFile(ctx, uri).let { it.exists() && it.length() > 0L }
+                if (!needsMeta && hasArt) continue
+
+                val candidate = MetadataAndArtResolver.findBestOnlineMatchForTrack(track) ?: continue
+                val eval = MetadataAndArtResolver.evaluateDiff(track, facts, candidate)
+
+                if (eval.fillCoverUrl != null) {
+                    val bytes = MetadataAndArtResolver.downloadArtworkBytes(eval.fillCoverUrl)
+                    if (bytes != null) {
+                        MetadataAndArtResolver.writeArtworkAutoCache(ctx, uri, bytes)
+                        ArtworkLoader.invalidateUri(ctx, uri)
+                        EmbeddedArtCache.invalidateUri(uri)
+                    }
+                }
+                if (eval.fillTitle != null || eval.fillArtist != null || eval.fillAlbum != null) {
+                    val nextTitle = eval.fillTitle ?: track.title
+                    val nextArtist = eval.fillArtist ?: track.artist
+                    val nextAlbum = eval.fillAlbum ?: track.album
+                    applyTrackMetadataInMemory(track.id, nextTitle, nextArtist, nextAlbum)
+                    updatedAnyTrack = true
+                }
+                val conflict = eval.conflict
+                if (conflict != null && conflict.signature !in dismissedDiagnosticsState.conflictSignatures) {
+                    newConflicts.add(conflict)
+                }
+            }
+
+            if (updatedAnyTrack) {
+                persistCurrentQueueSnapshot()
+            }
+            if (newConflicts.isNotEmpty()) {
+                _uiState.update { state ->
+                    val merged = (state.metadataConflicts + newConflicts)
+                        .distinctBy { it.trackId }
+                        .filterNot { it.signature in dismissedDiagnosticsState.conflictSignatures }
+                    state.copy(metadataConflicts = merged)
+                }
+            }
+        }
+    }
+
+    fun scanMetadataConflicts() {
+        conflictScanJob?.cancel()
+        conflictScanJob = viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isScanningConflicts = true) }
+            val ctx = getApplication<Application>()
+            val localTracks = _uiState.value.queue.filter { !it.isReferenceTone && it.videoId == null && it.uri != null }
+            val found = mutableListOf<MetadataCoverConflict>()
+            for (track in localTracks) {
+                val uri = track.uri ?: continue
+                val facts = MetadataAndArtResolver.inspectTrackFacts(ctx, track)
+                val candidate = MetadataAndArtResolver.findBestOnlineMatchForTrack(track) ?: continue
+                val eval = MetadataAndArtResolver.evaluateDiff(track, facts, candidate)
+                if (eval.fillCoverUrl != null && _uiState.value.settings.onlineMetadataAndArtEnabled) {
+                    val bytes = MetadataAndArtResolver.downloadArtworkBytes(eval.fillCoverUrl)
+                    if (bytes != null) {
+                        MetadataAndArtResolver.writeArtworkAutoCache(ctx, uri, bytes)
+                        ArtworkLoader.invalidateUri(ctx, uri)
+                        EmbeddedArtCache.invalidateUri(uri)
+                    }
+                }
+                val conflict = eval.conflict
+                if (conflict != null && conflict.signature !in dismissedDiagnosticsState.conflictSignatures) {
+                    found.add(conflict)
+                }
+            }
+            _uiState.update { state ->
+                state.copy(
+                    metadataConflicts = found.distinctBy { it.trackId },
+                    isScanningConflicts = false,
+                    transientStatus = if (found.isEmpty()) "No differing metadata or cover conflicts" else "${found.size} metadata conflict(s) found",
+                )
+            }
+        }
+    }
+
+    fun approveMetadataConflict(trackId: String) {
+        val conflict = _uiState.value.metadataConflicts.firstOrNull { it.trackId == trackId } ?: return
+        val track = _uiState.value.queue.firstOrNull { it.id == trackId } ?: return
+        val cand = conflict.onlineCandidate
+        applyRepairMetadataAndCover(
+            track = track,
+            title = cand.title,
+            artist = cand.artist,
+            album = cand.album,
+            newCoverBytes = null,
+            newCoverUrl = cand.artworkUrl,
+        )
+    }
+
+    fun rejectMetadataConflict(trackId: String) {
+        val conflict = _uiState.value.metadataConflicts.firstOrNull { it.trackId == trackId } ?: return
+        val updatedSigs = dismissedDiagnosticsState.conflictSignatures + conflict.signature
+        dismissedDiagnosticsState = dismissedDiagnosticsState.copy(conflictSignatures = updatedSigs)
+        viewModelScope.launch(Dispatchers.IO) {
+            MetadataAndArtResolver.saveDismissedState(getApplication(), dismissedDiagnosticsState)
+        }
+        _uiState.update { state ->
+            state.copy(
+                metadataConflicts = state.metadataConflicts.filterNot { it.trackId == trackId },
+                transientStatus = "Rejected metadata replacement",
+            )
+        }
+    }
+
+    fun massApproveMetadataConflicts() {
+        val list = _uiState.value.metadataConflicts.toList()
+        if (list.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            for (conflict in list) {
+                val track = _uiState.value.queue.firstOrNull { it.id == conflict.trackId } ?: continue
+                val cand = conflict.onlineCandidate
+                performRepairWrite(
+                    track = track,
+                    title = cand.title,
+                    artist = cand.artist,
+                    album = cand.album,
+                    newCoverBytes = null,
+                    newCoverUrl = cand.artworkUrl,
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    metadataConflicts = emptyList(),
+                    transientStatus = "Corrected ${list.size} track(s)",
+                )
+            }
+        }
+    }
+
+    fun massRejectMetadataConflicts() {
+        val list = _uiState.value.metadataConflicts
+        if (list.isEmpty()) return
+        val updatedSigs = dismissedDiagnosticsState.conflictSignatures + list.map { it.signature }
+        dismissedDiagnosticsState = dismissedDiagnosticsState.copy(conflictSignatures = updatedSigs)
+        viewModelScope.launch(Dispatchers.IO) {
+            MetadataAndArtResolver.saveDismissedState(getApplication(), dismissedDiagnosticsState)
+        }
+        _uiState.update {
+            it.copy(
+                metadataConflicts = emptyList(),
+                transientStatus = "Rejected ${list.size} conflict(s)",
+            )
+        }
+    }
+
+    fun scanPotentialDuplicates() {
+        duplicateScanJob?.cancel()
+        duplicateScanJob = viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isScanningDuplicates = true) }
+            val ctx = getApplication<Application>()
+            val localTracks = _uiState.value.queue.filter { !it.isReferenceTone && it.videoId == null }
+            val factsById = localTracks.associate { tr ->
+                tr.id to MetadataAndArtResolver.inspectTrackFacts(ctx, tr)
+            }
+            val groups = MetadataAndArtResolver.detectPotentialDuplicates(
+                tracks = localTracks,
+                factsByTrackId = factsById,
+                dismissedSignatures = dismissedDiagnosticsState.duplicateGroupSignatures,
+            )
+            _uiState.update {
+                it.copy(
+                    potentialDuplicates = groups,
+                    isScanningDuplicates = false,
+                    transientStatus = if (groups.isEmpty()) "No duplicates found" else "${groups.size} duplicate group(s) found",
+                )
+            }
+        }
+    }
+
+    fun approveDuplicateGroup(groupId: String, keepTrackId: String) {
+        val group = _uiState.value.potentialDuplicates.firstOrNull { it.groupId == groupId } ?: return
+        val dropIds = group.entries.map { it.track.id }.filterNot { it == keepTrackId }.toSet()
+        if (dropIds.isNotEmpty()) {
+            _uiState.update { state ->
+                val updatedQueue = state.queue.filterNot { it.id in dropIds }
+                val updatedUpNext = state.upNextQueue.filterNot { it.id in dropIds }
+                val updatedPlaylists = state.customPlaylists.map { pl ->
+                    pl.copy(trackIds = pl.trackIds.filterNot { it in dropIds })
+                }
+                statsPersistScope.launch { playlistRepo.save(updatedPlaylists) }
+                state.copy(
+                    queue = updatedQueue,
+                    homePlaylists = SmartAudioEngine.generateHomePlaylists(updatedQueue),
+                    upNextQueue = updatedUpNext,
+                    smartDjUpcoming = updatedUpNext,
+                    customPlaylists = updatedPlaylists,
+                    potentialDuplicates = state.potentialDuplicates.filterNot { it.groupId == groupId },
+                    transientStatus = "Kept best copy · removed ${dropIds.size}",
+                )
+            }
+            persistCurrentQueueSnapshot()
+        }
+    }
+
+    fun rejectDuplicateGroup(groupId: String) {
+        val group = _uiState.value.potentialDuplicates.firstOrNull { it.groupId == groupId } ?: return
+        val updatedSigs = dismissedDiagnosticsState.duplicateGroupSignatures + group.signature
+        dismissedDiagnosticsState = dismissedDiagnosticsState.copy(duplicateGroupSignatures = updatedSigs)
+        viewModelScope.launch(Dispatchers.IO) {
+            MetadataAndArtResolver.saveDismissedState(getApplication(), dismissedDiagnosticsState)
+        }
+        _uiState.update { state ->
+            state.copy(
+                potentialDuplicates = state.potentialDuplicates.filterNot { it.groupId == groupId },
+                transientStatus = "Marked as not duplicate",
+            )
+        }
+    }
+
+    fun massCleanPotentialDuplicates() {
+        val groups = _uiState.value.potentialDuplicates.toList()
+        if (groups.isEmpty()) return
+        val dropIds = groups.flatMap { grp ->
+            grp.entries.map { it.track.id }.filterNot { it == grp.recommendedKeepTrackId }
+        }.toSet()
+        _uiState.update { state ->
+            val updatedQueue = state.queue.filterNot { it.id in dropIds }
+            val updatedUpNext = state.upNextQueue.filterNot { it.id in dropIds }
+            val updatedPlaylists = state.customPlaylists.map { pl ->
+                pl.copy(trackIds = pl.trackIds.filterNot { it in dropIds })
+            }
+            statsPersistScope.launch { playlistRepo.save(updatedPlaylists) }
+            state.copy(
+                queue = updatedQueue,
+                homePlaylists = SmartAudioEngine.generateHomePlaylists(updatedQueue),
+                upNextQueue = updatedUpNext,
+                smartDjUpcoming = updatedUpNext,
+                customPlaylists = updatedPlaylists,
+                potentialDuplicates = emptyList(),
+                transientStatus = "Cleaned ${dropIds.size} duplicate track(s)",
+            )
+        }
+        persistCurrentQueueSnapshot()
+    }
+
+    fun massRejectPotentialDuplicates() {
+        val groups = _uiState.value.potentialDuplicates
+        if (groups.isEmpty()) return
+        val updatedSigs = dismissedDiagnosticsState.duplicateGroupSignatures + groups.map { it.signature }
+        dismissedDiagnosticsState = dismissedDiagnosticsState.copy(duplicateGroupSignatures = updatedSigs)
+        viewModelScope.launch(Dispatchers.IO) {
+            MetadataAndArtResolver.saveDismissedState(getApplication(), dismissedDiagnosticsState)
+        }
+        _uiState.update {
+            it.copy(
+                potentialDuplicates = emptyList(),
+                transientStatus = "Rejected ${groups.size} duplicate group(s)",
+            )
+        }
+    }
+
+    fun searchOnlineMetadataForRepair(title: String, artist: String, album: String) {
+        repairSearchJob?.cancel()
+        repairSearchJob = viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isSearchingRepairMetadata = true) }
+            val results = MetadataAndArtResolver.searchOnlineMetadata(
+                title = title,
+                artist = artist,
+                album = album,
+                limit = 10,
+            )
+            _uiState.update {
+                it.copy(
+                    repairSearchResults = results,
+                    isSearchingRepairMetadata = false,
+                )
+            }
+        }
+    }
+
+    fun clearRepairSearchResults() {
+        repairSearchJob?.cancel()
+        _uiState.update { it.copy(repairSearchResults = emptyList(), isSearchingRepairMetadata = false) }
+    }
+
+    fun applyRepairMetadataAndCover(
+        track: LibraryTrack,
+        title: String,
+        artist: String,
+        album: String,
+        newCoverBytes: ByteArray?,
+        newCoverUrl: String?,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val resultMsg = performRepairWrite(
+                track = track,
+                title = title,
+                artist = artist,
+                album = album,
+                newCoverBytes = newCoverBytes,
+                newCoverUrl = newCoverUrl,
+            )
+            _uiState.update { state ->
+                state.copy(
+                    metadataConflicts = state.metadataConflicts.filterNot { it.trackId == track.id },
+                    transientStatus = resultMsg,
+                )
+            }
+        }
+    }
+
+    private suspend fun performRepairWrite(
+        track: LibraryTrack,
+        title: String,
+        artist: String,
+        album: String,
+        newCoverBytes: ByteArray?,
+        newCoverUrl: String?,
+    ): String {
+        val ctx = getApplication<Application>()
+        val cleanTitle = title.trim().ifBlank { track.title }
+        val cleanArtist = artist.trim().ifBlank { track.artist }
+        val cleanAlbum = album.trim().ifBlank { track.album }
+        val resolvedCoverBytes = newCoverBytes ?: newCoverUrl?.let { MetadataAndArtResolver.downloadArtworkBytes(it) }
+
+        val uri = track.uri
+        if (uri != null) {
+            if (resolvedCoverBytes != null && resolvedCoverBytes.isNotEmpty()) {
+                MetadataAndArtResolver.writeArtworkOverride(ctx, uri, resolvedCoverBytes)
+            }
+            AudioTagWriter.writeEmbeddedAttributes(
+                context = ctx,
+                audioUri = uri,
+                title = cleanTitle,
+                artist = cleanArtist,
+                album = cleanAlbum,
+                coverBytes = resolvedCoverBytes,
+            )
+            ArtworkLoader.invalidateUri(ctx, uri)
+            EmbeddedArtCache.invalidateUri(uri)
+        }
+        applyTrackMetadataInMemory(track.id, cleanTitle, cleanArtist, cleanAlbum)
+        persistCurrentQueueSnapshot()
+        return "Saved $cleanTitle"
+    }
+
+    private fun applyTrackMetadataInMemory(
+        trackId: String,
+        title: String,
+        artist: String,
+        album: String,
+    ) {
+        _uiState.update { state ->
+            fun updateItem(t: LibraryTrack): LibraryTrack =
+                if (t.id == trackId) t.copy(title = title, artist = artist, album = album) else t
+
+            val updatedQueue = state.queue.map(::updateItem)
+            val updatedActive = state.activeTrack?.let(::updateItem)
+            val updatedUpNext = state.upNextQueue.map(::updateItem)
+            state.copy(
+                queue = updatedQueue,
+                activeTrack = updatedActive,
+                upNextQueue = updatedUpNext,
+                smartDjUpcoming = updatedUpNext,
+                homePlaylists = SmartAudioEngine.generateHomePlaylists(updatedQueue),
+            )
+        }
+    }
+
+    fun startBatchEnrichMatchedSongs(
+        includeLyrics: Boolean,
+        includeCover: Boolean,
+        includeMetadata: Boolean,
+        skipExisting: Boolean,
+    ) {
+        batchEnrichJob?.cancel()
+        val localTracks = _uiState.value.queue.filter { !it.isReferenceTone && it.videoId == null && it.uri != null }
+        if (localTracks.isEmpty()) return
+
+        batchEnrichJob = viewModelScope.launch(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            val saveDest = _uiState.value.settings.lyricsSaveDestination
+            var processed = 0
+            var lyricsWritten = 0
+            var coverWritten = 0
+            var metadataWritten = 0
+            var conflictsFound = 0
+            val discoveredConflicts = mutableListOf<MetadataCoverConflict>()
+
+            _uiState.update {
+                it.copy(
+                    batchEnrichProgress = BatchEnrichProgress(
+                        isRunning = true,
+                        processed = 0,
+                        total = localTracks.size,
+                    )
+                )
+            }
+
+            for (track in localTracks) {
+                val uri = track.uri ?: continue
+                var targetTitle: String? = null
+                var targetArtist: String? = null
+                var targetAlbum: String? = null
+                var targetCoverBytes: ByteArray? = null
+                var targetLyricsText: String? = null
+
+                if (includeMetadata || includeCover) {
+                    val cand = MetadataAndArtResolver.findBestOnlineMatchForTrack(track)
+                    if (cand != null) {
+                        if (skipExisting) {
+                            val facts = MetadataAndArtResolver.inspectTrackFacts(ctx, track)
+                            val eval = MetadataAndArtResolver.evaluateDiff(track, facts, cand)
+                            if (includeMetadata) {
+                                targetTitle = eval.fillTitle
+                                targetArtist = eval.fillArtist
+                                targetAlbum = eval.fillAlbum
+                            }
+                            if (includeCover && eval.fillCoverUrl != null) {
+                                targetCoverBytes = MetadataAndArtResolver.downloadArtworkBytes(eval.fillCoverUrl)
+                            }
+                            val conflict = eval.conflict
+                            if (conflict != null && conflict.signature !in dismissedDiagnosticsState.conflictSignatures) {
+                                discoveredConflicts.add(conflict)
+                                conflictsFound++
+                            }
+                        } else {
+                            if (includeMetadata) {
+                                targetTitle = cand.title
+                                targetArtist = cand.artist
+                                targetAlbum = cand.album
+                            }
+                            if (includeCover && !cand.artworkUrl.isNullOrBlank()) {
+                                targetCoverBytes = MetadataAndArtResolver.downloadArtworkBytes(cand.artworkUrl)
+                            }
+                        }
+                    }
+                }
+
+                if (includeLyrics) {
+                    val overrideUri = customLrcUris[track.id]
+                        ?: _uiState.value.settings.customLrcUris[track.id]?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                    val payload = LyricsResolver.resolveRawAndParsedForTrack(
+                        context = ctx,
+                        track = track,
+                        lrcUriOverride = overrideUri,
+                        onlineEnabled = true,
+                    )
+                    if (payload != null && payload.rawText.isNotBlank()) {
+                        if (saveDest == LyricsSaveDestination.SEPARATE_LRC) {
+                            val lrcRes = AudioTagWriter.writeLrcSidecar(ctx, uri, payload.rawText)
+                            if (lrcRes.succeeded) {
+                                lyricsWritten++
+                                lrcRes.writtenSidecarUri?.let { sidecarUriStr ->
+                                    runCatching { Uri.parse(sidecarUriStr) }.getOrNull()?.let { parsed ->
+                                        customLrcUris[track.id] = parsed
+                                    }
+                                    settingsRepo.saveCustomLrcUri(track.id, sidecarUriStr)
+                                }
+                            }
+                        } else {
+                            targetLyricsText = payload.rawText
+                        }
+                    }
+                }
+
+                if (targetCoverBytes != null) {
+                    MetadataAndArtResolver.writeArtworkOverride(ctx, uri, targetCoverBytes)
+                    ArtworkLoader.invalidateUri(ctx, uri)
+                    EmbeddedArtCache.invalidateUri(uri)
+                    coverWritten++
+                }
+
+                if (targetTitle != null || targetArtist != null || targetAlbum != null ||
+                    targetCoverBytes != null || targetLyricsText != null
+                ) {
+                    val res = AudioTagWriter.writeEmbeddedAttributes(
+                        context = ctx,
+                        audioUri = uri,
+                        title = targetTitle,
+                        artist = targetArtist,
+                        album = targetAlbum,
+                        coverBytes = targetCoverBytes,
+                        lyricsText = targetLyricsText,
+                    )
+                    if (targetLyricsText != null && res.succeeded) {
+                        lyricsWritten++
+                    }
+                    if (targetTitle != null || targetArtist != null || targetAlbum != null) {
+                        applyTrackMetadataInMemory(
+                            trackId = track.id,
+                            title = targetTitle ?: track.title,
+                            artist = targetArtist ?: track.artist,
+                            album = targetAlbum ?: track.album,
+                        )
+                        metadataWritten++
+                    }
+                }
+
+                processed++
+                _uiState.update { st ->
+                    st.copy(
+                        batchEnrichProgress = BatchEnrichProgress(
+                            isRunning = true,
+                            processed = processed,
+                            total = localTracks.size,
+                            lyricsWritten = lyricsWritten,
+                            coverWritten = coverWritten,
+                            metadataWritten = metadataWritten,
+                            conflictsFound = conflictsFound,
+                        )
+                    )
+                }
+            }
+
+            if (metadataWritten > 0) {
+                persistCurrentQueueSnapshot()
+            }
+            val doneSummary = "Done · $lyricsWritten lyrics · $coverWritten covers · $metadataWritten tags" +
+                if (conflictsFound > 0) " · $conflictsFound flagged" else ""
+            _uiState.update { st ->
+                val mergedConflicts = if (discoveredConflicts.isNotEmpty()) {
+                    (st.metadataConflicts + discoveredConflicts)
+                        .distinctBy { it.trackId }
+                        .filterNot { it.signature in dismissedDiagnosticsState.conflictSignatures }
+                } else {
+                    st.metadataConflicts
+                }
+                st.copy(
+                    metadataConflicts = mergedConflicts,
+                    batchEnrichProgress = BatchEnrichProgress(
+                        isRunning = false,
+                        processed = processed,
+                        total = localTracks.size,
+                        lyricsWritten = lyricsWritten,
+                        coverWritten = coverWritten,
+                        metadataWritten = metadataWritten,
+                        conflictsFound = conflictsFound,
+                        summaryMessage = doneSummary,
+                    ),
+                    transientStatus = doneSummary,
+                )
+            }
+        }
+    }
+
+    fun cancelBatchEnrich() {
+        batchEnrichJob?.cancel()
+        _uiState.update { st ->
+            val cur = st.batchEnrichProgress
+            st.copy(
+                batchEnrichProgress = cur?.copy(
+                    isRunning = false,
+                    summaryMessage = "Cancelled at ${cur.processed}/${cur.total}",
+                ),
             )
         }
     }

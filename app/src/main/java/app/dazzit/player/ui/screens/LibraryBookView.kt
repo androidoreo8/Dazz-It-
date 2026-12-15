@@ -550,7 +550,7 @@ fun BookSpreadLibraryStage(
                                     .fillMaxHeight()
                                     .background(
                                         Brush.horizontalGradient(
-                                            if (showingBack) {
+                                            *(if (showingBack) {
                                                 arrayOf(
                                                     0.0f to Color.Transparent,
                                                     0.65f to Color.Black.copy(alpha = 0.08f),
@@ -562,7 +562,7 @@ fun BookSpreadLibraryStage(
                                                     0.35f to Color.Black.copy(alpha = 0.08f),
                                                     1.0f to Color.Transparent,
                                                 )
-                                            },
+                                            }),
                                         ),
                                     ),
                             )

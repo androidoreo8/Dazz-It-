@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -98,6 +99,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -487,6 +489,14 @@ object EmbeddedArtCache {
             return null
         }
     }
+
+    fun invalidateUri(uri: Uri) {
+        val rawUriKey = uri.toString()
+        misses.remove(rawUriKey)
+        accentCache.remove(rawUriKey)
+        val keys = cache.snapshot().keys.filter { it.startsWith("${rawUriKey}_") }
+        keys.forEach { cache.remove(it) }
+    }
 }
 
 @Composable
@@ -719,7 +729,7 @@ fun StitchMiniplayerCard(
                                 .size(artSize)
                                 .then(artworkSharedMod)
                                 .clip(RoundedCornerShape(6.dp))
-                                .clickable(onClick = { latestOnOpenNowPlaying() })
+                                .clickable(onClick = { latestOpen() })
                                 .testTag("miniplayer_artwork"),
                         )
 

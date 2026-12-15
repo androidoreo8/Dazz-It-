@@ -38,6 +38,7 @@ import app.dazzit.player.core.usb.UsbPcmRingBufferSource
 import app.dazzit.player.core.usb.UsbPcmStreamPlanner
 import app.dazzit.player.core.usb.UsbPcmStreamSession
 import app.dazzit.player.core.usb.UsbStreamParams
+import app.dazzit.player.ui.LibraryTrack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -1535,7 +1536,7 @@ class DazzitCoreTests {
     fun audioAnalysisEngineComputesFidelityScoreFlacDsdAndMastering() {
         val engine = app.dazzit.player.core.AudioAnalysisEngine
         val hiResTrack = LibraryTrack(
-            id = 1L,
+            id = "1",
             title = "Studio Master",
             artist = "Bench Artist",
             album = "Reference",

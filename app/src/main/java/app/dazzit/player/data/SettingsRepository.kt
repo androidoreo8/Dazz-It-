@@ -268,6 +268,21 @@ enum class HomeFeedMode(
     }
 }
 
+enum class LyricsSaveDestination(
+    val title: String,
+    val subtitle: String,
+) {
+    SEPARATE_LRC("Separate .lrc", "Sidecar file beside song"),
+    EMBEDDED_TAG("Embedded in song", "Written inside audio tags"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): LyricsSaveDestination {
+            return entries.firstOrNull { it.name == raw } ?: SEPARATE_LRC
+        }
+    }
+}
+
 enum class SettingsCategory(val label: String) {
     PLAYER_UI("Player UI"),
     AUDIO_DAC("Audio"),
@@ -420,6 +435,8 @@ data class UserSettings(
     val streamingRecentlyAddedLimit: Int = 50,
     val batteryBarIndicatorEnabled: Boolean = true,
     val likedTrackIds: Set<String> = emptySet(),
+    val onlineMetadataAndArtEnabled: Boolean = true,
+    val lyricsSaveDestination: LyricsSaveDestination = LyricsSaveDestination.SEPARATE_LRC,
 )
 
 private val ConfigJson = Json {
@@ -516,6 +533,8 @@ class SettingsRepository(private val context: Context) {
         val STREAMING_RECENTLY_ADDED_LIMIT = intPreferencesKey("streaming_recently_added_limit")
         val BATTERY_BAR_INDICATOR_ENABLED = booleanPreferencesKey("battery_bar_indicator_enabled")
         val LIKED_TRACK_IDS_JSON = stringPreferencesKey("liked_track_ids_json")
+        val ONLINE_METADATA_AND_ART_ENABLED = booleanPreferencesKey("online_metadata_and_art_enabled")
+        val LYRICS_SAVE_DESTINATION = stringPreferencesKey("lyrics_save_destination")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data.map { prefs ->
@@ -622,6 +641,8 @@ class SettingsRepository(private val context: Context) {
             streamingRecentlyAddedLimit = (prefs[Keys.STREAMING_RECENTLY_ADDED_LIMIT] ?: 50).coerceIn(10, 500),
             batteryBarIndicatorEnabled = prefs[Keys.BATTERY_BAR_INDICATOR_ENABLED] ?: true,
             likedTrackIds = decodeOrDefault(prefs[Keys.LIKED_TRACK_IDS_JSON]) { emptyList<String>() }.toSet(),
+            onlineMetadataAndArtEnabled = prefs[Keys.ONLINE_METADATA_AND_ART_ENABLED] ?: true,
+            lyricsSaveDestination = LyricsSaveDestination.fromStoredName(prefs[Keys.LYRICS_SAVE_DESTINATION]),
         )
     }
 
@@ -1019,5 +1040,17 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.LIKED_TRACK_IDS_JSON] = ConfigJson.encodeToString(current.toList())
         }
         return nowLiked
+    }
+
+    suspend fun setOnlineMetadataAndArtEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.ONLINE_METADATA_AND_ART_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setLyricsSaveDestination(destination: LyricsSaveDestination) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.LYRICS_SAVE_DESTINATION] = destination.name
+        }
     }
 }

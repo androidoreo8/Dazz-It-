@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -63,6 +64,7 @@ fun TrackActionsSheet(
     onRemoveFromPlaylist: (() -> Unit)? = null,
     onRemoveFromLibrary: (() -> Unit)? = null,
     onShowFileInfo: (() -> Unit)? = null,
+    onEditMetadataAndCover: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -233,6 +235,18 @@ fun TrackActionsSheet(
                     onClick = {
                         onDismiss()
                         onShowFileInfo()
+                    },
+                )
+            }
+
+            if (onEditMetadataAndCover != null && !track.isReferenceTone && track.videoId == null) {
+                SheetActionRow(
+                    icon = Icons.Outlined.Edit,
+                    label = "Edit Cover & Metadata",
+                    tag = "track_action_edit_metadata",
+                    onClick = {
+                        onDismiss()
+                        onEditMetadataAndCover()
                     },
                 )
             }

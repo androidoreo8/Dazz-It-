@@ -94,8 +94,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.core.AudioAnalysisEngine
 import app.dazzit.player.core.OutputFacts
+import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.SeekbarStyle
-import app.dazzit.player.ui.CustomPlaylist
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.FidelityStatusPill

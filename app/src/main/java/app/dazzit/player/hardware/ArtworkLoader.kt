@@ -77,6 +77,17 @@ object ArtworkLoader {
             val bmp = runCatching { decodeDownsampled(cover.readBytes(), maxDimPx) }.getOrNull() ?: return@withContext null
             return@withContext DecodedArtwork(bmp, sampleBitmapAccent(bmp))
         }
+
+        // 1. User-approved / repaired artwork override takes priority over older thumbnails
+        val overrideFile = MetadataAndArtResolver.artworkOverrideFile(context, uri)
+        if (overrideFile.exists() && overrideFile.length() > 0L) {
+            val overrideBytes = runCatching { overrideFile.readBytes() }.getOrNull()
+            val overrideBmp = overrideBytes?.let { decodeDownsampled(it, maxDimPx) }
+            if (overrideBmp != null) {
+                return@withContext DecodedArtwork(overrideBmp, sampleBitmapAccent(overrideBmp))
+            }
+        }
+
         val diskFile = diskCacheFile(context, uri, maxDimPx)
         if (diskFile.exists() && diskFile.length() > 0L) {
             val cachedBmp = runCatching { BitmapFactory.decodeFile(diskFile.absolutePath) }.getOrNull()
@@ -85,7 +96,10 @@ object ArtworkLoader {
             }
         }
 
-        val rawBytes = extractEmbeddedBytes(context, uri) ?: findSiblingFolderArtBytes(context, uri)
+        val autoOnlineFile = MetadataAndArtResolver.artworkAutoCacheFile(context, uri)
+        val rawBytes = extractEmbeddedBytes(context, uri)
+            ?: findSiblingFolderArtBytes(context, uri)
+            ?: autoOnlineFile.takeIf { it.exists() && it.length() > 0L }?.let { runCatching { it.readBytes() }.getOrNull() }
         if (rawBytes == null || rawBytes.isEmpty()) {
             return@withContext null
         }
@@ -102,6 +116,17 @@ object ArtworkLoader {
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000f
         PerformanceTelemetry.recordOperation("Artwork Decode (${maxDimPx}px)", elapsedMs)
         DecodedArtwork(decoded, accent)
+    }
+
+    fun invalidateUri(context: Context, uri: Uri) {
+        val dir = File(context.cacheDir, "artwork_cache")
+        if (!dir.exists()) return
+        val prefix = uriHashPrefix(uri)
+        dir.listFiles()?.forEach { file ->
+            if (file.name.startsWith(prefix)) {
+                runCatching { file.delete() }
+            }
+        }
     }
 
     private fun extractEmbeddedBytes(context: Context, uri: Uri): ByteArray? {
@@ -183,13 +208,16 @@ object ArtworkLoader {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
+    private fun uriHashPrefix(uri: Uri): String {
+        return MessageDigest.getInstance("SHA-1")
+            .digest(uri.toString().toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
+
     private fun diskCacheFile(context: Context, uri: Uri, maxDimPx: Int): File {
         val dir = File(context.cacheDir, "artwork_cache")
         if (!dir.exists()) dir.mkdirs()
-        val digest = MessageDigest.getInstance("SHA-1")
-            .digest("${uri}_$maxDimPx".toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-        return File(dir, "$digest.jpg")
+        return File(dir, "${uriHashPrefix(uri)}_$maxDimPx.jpg")
     }
 
     fun sampleBitmapAccent(bitmap: Bitmap): Color? {

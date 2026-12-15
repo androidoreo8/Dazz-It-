@@ -160,6 +160,7 @@ import androidx.compose.ui.graphics.Color
 import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.LocationPerfStats
 import app.dazzit.player.data.LyricsAnimationStyle
+import app.dazzit.player.data.LyricsSaveDestination
 import app.dazzit.player.data.ModeSwipeAction
 import app.dazzit.player.data.PerformanceTelemetry
 import app.dazzit.player.data.PlaySwipeAction
@@ -176,6 +177,7 @@ import app.dazzit.player.core.DsdOutputMode
 import app.dazzit.player.data.formatFadeSeconds
 import app.dazzit.player.data.formatRescanInterval
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchCollapsibleMiniplayerSlot
@@ -269,6 +271,33 @@ fun SettingsScreen(
     onSetLyricsFontScale: (Float) -> Unit = {},
     onSetLyricsCenterAligned: (Boolean) -> Unit = {},
     onClearLyricsCache: () -> Unit = {},
+    onSetOnlineMetadataAndArtEnabled: (Boolean) -> Unit = {},
+    onSetLyricsSaveDestination: (LyricsSaveDestination) -> Unit = {},
+    onScanMetadataConflicts: () -> Unit = {},
+    onApproveMetadataConflict: (String) -> Unit = {},
+    onRejectMetadataConflict: (String) -> Unit = {},
+    onMassApproveMetadataConflicts: () -> Unit = {},
+    onMassRejectMetadataConflicts: () -> Unit = {},
+    onScanPotentialDuplicates: () -> Unit = {},
+    onApproveDuplicateGroup: (String, String) -> Unit = { _, _ -> },
+    onRejectDuplicateGroup: (String) -> Unit = {},
+    onMassCleanPotentialDuplicates: () -> Unit = {},
+    onMassRejectPotentialDuplicates: () -> Unit = {},
+    pickedRepairCoverBytes: ByteArray? = null,
+    onClearPickedRepairCover: () -> Unit = {},
+    onPickRepairCoverImage: () -> Unit = {},
+    onSearchRepairMetadata: (String, String, String) -> Unit = { _, _, _ -> },
+    onClearRepairSearchResults: () -> Unit = {},
+    onApplyRepairMetadataAndCover: (
+        LibraryTrack,
+        String,
+        String,
+        String,
+        ByteArray?,
+        String?,
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onStartBatchEnrich: (Boolean, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
+    onCancelBatchEnrich: () -> Unit = {},
     onShowTransientStatus: (String) -> Unit = {},
     onToggleEq: (Boolean) -> Unit,
     onSetTierABitPerfectEnabled: (Boolean) -> Unit = {},
@@ -291,6 +320,10 @@ fun SettingsScreen(
     var editingRescanInterval by remember { mutableStateOf(false) }
     var editingRecentLimitKind by remember { mutableStateOf<RecentLimitKind?>(null) }
     var showIndexingScanSheet by remember { mutableStateOf(false) }
+    var showConflictsSheet by remember { mutableStateOf(false) }
+    var showDuplicatesSheet by remember { mutableStateOf(false) }
+    var showBatchEnrichSheet by remember { mutableStateOf(false) }
+    var editingRepairTrack by remember { mutableStateOf<LibraryTrack?>(null) }
     var expandedTheme by rememberSaveable {
         mutableStateOf<LibraryTheme?>(null)
     }
@@ -529,6 +562,16 @@ fun SettingsScreen(
                                     SettingsSwitchRow(Icons.Outlined.CloudDownload, "Online Lyrics", settings.onlineLyricsEnabled, "settings_search_online_lyrics", onSetOnlineLyricsEnabled)
                                     SettingsSwitchRow(Icons.Outlined.FormatAlignCenter, "Center Align", settings.lyricsCenterAligned, "settings_search_lyrics_align", onSetLyricsCenterAligned)
                                     LyricsFontScaleSliderCard(settings.lyricsFontScale, onSetLyricsFontScale)
+                                    LyricsSaveDestination.entries.forEach { dest ->
+                                        SelectableOptionCard(
+                                            icon = Icons.Outlined.Lyrics,
+                                            title = "Save Lyrics · ${dest.title}",
+                                            badge = null,
+                                            selected = settings.lyricsSaveDestination == dest,
+                                            tag = "settings_search_lyrics_dest_${dest.name.lowercase()}",
+                                            onClick = { onSetLyricsSaveDestination(dest) },
+                                        )
+                                    }
                                     SettingsNavRow(Icons.Outlined.DeleteOutline, "Clear Lyrics Cache", "Clear", onClearLyricsCache, "settings_search_clear_lyrics")
                                 }
                             }
@@ -642,7 +685,8 @@ fun SettingsScreen(
                                         UiSoundVolumeSliderCard(settings.uiSoundsEnabled, settings.uiSoundVolume, onSetUiSoundVolume)
                                         SettingsSwitchRow(Icons.Outlined.VolumeOff, "Mute Playback Sounds", settings.muteUiSoundsWhilePlaying, "settings_search_ui_sounds_mute", onSetMuteUiSoundsWhilePlaying)
                                     }
-                                    if (matches("rescan", "indexing", "recently added", "local", "folder", "scan")) {
+                                    if (matches("rescan", "indexing", "recently added", "local", "folder", "scan", "metadata", "cover", "art", "tag")) {
+                                        SettingsSwitchRow(Icons.Outlined.AutoAwesome, "Auto Online Art & Tags", settings.onlineMetadataAndArtEnabled, "settings_search_online_metadata_art", onSetOnlineMetadataAndArtEnabled)
                                         SettingsNavRow(Icons.Outlined.Schedule, "Auto-Rescan", formatRescanInterval(settings.rescanIntervalValue, settings.rescanIntervalUnit), { editingRescanInterval = true }, "settings_search_rescan_interval")
                                         SettingsNavRow(Icons.Outlined.ManageSearch, "Add & Scan", if (uiState.isScanningLibrary) "Scanning..." else "$realCount tracks", { showIndexingScanSheet = true }, "settings_search_rescan_now")
                                         SettingsNavRow(Icons.Outlined.Schedule, "Local Recently Added Limit", "${settings.localRecentlyAddedLimit} tracks", { editingRecentLimitKind = RecentLimitKind.LOCAL }, "settings_search_local_limit")
@@ -667,7 +711,7 @@ fun SettingsScreen(
                         }
 
                         // ADVANCED
-                        if (matches("update", "dark", "theme", "telemetry", "diagnostic", "report", "memory", "fps", "jank")) {
+                        if (matches("update", "dark", "theme", "telemetry", "diagnostic", "report", "memory", "fps", "jank", "metadata", "cover", "duplicate", "enrich", "batch")) {
                             matchCount++
                             item(key = "srch_advanced") {
                                 SectionHeader("Advanced & Diagnostics")
@@ -676,6 +720,37 @@ fun SettingsScreen(
                                     SettingsSwitchRow(Icons.Outlined.DarkMode, "Dark Surface", settings.darkTheme, "settings_search_dark_theme", onToggleDarkTheme)
                                     SettingsSwitchRow(Icons.Outlined.CloudDownload, "Update Pill Preview", uiState.appUpdate.updateAvailable, "settings_search_app_update", onPreviewAppUpdate)
                                     SettingsSwitchRow(Icons.Outlined.Analytics, "Performance Telemetry", settings.performanceTelemetryEnabled, "settings_search_telemetry", onSetPerformanceTelemetryEnabled)
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.ManageSearch,
+                                        title = "Songs with differing metadata and cover",
+                                        value = if (uiState.isScanningConflicts) "Scanning..." else "${uiState.metadataConflicts.size} flagged",
+                                        onClick = {
+                                            showConflictsSheet = true
+                                            if (uiState.metadataConflicts.isEmpty() && !uiState.isScanningConflicts) {
+                                                onScanMetadataConflicts()
+                                            }
+                                        },
+                                        tag = "settings_search_diagnostics_conflicts",
+                                    )
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.ContentCopy,
+                                        title = "Potential Duplicates",
+                                        value = if (uiState.isScanningDuplicates) "Scanning..." else "${uiState.potentialDuplicates.size} groups",
+                                        onClick = {
+                                            showDuplicatesSheet = true
+                                            if (uiState.potentialDuplicates.isEmpty() && !uiState.isScanningDuplicates) {
+                                                onScanPotentialDuplicates()
+                                            }
+                                        },
+                                        tag = "settings_search_diagnostics_duplicates",
+                                    )
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.AutoAwesome,
+                                        title = "Add lyrics, cover, and metadata to all songs if matched",
+                                        value = if (uiState.batchEnrichProgress?.isRunning == true) "Running..." else "Batch",
+                                        onClick = { showBatchEnrichSheet = true },
+                                        tag = "settings_search_diagnostics_batch_enrich",
+                                    )
                                 }
                             }
                         }
@@ -1026,6 +1101,18 @@ fun SettingsScreen(
                                             selected = settings.lyricsAnimationStyle == animStyle,
                                             tag = "settings_lyrics_anim_${animStyle.name.lowercase()}",
                                             onClick = { onSetLyricsAnimationStyle(animStyle) },
+                                        )
+                                    }
+                                    SectionHeader("Lyrics Save Location", modifier = Modifier.padding(top = 4.dp))
+                                    LyricsSaveDestination.entries.forEach { dest ->
+                                        SelectableOptionCard(
+                                            icon = Icons.Outlined.Lyrics,
+                                            title = dest.title,
+                                            subtitle = dest.subtitle,
+                                            badge = null,
+                                            selected = settings.lyricsSaveDestination == dest,
+                                            tag = "settings_lyrics_dest_${dest.name.lowercase()}",
+                                            onClick = { onSetLyricsSaveDestination(dest) },
                                         )
                                     }
                                     SettingsNavRow(
@@ -1427,6 +1514,13 @@ fun SettingsScreen(
                                         onClick = { showIndexingScanSheet = true },
                                         tag = "settings_rescan_now",
                                     )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.AutoAwesome,
+                                        title = "Auto Online Art & Tags",
+                                        checked = settings.onlineMetadataAndArtEnabled,
+                                        tag = "settings_online_metadata_art_toggle",
+                                        onToggle = onSetOnlineMetadataAndArtEnabled,
+                                    )
                                     SettingsNavRow(
                                         icon = Icons.Outlined.Schedule,
                                         title = "Recently Added Limit",
@@ -1546,6 +1640,47 @@ fun SettingsScreen(
                                             onShowTransientStatus("Diagnostics reset")
                                         },
                                     )
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.ManageSearch,
+                                        title = "Songs with differing metadata and cover",
+                                        value = if (uiState.isScanningConflicts) {
+                                            "Scanning..."
+                                        } else {
+                                            "${uiState.metadataConflicts.size} flagged"
+                                        },
+                                        onClick = {
+                                            showConflictsSheet = true
+                                            if (uiState.metadataConflicts.isEmpty() && !uiState.isScanningConflicts) {
+                                                onScanMetadataConflicts()
+                                            }
+                                        },
+                                        tag = "settings_diagnostics_conflicts",
+                                    )
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.ContentCopy,
+                                        title = "Potential Duplicates",
+                                        value = if (uiState.isScanningDuplicates) {
+                                            "Scanning..."
+                                        } else {
+                                            "${uiState.potentialDuplicates.size} groups"
+                                        },
+                                        onClick = {
+                                            showDuplicatesSheet = true
+                                            if (uiState.potentialDuplicates.isEmpty() && !uiState.isScanningDuplicates) {
+                                                onScanPotentialDuplicates()
+                                            }
+                                        },
+                                        tag = "settings_diagnostics_duplicates",
+                                    )
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.AutoAwesome,
+                                        title = "Add lyrics, cover, and metadata to all songs if matched",
+                                        value = uiState.batchEnrichProgress?.let { prog ->
+                                            if (prog.isRunning) "${prog.processed}/${prog.total}" else "Done"
+                                        } ?: "Batch",
+                                        onClick = { showBatchEnrichSheet = true },
+                                        tag = "settings_diagnostics_batch_enrich",
+                                    )
                                     DiagnosticsOverviewCard(telemetry = telemetry)
                                     if (telemetry.locations.isNotEmpty()) {
                                         SectionHeader("Slowest Locations", modifier = Modifier.padding(top = 4.dp))
@@ -1562,6 +1697,7 @@ fun SettingsScreen(
                         }
                         }
                     }
+                }
                 }
                 }
 
@@ -1829,6 +1965,89 @@ fun SettingsScreen(
             onScanAllStorage = onScanAllStorage,
             onRemoveFolder = onRemoveFolder,
             onDismiss = { showIndexingScanSheet = false },
+        )
+    }
+
+    if (showConflictsSheet) {
+        val tracksById = remember(uiState.queue) { uiState.queue.associateBy { it.id } }
+        MetadataConflictsSheet(
+            conflicts = uiState.metadataConflicts,
+            tracksById = tracksById,
+            isScanning = uiState.isScanningConflicts,
+            onScan = onScanMetadataConflicts,
+            onApprove = onApproveMetadataConflict,
+            onReject = onRejectMetadataConflict,
+            onRepair = { track ->
+                onClearPickedRepairCover()
+                onClearRepairSearchResults()
+                editingRepairTrack = track
+            },
+            onMassApprove = onMassApproveMetadataConflicts,
+            onMassReject = onMassRejectMetadataConflicts,
+            onDismiss = { showConflictsSheet = false },
+        )
+    }
+
+    if (showDuplicatesSheet) {
+        PotentialDuplicatesSheet(
+            groups = uiState.potentialDuplicates,
+            isScanning = uiState.isScanningDuplicates,
+            onScan = onScanPotentialDuplicates,
+            onKeepCopy = onApproveDuplicateGroup,
+            onRejectGroup = onRejectDuplicateGroup,
+            onRepairTrack = { track ->
+                onClearPickedRepairCover()
+                onClearRepairSearchResults()
+                editingRepairTrack = track
+            },
+            onMassClean = onMassCleanPotentialDuplicates,
+            onMassReject = onMassRejectPotentialDuplicates,
+            onDismiss = { showDuplicatesSheet = false },
+        )
+    }
+
+    if (showBatchEnrichSheet) {
+        val localCount = remember(uiState.queue) {
+            uiState.queue.count { !it.isReferenceTone && it.videoId == null && it.uri != null }
+        }
+        BatchEnrichSheet(
+            localTrackCount = localCount,
+            lyricsSaveDestination = settings.lyricsSaveDestination,
+            progress = uiState.batchEnrichProgress,
+            onSetLyricsSaveDestination = onSetLyricsSaveDestination,
+            onStart = onStartBatchEnrich,
+            onCancel = onCancelBatchEnrich,
+            onDismiss = { showBatchEnrichSheet = false },
+        )
+    }
+
+    val repairTrack = editingRepairTrack
+    if (repairTrack != null) {
+        CoverAndMetadataRepairSheet(
+            track = repairTrack,
+            pickedLocalImageBytes = pickedRepairCoverBytes,
+            searchResults = uiState.repairSearchResults,
+            isSearching = uiState.isSearchingRepairMetadata,
+            onPickLocalImage = onPickRepairCoverImage,
+            onSearchOnline = onSearchRepairMetadata,
+            onApply = { newTitle, newArtist, newAlbum, localBytes, onlineUrl ->
+                onApplyRepairMetadataAndCover(
+                    repairTrack,
+                    newTitle,
+                    newArtist,
+                    newAlbum,
+                    localBytes,
+                    onlineUrl,
+                )
+                onClearPickedRepairCover()
+                onClearRepairSearchResults()
+                editingRepairTrack = null
+            },
+            onDismiss = {
+                onClearPickedRepairCover()
+                onClearRepairSearchResults()
+                editingRepairTrack = null
+            },
         )
     }
 }

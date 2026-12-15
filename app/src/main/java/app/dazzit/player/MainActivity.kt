@@ -11,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
@@ -101,6 +102,7 @@ import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -194,6 +196,37 @@ class MainActivity : ComponentActivity() {
             ) { uri ->
                 if (uri != null) {
                     vm.importCustomUiSound(uri)
+                }
+            }
+
+            var pickedRepairCoverBytes by remember { mutableStateOf<ByteArray?>(null) }
+            val pickRepairCoverImage = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.PickVisualMedia(),
+            ) { uri ->
+                if (uri != null) {
+                    coroutineScope.launch(Dispatchers.IO) {
+                        val bytes = runCatching {
+                            contentResolver.openInputStream(uri)?.use { stream ->
+                                val out = java.io.ByteArrayOutputStream()
+                                val buf = ByteArray(16 * 1024)
+                                var total = 0
+                                val maxBytes = 8 * 1024 * 1024
+                                while (total < maxBytes) {
+                                    val read = stream.read(buf)
+                                    if (read <= 0) break
+                                    val take = minOf(read, maxBytes - total)
+                                    out.write(buf, 0, take)
+                                    total += take
+                                }
+                                if (out.size() > 0) out.toByteArray() else null
+                            }
+                        }.getOrNull()
+                        if (bytes != null) {
+                            pickedRepairCoverBytes = bytes
+                        } else {
+                            vm.setTransientStatus("Could not read selected image")
+                        }
+                    }
                 }
             }
 
@@ -789,6 +822,16 @@ class MainActivity : ComponentActivity() {
                                     navController.navigate(EqRoute)
                                 },
                                 onNavigateProbe = { navController.navigate(ProbeRoute) },
+                                pickedRepairCoverBytes = pickedRepairCoverBytes,
+                                onClearPickedRepairCover = { pickedRepairCoverBytes = null },
+                                onPickRepairCoverImage = {
+                                    pickRepairCoverImage.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                onSearchRepairMetadata = vm::searchOnlineMetadataForRepair,
+                                onClearRepairSearchResults = vm::clearRepairSearchResults,
+                                onApplyRepairMetadataAndCover = vm::applyRepairMetadataAndCover,
                             )
                         }
 
@@ -865,6 +908,30 @@ class MainActivity : ComponentActivity() {
                                 onSetLyricsFontScale = vm::setLyricsFontScale,
                                 onSetLyricsCenterAligned = vm::setLyricsCenterAligned,
                                 onClearLyricsCache = vm::clearLyricsCache,
+                                onSetOnlineMetadataAndArtEnabled = vm::setOnlineMetadataAndArtEnabled,
+                                onSetLyricsSaveDestination = vm::setLyricsSaveDestination,
+                                onScanMetadataConflicts = vm::scanMetadataConflicts,
+                                onApproveMetadataConflict = vm::approveMetadataConflict,
+                                onRejectMetadataConflict = vm::rejectMetadataConflict,
+                                onMassApproveMetadataConflicts = vm::massApproveMetadataConflicts,
+                                onMassRejectMetadataConflicts = vm::massRejectMetadataConflicts,
+                                onScanPotentialDuplicates = vm::scanPotentialDuplicates,
+                                onApproveDuplicateGroup = vm::approveDuplicateGroup,
+                                onRejectDuplicateGroup = vm::rejectDuplicateGroup,
+                                onMassCleanPotentialDuplicates = vm::massCleanPotentialDuplicates,
+                                onMassRejectPotentialDuplicates = vm::massRejectPotentialDuplicates,
+                                pickedRepairCoverBytes = pickedRepairCoverBytes,
+                                onClearPickedRepairCover = { pickedRepairCoverBytes = null },
+                                onPickRepairCoverImage = {
+                                    pickRepairCoverImage.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                onSearchRepairMetadata = vm::searchOnlineMetadataForRepair,
+                                onClearRepairSearchResults = vm::clearRepairSearchResults,
+                                onApplyRepairMetadataAndCover = vm::applyRepairMetadataAndCover,
+                                onStartBatchEnrich = vm::startBatchEnrichMatchedSongs,
+                                onCancelBatchEnrich = vm::cancelBatchEnrich,
                                 onShowTransientStatus = vm::setTransientStatus,
                                 onToggleEq = vm::toggleEqEnabled,
                                 onSetTierABitPerfectEnabled = vm::setTierABitPerfectEnabled,
