@@ -10,7 +10,7 @@
 use crate::api::{FilterKind, PeqBand, PeqPreset, PlayerError};
 use crate::dsp::biquad::{Biquad, BiquadState};
 
-pub const MAX_BANDS: usize = 64;
+pub const MAX_BANDS: usize = 32;
 const MAX_ABS_GAIN_DB: f32 = 40.0;
 const DEFAULT_Q: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
@@ -207,67 +207,6 @@ pub fn recommended_preamp_db(preset: &PeqPreset, sample_rate: u32) -> f32 {
         peak = peak.max(sum);
     }
     (-peak) as f32
-}
-
-/// Build a log-spaced constant-Q graphic EQ preset for 1..=MAX_BANDS gain sliders.
-pub fn graphic_eq(gains: &[f32]) -> PeqPreset {
-    let count = gains.len().clamp(1, MAX_BANDS);
-    let q = if count <= 1 {
-        1.0f32
-    } else {
-        let bw_octaves = 9.0f64 / (count - 1) as f64;
-        let half = std::f64::consts::LN_2 * 0.5 * bw_octaves;
-        (1.0 / (2.0 * half.sinh())).clamp(0.5, 20.0) as f32
-    };
-    let bands = (0..count)
-        .map(|i| {
-            let freq_hz = if count == 1 {
-                1000.0
-            } else {
-                (31.25 * (16_000.0 / 31.25_f64).powf(i as f64 / (count - 1) as f64)) as f32
-            };
-            let raw = gains.get(i).copied().unwrap_or(0.0);
-            let gain_db = if raw.is_finite() {
-                raw.clamp(-MAX_ABS_GAIN_DB, MAX_ABS_GAIN_DB)
-            } else {
-                0.0
-            };
-            PeqBand {
-                enabled: true,
-                kind: FilterKind::Peaking,
-                freq_hz,
-                gain_db,
-                q,
-            }
-        })
-        .collect();
-    PeqPreset {
-        name: format!("Graphic {count}-band"),
-        preamp_db: 0.0,
-        bands,
-    }
-}
-
-/// Returns `[guard_preamp_db, r_0, ..., r_120]` at 48 kHz across the 121-point
-/// 20 Hz..20 kHz log frequency grid used by the Equalizer preview chart.
-pub fn preview_curve(preset: &PeqPreset) -> Vec<f32> {
-    let fs = 48_000.0;
-    let filters = designed(preset, fs);
-    let mut raw = Vec::with_capacity(121);
-    let mut peak = 0.0f64;
-    for i in 0..=120 {
-        let f = (20.0 * 10.0_f64.powf(i as f64 / 40.0)).min(20_000.0);
-        let sum: f64 = filters.iter().map(|b| b.response_db(fs, f)).sum();
-        peak = peak.max(sum);
-        raw.push(sum);
-    }
-    let guard = (preset.preamp_db as f64).min(-peak);
-    let mut out = Vec::with_capacity(122);
-    out.push(guard as f32);
-    for v in raw {
-        out.push((v + guard) as f32);
-    }
-    out
 }
 
 /// Real-time processor. Build one per (preset, sample rate, channel count).

@@ -189,46 +189,6 @@ pub struct PeqPreset {
     pub bands: Vec<PeqBand>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
-pub struct FitOptions {
-    pub advanced: bool,
-    pub shelves: bool,
-    pub bands: u32,
-    pub low_hz: f32,
-    pub high_hz: f32,
-    pub min_q: f32,
-    pub max_q: f32,
-    pub cut_db: f32,
-    pub boost_db: f32,
-    pub strength: f32,
-}
-
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct FitResult {
-    pub before_db: f32,
-    pub after_db: f32,
-    pub preset: PeqPreset,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, uniffi::Record)]
-#[serde(deny_unknown_fields)]
-pub struct SourceTrack {
-    pub title: String,
-    pub url: String,
-    #[serde(default)]
-    pub artist: String,
-    #[serde(default)]
-    pub album: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, uniffi::Record)]
-#[serde(deny_unknown_fields)]
-pub struct SourceCatalog {
-    pub version: u32,
-    pub name: String,
-    pub tracks: Vec<SourceTrack>,
-}
-
 // ---------------------------------------------------------------------
 // USB audio (Tier B): what a DAC says about itself
 // ---------------------------------------------------------------------
@@ -382,46 +342,6 @@ pub fn peq_response_db(preset: PeqPreset, sample_rate: u32, freq_hz: f32) -> f32
 #[uniffi::export]
 pub fn peq_recommended_preamp_db(preset: PeqPreset, sample_rate: u32) -> f32 {
     crate::dsp::peq::recommended_preamp_db(&preset, sample_rate)
-}
-
-/// Maximum number of parametric or graphic EQ bands per channel.
-#[uniffi::export]
-pub fn eq_band_limit() -> u32 {
-    crate::dsp::peq::MAX_BANDS as u32
-}
-
-/// Build a log-spaced graphic EQ preset from slider gains.
-#[uniffi::export]
-pub fn graphic_eq(gains: Vec<f32>) -> PeqPreset {
-    crate::dsp::peq::graphic_eq(&gains)
-}
-
-/// Guard preamp followed by 121 log-spaced EQ curve points (20 Hz..20 kHz at 48 kHz).
-#[uniffi::export]
-pub fn eq_preview(preset: PeqPreset) -> Vec<f32> {
-    crate::dsp::peq::preview_curve(&preset)
-}
-
-/// Parse REW or frequency/dB CSV into a 121-point curve normalized at 1 kHz.
-#[uniffi::export]
-pub fn measurement_curve(text: String) -> Result<Vec<f32>, PlayerError> {
-    crate::dsp::measurement::curve(&text)
-}
-
-/// Fit parametric EQ bands from a measured curve toward a target curve.
-#[uniffi::export]
-pub fn fit_equalizer(
-    measured: Vec<f32>,
-    target: Vec<f32>,
-    options: FitOptions,
-) -> Result<FitResult, PlayerError> {
-    crate::dsp::autoeq::fit(&measured, &target, &options)
-}
-
-/// Parse and validate a BYOS v1 JSON or static M3U source catalog.
-#[uniffi::export]
-pub fn parse_source_catalog(body: String) -> Result<SourceCatalog, PlayerError> {
-    crate::byos::parse(&body).map_err(|msg| PlayerError::InvalidPreset { msg: msg.into() })
 }
 
 /// Understand a DAC from the raw USB descriptors Android hands to Kotlin.
