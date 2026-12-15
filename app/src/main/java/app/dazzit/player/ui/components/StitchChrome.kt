@@ -598,6 +598,7 @@ fun StitchMiniplayerCard(
     durationMs: Long = 0L,
     onSeekTo: (Long) -> Unit = {},
     ownerTab: PrimaryNavTab? = null,
+    shareTransitionEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalDazzitMotion.current
@@ -614,7 +615,7 @@ fun StitchMiniplayerCard(
     val latestDismiss by rememberUpdatedState(onDismissMiniplayer)
     val latestDurationMs by rememberUpdatedState(durationMs.takeIf { it > 0L } ?: (track?.durationMs ?: 0L))
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
-    val canShareMorph = sharedCtx != null && (ownerTab == null || sharedCtx.activeSourceTab == ownerTab)
+    val canShareMorph = shareTransitionEnabled && sharedCtx != null && (ownerTab == null || sharedCtx.activeSourceTab == ownerTab)
 
     val liveProgress = remember(positionMs, durationMs, track?.durationMs) {
         val dur = if (durationMs > 0L) durationMs else (track?.durationMs ?: 0L)
@@ -631,6 +632,8 @@ fun StitchMiniplayerCard(
                 Modifier.sharedBounds(
                     sharedContentState = rememberSharedContentState(key = "player_container"),
                     animatedVisibilityScope = animatedVisibilityScope,
+                    enter = fadeIn(motion.smoothSpringSpec()),
+                    exit = fadeOut(motion.smoothSpringSpec()),
                     boundsTransform = { _, _ -> motion.smoothSpringSpec() },
                     clipInOverlayDuringTransition = OverlayClip(cardShape),
                 )
@@ -640,10 +643,18 @@ fun StitchMiniplayerCard(
         }
         val artworkSharedMod = if (canShareMorph && sharedCtx != null && animatedVisibilityScope != null) {
             with(sharedCtx.sharedTransitionScope) {
-                Modifier.sharedElement(
+                Modifier.sharedBounds(
                     sharedContentState = rememberSharedContentState(key = "player_artwork"),
                     animatedVisibilityScope = animatedVisibilityScope,
+                    enter = fadeIn(motion.smoothSpringSpec()),
+                    exit = fadeOut(motion.smoothSpringSpec()),
                     boundsTransform = { _, _ -> motion.smoothSpringSpec() },
+                    resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.Center,
+                    ),
+                    clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(6.dp)),
+                    zIndexInOverlay = 1f,
                 )
             }
         } else {
@@ -881,8 +892,8 @@ fun StitchMiniplayerCard(
     if (canShareMorph && sharedCtx != null) {
         AnimatedVisibility(
             visible = !sharedCtx.isExpanded,
-            enter = fadeIn(motion.microSpringSpec()),
-            exit = fadeOut(motion.microSpringSpec()),
+            enter = fadeIn(motion.smoothSpringSpec()),
+            exit = fadeOut(motion.smoothSpringSpec()),
         ) {
             MiniplayerCardBody(animatedVisibilityScope = this)
         }
@@ -1018,11 +1029,20 @@ fun StitchCollapsibleMiniplayerSlot(
  * exact height of the nav bar, eliminates all other nav buttons, and disables the active button's
  * player trigger while preserving the battery indicator bar.
  */
+fun resolveCollapsedLeftNavTab(
+    activeTab: PrimaryNavTab,
+    previousTab: PrimaryNavTab?,
+): PrimaryNavTab =
+    previousTab?.takeIf { it != activeTab }
+        ?: if (activeTab == PrimaryNavTab.HOME) PrimaryNavTab.LIBRARY else PrimaryNavTab.HOME
+
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun StitchPrimaryNavBar(
     activeTab: PrimaryNavTab,
     onSelectTab: (PrimaryNavTab) -> Unit,
     onOpenNowPlaying: () -> Unit = {},
+    previousTab: PrimaryNavTab? = null,
     hideStatusBar: Boolean = false,
     batteryBarEnabled: Boolean = false,
     collapseFraction: Float = 0f,
@@ -1041,6 +1061,7 @@ fun StitchPrimaryNavBar(
     val motion = LocalDazzitMotion.current
     val adaptive = LocalDazzitAdaptive.current
     val density = LocalDensity.current
+    val sharedCtx = LocalSharedPlayerTransition.current
     val batteryState = rememberBatteryAndPinState()
     val statusBarHiddenByInsets = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density) == 0
     val showBatteryBar = batteryBarEnabled && (hideStatusBar || batteryState.isScreenPinned || statusBarHiddenByInsets)
@@ -1057,6 +1078,9 @@ fun StitchPrimaryNavBar(
 
     val effectiveCollapse = if (collapsedMiniplayerVisible) collapseFraction.coerceIn(0f, 1f) else 0f
     val disablePlayerTrigger = collapsedMiniplayerVisible && effectiveCollapse > 0.25f
+    val collapsedLeftTab = remember(activeTab, previousTab) {
+        resolveCollapsedLeftNavTab(activeTab, previousTab)
+    }
 
     Box(
         modifier = modifier
@@ -1088,10 +1112,10 @@ fun StitchPrimaryNavBar(
         ) {
             val totalWidth = maxWidth
             val tabFullWidth = totalWidth / PrimaryNavTab.entries.size.toFloat()
-            val activeCollapsedWidth = adaptive.navBarMinHeight.coerceAtLeast(48.dp)
-            val activeTabWidth = lerp(tabFullWidth, activeCollapsedWidth, effectiveCollapse)
-            val inactiveTabWidth = lerp(tabFullWidth, 0.dp, effectiveCollapse)
-            val inlineMiniWidth = (totalWidth - activeTabWidth - (inactiveTabWidth * (PrimaryNavTab.entries.size - 1))).coerceAtLeast(0.dp)
+            val leftCollapsedWidth = adaptive.navBarMinHeight.coerceAtLeast(48.dp)
+            val leftAnchorTabWidth = lerp(tabFullWidth, leftCollapsedWidth, effectiveCollapse)
+            val collapsingOtherTabWidth = lerp(tabFullWidth, 0.dp, effectiveCollapse)
+            val inlineMiniWidth = (totalWidth - leftAnchorTabWidth - (collapsingOtherTabWidth * (PrimaryNavTab.entries.size - 1))).coerceAtLeast(0.dp)
 
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -1099,7 +1123,14 @@ fun StitchPrimaryNavBar(
             ) {
                 PrimaryNavTab.entries.forEach { tab ->
                     val selected = tab == activeTab
-                    val slotWidth = if (selected) activeTabWidth else inactiveTabWidth
+                    val isCollapsedAnchor = tab == collapsedLeftTab
+                    val slotWidth = if (!collapsedMiniplayerVisible) {
+                        tabFullWidth
+                    } else if (isCollapsedAnchor) {
+                        leftAnchorTabWidth
+                    } else {
+                        collapsingOtherTabWidth
+                    }
                     if (slotWidth > 1.dp) {
                         val morphProgress = remember(tab) { Animatable(0f) }
                         val wantPlayerMorph = selected && !disablePlayerTrigger
@@ -1127,8 +1158,13 @@ fun StitchPrimaryNavBar(
                                 }
                             }
                         }
+                        val targetTint = when {
+                            disablePlayerTrigger && isCollapsedAnchor -> MaterialTheme.colorScheme.onSurface
+                            selected -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                         val tint by animateColorAsState(
-                            targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            targetValue = targetTint,
                             animationSpec = motion.tweenSpec(220),
                             label = "navTint_${tab.name}",
                         )
@@ -1137,8 +1173,15 @@ fun StitchPrimaryNavBar(
                             animationSpec = motion.springSpec(0.86f, 360f),
                             label = "navScale_${tab.name}",
                         )
-                        val tabAlpha = if (selected) 1f else (1f - effectiveCollapse * 2.1f).coerceIn(0f, 1f)
-                        val clickableEnabled = if (selected) !disablePlayerTrigger else effectiveCollapse < 0.25f
+                        val tabAlpha = if (!collapsedMiniplayerVisible || isCollapsedAnchor) {
+                            1f
+                        } else {
+                            (1f - effectiveCollapse * 2.1f).coerceIn(0f, 1f)
+                        }
+                        val clickableEnabled = when {
+                            disablePlayerTrigger -> isCollapsedAnchor
+                            else -> true
+                        }
                         val interactionSource = remember { MutableInteractionSource() }
                         Box(
                             modifier = Modifier
@@ -1147,7 +1190,7 @@ fun StitchPrimaryNavBar(
                                 .clip(RoundedCornerShape(8.dp))
                                 .graphicsLayer {
                                     alpha = tabAlpha
-                                    if (!selected) {
+                                    if (collapsedMiniplayerVisible && !isCollapsedAnchor && effectiveCollapse > 0f) {
                                         val s = (1f - effectiveCollapse * 0.25f).coerceIn(0.6f, 1f)
                                         scaleX = s
                                         scaleY = s
@@ -1160,11 +1203,21 @@ fun StitchPrimaryNavBar(
                                     indication = LocalIndication.current,
                                     role = Role.Tab,
                                     onClick = {
-                                        if (selected) onOpenNowPlaying() else onSelectTab(tab)
+                                        if (disablePlayerTrigger && isCollapsedAnchor) {
+                                            onSelectTab(collapsedLeftTab)
+                                        } else if (selected) {
+                                            onOpenNowPlaying()
+                                        } else {
+                                            onSelectTab(tab)
+                                        }
                                     },
                                 )
                                 .semantics {
-                                    contentDescription = if (selected && !disablePlayerTrigger) "Open Player" else tab.label
+                                    contentDescription = when {
+                                        disablePlayerTrigger && isCollapsedAnchor -> "Back to ${tab.label}"
+                                        selected && !disablePlayerTrigger -> "Open Player"
+                                        else -> tab.label
+                                    }
                                 }
                                 .padding(vertical = if (adaptive.isTinyScreen) 4.dp else 8.dp)
                                 .testTag("nav_tab_${tab.name.lowercase()}"),
@@ -1173,7 +1226,7 @@ fun StitchPrimaryNavBar(
                             StitchPrimaryNavIcon(
                                 tab = tab,
                                 tint = tint,
-                                strokeWidthDp = if (selected) 1.85f else 1.6f,
+                                strokeWidthDp = if (selected || (disablePlayerTrigger && isCollapsedAnchor)) 1.85f else 1.6f,
                                 morphToPlayer = morphProgress.value,
                                 modifier = Modifier.graphicsLayer {
                                     scaleX = iconScale
@@ -1185,25 +1238,53 @@ fun StitchPrimaryNavBar(
                 }
 
                 if (collapsedMiniplayerVisible && inlineMiniWidth > 8.dp) {
-                    StitchCompactNavMiniplayer(
-                        track = miniplayerTrack,
-                        isPlaying = isPlaying,
-                        positionMs = positionMs,
-                        durationMs = durationMs,
-                        onOpenNowPlaying = onOpenNowPlaying,
-                        onSeekTo = onSeekTo,
-                        onSkipNext = onSkipNext,
-                        onSkipPrevious = onSkipPrevious,
-                        onShufflePlay = onShufflePlay,
-                        onTogglePlayPause = onTogglePlayPause,
-                        modifier = Modifier
-                            .width(inlineMiniWidth)
-                            .fillMaxHeight()
-                            .padding(start = 4.dp, top = 2.dp, bottom = if (showBatteryBar) 4.dp else 2.dp)
-                            .graphicsLayer {
-                                alpha = ((effectiveCollapse - 0.10f) / 0.90f).coerceIn(0f, 1f)
-                            },
-                    )
+                    val canShareCollapsed = effectiveCollapse >= 0.5f &&
+                        sharedCtx != null &&
+                        sharedCtx.activeSourceTab == activeTab
+                    val inlineMod = Modifier
+                        .width(inlineMiniWidth)
+                        .fillMaxHeight()
+                        .padding(start = 4.dp, top = 2.dp, bottom = if (showBatteryBar) 4.dp else 2.dp)
+                        .graphicsLayer {
+                            alpha = ((effectiveCollapse - 0.10f) / 0.90f).coerceIn(0f, 1f)
+                        }
+                    if (canShareCollapsed && sharedCtx != null) {
+                        AnimatedVisibility(
+                            visible = !sharedCtx.isExpanded,
+                            enter = fadeIn(motion.smoothSpringSpec()),
+                            exit = fadeOut(motion.smoothSpringSpec()),
+                        ) {
+                            StitchCompactNavMiniplayer(
+                                track = miniplayerTrack,
+                                isPlaying = isPlaying,
+                                positionMs = positionMs,
+                                durationMs = durationMs,
+                                onOpenNowPlaying = onOpenNowPlaying,
+                                onSeekTo = onSeekTo,
+                                onSkipNext = onSkipNext,
+                                onSkipPrevious = onSkipPrevious,
+                                onShufflePlay = onShufflePlay,
+                                onTogglePlayPause = onTogglePlayPause,
+                                animatedVisibilityScope = this,
+                                modifier = inlineMod,
+                            )
+                        }
+                    } else {
+                        StitchCompactNavMiniplayer(
+                            track = miniplayerTrack,
+                            isPlaying = isPlaying,
+                            positionMs = positionMs,
+                            durationMs = durationMs,
+                            onOpenNowPlaying = onOpenNowPlaying,
+                            onSeekTo = onSeekTo,
+                            onSkipNext = onSkipNext,
+                            onSkipPrevious = onSkipPrevious,
+                            onShufflePlay = onShufflePlay,
+                            onTogglePlayPause = onTogglePlayPause,
+                            animatedVisibilityScope = null,
+                            modifier = inlineMod,
+                        )
+                    }
                 }
             }
         }
@@ -1228,6 +1309,7 @@ fun StitchPrimaryNavBar(
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun StitchCompactNavMiniplayer(
     track: LibraryTrack?,
@@ -1240,9 +1322,11 @@ private fun StitchCompactNavMiniplayer(
     onSkipPrevious: () -> Unit,
     onShufflePlay: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalDazzitMotion.current
+    val sharedCtx = LocalSharedPlayerTransition.current
     val latestOpenNowPlaying by rememberUpdatedState(onOpenNowPlaying)
     val latestNext by rememberUpdatedState(onSkipNext)
     val latestPrev by rememberUpdatedState(onSkipPrevious)
@@ -1258,9 +1342,43 @@ private fun StitchCompactNavMiniplayer(
     val scrubProgressState = remember { mutableStateOf<Float?>(null) }
     val displayProgress = scrubProgressState.value ?: liveProgress
     val cardShape = RoundedCornerShape(8.dp)
+    val containerSharedMod = if (sharedCtx != null && animatedVisibilityScope != null) {
+        with(sharedCtx.sharedTransitionScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(key = "player_container"),
+                animatedVisibilityScope = animatedVisibilityScope,
+                enter = fadeIn(motion.smoothSpringSpec()),
+                exit = fadeOut(motion.smoothSpringSpec()),
+                boundsTransform = { _, _ -> motion.smoothSpringSpec() },
+                clipInOverlayDuringTransition = OverlayClip(cardShape),
+            )
+        }
+    } else {
+        Modifier
+    }
+    val artworkSharedMod = if (sharedCtx != null && animatedVisibilityScope != null) {
+        with(sharedCtx.sharedTransitionScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(key = "player_artwork"),
+                animatedVisibilityScope = animatedVisibilityScope,
+                enter = fadeIn(motion.smoothSpringSpec()),
+                exit = fadeOut(motion.smoothSpringSpec()),
+                boundsTransform = { _, _ -> motion.smoothSpringSpec() },
+                resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.Center,
+                ),
+                clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(5.dp)),
+                zIndexInOverlay = 1f,
+            )
+        }
+    } else {
+        Modifier
+    }
 
     Row(
         modifier = modifier
+            .then(containerSharedMod)
             .clip(cardShape)
             .clipToBounds()
             .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f))
@@ -1334,6 +1452,7 @@ private fun StitchCompactNavMiniplayer(
                     maxDimPx = 128,
                     modifier = Modifier
                         .size(34.dp)
+                        .then(artworkSharedMod)
                         .clip(RoundedCornerShape(5.dp))
                         .clickable { latestOpenNowPlaying() }
                         .testTag("nav_morphed_miniplayer_artwork"),

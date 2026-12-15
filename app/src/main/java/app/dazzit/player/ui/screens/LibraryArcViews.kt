@@ -72,8 +72,11 @@ import app.dazzit.player.ui.components.LibraryCardArtworkLayer
 import app.dazzit.player.ui.components.cardSubtitleColorForGradient
 import app.dazzit.player.ui.components.cardTitleColorForGradient
 import app.dazzit.player.ui.components.computeScrubTargetIndex
+import app.dazzit.player.ui.components.computeVerticalScrubTargetIndex
 import app.dazzit.player.ui.components.computeWrappedScrollFraction
+import app.dazzit.player.ui.components.resolveActiveScrollbarLetter
 import app.dazzit.player.ui.components.sampleAlphabetLetters
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -1249,139 +1252,180 @@ private fun ArcTrackCard(
 }
 
 @Composable
-internal fun HorizontalAzRail(
+internal fun VerticalAzRail(
     items: List<LibraryBrowserItem>,
     activeIndex: Int,
     onSelectIndex: (Int) -> Unit,
     onToggleSort: () -> Unit,
     scrollPos: Float = activeIndex.toFloat(),
+    showSortButton: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
-    val activeLetter = items.getOrNull(activeIndex)?.letter
+    val motion = LocalDazzitMotion.current
     val emitUiTick = LocalUiSoundTick.current
     val density = LocalDensity.current
-    val fraction = computeWrappedScrollFraction(scrollPos, items.size)
     val latestItems by rememberUpdatedState(items)
     val latestOnSelect by rememberUpdatedState(onSelectIndex)
     var isScrubbing by remember { mutableStateOf(false) }
+    var scrubbingYRatio by remember { mutableFloatStateOf(0f) }
     var lastDispatchedIdx by remember { mutableIntStateOf(-1) }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .testTag("bottom_alphabet_scrollbar_row"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val itemLetters = remember(items) { items.map { it.letter } }
+    val rawLetters = remember(itemLetters) { itemLetters.distinct() }
+    val continuousIdx = remember(scrollPos, items.size) {
+        if (items.isEmpty()) 0
+        else {
+            val rounded = if (scrollPos.isNaN()) 0 else scrollPos.roundToInt()
+            ((rounded % items.size) + items.size) % items.size
+        }
+    }
+    val effectiveActiveIndex = if (items.isEmpty()) 0 else continuousIdx.coerceIn(0, items.lastIndex)
+
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .width(44.dp)
+            .padding(vertical = 4.dp)
+            .testTag("right_alphabet_scrollbar_column"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
-                .defaultMinSize(minHeight = 44.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .border(
-                    width = 1.dp,
-                    color = if (isScrubbing) MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
-                    else MaterialTheme.colorScheme.outlineVariant,
-                    shape = CircleShape,
-                )
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-                .testTag("bottom_alphabet_scrollbar"),
-            contentAlignment = Alignment.CenterStart,
+                .width(44.dp)
+                .testTag("right_alphabet_scrollbar"),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            val innerWidthPx = with(density) { (maxWidth - 16.dp).toPx() }.coerceAtLeast(1f)
-            val maxVisibleLetters = (maxWidth.value / 22f).toInt().coerceIn(7, 26)
-            val rawLetters = remember(items) { items.map { it.letter }.distinct() }
+            val trackHeightDp = maxHeight
+            val verticalInsetDp = 6.dp
+            val innerHeightPx = with(density) { (trackHeightDp - verticalInsetDp * 2).toPx() }.coerceAtLeast(1f)
+            val maxVisibleLetters = ((trackHeightDp.value - 12f) / 14.5f).toInt().coerceIn(7, 26)
             val visibleLetters = remember(rawLetters, maxVisibleLetters) {
                 sampleAlphabetLetters(rawLetters, maxVisibleLetters)
             }
-            val thumbWidthDp = 28.dp
-            val thumbWidthPx = with(density) { thumbWidthDp.toPx() }
-            val travelPx = (innerWidthPx - thumbWidthPx).coerceAtLeast(1f)
-            val thumbOffsetPx = (fraction * travelPx).roundToInt()
+            val resolvedActiveLetter = remember(itemLetters, effectiveActiveIndex, visibleLetters, isScrubbing, scrubbingYRatio) {
+                if (isScrubbing && visibleLetters.isNotEmpty()) {
+                    val slotIdx = (scrubbingYRatio * visibleLetters.size.toFloat()).toInt().coerceIn(0, visibleLetters.lastIndex)
+                    visibleLetters[slotIdx]
+                } else {
+                    resolveActiveScrollbarLetter(itemLetters, effectiveActiveIndex, visibleLetters)
+                }
+            }
+            val selectedSlotIdx = remember(resolvedActiveLetter, visibleLetters) {
+                if (visibleLetters.isEmpty()) 0
+                else visibleLetters.indexOf(resolvedActiveLetter).takeIf { it >= 0 } ?: visibleLetters.lastIndex
+            }
+            val targetFraction = if (visibleLetters.size <= 1) {
+                0f
+            } else if (isScrubbing) {
+                scrubbingYRatio.coerceIn(0f, 1f)
+            } else {
+                (selectedSlotIdx.toFloat() / (visibleLetters.size - 1).toFloat()).coerceIn(0f, 1f)
+            }
+            val thumbFraction by animateFloatAsState(
+                targetValue = targetFraction,
+                animationSpec = if (isScrubbing || !motion.enabled) motion.tweenSpec(0) else motion.microSpringSpec(),
+                label = "rightRailThumbFraction",
+            )
 
-            fun dispatchContinuousAtX(xPx: Float) {
+            val thumbHeightDp = 20.dp
+            val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
+            val travelPx = (innerHeightPx - thumbHeightPx).coerceAtLeast(1f)
+            val thumbOffsetPx = (thumbFraction * travelPx).roundToInt()
+
+            fun dispatchVerticalAtY(yPx: Float, isTap: Boolean) {
                 val list = latestItems
-                if (list.size <= 1) return
-                val targetIdx = computeScrubTargetIndex(xPx - thumbWidthPx * 0.5f, travelPx, list.size)
-                if (targetIdx != lastDispatchedIdx) {
+                if (list.isEmpty()) return
+                val curLetters = list.map { it.letter }
+                scrubbingYRatio = (yPx / innerHeightPx).coerceIn(0f, 1f)
+                val targetIdx = if (isTap && visibleLetters.isNotEmpty()) {
+                    val slotIdx = (scrubbingYRatio * visibleLetters.size.toFloat())
+                        .toInt()
+                        .coerceIn(0, visibleLetters.lastIndex)
+                    val tappedLetter = visibleLetters[slotIdx]
+                    list.indexOfFirst { it.letter == tappedLetter }.takeIf { it >= 0 }
+                        ?: computeVerticalScrubTargetIndex(yPx, innerHeightPx, curLetters, visibleLetters)
+                } else {
+                    computeVerticalScrubTargetIndex(yPx, innerHeightPx, curLetters, visibleLetters)
+                }
+                if (isTap || targetIdx != lastDispatchedIdx) {
                     lastDispatchedIdx = targetIdx
                     emitUiTick()
                     latestOnSelect(targetIdx)
                 }
             }
 
-            fun dispatchTapAtX(xPx: Float) {
-                val list = latestItems
-                if (list.isEmpty()) return
-                if (visibleLetters.isNotEmpty() && innerWidthPx > 1f) {
-                    val slotWidth = innerWidthPx / visibleLetters.size.toFloat()
-                    val slotIdx = (xPx / slotWidth).toInt().coerceIn(0, visibleLetters.lastIndex)
-                    val tappedLetter = visibleLetters[slotIdx]
-                    val found = list.indexOfFirst { it.letter == tappedLetter }
-                    if (found >= 0) {
-                        lastDispatchedIdx = found
-                        emitUiTick()
-                        latestOnSelect(found)
-                        return
-                    }
-                }
-                dispatchContinuousAtX(xPx)
-            }
-
+            // Visual slim track pill (width 28.dp) inside 44.dp touch corridor
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(34.dp)
-                    .pointerInput(visibleLetters, innerWidthPx, items.size) {
+                    .align(Alignment.Center)
+                    .width(28.dp)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f))
+                    .border(
+                        width = 1.dp,
+                        color = if (isScrubbing) MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f),
+                        shape = CircleShape,
+                    ),
+            )
+
+            // Full 44.dp touchable scrub area
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(vertical = verticalInsetDp)
+                    .pointerInput(visibleLetters, innerHeightPx, items.size) {
                         detectTapGestures { offset ->
-                            dispatchTapAtX(offset.x)
+                            dispatchVerticalAtY(offset.y, isTap = true)
                         }
                     }
-                    .pointerInput(items.size, innerWidthPx) {
-                        detectHorizontalDragGestures(
+                    .pointerInput(visibleLetters, innerHeightPx, items.size) {
+                        detectVerticalDragGestures(
                             onDragStart = { offset ->
                                 isScrubbing = true
                                 lastDispatchedIdx = -1
-                                dispatchContinuousAtX(offset.x)
+                                dispatchVerticalAtY(offset.y, isTap = false)
                             },
-                            onHorizontalDrag = { change, _ ->
+                            onVerticalDrag = { change, _ ->
                                 change.consume()
-                                dispatchContinuousAtX(change.position.x)
+                                dispatchVerticalAtY(change.position.y, isTap = false)
                             },
                             onDragEnd = { isScrubbing = false },
                             onDragCancel = { isScrubbing = false },
                         )
                     },
-                contentAlignment = Alignment.CenterStart,
+                contentAlignment = Alignment.TopCenter,
             ) {
-                if (items.size > 1) {
+                if (items.size > 1 && visibleLetters.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .offset { IntOffset(thumbOffsetPx, 0) }
-                            .width(thumbWidthDp)
-                            .height(26.dp)
+                            .offset { IntOffset(0, thumbOffsetPx) }
+                            .width(24.dp)
+                            .height(thumbHeightDp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = if (isScrubbing) 0.28f else 0.16f))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = if (isScrubbing) 0.30f else 0.16f))
                             .border(
                                 width = 1.dp,
                                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
                                 shape = CircleShape,
                             )
-                            .testTag("bottom_alphabet_thumb"),
+                            .testTag("right_alphabet_thumb"),
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    modifier = Modifier.fillMaxHeight(),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     visibleLetters.forEach { letter ->
-                        val isSelected = letter == activeLetter
+                        val isSelected = letter == resolvedActiveLetter
                         Box(
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(width = 22.dp, height = 14.dp)
                                 .clip(CircleShape)
                                 .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
                                 .semantics { contentDescription = "Jump to $letter" }
@@ -1391,6 +1435,7 @@ internal fun HorizontalAzRail(
                             Text(
                                 text = letter.toString(),
                                 style = MonoSmStyle,
+                                maxLines = 1,
                                 color = if (isSelected) {
                                     MaterialTheme.colorScheme.onPrimary
                                 } else {
@@ -1403,24 +1448,26 @@ internal fun HorizontalAzRail(
             }
         }
 
-        Box(
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .size(44.dp)
-                .applePressScale(0.92f)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                .clickable(onClick = onToggleSort)
-                .testTag("library_sort_button"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.Sort,
-                contentDescription = "Sort library",
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(18.dp),
-            )
+        if (showSortButton) {
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(44.dp)
+                    .applePressScale(0.92f)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    .clickable(onClick = onToggleSort)
+                    .testTag("library_sort_button"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.Sort,
+                    contentDescription = "Sort library",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }

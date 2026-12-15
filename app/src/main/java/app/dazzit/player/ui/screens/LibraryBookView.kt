@@ -36,8 +36,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -47,6 +51,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.dazzit.player.data.BookSpreadConfig
@@ -66,12 +72,90 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sin
 
-private val PaperFoldCurve = CubicBezierEasing(0.32f, 0.0f, 0.22f, 1.0f)
+private val PaperFoldCurve = CubicBezierEasing(0.26f, 0.0f, 0.18f, 1.0f)
+
+internal data class PaperCurveSlice(
+    val index: Int,
+    val angleDeg: Float,
+    val centerX: Float,
+    val centerZ: Float,
+    val liftYDp: Float,
+    val perspScale: Float,
+    val showingBack: Boolean,
+    val shadeAlpha: Float,
+)
+
+internal fun computePaperCurveSlices(
+    turnT: Float,
+    pageWidthPx: Float,
+    cameraDistPx: Float,
+    sliceCount: Int = 10,
+): List<PaperCurveSlice> {
+    if (sliceCount <= 0 || pageWidthPx <= 0f) return emptyList()
+    val t = turnT.coerceIn(0f, 1f)
+    val stripW = pageWidthPx / sliceCount.toFloat()
+    val waveBias = sin(2.0 * PI * t.toDouble()).toFloat() * 0.24f
+    val archLift = sin(PI * t.toDouble()).toFloat()
+    val safeCam = cameraDistPx.coerceAtLeast(pageWidthPx * 2f)
+
+    var curX = 0f
+    var curZ = 0f
+    val out = ArrayList<PaperCurveSlice>(sliceCount)
+    for (s in 0 until sliceCount) {
+        val u = (s + 0.5f) / sliceCount.toFloat()
+        // Outer edge lifts smoothly ahead on peel (t < 0.5) and trails softly onto the left stack (t > 0.5)
+        val edgeCurlFactor = 0.25f + 0.75f * u
+        val stripT = (t + waveBias * (edgeCurlFactor - 0.15f)).coerceIn(0f, 1f)
+        val angleDeg = 180f * stripT
+        val thetaRad = (angleDeg * PI / 180.0)
+        val dx = (cos(thetaRad) * stripW).toFloat()
+        val dz = (sin(thetaRad) * stripW).toFloat()
+        val centerX = curX + dx * 0.5f
+        val centerZ = curZ + dz * 0.5f
+        curX += dx
+        curZ += dz
+
+        val persp = (safeCam / (safeCam - centerZ)).coerceIn(0.86f, 1.18f)
+        val showingBack = angleDeg > 90f
+        val bell = sin(PI * u.toDouble()).toFloat()
+        val liftYDp = -archLift * (6.5f + 7.5f * bell)
+        val shade = if (!showingBack) {
+            (sin(thetaRad).toFloat() * 0.16f * (1f - 0.35f * u)).coerceIn(0f, 0.22f)
+        } else {
+            (sin(thetaRad).toFloat() * 0.14f * (0.4f + 0.6f * u)).coerceIn(0f, 0.20f)
+        }
+        out.add(
+            PaperCurveSlice(
+                index = s,
+                angleDeg = angleDeg,
+                centerX = centerX,
+                centerZ = centerZ,
+                liftYDp = liftYDp,
+                perspScale = persp,
+                showingBack = showingBack,
+                shadeAlpha = shade,
+            ),
+        )
+    }
+    return out
+}
+
+private class HorizontalPaperStripShape(
+    private val sliceIndex: Int,
+    private val sliceCount: Int,
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val left = (size.width * sliceIndex) / sliceCount.toFloat()
+        val right = (size.width * (sliceIndex + 1)) / sliceCount.toFloat()
+        return Outline.Rectangle(Rect(left = left, top = 0f, right = right, bottom = size.height))
+    }
+}
 
 /**
  * Tactile hardcover Book Spread Library view:
@@ -138,7 +222,7 @@ fun BookSpreadLibraryStage(
             if (currentWrapped != activeIndex) {
                 val target = shortestWrapTarget(scrollPos.value, activeIndex, items.size)
                 if (latestMotion.enabled) {
-                    val turnDur = (520f / latestConfig.pageTurnSpeed).roundToInt().coerceIn(320, 820)
+                    val turnDur = (920f / latestConfig.pageTurnSpeed).roundToInt().coerceIn(620, 1450)
                     scrollPos.animateTo(
                         targetValue = target,
                         animationSpec = tween(
@@ -257,7 +341,7 @@ fun BookSpreadLibraryStage(
                                 settlingTarget = snapped
                                 isDragging = false
                                 latestOnIndex(wrapIndex(snapped, latestSize))
-                                val turnDur = (540f / latestConfig.pageTurnSpeed).roundToInt().coerceIn(340, 860)
+                                val turnDur = (980f / latestConfig.pageTurnSpeed).roundToInt().coerceIn(680, 1550)
                                 scope.launch {
                                     scrollPos.snapTo(fromPos)
                                     if (latestMotion.enabled) {
@@ -290,7 +374,7 @@ fun BookSpreadLibraryStage(
                                         scrollPos.animateTo(
                                             targetValue = snapped.toFloat(),
                                             animationSpec = tween(
-                                                durationMillis = latestMotion.duration(440),
+                                                durationMillis = latestMotion.duration(720),
                                                 easing = AppleIceGlideEasing,
                                             ),
                                         )
@@ -389,7 +473,7 @@ fun BookSpreadLibraryStage(
                                         if (latestMotion.enabled) {
                                             scrollPos.animateTo(
                                                 targetSlot,
-                                                tween(latestMotion.duration(480), easing = AppleIceGlideEasing),
+                                                tween(latestMotion.duration(880), easing = AppleIceGlideEasing),
                                             )
                                         } else {
                                             scrollPos.snapTo(targetSlot)
@@ -486,103 +570,149 @@ fun BookSpreadLibraryStage(
 
                         val frontRight = items[rightIdxNow]
                         val backLeftPreview = items[nextLeftIdx]
-                        val flipAngle = if (inTurn) -180f * smoothTurnT else 0f
-                        val showingBack = flipAngle < -90f
-                        val turnArch = if (inTurn) sin(PI * smoothTurnT.toDouble()).toFloat() else 0f
+                        val sliceCount = 10
+                        val stripShapes = remember(sliceCount) {
+                            List(sliceCount) { idx -> HorizontalPaperStripShape(idx, sliceCount) }
+                        }
 
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .zIndex(3f)
-                                .graphicsLayer {
-                                    transformOrigin = TransformOrigin(0f, 0.5f)
-                                    rotationY = flipAngle
-                                    cameraDistance = cameraDistPx
-                                    if (inTurn) {
-                                        translationY = (-turnArch * 9.5f).dp.toPx()
-                                        val bendScale = 1f + turnArch * 0.045f
-                                        scaleY = bendScale
-                                        scaleX = if (showingBack) -bendScale else bendScale
-                                        shadowElevation = (turnArch * 18f).dp.toPx()
-                                    } else if (showingBack) {
-                                        scaleX = -1f
-                                    }
-                                },
-                        ) {
-                            BookLeafSurface(
-                                item = if (showingBack) backLeftPreview else frontRight,
-                                pageNumber = if (showingBack) nextLeftIdx + 1 else rightIdxNow + 1,
-                                isRightLeaf = !showingBack,
-                                isFocused = (!inTurn && localU >= 0.5f) || showingBack,
-                                config = safeConfig,
-                                surfaceColor = surfaceColor,
-                                outlineColor = outlineVariant,
-                                primaryColor = primaryColor,
-                                onClick = {
-                                    val targetItem = if (showingBack) backLeftPreview else frontRight
-                                    val targetIndex = if (showingBack) nextLeftIdx else rightIdxNow
-                                    if (firstTapInstaPlay || abs(localU - 1f) < 0.45f) {
-                                        onActiveIndexChange(targetIndex)
-                                        onActivateItem(targetItem)
-                                    } else {
-                                        val targetSlot = (spreadIdx * 2 + 1).toFloat()
-                                        onActiveIndexChange(rightIdxNow)
-                                        scope.launch {
-                                            if (latestMotion.enabled) {
-                                                scrollPos.animateTo(
-                                                    targetSlot,
-                                                    tween(latestMotion.duration(480), easing = AppleIceGlideEasing),
-                                                )
-                                            } else {
-                                                scrollPos.snapTo(targetSlot)
-                                            }
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-
-                            // Paper spine gutter shading on the right leaf
+                        if (!inTurn) {
                             Box(
                                 modifier = Modifier
-                                    .align(if (showingBack) Alignment.CenterEnd else Alignment.CenterStart)
-                                    .width(20.dp)
-                                    .fillMaxHeight()
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            *(if (showingBack) {
-                                                arrayOf(
-                                                    0.0f to Color.Transparent,
-                                                    0.65f to Color.Black.copy(alpha = 0.08f),
-                                                    1.0f to Color.Black.copy(alpha = 0.22f),
-                                                )
-                                            } else {
-                                                arrayOf(
-                                                    0.0f to Color.Black.copy(alpha = 0.22f),
-                                                    0.35f to Color.Black.copy(alpha = 0.08f),
-                                                    1.0f to Color.Transparent,
-                                                )
-                                            }),
-                                        ),
-                                    ),
-                            )
-
-                            // Dynamic paper bend light & shadow sweep across the curving leaf while turning
-                            if (inTurn && turnArch > 0.01f) {
-                                val highlightAlpha = (turnArch * 0.22f).coerceIn(0f, 0.24f)
-                                val foldShadow = (turnArch * 0.16f).coerceIn(0f, 0.18f)
+                                    .fillMaxSize()
+                                    .zIndex(3f),
+                            ) {
+                                BookLeafSurface(
+                                    item = frontRight,
+                                    pageNumber = rightIdxNow + 1,
+                                    isRightLeaf = true,
+                                    isFocused = localU >= 0.5f,
+                                    config = safeConfig,
+                                    surfaceColor = surfaceColor,
+                                    outlineColor = outlineVariant,
+                                    primaryColor = primaryColor,
+                                    onClick = {
+                                        if (firstTapInstaPlay || abs(localU - 1f) < 0.45f) {
+                                            onActiveIndexChange(rightIdxNow)
+                                            onActivateItem(frontRight)
+                                        } else {
+                                            val targetSlot = (spreadIdx * 2 + 1).toFloat()
+                                            onActiveIndexChange(rightIdxNow)
+                                            scope.launch {
+                                                if (latestMotion.enabled) {
+                                                    scrollPos.animateTo(
+                                                        targetSlot,
+                                                        tween(latestMotion.duration(880), easing = AppleIceGlideEasing),
+                                                    )
+                                                } else {
+                                                    scrollPos.snapTo(targetSlot)
+                                                }
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxSize()
+                                        .align(Alignment.CenterStart)
+                                        .width(20.dp)
+                                        .fillMaxHeight()
                                         .background(
                                             Brush.horizontalGradient(
-                                                0.0f to Color.Black.copy(alpha = foldShadow),
-                                                0.38f to Color.White.copy(alpha = highlightAlpha),
-                                                0.72f to Color.Black.copy(alpha = foldShadow * 0.55f),
+                                                0.0f to Color.Black.copy(alpha = 0.22f),
+                                                0.35f to Color.Black.copy(alpha = 0.08f),
                                                 1.0f to Color.Transparent,
                                             ),
                                         ),
                                 )
+                            }
+                        } else {
+                            val pagePx = with(density) { (pageWidthDp - 8f).coerceAtLeast(60f).dp.toPx() }
+                            val slices = computePaperCurveSlices(
+                                turnT = smoothTurnT,
+                                pageWidthPx = pagePx,
+                                cameraDistPx = cameraDistPx,
+                                sliceCount = sliceCount,
+                            )
+                            val turnArch = sin(PI * smoothTurnT.toDouble()).toFloat()
+
+                            slices.forEach { slice ->
+                                val showingBack = slice.showingBack
+                                val contentSliceIdx = if (showingBack) (sliceCount - 1 - slice.index) else slice.index
+                                val origCenterU = (contentSliceIdx + 0.5f) / sliceCount.toFloat()
+                                val origCenterPx = origCenterU * pagePx
+                                val targetCenterPx = slice.centerX * slice.perspScale
+                                val sliceRotY = if (showingBack) (180f - slice.angleDeg) else -slice.angleDeg
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .zIndex(3f + slice.centerZ / pagePx.coerceAtLeast(1f))
+                                        .graphicsLayer {
+                                            transformOrigin = TransformOrigin(origCenterU, 0.5f)
+                                            translationX = targetCenterPx - origCenterPx
+                                            translationY = slice.liftYDp.dp.toPx()
+                                            rotationY = sliceRotY
+                                            scaleX = slice.perspScale * 1.05f
+                                            scaleY = slice.perspScale + turnArch * 0.025f
+                                            cameraDistance = cameraDistPx
+                                            shadowElevation = (turnArch * 10f).dp.toPx()
+                                        }
+                                        .clip(stripShapes[contentSliceIdx]),
+                                ) {
+                                    BookLeafSurface(
+                                        item = if (showingBack) backLeftPreview else frontRight,
+                                        pageNumber = if (showingBack) nextLeftIdx + 1 else rightIdxNow + 1,
+                                        isRightLeaf = !showingBack,
+                                        isFocused = showingBack,
+                                        config = safeConfig,
+                                        surfaceColor = surfaceColor,
+                                        outlineColor = outlineVariant,
+                                        primaryColor = primaryColor,
+                                        onClick = {
+                                            val targetItem = if (showingBack) backLeftPreview else frontRight
+                                            val targetIndex = if (showingBack) nextLeftIdx else rightIdxNow
+                                            if (firstTapInstaPlay || abs(localU - 1f) < 0.45f) {
+                                                onActiveIndexChange(targetIndex)
+                                                onActivateItem(targetItem)
+                                            } else {
+                                                val targetSlot = (spreadIdx * 2 + 1).toFloat()
+                                                onActiveIndexChange(rightIdxNow)
+                                                scope.launch {
+                                                    if (latestMotion.enabled) {
+                                                        scrollPos.animateTo(
+                                                            targetSlot,
+                                                            tween(latestMotion.duration(880), easing = AppleIceGlideEasing),
+                                                        )
+                                                    } else {
+                                                        scrollPos.snapTo(targetSlot)
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+
+                                    if (slice.shadeAlpha > 0.005f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    if (slice.index in 3..6 && turnArch > 0.2f) {
+                                                        Brush.horizontalGradient(
+                                                            0.0f to Color.Black.copy(alpha = slice.shadeAlpha * 0.45f),
+                                                            0.5f to Color.White.copy(alpha = turnArch * 0.14f),
+                                                            1.0f to Color.Black.copy(alpha = slice.shadeAlpha * 0.45f),
+                                                        )
+                                                    } else {
+                                                        Brush.horizontalGradient(
+                                                            0.0f to Color.Black.copy(alpha = slice.shadeAlpha),
+                                                            1.0f to Color.Black.copy(alpha = slice.shadeAlpha * 0.65f),
+                                                        )
+                                                    },
+                                                ),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

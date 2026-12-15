@@ -932,7 +932,9 @@ class DazzitCoreTests {
     @Test
     fun tierAFidelityAndDeviceEqDefaultsAreAccurate() {
         val defaults = app.dazzit.player.data.UserSettings()
-        assertTrue(defaults.autoSwitchEqByDevice)
+        assertFalse(defaults.autoSwitchEqByDevice)
+        assertFalse(defaults.graphicEqEnabled)
+        assertFalse(defaults.toneEnabled)
         assertTrue(defaults.tierABitPerfectEnabled)
         assertTrue(defaults.deviceEqBindings.isEmpty())
 

@@ -162,6 +162,11 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalSharedTransitionApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            splashScreen.setOnExitAnimationListener { splashScreenView ->
+                splashScreenView.remove()
+            }
+        }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         player.muzoConnect.handle(intent?.data)
@@ -172,6 +177,8 @@ class MainActivity : ComponentActivity() {
             val coroutineScope = rememberCoroutineScope()
             var isPlayerExpanded by rememberSaveable { mutableStateOf(false) }
             var returnToPlayerAfterEq by rememberSaveable { mutableStateOf(false) }
+            var splashContentRevealed by rememberSaveable { mutableStateOf(savedInstanceState != null) }
+            var splashOverlayActive by rememberSaveable { mutableStateOf(savedInstanceState == null) }
             val sheetDragOffsetY = remember { Animatable(0f) }
             val motion = remember(
                 uiState.settings.animationsEnabled,
@@ -501,6 +508,11 @@ class MainActivity : ComponentActivity() {
                         label = "playerBackgroundScale",
                     )
                     val backgroundCornerDp = if (isPlayerExpanded) lerp(18f, 0f, dismissProgress).dp else 0.dp
+                    val splashContentAlpha by animateFloatAsState(
+                        targetValue = if (splashContentRevealed) 1f else 0f,
+                        animationSpec = motion.tweenSpec(360),
+                        label = "splashRevealAlpha",
+                    )
 
                     XmbPspGoWallpaper(
                         pageIndex = xmbPageIndex,
@@ -523,6 +535,7 @@ class MainActivity : ComponentActivity() {
                             .graphicsLayer {
                                 scaleX = backgroundScale
                                 scaleY = backgroundScale
+                                alpha = splashContentAlpha
                             }
                             .clip(RoundedCornerShape(backgroundCornerDp)),
                     ) {
@@ -1073,8 +1086,8 @@ class MainActivity : ComponentActivity() {
                     // Full-screen Now Playing shared-element overlay with finger-tracked drag-to-dismiss
                     AnimatedVisibility(
                         visible = isPlayerExpanded,
-                        enter = if (!motion.enabled) EnterTransition.None else fadeIn(motion.microSpringSpec()),
-                        exit = if (!motion.enabled) ExitTransition.None else fadeOut(motion.microSpringSpec()),
+                        enter = if (!motion.enabled) EnterTransition.None else fadeIn(motion.smoothSpringSpec()),
+                        exit = if (!motion.enabled) ExitTransition.None else fadeOut(motion.smoothSpringSpec()),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         val sheetRadiusDp = lerp(0f, 28f, dismissProgress).dp
@@ -1479,11 +1492,16 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    if (savedInstanceState == null) {
+                    if (splashOverlayActive) {
                         LaunchWave(
                             enabled = uiState.settings.animationsEnabled,
                             waveState = waveState,
-                            pageIndex = xmbPageIndex,
+                            isAppReady = uiState.isStartupReady,
+                            onRevealContent = { splashContentRevealed = true },
+                            onFinished = {
+                                splashContentRevealed = true
+                                splashOverlayActive = false
+                            },
                         )
                     }
                 }

@@ -243,6 +243,8 @@ data class DazzitUiState(
     val repairSearchResults: List<OnlineMetadataCandidate> = emptyList(),
     val isSearchingRepairMetadata: Boolean = false,
     val batchEnrichProgress: BatchEnrichProgress? = null,
+    val isStartupReady: Boolean = false,
+    val previousNavTab: PrimaryNavTab? = null,
 ) {
     fun dspExtras(): DspToneAndGraphicState = DspToneAndGraphicState(
         graphicEqEnabled = settings.graphicEqEnabled,
@@ -285,6 +287,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private var pendingNative: Pair<LibraryTrack?, Int>? = null
     private var visible = false
     private var settingsReady = false
+    private var libraryIndexReady = false
+    private var playlistsReady = false
+    private var currentActiveNavTab: PrimaryNavTab? = null
     private var askedOnOpen = false
     private var awaitingPermission = false
     private var permissionGeneration = 0
@@ -523,6 +528,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     settingsReady = true
                     configureUsbLaunch(settings.usbPolicy.autoOpen)
                     maybePromptForUsb()
+                    markStartupComponentReady()
                 }
                 syncDspChain(settings = settings)
                 val devType = _uiState.value.activeOutputDeviceType
@@ -540,6 +546,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             val loaded = libraryIndexRepo.load()
             indexState = loaded
             val restoredTracks = loaded.tracks.map { it.toLibraryTrack() }
+            libraryIndexReady = true
             _uiState.update {
                 it.copy(
                     queue = restoredTracks,
@@ -547,19 +554,32 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     libraryFolders = loaded.folderEntries,
                     includeAllStorageInIndex = loaded.includeAllStorage,
                     lastScanEpochMs = loaded.lastScanEpochMs,
+                    isStartupReady = settingsReady && libraryIndexReady && playlistsReady,
                 )
             }
             maybeRunScheduledRescan()
         }
         viewModelScope.launch {
             val loadedPlaylists = playlistRepo.load()
-            _uiState.update { it.copy(customPlaylists = loadedPlaylists) }
+            playlistsReady = true
+            _uiState.update {
+                it.copy(
+                    customPlaylists = loadedPlaylists,
+                    isStartupReady = settingsReady && libraryIndexReady && playlistsReady,
+                )
+            }
         }
         viewModelScope.launch {
             while (true) {
                 delay(15 * 60 * 1000L)
                 maybeRunScheduledRescan()
             }
+        }
+    }
+
+    private fun markStartupComponentReady() {
+        if (settingsReady && libraryIndexReady && playlistsReady && !_uiState.value.isStartupReady) {
+            _uiState.update { it.copy(isStartupReady = true) }
         }
     }
 
@@ -2749,7 +2769,18 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun recordActiveNavTab(tab: PrimaryNavTab) {
-        if (_uiState.value.settings.lastNavTab != tab.name) {
+        val prevCurrent = currentActiveNavTab
+        currentActiveNavTab = tab
+        if (prevCurrent != null && prevCurrent != tab) {
+            _uiState.update { st ->
+                st.copy(
+                    previousNavTab = prevCurrent,
+                    settings = st.settings.copy(lastNavTab = tab.name),
+                )
+            }
+            settingsRepo.recordLastNavTabSync(tab.name)
+            viewModelScope.launch { settingsRepo.setLastNavTab(tab.name) }
+        } else if (_uiState.value.settings.lastNavTab != tab.name) {
             _uiState.update { it.copy(settings = it.settings.copy(lastNavTab = tab.name)) }
             settingsRepo.recordLastNavTabSync(tab.name)
             viewModelScope.launch { settingsRepo.setLastNavTab(tab.name) }

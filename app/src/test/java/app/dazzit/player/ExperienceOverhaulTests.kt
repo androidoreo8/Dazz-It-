@@ -35,16 +35,22 @@ import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.LibraryCategory
+import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.ScrollChromeCollapseState
 import app.dazzit.player.ui.components.XmbAudioPipelineTelemetry
+import app.dazzit.player.ui.components.XmbWaveState
 import app.dazzit.player.ui.components.buildCategoryItems
 import app.dazzit.player.ui.components.computeScrubTargetIndex
+import app.dazzit.player.ui.components.computeVerticalScrubTargetIndex
 import app.dazzit.player.ui.components.computeWrappedScrollFraction
 import app.dazzit.player.ui.components.evaluateQuestLogoLoopMotion
 import app.dazzit.player.ui.components.evaluateQuestLogoMotion
+import app.dazzit.player.ui.components.resolveActiveScrollbarLetter
 import app.dazzit.player.ui.components.resolveBatteryTierColor
+import app.dazzit.player.ui.components.resolveCollapsedLeftNavTab
 import app.dazzit.player.ui.components.sampleAlphabetLetters
 import app.dazzit.player.ui.screens.MusicHomeFeedState
+import app.dazzit.player.ui.screens.computePaperCurveSlices
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -620,13 +626,26 @@ class ExperienceOverhaulTests {
         val alphabet = ('A'..'Z').toList() + '#'
         assertEquals(alphabet, sampleAlphabetLetters(alphabet, maxVisible = 30))
 
-        val compact = sampleAlphabetLetters(alphabet, maxVisible = 10)
+        // Mixed library with leading '#' and trailing non-English characters must NEVER push out 'A' or any English letter
+        val mixed = listOf('#') + ('A'..'Z').toList() + listOf('あ', '漢', '가', '龍')
+        assertEquals(('A'..'Z').toList(), sampleAlphabetLetters(mixed, maxVisible = 26))
+
+        val compact = sampleAlphabetLetters(mixed, maxVisible = 10)
         assertEquals('A', compact.first())
-        assertEquals('#', compact.last())
+        assertEquals('Z', compact.last())
+        assertTrue(compact.all { it in 'A'..'Z' })
         assertTrue(compact.size in 2..10)
 
+        // When trailing non-English items are outside visibleLetters, indicator must fall back to last visible letter ('Z')
+        val itemLetters = listOf('#', 'A', 'M', 'Z', 'あ', '漢')
+        val visible = sampleAlphabetLetters(mixed, maxVisible = 26)
+        assertEquals('A', resolveActiveScrollbarLetter(itemLetters, activeIndex = 0, visibleLetters = visible))
+        assertEquals('M', resolveActiveScrollbarLetter(itemLetters, activeIndex = 2, visibleLetters = visible))
+        assertEquals('Z', resolveActiveScrollbarLetter(itemLetters, activeIndex = 4, visibleLetters = visible))
+        assertEquals('Z', resolveActiveScrollbarLetter(itemLetters, activeIndex = 5, visibleLetters = visible))
+
         assertTrue(sampleAlphabetLetters(emptyList(), maxVisible = 10).isEmpty())
-        assertEquals(listOf('A'), sampleAlphabetLetters(alphabet, maxVisible = 1))
+        assertEquals(listOf('A'), sampleAlphabetLetters(mixed, maxVisible = 1))
 
         assertEquals(0, computeScrubTargetIndex(xPx = -20f, widthPx = 200f, itemCount = 50))
         assertEquals(0, computeScrubTargetIndex(xPx = 0f, widthPx = 200f, itemCount = 50))
@@ -634,6 +653,9 @@ class ExperienceOverhaulTests {
         assertEquals(49, computeScrubTargetIndex(xPx = 250f, widthPx = 200f, itemCount = 50))
         assertEquals(25, computeScrubTargetIndex(xPx = 100f, widthPx = 200f, itemCount = 51))
         assertEquals(0, computeScrubTargetIndex(xPx = Float.NaN, widthPx = 200f, itemCount = 50))
+
+        assertEquals(0, computeVerticalScrubTargetIndex(yPx = 0f, heightPx = 300f, itemLetters = itemLetters, visibleLetters = listOf('A', 'M', 'Z')))
+        assertEquals(5, computeVerticalScrubTargetIndex(yPx = 299f, heightPx = 300f, itemLetters = itemLetters, visibleLetters = listOf('A', 'M', 'Z')))
     }
 
     @Test
@@ -719,5 +741,51 @@ class ExperienceOverhaulTests {
         feedState.busy = true
         assertTrue(feedState.shouldShowModeSwitchLoading(HomeFeedMode.MIXED))
         assertFalse(feedState.shouldShowModeSwitchLoading(HomeFeedMode.LOCAL))
+    }
+
+    @Test
+    fun collapsedNavLeftButtonShowsPreviousVisitedTabAndBookSlicesCurveSmoothly() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = DazzitViewModel(app)
+        assertNull(vm.uiState.value.previousNavTab)
+
+        vm.recordActiveNavTab(PrimaryNavTab.HOME)
+        assertNull(vm.uiState.value.previousNavTab)
+        assertEquals(PrimaryNavTab.LIBRARY, resolveCollapsedLeftNavTab(PrimaryNavTab.HOME, vm.uiState.value.previousNavTab))
+
+        vm.recordActiveNavTab(PrimaryNavTab.LIBRARY)
+        assertEquals(PrimaryNavTab.HOME, vm.uiState.value.previousNavTab)
+        assertEquals(PrimaryNavTab.HOME, resolveCollapsedLeftNavTab(PrimaryNavTab.LIBRARY, vm.uiState.value.previousNavTab))
+
+        vm.recordActiveNavTab(PrimaryNavTab.SETTINGS)
+        assertEquals(PrimaryNavTab.LIBRARY, vm.uiState.value.previousNavTab)
+        assertEquals(PrimaryNavTab.LIBRARY, resolveCollapsedLeftNavTab(PrimaryNavTab.SETTINGS, vm.uiState.value.previousNavTab))
+
+        vm.recordActiveNavTab(PrimaryNavTab.LIBRARY)
+        assertEquals(PrimaryNavTab.SETTINGS, vm.uiState.value.previousNavTab)
+        assertEquals(PrimaryNavTab.SETTINGS, resolveCollapsedLeftNavTab(PrimaryNavTab.LIBRARY, vm.uiState.value.previousNavTab))
+
+        val waveState = XmbWaveState()
+        assertTrue(waveState.splashBoostActive)
+        waveState.splashBoostActive = false
+        assertFalse(waveState.splashBoostActive)
+
+        val flatStart = computePaperCurveSlices(turnT = 0f, pageWidthPx = 200f, cameraDistPx = 1400f, sliceCount = 10)
+        assertEquals(10, flatStart.size)
+        assertEquals(0f, flatStart.first().angleDeg, 0.01f)
+        assertEquals(0f, flatStart.last().centerZ, 0.01f)
+        assertFalse(flatStart.last().showingBack)
+
+        val midTurn = computePaperCurveSlices(turnT = 0.28f, pageWidthPx = 200f, cameraDistPx = 1400f, sliceCount = 10)
+        assertTrue("Expected outer paper strips to curl ahead of spine strip", midTurn.last().angleDeg > midTurn.first().angleDeg + 15f)
+        assertTrue("Expected mid-turn strips to lift toward camera (+Z)", midTurn.all { it.centerZ > 0f })
+
+        val lateTurn = computePaperCurveSlices(turnT = 0.78f, pageWidthPx = 200f, cameraDistPx = 1400f, sliceCount = 10)
+        assertTrue("Expected spine strip to settle toward left stack faster while outer edge trails", lateTurn.first().angleDeg > lateTurn.last().angleDeg + 10f)
+
+        val flatEnd = computePaperCurveSlices(turnT = 1f, pageWidthPx = 200f, cameraDistPx = 1400f, sliceCount = 10)
+        assertEquals(180f, flatEnd.last().angleDeg, 0.01f)
+        assertTrue(flatEnd.last().showingBack)
+        assertTrue(flatEnd.last().centerX < -180f)
     }
 }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -631,14 +632,14 @@ fun LibraryScreen(
                                 var liveScrollPos by remember(currentTheme, categoryState, catItems.size) {
                                     mutableFloatStateOf(safeIdx.toFloat())
                                 }
-                                Column(
+                                Row(
                                     modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .fillMaxWidth(),
+                                            .fillMaxHeight(),
                                     ) {
                                         val prewarmDim = when (currentTheme) {
                                             LibraryTheme.DEFAULT -> uiState.settings.arcConfig.artResolution.maxDimPx
@@ -716,6 +717,7 @@ fun LibraryScreen(
                                                 autoPlayOnSelect = autoPlayOnSelect && isSingleTrackCategory,
                                                 firstTapInstaPlay = firstTapInstaPlay,
                                                 items = catItems,
+                                                onActiveIndexChange = handleSelectionChanged,
                                                 onAutoPlayTrack = onSelectTrack,
                                                 onActivateItem = handleItemActivated,
                                                 onShowTrackInfo = { showInfoForTrack = it },
@@ -751,8 +753,8 @@ fun LibraryScreen(
                                         }
                                     }
 
-                                    Box(modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)) {
-                                        HorizontalAzRail(
+                                    Box(modifier = Modifier.padding(start = 2.dp, end = 6.dp)) {
+                                        VerticalAzRail(
                                             items = catItems,
                                             activeIndex = activeIndex.coerceIn(0, catItems.lastIndex),
                                             scrollPos = liveScrollPos,
@@ -880,6 +882,7 @@ fun LibraryScreen(
                                                     durationMs = uiState.durationMs,
                                                     onSeekTo = onSeekTo,
                                                     ownerTab = PrimaryNavTab.LIBRARY,
+                                                    shareTransitionEnabled = collapseFraction < 0.5f,
                                                 )
                                             }
                                         }
@@ -915,6 +918,7 @@ fun LibraryScreen(
                                 activeTab = PrimaryNavTab.LIBRARY,
                                 onSelectTab = onNavigateTab,
                                 onOpenNowPlaying = onOpenNowPlaying,
+                                previousTab = uiState.previousNavTab,
                                 hideStatusBar = uiState.settings.hideStatusBar,
                                 batteryBarEnabled = uiState.settings.batteryBarIndicatorEnabled,
                                 collapseFraction = collapseFraction,
@@ -1378,17 +1382,17 @@ private fun LibraryDrillDownOverlay(
                     ((firstIdx + itemFraction) / span.toFloat()).coerceIn(0f, 1f) * (displayedDrillTracks.size - 1)
                 }
             }
-            Column(
+            Row(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 LazyColumn(
                     state = drillListState,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
+                        .fillMaxHeight()
                         .nestedScroll(collapseState.nestedScrollConnection),
                     contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1487,17 +1491,15 @@ private fun LibraryDrillDownOverlay(
                     }
                 }
                 if (drillBrowserItems.size > 1) {
-                    Box(modifier = Modifier.padding(bottom = 6.dp)) {
-                        HorizontalAzRail(
-                            items = drillBrowserItems,
-                            activeIndex = drillListState.firstVisibleItemIndex.coerceIn(0, drillBrowserItems.lastIndex),
-                            scrollPos = drillScrollPos,
-                            onSelectIndex = { idx ->
-                                drillScope.launch { drillListState.scrollToItem(idx) }
-                            },
-                            onToggleSort = { drillReverseSort = !drillReverseSort },
-                        )
-                    }
+                    VerticalAzRail(
+                        items = drillBrowserItems,
+                        activeIndex = drillListState.firstVisibleItemIndex.coerceIn(0, drillBrowserItems.lastIndex),
+                        scrollPos = drillScrollPos,
+                        onSelectIndex = { idx ->
+                            drillScope.launch { drillListState.scrollToItem(idx) }
+                        },
+                        onToggleSort = { drillReverseSort = !drillReverseSort },
+                    )
                 }
             }
         }

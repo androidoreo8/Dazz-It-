@@ -151,6 +151,8 @@ fun RenegotiationStatusPill(
 class XmbWaveState {
     var travelPhase by androidx.compose.runtime.mutableFloatStateOf(0f)
     var directionalVelocity by androidx.compose.runtime.mutableFloatStateOf(0f)
+    var splashBoostActive by androidx.compose.runtime.mutableStateOf(false)
+    var splashSpeedFactor by androidx.compose.runtime.mutableFloatStateOf(0f)
 }
 
 @Composable
@@ -175,7 +177,8 @@ internal fun sampleXmbRibbonY(
 
 /**
  * Sony XrossMediaBar / PSP Go inspired multi-strand flowing silk ribbon wallpaper.
- * Shifts phase directionally when moving left or right between primary pages.
+ * Shifts phase directionally when moving left or right between primary pages and accelerates smoothly
+ * during the launch splash screen before settling back to idle wave velocity.
  */
 @Composable
 fun XmbPspGoWallpaper(
@@ -217,15 +220,25 @@ fun XmbPspGoWallpaper(
     )
 
     androidx.compose.runtime.LaunchedEffect(motion.enabled, isPlaying) {
-        if (!motion.enabled) return@LaunchedEffect
+        if (!motion.enabled) {
+            waveState.splashSpeedFactor = 0f
+            return@LaunchedEffect
+        }
         var lastNanos = 0L
         while (true) {
             androidx.compose.runtime.withFrameNanos { now ->
                 if (lastNanos != 0L) {
                     val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    val targetSplash = if (waveState.splashBoostActive) 1.0f else 0.0f
+                    val splashRate = if (waveState.splashBoostActive) 6.5f else 2.4f
+                    val nextSplashFactor = waveState.splashSpeedFactor +
+                        (targetSplash - waveState.splashSpeedFactor) * (1f - kotlin.math.exp(-splashRate * dt))
+                    waveState.splashSpeedFactor = if (nextSplashFactor < 0.002f && !waveState.splashBoostActive) 0f else nextSplashFactor
+
                     val baseSpeed = if (isPlaying) 0.56f else 0.24f
+                    val splashBoostVelocity = 3.65f * waveState.splashSpeedFactor
                     val impulse = waveState.directionalVelocity
-                    waveState.travelPhase = (waveState.travelPhase + (baseSpeed + impulse) * dt * motion.clampedSpeed)
+                    waveState.travelPhase = (waveState.travelPhase + (baseSpeed + splashBoostVelocity + impulse) * dt * motion.clampedSpeed)
                     waveState.directionalVelocity = impulse * kotlin.math.exp(-3.1f * dt * motion.clampedSpeed)
                 }
                 lastNanos = now
@@ -270,7 +283,10 @@ fun XmbPspGoWallpaper(
             if (w <= 0f || h <= 0f) return@Canvas
 
             val travelRad = waveState.travelPhase + animatedPageOffset * 1.15f
-            val flare = (kotlin.math.abs(waveState.directionalVelocity) * 0.055f).coerceAtMost(0.28f)
+            val flare = (
+                kotlin.math.abs(waveState.directionalVelocity) * 0.055f +
+                    waveState.splashSpeedFactor * 0.22f
+                ).coerceAtMost(0.32f)
             val samples = 48
 
             fun buildRibbonPaths(

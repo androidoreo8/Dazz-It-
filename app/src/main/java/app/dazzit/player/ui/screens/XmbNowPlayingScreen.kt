@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -88,6 +89,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -365,62 +367,76 @@ fun XmbNowPlayingScreen(
                         Box(modifier = Modifier.fillMaxSize()) {
                             val artworkSharedModifier = if (sharedCtx != null && sharedVisibilityScope != null) {
                                 with(sharedCtx.sharedTransitionScope) {
-                                    Modifier.sharedElement(
+                                    Modifier.sharedBounds(
                                         sharedContentState = rememberSharedContentState(key = "player_artwork"),
                                         animatedVisibilityScope = sharedVisibilityScope,
+                                        enter = fadeIn(motion.smoothSpringSpec()),
+                                        exit = fadeOut(motion.smoothSpringSpec()),
                                         boundsTransform = { _, _ -> motion.smoothSpringSpec() },
+                                        resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(
+                                            contentScale = ContentScale.Crop,
+                                            alignment = Alignment.Center,
+                                        ),
+                                        clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(0.dp)),
+                                        zIndexInOverlay = 1f,
                                     )
                                 }
                             } else {
                                 Modifier
                             }
 
-                            // Full-bleed edge-to-edge gradient artwork (minimal top chrome)
+                            // Full-bleed edge-to-edge gradient artwork (sharedBounds encloses both artwork scale and gradient so nothing snaps on settle)
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .graphicsLayer {
-                                        scaleX = artworkScale
-                                        scaleY = artworkScale
-                                    }
                                     .then(artworkSharedModifier)
                                     .clickable { showInfoSheet = true }
                                     .testTag("now_playing_hero_artwork"),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                AnimatedContent(
-                                    targetState = activeTrack?.id,
-                                    transitionSpec = {
-                                        if (!motion.enabled) {
-                                            EnterTransition.None togetherWith ExitTransition.None
-                                        } else {
-                                            (fadeIn(motion.microSpringSpec()) + scaleIn(motion.smoothSpringSpec(), initialScale = 0.96f)) togetherWith
-                                                fadeOut(motion.microSpringSpec())
-                                        }
-                                    },
-                                    label = "artworkCrossfade",
-                                ) { _ ->
-                                    StitchTrackArtwork(
-                                        uri = activeTrack?.uri,
-                                        contentDescription = activeTrack?.title ?: "Track artwork",
-                                        maxDimPx = 960,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            scaleX = artworkScale
+                                            scaleY = artworkScale
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    AnimatedContent(
+                                        targetState = activeTrack?.id,
+                                        transitionSpec = {
+                                            if (!motion.enabled) {
+                                                EnterTransition.None togetherWith ExitTransition.None
+                                            } else {
+                                                (fadeIn(motion.microSpringSpec()) + scaleIn(motion.smoothSpringSpec(), initialScale = 0.96f)) togetherWith
+                                                    fadeOut(motion.microSpringSpec())
+                                            }
+                                        },
+                                        label = "artworkCrossfade",
+                                    ) { _ ->
+                                        StitchTrackArtwork(
+                                            uri = activeTrack?.uri,
+                                            contentDescription = activeTrack?.title ?: "Track artwork",
+                                            maxDimPx = 960,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
                                 }
-                            }
 
-                            // Seamless vertical fade into surface background
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            0.0f to Color.Transparent,
-                                            0.46f to MaterialTheme.colorScheme.surface.copy(alpha = 0.42f),
-                                            1.0f to MaterialTheme.colorScheme.surface,
+                                // Seamless vertical fade into surface background (kept inside shared bounds so opacity blends cleanly)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0.0f to Color.Transparent,
+                                                0.46f to MaterialTheme.colorScheme.surface.copy(alpha = 0.42f),
+                                                1.0f to MaterialTheme.colorScheme.surface,
+                                            ),
                                         ),
-                                    ),
-                            )
+                                )
+                            }
 
                             if (settings.showArtworkWaveOverlay) {
                                 XmbSilkWaveBackdrop(

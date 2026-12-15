@@ -1776,6 +1776,7 @@ fun SettingsScreen(
                                                 durationMs = uiState.durationMs,
                                                 onSeekTo = onSeekTo,
                                                 ownerTab = PrimaryNavTab.SETTINGS,
+                                                shareTransitionEnabled = collapseFraction < 0.5f,
                                             )
                                         }
                                     }
@@ -1808,6 +1809,7 @@ fun SettingsScreen(
                                 activeTab = PrimaryNavTab.SETTINGS,
                                 onSelectTab = onNavigateTab,
                                 onOpenNowPlaying = onOpenNowPlaying,
+                                previousTab = uiState.previousNavTab,
                                 hideStatusBar = settings.hideStatusBar,
                                 batteryBarEnabled = settings.batteryBarIndicatorEnabled,
                                 collapseFraction = collapseFraction,

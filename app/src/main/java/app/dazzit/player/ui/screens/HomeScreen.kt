@@ -155,6 +155,7 @@ fun HomeScreen(
                                 durationMs = uiState.durationMs,
                                 onSeekTo = onSeekTo,
                                 ownerTab = PrimaryNavTab.HOME,
+                                shareTransitionEnabled = collapseFraction < 0.5f,
                             )
                         }
                     }
@@ -164,6 +165,7 @@ fun HomeScreen(
                             activeTab = PrimaryNavTab.HOME,
                             onSelectTab = onNavigateTab,
                             onOpenNowPlaying = onOpenNowPlaying,
+                            previousTab = uiState.previousNavTab,
                             hideStatusBar = uiState.settings.hideStatusBar,
                             batteryBarEnabled = uiState.settings.batteryBarIndicatorEnabled,
                             collapseFraction = collapseFraction,

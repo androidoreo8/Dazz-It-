@@ -16,21 +16,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -42,9 +43,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import app.dazzit.player.ui.theme.LocalDazzitMotion
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-import kotlin.math.sin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val QuestEase: Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private val QuestLoopEase: Easing = CubicBezierEasing(0.45f, 0f, 0.55f, 1f)
@@ -294,50 +294,60 @@ internal fun evaluateQuestLogoLoopMotion(t: Float): QuestLogoMotionFrame {
 }
 
 /**
- * Transparent launch wave overlay that shares exact phase and ribbon geometry with
- * [XmbPspGoWallpaper], dissolving cleanly once the play-once Quest emblem finishes.
+ * Launch splash overlay rendered directly on top of the live [XmbPspGoWallpaper] waves.
+ * Drives [XmbWaveState.splashBoostActive] so the background waves accelerate smoothly during splash
+ * and continue spinning fast if startup loading is still in progress, then decelerate gently once ready.
  */
 @Composable
 internal fun LaunchWave(
     enabled: Boolean,
     waveState: XmbWaveState,
-    pageIndex: Float,
+    isAppReady: Boolean = true,
+    onRevealContent: () -> Unit = {},
+    onFinished: () -> Unit = {},
 ) {
-    var finished by remember { mutableStateOf(!enabled) }
+    var finished by remember { mutableStateOf(false) }
     if (finished) return
     val motion = LocalDazzitMotion.current
-    val waveClock = remember { Animatable(0f) }
-    val logoClock = remember { Animatable(0f) }
+    val logoClock = remember { Animatable(if (!enabled || !motion.enabled) 1f else 0f) }
+    val overlayAlpha = remember { Animatable(1f) }
+    val latestAppReady by rememberUpdatedState(isAppReady)
+    val latestOnReveal by rememberUpdatedState(onRevealContent)
+    val latestOnFinished by rememberUpdatedState(onFinished)
 
-    LaunchedEffect(enabled) {
+    DisposableEffect(Unit) {
+        onDispose {
+            waveState.splashBoostActive = false
+        }
+    }
+
+    LaunchedEffect(enabled, motion.enabled) {
+        waveState.splashBoostActive = true
         if (enabled && motion.enabled) {
-            waveState.directionalVelocity = 1.85f
-            val logoDurationMs = motion.duration(1050).coerceAtLeast(350)
-            val waveDurationMs = motion.duration(1520).coerceAtLeast(520)
-            coroutineScope {
-                launch {
-                    logoClock.animateTo(1f, tween(logoDurationMs, easing = LinearEasing))
-                }
-                launch {
-                    waveClock.animateTo(1f, tween(waveDurationMs, easing = FastOutSlowInEasing))
-                }
+            val logoDurationMs = motion.duration(1180).coerceAtLeast(380)
+            logoClock.animateTo(1f, tween(logoDurationMs, easing = LinearEasing))
+        } else {
+            logoClock.snapTo(1f)
+        }
+        // Keep fast waves and splash active while initial settings/library load completes behind splash
+        if (!latestAppReady) {
+            withTimeoutOrNull(4500L) {
+                snapshotFlow { latestAppReady }.first { it }
             }
         }
+        waveState.splashBoostActive = false
+        latestOnReveal()
+        if (enabled && motion.enabled) {
+            overlayAlpha.animateTo(0f, tween(motion.duration(360).coerceAtLeast(160), easing = FastOutSlowInEasing))
+        }
         finished = true
+        latestOnFinished()
     }
-    if (!enabled) return
-
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
-    val mint = Color(0xFF8FFFF0)
-    val sky = Color(0xFF49BFFF)
-
-    val fadeOut = 1f - ramp(waveClock.value, 0.74f, 1.0f)
 
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = fadeOut }
+            .graphicsLayer { alpha = overlayAlpha.value }
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) awaitPointerEvent().changes.forEach { it.consume() }
@@ -348,78 +358,11 @@ internal fun LaunchWave(
     ) {
         val logoSize = (minOf(maxWidth, maxHeight) * 0.42f).coerceIn(124.dp, 184.dp)
 
-        Canvas(Modifier.fillMaxSize()) {
-            val t = waveClock.value
-            val w = size.width
-            val h = size.height
-            if (w <= 0f || h <= 0f) return@Canvas
-            val unit = size.minDimension
-            val sweep = ramp(t, 0f, 0.9f)
-            val bloom = sin(t * kotlin.math.PI.toFloat()).coerceIn(0f, 1f)
-            val focus = Offset(w * (sweep * 1.25f - 0.12f), h * 0.50f)
-            val travelRad = waveState.travelPhase + pageIndex * 1.15f
-
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(sky.copy(alpha = 0.24f), mint.copy(alpha = 0.08f), Color.Transparent),
-                    center = focus,
-                    radius = unit * 0.45f,
-                ),
-                radius = unit * 0.45f,
-                center = focus,
-                alpha = bloom,
-            )
-
-            val path = Path()
-            val specs = listOf(
-                Triple(0.44f, 0.095f, 0.85f) to 0.0f,
-                Triple(0.51f, 0.078f, 1.05f) to 0.28f,
-                Triple(0.58f, 0.060f, 0.72f) to 0.62f,
-            )
-            specs.forEachIndexed { band, (geom, phaseOffset) ->
-                val (centerFrac, ampFrac, freq) = geom
-                val brush = Brush.horizontalGradient(
-                    when (band) {
-                        0 -> listOf(primary, mint, sky)
-                        1 -> listOf(sky, primary, secondary)
-                        else -> listOf(mint, secondary, primary)
-                    },
-                )
-                for (strand in 0..8) {
-                    path.reset()
-                    val offsetFrac = (strand - 4) * 0.008f
-                    for (i in 0..48) {
-                        val u = i / 48f
-                        val x = -w * 0.04f + u * (w * 1.08f)
-                        val y = sampleXmbRibbonY(
-                            u = u,
-                            heightPx = h,
-                            centerFrac = centerFrac + offsetFrac,
-                            ampFrac = ampFrac * (1f + 0.14f * bloom),
-                            freq = freq,
-                            phaseOffset = phaseOffset + strand * 0.015f,
-                            travelRad = travelRad,
-                        )
-                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                    }
-                    val strandAlpha = if (strand == 4) 0.48f else 0.12f
-                    drawPath(
-                        path = path,
-                        brush = brush,
-                        alpha = strandAlpha * bloom,
-                        style = Stroke(width = (unit * 0.0022f).coerceAtLeast(1.2f), cap = StrokeCap.Round),
-                    )
-                }
-            }
-        }
-
         QuestSplashLogo(
             progress = logoClock.value,
             modifier = Modifier
                 .size(logoSize)
                 .graphicsLayer {
-                    val dismiss = 1f - ramp(waveClock.value, 0.76f, 0.98f)
-                    alpha = dismiss
                     clip = false
                 }
                 .testTag("launch_splash_logo"),
@@ -577,9 +520,4 @@ private fun DrawScope.drawQuestLogoFrame(
             )
         }
     }
-}
-
-private fun ramp(t: Float, start: Float, end: Float): Float {
-    val x = ((t - start) / (end - start)).coerceIn(0f, 1f)
-    return x * x * (3f - 2f * x)
 }

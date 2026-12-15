@@ -164,6 +164,7 @@ fun Wall3DLibraryStage(
     autoPlayOnSelect: Boolean,
     firstTapInstaPlay: Boolean,
     items: List<LibraryBrowserItem>,
+    onActiveIndexChange: (Int) -> Unit = {},
     onAutoPlayTrack: (LibraryTrack) -> Unit,
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onShowTrackInfo: (LibraryTrack) -> Unit = {},
@@ -200,6 +201,7 @@ fun Wall3DLibraryStage(
     val showLeftSidebar = !firstTapInstaPlay && safeConfig.showDetailsPanel && selectedItem != null
 
     val latestScrollMode by rememberUpdatedState(scrollMode)
+    val latestOnActiveIndex by rememberUpdatedState(onActiveIndexChange)
     val latestAutoPlay by rememberUpdatedState(autoPlayOnSelect)
     val latestFirstTapInstaPlay by rememberUpdatedState(firstTapInstaPlay)
     val latestMotion by rememberUpdatedState(motion)
@@ -271,7 +273,6 @@ fun Wall3DLibraryStage(
         val cellDp = effectiveTileDp * safeConfig.tileSpacing
         val cellPx = with(density) { cellDp.toPx() }
         val tilePx = with(density) { effectiveTileDp.toPx() }
-        val tileHalfPx = tilePx * 0.5f
         val centerCol = (cols - 1) * 0.5f
         val centerRow = (rows - 1) * 0.5f
         val maxPanX = (centerCol * cellPx + cellPx * 0.38f).coerceAtLeast(1f)
@@ -507,11 +508,15 @@ fun Wall3DLibraryStage(
                         var rawAccumX = 0f
                         var rawAccumY = 0f
                         var wasPinching = false
+                        var lastUpConsumed = false
 
                         while (true) {
                             val event = awaitPointerEvent()
                             val pressed = event.changes.filter { it.pressed }
-                            if (pressed.isEmpty()) break
+                            if (pressed.isEmpty()) {
+                                lastUpConsumed = event.changes.any { it.isConsumed }
+                                break
+                            }
 
                             val zoomChange = event.calculateZoom()
                             val pan = event.calculatePan()
@@ -634,7 +639,7 @@ fun Wall3DLibraryStage(
                                     }
                                 }
                             }
-                        } else if (!moved && selectedIdx != null) {
+                        } else if (!moved && !lastUpConsumed && selectedIdx != null) {
                             // Unconsumed tap on empty backdrop clears selection smoothly
                             selectedIdx = null
                         }
@@ -685,8 +690,8 @@ fun Wall3DLibraryStage(
                                     val baseWx = (c - centerCol) * cellPx + panX
                                     val baseWy = (r - centerRow) * cellPx + panY
                                     IntOffset(
-                                        x = (baseWx - tileHalfPx).roundToInt(),
-                                        y = (baseWy - tileHalfPx).roundToInt(),
+                                        x = baseWx.roundToInt(),
+                                        y = baseWy.roundToInt(),
                                     )
                                 }
                                 .size(effectiveTileDp)
@@ -728,6 +733,7 @@ fun Wall3DLibraryStage(
                                     )
                                     .clickable {
                                         emitUiTick()
+                                        latestOnActiveIndex(linearIdx)
                                         if (latestFirstTapInstaPlay) {
                                             selectedIdx = linearIdx
                                             onActivateItem(item)

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Dazzit" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#041120</item>
+        <item name="android:windowBackground">@drawable/launch_window_gradient</item>
     </style>
 </resources>
