@@ -14,6 +14,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.dazzit.player.core.AudioFormat
@@ -68,6 +69,8 @@ import app.dazzit.player.data.PersistedLibraryTrack
 import app.dazzit.player.data.PlaySwipeAction
 import app.dazzit.player.data.PlayerNavButtonTarget
 import app.dazzit.player.data.PlayerUiStyle
+import app.dazzit.player.data.PlaylistCodec
+import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.data.PlaylistRepository
 import app.dazzit.player.data.RescanIntervalUnit
 import app.dazzit.player.data.SeekbarStyle
@@ -210,6 +213,7 @@ data class DazzitUiState(
     val rustFidelityActive: Boolean = false,
     val rustCoreHello: String = "",
     val savedSongCount: Int = 0,
+    val savedTracks: List<LibraryTrack> = emptyList(),
     val appUpdate: AppUpdateState = AppUpdateState(),
 ) {
     fun dspExtras(): DspToneAndGraphicState = DspToneAndGraphicState(
@@ -750,14 +754,14 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         streamJob?.cancel()
         viewModelScope.launch {
             withContext(Dispatchers.IO) { songs.trim(0) }
-            _uiState.update { it.copy(transientStatus = "Cache cleared", savedSongCount = 0) }
+            _uiState.update { it.copy(transientStatus = "Cache cleared", savedSongCount = 0, savedTracks = emptyList()) }
         }
     }
 
     fun refreshSavedSongCount() {
         viewModelScope.launch {
-            val count = withContext(Dispatchers.IO) { runCatching { songs.saved().size }.getOrDefault(0) }
-            _uiState.update { it.copy(savedSongCount = count) }
+            val saved = withContext(Dispatchers.IO) { runCatching { songs.saved() }.getOrDefault(emptyList()) }
+            _uiState.update { it.copy(savedSongCount = saved.size, savedTracks = saved) }
         }
     }
 
@@ -1198,8 +1202,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                 },
-                gaplessBridge = if (track.videoId == null) gaplessBridge else null,
+                gaplessBridge = if (track.videoId == null && track.cueEndMs <= 0L && track.cueStartMs <= 0L) gaplessBridge else null,
                 streamSource = songReader?.let { RangeSource(it, true) },
+                startPositionMs = track.cueStartMs,
+                endPositionMs = track.cueEndMs,
                 onOpusDecoded = { rate ->
                     _uiState.update { it.copy(opusReport = "Decoded · $rate Hz") }
                 },
@@ -1843,6 +1849,79 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             }
             statsPersistScope.launch { playlistRepo.save(updated) }
             state.copy(customPlaylists = updated)
+        }
+    }
+
+    fun importPlaylistUri(uri: Uri) {
+        takePersistablePermission(uri)
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val displayName = withContext(Dispatchers.IO) {
+                runCatching {
+                    app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }
+                }.getOrNull() ?: uri.lastPathSegment
+            }
+            val rawText = withContext(Dispatchers.IO) {
+                runCatching {
+                    app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+            }
+            if (rawText.isNullOrBlank()) {
+                setTransientStatus("Could not read playlist file")
+                return@launch
+            }
+            val parsed = PlaylistCodec.parse(rawText, displayName)
+            val matched = PlaylistCodec.matchPlaylistTracks(parsed, _uiState.value.queue)
+            if (matched.isEmpty()) {
+                setTransientStatus("No indexed tracks matched ${parsed.name} (${parsed.format.label})")
+                return@launch
+            }
+            val newPl = CustomPlaylist(
+                id = "pl_${System.currentTimeMillis()}_${parsed.name.hashCode()}",
+                name = parsed.name,
+                trackIds = matched.map { it.id }.distinct(),
+            )
+            _uiState.update { state ->
+                val existingIds = state.queue.mapTo(HashSet()) { it.id }
+                val newCueSlices = matched.filter { it.id !in existingIds }
+                val updatedQueue = if (newCueSlices.isEmpty()) state.queue else state.queue + newCueSlices
+                val updatedPlaylists = listOf(newPl) + state.customPlaylists
+                statsPersistScope.launch { playlistRepo.save(updatedPlaylists) }
+                state.copy(
+                    queue = updatedQueue,
+                    homePlaylists = if (newCueSlices.isEmpty()) state.homePlaylists else SmartAudioEngine.generateHomePlaylists(updatedQueue),
+                    customPlaylists = updatedPlaylists,
+                    transientStatus = "Imported ${parsed.name} (${matched.size} tracks · ${parsed.format.extension.uppercase()})",
+                )
+            }
+            if (parsed.format == PlaylistFormat.CUE) {
+                persistCurrentQueueSnapshot()
+            }
+        }
+    }
+
+    fun exportPlaylistToUri(
+        playlistName: String,
+        tracks: List<LibraryTrack>,
+        format: PlaylistFormat,
+        targetUri: Uri,
+    ) {
+        viewModelScope.launch {
+            val payload = PlaylistCodec.export(playlistName, tracks, format)
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.openOutputStream(targetUri)?.use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
+                    true
+                }.getOrDefault(false)
+            }
+            setTransientStatus(
+                if (ok) "Exported $playlistName.${format.extension}" else "Playlist export failed"
+            )
         }
     }
 
@@ -2620,6 +2699,18 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setHideStatusBar(hidden: Boolean) {
         viewModelScope.launch { settingsRepo.setHideStatusBar(hidden) }
+    }
+
+    fun setBatteryBarIndicatorEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setBatteryBarIndicatorEnabled(enabled) }
+    }
+
+    fun setLocalRecentlyAddedLimit(limit: Int) {
+        viewModelScope.launch { settingsRepo.setLocalRecentlyAddedLimit(limit) }
+    }
+
+    fun setStreamingRecentlyAddedLimit(limit: Int) {
+        viewModelScope.launch { settingsRepo.setStreamingRecentlyAddedLimit(limit) }
     }
 
     fun setLibraryScrollMode(mode: LibraryScrollMode) {

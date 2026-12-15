@@ -11,11 +11,17 @@ import app.dazzit.player.core.OutputFacts
 import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.core.Verification
 import app.dazzit.player.core.VolumeMode
+import androidx.compose.ui.graphics.Color
+import app.dazzit.player.data.AlbumGrouping
 import app.dazzit.player.data.BookSpreadConfig
+import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.data.LibraryTheme
+import app.dazzit.player.data.PlaylistCodec
+import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.data.UserSettings
 import app.dazzit.player.hardware.LyricsRomanizer
 import app.dazzit.player.stream.CookieValidationResult
+import app.dazzit.player.stream.HomeRecommendationPage
 import app.dazzit.player.stream.InnerTubeAccountProfile
 import app.dazzit.player.stream.InnerTubeAuthInterceptor
 import app.dazzit.player.stream.InnerTubeCookieParser
@@ -24,11 +30,14 @@ import app.dazzit.player.stream.InnerTubeSession
 import app.dazzit.player.stream.InnerTubeSessionExpiredException
 import app.dazzit.player.stream.InnerTubeSessionStore
 import app.dazzit.player.stream.MusicLogin
+import app.dazzit.player.stream.RecommendationEngine
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.components.ScrollChromeCollapseState
 import app.dazzit.player.ui.components.XmbAudioPipelineTelemetry
 import app.dazzit.player.ui.components.computeWrappedScrollFraction
+import app.dazzit.player.ui.components.resolveBatteryTierColor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -345,5 +354,188 @@ class ExperienceOverhaulTests {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun playlistCodecRoundTripsAllSupportedFormatsAndCueOffsets() {
+        val t1 = LibraryTrack(
+            id = "p1",
+            uri = Uri.parse("file:///Music/disc_image.flac"),
+            title = "Opening Overture",
+            artist = "Symphony A",
+            album = "Concert Anthology",
+            durationMs = 120_000L,
+            bitrateKbps = 1411,
+            format = AudioFormat(44_100, 16, 2),
+            codec = LocalCodec.FLAC,
+            cueStartMs = 0L,
+            cueEndMs = 120_000L,
+        )
+        val t2 = t1.copy(
+            id = "p2",
+            title = "Second Movement",
+            artist = "Symphony B",
+            durationMs = 95_000L,
+            cueStartMs = 120_000L,
+            cueEndMs = 215_000L,
+        )
+
+        PlaylistFormat.entries.forEach { fmt ->
+            val serialized = PlaylistCodec.export("Audiophile Mix", listOf(t1, t2), fmt)
+            assertTrue("Expected non-empty serialization for $fmt", serialized.isNotBlank())
+            val parsed = PlaylistCodec.parse(serialized, fileName = "mix.${fmt.extension}")
+            assertEquals("Format mismatch for $fmt", fmt, parsed.format)
+            assertEquals("Entry count mismatch for $fmt", 2, parsed.entries.size)
+            assertEquals("Opening Overture", parsed.entries[0].title)
+        }
+
+        // Verify 75-fps CUE offset calculation: 02:30:37 -> 150,000 + (37 * 1000 / 75 = 493) = 150,493 ms
+        assertEquals(150_493L, PlaylistCodec.parseCueTimeToMs("02:30:37"))
+        val cueRaw = """
+            PERFORMER "Compilation"
+            TITLE "Live Set"
+            FILE "live_set.flac" FLAC
+              TRACK 01 AUDIO
+                TITLE "Track One"
+                PERFORMER "Artist X"
+                INDEX 01 00:00:00
+              TRACK 02 AUDIO
+                TITLE "Track Two"
+                PERFORMER "Artist Y"
+                INDEX 01 03:15:00
+        """.trimIndent()
+        val parsedCue = PlaylistCodec.parse(cueRaw, fileName = "live.cue")
+        assertEquals(PlaylistFormat.CUE, parsedCue.format)
+        assertEquals(2, parsedCue.entries.size)
+        assertEquals(0L, parsedCue.entries[0].cueStartMs)
+        assertEquals(195_000L, parsedCue.entries[0].cueEndMs)
+        assertEquals(195_000L, parsedCue.entries[1].cueStartMs)
+    }
+
+    @Test
+    fun albumGroupingTagsCompilationsAsVariousArtists() {
+        val comp1 = LibraryTrack(
+            id = "c1",
+            uri = Uri.parse("file:///Music/comp1.flac"),
+            title = "Track A",
+            artist = "Artist One",
+            album = "Summer Sampler",
+            durationMs = 180_000L,
+            bitrateKbps = 900,
+            format = AudioFormat(44_100, 16, 2),
+            codec = LocalCodec.FLAC,
+        )
+        val comp2 = comp1.copy(id = "c2", title = "Track B", artist = "Artist Two")
+        val explicitVa = comp1.copy(
+            id = "c3",
+            title = "Solo VA Track",
+            artist = "Guest Soloist",
+            album = "Winter Selection",
+            albumArtist = "VA",
+        )
+        val solo = comp1.copy(id = "s1", title = "Solo Cut", artist = "Solo Band", album = "Solo LP")
+
+        val grouped = AlbumGrouping.groupByAlbum(listOf(comp1, comp2, explicitVa, solo))
+        val summer = grouped.first { it.albumTitle == "Summer Sampler" }
+        val winter = grouped.first { it.albumTitle == "Winter Selection" }
+        val soloAlbum = grouped.first { it.albumTitle == "Solo LP" }
+
+        assertTrue(summer.isCompilation)
+        assertEquals(AlbumGrouping.VARIOUS_ARTISTS, summer.displayArtist)
+        assertEquals(2, summer.tracks.size)
+
+        assertTrue(winter.isCompilation)
+        assertEquals(AlbumGrouping.VARIOUS_ARTISTS, winter.displayArtist)
+
+        assertFalse(soloAlbum.isCompilation)
+        assertEquals("Solo Band", soloAlbum.displayArtist)
+    }
+
+    @Test
+    fun recommendationEngineRespectsModesRewindSlotAndUnlimitedBatches() {
+        val localPool = (1..12).map { i ->
+            LibraryTrack(
+                id = "loc_$i",
+                uri = Uri.parse("file:///Music/track_$i.flac"),
+                title = "Track $i",
+                artist = "Artist ${(i % 4) + 1}",
+                album = "Album ${(i % 3) + 1}",
+                durationMs = 200_000L,
+                bitrateKbps = 1000,
+                format = AudioFormat(44_100, 16, 2),
+                codec = LocalCodec.FLAC,
+                addedAtMs = i * 1_000L,
+            )
+        }
+        val batch0 = RecommendationEngine.buildLocalRecommendationPages(localPool, listOf("Artist 1"), batchIndex = 0, batchSize = 4)
+        val batch5 = RecommendationEngine.buildLocalRecommendationPages(localPool, listOf("Artist 1"), batchIndex = 5, batchSize = 4)
+        assertEquals(4, batch0.size)
+        assertEquals(4, batch5.size)
+        assertTrue(batch5.all { it.id.startsWith("local_infinite_5_") })
+
+        val ytRewind = HomeRecommendationPage(
+            id = "yt_rewind",
+            title = "2026 Recap",
+            sourceTag = "YouTube Rewind",
+            tracks = listOf(localPool.first().copy(id = "yt_r1", uri = null, videoId = "abc")),
+            isYouTubeRewind = true,
+        )
+        val ytPage = HomeRecommendationPage(
+            id = "yt_picks",
+            title = "Quick Picks",
+            sourceTag = "YouTube Music",
+            tracks = listOf(localPool.last().copy(id = "yt_p1", uri = null, videoId = "def")),
+        )
+
+        val mixedSlides = RecommendationEngine.assembleHomeRecommendationSlides(
+            mode = HomeFeedMode.MIXED,
+            youtubeRewind = ytRewind,
+            youtubePages = listOf(ytPage),
+            localPages = batch0,
+            activeLocalTrack = localPool.first(),
+        )
+        assertEquals("Dazz wazz it!", mixedSlides[0].title)
+        assertTrue(mixedSlides[0].isDazzWazzIt)
+        assertTrue(mixedSlides[1].isYouTubeRewind)
+
+        val localOnly = RecommendationEngine.assembleHomeRecommendationSlides(
+            mode = HomeFeedMode.LOCAL,
+            youtubeRewind = ytRewind,
+            youtubePages = listOf(ytPage),
+            localPages = batch0,
+            activeLocalTrack = localPool.first(),
+        )
+        assertFalse(localOnly.any { it.isYouTubeRewind || it.id == "yt_picks" })
+
+        val onlineOnly = RecommendationEngine.assembleHomeRecommendationSlides(
+            mode = HomeFeedMode.ONLINE,
+            youtubeRewind = ytRewind,
+            youtubePages = listOf(ytPage),
+            localPages = batch0,
+            activeLocalTrack = localPool.first(),
+        )
+        assertEquals(3, onlineOnly.size)
+        assertTrue(onlineOnly[1].isYouTubeRewind)
+    }
+
+    @Test
+    fun batteryIndicatorColorTiersAndScrollChromeCollapseBehaveExactly() {
+        assertEquals(Color.White, resolveBatteryTierColor(95))
+        assertEquals(Color.White, resolveBatteryTierColor(81))
+        assertEquals(Color(0xFF4CAF50), resolveBatteryTierColor(80))
+        assertEquals(Color(0xFF4CAF50), resolveBatteryTierColor(21))
+        assertEquals(Color(0xFFFFC107), resolveBatteryTierColor(20))
+        assertEquals(Color(0xFFFFC107), resolveBatteryTierColor(11))
+        assertEquals(Color(0xFFEF5350), resolveBatteryTierColor(10))
+        assertEquals(Color(0xFFEF5350), resolveBatteryTierColor(1))
+
+        val collapse = ScrollChromeCollapseState()
+        assertFalse(collapse.isCollapsed)
+        collapse.onScrollDeltaY(-10f)
+        assertFalse(collapse.isCollapsed)
+        collapse.onScrollDeltaY(-18f)
+        assertTrue(collapse.isCollapsed)
+        collapse.onScrollDeltaY(5f)
+        assertFalse(collapse.isCollapsed)
     }
 }

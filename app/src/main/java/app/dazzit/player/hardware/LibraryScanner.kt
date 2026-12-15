@@ -38,6 +38,7 @@ data class DiscoveredAudioCandidate(
     val titleHint: String?,
     val artistHint: String?,
     val albumHint: String?,
+    val albumArtistHint: String? = null,
     val durationMsHint: Long,
     val sizeBytes: Long,
     val lastModifiedMs: Long,
@@ -182,11 +183,13 @@ object LibraryScanner {
                                 title = info.title.ifBlank { cand.titleHint ?: cand.displayName.substringBeforeLast('.') },
                                 artist = info.artist,
                                 album = info.album,
+                                albumArtist = info.albumArtist,
                                 codec = info.codec,
                                 format = info.format,
                                 durationMs = if (info.durationMs > 0L) info.durationMs else cand.durationMsHint,
                                 bitrateKbps = info.bitrateKbps,
                                 uri = cand.uri,
+                                addedAtMs = cand.lastModifiedMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
                             )
                             PersistedLibraryTrack.fromLibraryTrack(
                                 track = track,
@@ -247,6 +250,7 @@ object LibraryScanner {
         val title = cand.titleHint?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: fallbackTitle
         val artist = cand.artistHint?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Artist"
         val album = cand.albumHint?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Local Storage"
+        val albumArtist = cand.albumArtistHint?.takeIf { it.isNotBlank() && it != "<unknown>" }.orEmpty()
         val estBitrate = if (cand.durationMsHint > 0L && cand.sizeBytes > 0L) {
             ((cand.sizeBytes * 8L) / cand.durationMsHint).toInt().coerceIn(32, 19_000)
         } else 0
@@ -256,11 +260,13 @@ object LibraryScanner {
             title = title,
             artist = artist,
             album = album,
+            albumArtist = albumArtist,
             codec = codec,
             format = AudioFormat(sampleRate = 44_100, bitDepth = defaultBitDepth, channels = 2),
             durationMs = cand.durationMsHint,
             bitrateKbps = estBitrate,
             uri = cand.uri,
+            addedAtMs = cand.lastModifiedMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
         )
         return PersistedLibraryTrack.fromLibraryTrack(
             track = track,
@@ -356,7 +362,7 @@ object LibraryScanner {
             listOf(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
         }
 
-        val projection = arrayOf(
+        val projectionList = mutableListOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
@@ -367,6 +373,10 @@ object LibraryScanner {
             MediaStore.Audio.Media.DATE_MODIFIED,
             MediaStore.Audio.Media.SIZE,
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            projectionList += MediaStore.Audio.Media.ALBUM_ARTIST
+        }
+        val projection = projectionList.toTypedArray()
 
         collectionUris.forEach { collectionUri ->
             try {
@@ -381,6 +391,9 @@ object LibraryScanner {
                     val titleCol = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
                     val artistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
                     val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                    val albumArtistCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ARTIST)
+                    } else -1
                     val durCol = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
                     val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
                     val nameCol = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
@@ -405,6 +418,7 @@ object LibraryScanner {
                                 titleHint = if (titleCol >= 0) cursor.getString(titleCol) else null,
                                 artistHint = if (artistCol >= 0) cursor.getString(artistCol) else null,
                                 albumHint = if (albumCol >= 0) cursor.getString(albumCol) else null,
+                                albumArtistHint = if (albumArtistCol >= 0) cursor.getString(albumArtistCol) else null,
                                 durationMsHint = if (durCol >= 0 && !cursor.isNull(durCol)) cursor.getLong(durCol) else 0L,
                                 sizeBytes = size,
                                 lastModifiedMs = if (modCol >= 0 && !cursor.isNull(modCol)) cursor.getLong(modCol) * 1000L else 0L,

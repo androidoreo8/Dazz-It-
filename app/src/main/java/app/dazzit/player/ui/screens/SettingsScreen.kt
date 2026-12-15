@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BatteryStd
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudDownload
@@ -118,6 +120,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -161,11 +164,13 @@ import app.dazzit.player.data.formatRescanInterval
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.PrimaryNavTab
+import app.dazzit.player.ui.components.StitchCollapsibleMiniplayerSlot
 import app.dazzit.player.ui.components.StitchMiniplayerCard
 import app.dazzit.player.ui.components.StitchPrimaryNavBar
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.components.StitchPrimaryNavRail
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
+import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoMdStyle
@@ -206,6 +211,9 @@ fun SettingsScreen(
     onSetAnimationsEnabled: (Boolean) -> Unit,
     onSetAnimationSpeed: (Float) -> Unit,
     onSetHideStatusBar: (Boolean) -> Unit,
+    onSetBatteryBarIndicatorEnabled: (Boolean) -> Unit = {},
+    onSetLocalRecentlyAddedLimit: (Int) -> Unit = {},
+    onSetStreamingRecentlyAddedLimit: (Int) -> Unit = {},
     onSetLibraryScrollMode: (LibraryScrollMode) -> Unit,
     onSetAutoPlayOnLibrarySelect: (Boolean) -> Unit,
     onSetFirstTapInstaPlay: (Boolean) -> Unit = {},
@@ -260,11 +268,13 @@ fun SettingsScreen(
     onSkipPrevious: () -> Unit,
     onShufflePlay: () -> Unit,
     onDismissMiniplayer: () -> Unit = {},
+    onSeekTo: (Long) -> Unit = {},
     onPreviewAppUpdate: (Boolean) -> Unit = {},
 ) {
     var editingSlot by remember { mutableStateOf<GestureSlot?>(null) }
     var editingFadeSlot by remember { mutableStateOf<FadeTimerSlot?>(null) }
     var editingRescanInterval by remember { mutableStateOf(false) }
+    var editingRecentLimitKind by remember { mutableStateOf<RecentLimitKind?>(null) }
     var showIndexingScanSheet by remember { mutableStateOf(false) }
     var expandedTheme by rememberSaveable {
         mutableStateOf<LibraryTheme?>(null)
@@ -278,6 +288,13 @@ fun SettingsScreen(
     val adaptive = LocalDazzitAdaptive.current
     val telemetry by PerformanceTelemetry.snapshot.collectAsStateWithLifecycle()
     val clipboardManager = LocalClipboardManager.current
+    val collapseState = rememberScrollChromeCollapseState()
+    val canMorphMiniplayer = uiState.isMiniplayerVisible && !adaptive.useNavigationRail
+    val collapseFraction by animateFloatAsState(
+        targetValue = if (collapseState.isCollapsed && canMorphMiniplayer) 1f else 0f,
+        animationSpec = motion.smoothSpringSpec(),
+        label = "settingsCollapseFraction",
+    )
 
     LaunchedEffect(activeCategory) {
         if (activeCategory == SettingsCategory.ADVANCED) {
@@ -378,6 +395,7 @@ fun SettingsScreen(
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .nestedScroll(collapseState.nestedScrollConnection)
                                 .testTag("settings_category_list_${category.name.lowercase()}"),
                             contentPadding = PaddingValues(horizontal = adaptive.horizontalPadding, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -574,6 +592,13 @@ fun SettingsScreen(
                                         tag = "settings_hide_status_bar_toggle",
                                         onToggle = onSetHideStatusBar,
                                     )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.BatteryStd,
+                                        title = "Battery Indicator",
+                                        checked = settings.batteryBarIndicatorEnabled,
+                                        tag = "settings_battery_bar_toggle",
+                                        onToggle = onSetBatteryBarIndicatorEnabled,
+                                    )
                                     StartupPageRow(
                                         selected = settings.startupPageMode,
                                         onSelect = onSetStartupPageMode,
@@ -745,6 +770,13 @@ fun SettingsScreen(
                                         checked = settings.mergeListeningStats,
                                         tag = "settings_merge_stats_toggle",
                                         onToggle = onSetMergeListeningStats,
+                                    )
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.Schedule,
+                                        title = "Recently Added Limit",
+                                        value = "${settings.streamingRecentlyAddedLimit} tracks",
+                                        onClick = { editingRecentLimitKind = RecentLimitKind.STREAMING },
+                                        tag = "settings_streaming_recently_added_limit",
                                     )
                                 }
                             }
@@ -1050,6 +1082,13 @@ fun SettingsScreen(
                                         onClick = { showIndexingScanSheet = true },
                                         tag = "settings_rescan_now",
                                     )
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.Schedule,
+                                        title = "Recently Added Limit",
+                                        value = "${settings.localRecentlyAddedLimit} tracks",
+                                        onClick = { editingRecentLimitKind = RecentLimitKind.LOCAL },
+                                        tag = "settings_local_recently_added_limit",
+                                    )
                                 }
                             }
                         }
@@ -1182,6 +1221,7 @@ fun SettingsScreen(
             }
 
             // Lower Stack: Miniplayer -> 5-icon XMB Category Tabs -> Primary Page Nav
+            val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1189,24 +1229,32 @@ fun SettingsScreen(
                     .padding(horizontal = adaptive.horizontalPadding)
                     .padding(top = 6.dp, bottom = adaptive.footerBottomPadding)
                     .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(adaptive.footerSpacing),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
                 AnimatedVisibility(
                     visible = uiState.isMiniplayerVisible,
                     enter = motion.expandVerticalEnter(280),
                     exit = motion.shrinkVerticalExit(220),
                 ) {
-                    StitchMiniplayerCard(
-                        track = uiState.activeTrack ?: uiState.queue.firstOrNull(),
-                        isPlaying = uiState.isPlaying,
-                        onOpenNowPlaying = onOpenNowPlaying,
-                        onSkipNext = onSkipNext,
-                        onSkipPrevious = onSkipPrevious,
-                        onShufflePlay = onShufflePlay,
-                        onTogglePlayPause = onTogglePlayPause,
-                        onDismissMiniplayer = onDismissMiniplayer,
-                        ownerTab = PrimaryNavTab.SETTINGS,
-                    )
+                    StitchCollapsibleMiniplayerSlot(
+                        collapseFraction = collapseFraction,
+                        bottomGap = adaptive.footerSpacing,
+                    ) {
+                        StitchMiniplayerCard(
+                            track = activeOrFirst,
+                            isPlaying = uiState.isPlaying,
+                            onOpenNowPlaying = onOpenNowPlaying,
+                            onSkipNext = onSkipNext,
+                            onSkipPrevious = onSkipPrevious,
+                            onShufflePlay = onShufflePlay,
+                            onTogglePlayPause = onTogglePlayPause,
+                            onDismissMiniplayer = onDismissMiniplayer,
+                            positionMs = uiState.positionMs,
+                            durationMs = uiState.durationMs,
+                            onSeekTo = onSeekTo,
+                            ownerTab = PrimaryNavTab.SETTINGS,
+                        )
+                    }
                 }
 
                 XmbSettingsCategoryBar(
@@ -1217,10 +1265,24 @@ fun SettingsScreen(
                 )
 
                 if (!adaptive.useNavigationRail) {
+                    Spacer(modifier = Modifier.height(adaptive.footerSpacing))
                     StitchPrimaryNavBar(
                         activeTab = PrimaryNavTab.SETTINGS,
                         onSelectTab = onNavigateTab,
                         onOpenNowPlaying = onOpenNowPlaying,
+                        hideStatusBar = settings.hideStatusBar,
+                        batteryBarEnabled = settings.batteryBarIndicatorEnabled,
+                        collapseFraction = collapseFraction,
+                        collapsedMiniplayerVisible = uiState.isMiniplayerVisible,
+                        miniplayerTrack = activeOrFirst,
+                        isPlaying = uiState.isPlaying,
+                        positionMs = uiState.positionMs,
+                        durationMs = uiState.durationMs,
+                        onSeekTo = onSeekTo,
+                        onSkipNext = onSkipNext,
+                        onSkipPrevious = onSkipPrevious,
+                        onShufflePlay = onShufflePlay,
+                        onTogglePlayPause = onTogglePlayPause,
                     )
                 }
             }
@@ -1271,6 +1333,17 @@ fun SettingsScreen(
         )
     }
 
+    val limitKind = editingRecentLimitKind
+    if (limitKind != null) {
+        val isLocal = limitKind == RecentLimitKind.LOCAL
+        RecentlyAddedLimitSheet(
+            title = if (isLocal) "Local Recently Added Limit" else "Streaming Recently Added Limit",
+            currentLimit = if (isLocal) settings.localRecentlyAddedLimit else settings.streamingRecentlyAddedLimit,
+            onSelectLimit = if (isLocal) onSetLocalRecentlyAddedLimit else onSetStreamingRecentlyAddedLimit,
+            onDismiss = { editingRecentLimitKind = null },
+        )
+    }
+
     if (showIndexingScanSheet) {
         LibraryImportSheet(
             folders = uiState.libraryFolders,
@@ -1285,6 +1358,11 @@ fun SettingsScreen(
             onDismiss = { showIndexingScanSheet = false },
         )
     }
+}
+
+private enum class RecentLimitKind {
+    LOCAL,
+    STREAMING,
 }
 
 @Composable

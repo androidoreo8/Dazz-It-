@@ -2,31 +2,37 @@ package app.dazzit.player.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.PrimaryNavTab
+import app.dazzit.player.ui.components.StitchCollapsibleMiniplayerSlot
 import app.dazzit.player.ui.components.StitchMiniplayerCard
 import app.dazzit.player.ui.components.StitchPrimaryNavBar
 import app.dazzit.player.ui.components.StitchPrimaryNavRail
+import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 
@@ -43,6 +49,7 @@ fun HomeScreen(
     onSkipPrevious: () -> Unit,
     onShufflePlay: () -> Unit,
     onDismissMiniplayer: () -> Unit = {},
+    onSeekTo: (Long) -> Unit = {},
     onEnqueueTrack: (LibraryTrack) -> Unit,
     onOpenCookieLogin: () -> Unit = {},
     onShareRecap: () -> Unit = {},
@@ -53,6 +60,13 @@ fun HomeScreen(
     val motion = LocalDazzitMotion.current
     val adaptive = LocalDazzitAdaptive.current
     val hPad = adaptive.horizontalPadding
+    val collapseState = rememberScrollChromeCollapseState()
+    val canMorphMiniplayer = uiState.isMiniplayerVisible && !adaptive.useNavigationRail
+    val collapseFraction by animateFloatAsState(
+        targetValue = if (collapseState.isCollapsed && canMorphMiniplayer) 1f else 0f,
+        animationSpec = motion.smoothSpringSpec(),
+        label = "homeCollapseFraction",
+    )
 
     Row(
         modifier = Modifier
@@ -73,8 +87,8 @@ fun HomeScreen(
                 .fillMaxSize()
                 .background(Color.Transparent),
         ) {
-            // Half-screen Soundscape top hero so the song lists start right around 50% of screen height.
-            val halfScreenHeroHeight = (maxHeight * 0.48f).coerceIn(250.dp, 460.dp)
+            // Extend Recommendation Card to 65% of the screen height.
+            val heroCardHeight = (maxHeight * 0.65f).coerceAtLeast(260.dp)
 
             Column(
                 modifier = Modifier
@@ -86,7 +100,7 @@ fun HomeScreen(
                 MusicHomeFeedList(
                     uiState = uiState,
                     feedState = feedState,
-                    halfScreenHeroHeight = halfScreenHeroHeight,
+                    halfScreenHeroHeight = heroCardHeight,
                     horizontalPadding = hPad,
                     onSelectTrack = onSelectTrack,
                     onEnqueueTrack = onEnqueueTrack,
@@ -96,10 +110,11 @@ fun HomeScreen(
                     onNavigateLibrary = { onNavigateTab(PrimaryNavTab.LIBRARY) },
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .nestedScroll(collapseState.nestedScrollConnection),
                 )
 
-                // Bottom OneUI Thumb Zone: Filter Chips + Search Bar directly above Miniplayer (or directly above Nav Bar if Miniplayer is off)
+                // Bottom OneUI Thumb Zone: Filter Chips + Search Bar directly above Miniplayer (descends on scroll morph)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -110,13 +125,14 @@ fun HomeScreen(
                             bottom = adaptive.footerBottomPadding,
                         )
                         .navigationBarsPadding(),
-                    verticalArrangement = Arrangement.spacedBy(adaptive.footerSpacing),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
                     MusicHomeBottomThumbDock(
                         feedState = feedState,
                         homeFeedMode = uiState.settings.homeFeedMode,
                         isSignedIn = vm.musicLogin.isSignedIn,
                     )
+                    Spacer(modifier = Modifier.height(adaptive.footerSpacing))
 
                     AnimatedVisibility(
                         visible = uiState.isMiniplayerVisible,
@@ -124,17 +140,25 @@ fun HomeScreen(
                         exit = motion.shrinkVerticalExit() +
                             if (motion.enabled) slideOutVertically(motion.tweenSpec(220)) { -it / 2 } else ExitTransition.None,
                     ) {
-                        StitchMiniplayerCard(
-                            track = activeOrFirst,
-                            isPlaying = uiState.isPlaying,
-                            onOpenNowPlaying = onOpenNowPlaying,
-                            onSkipNext = onSkipNext,
-                            onSkipPrevious = onSkipPrevious,
-                            onShufflePlay = onShufflePlay,
-                            onTogglePlayPause = onTogglePlayPause,
-                            onDismissMiniplayer = onDismissMiniplayer,
-                            ownerTab = PrimaryNavTab.HOME,
-                        )
+                        StitchCollapsibleMiniplayerSlot(
+                            collapseFraction = collapseFraction,
+                            bottomGap = adaptive.footerSpacing,
+                        ) {
+                            StitchMiniplayerCard(
+                                track = activeOrFirst,
+                                isPlaying = uiState.isPlaying,
+                                onOpenNowPlaying = onOpenNowPlaying,
+                                onSkipNext = onSkipNext,
+                                onSkipPrevious = onSkipPrevious,
+                                onShufflePlay = onShufflePlay,
+                                onTogglePlayPause = onTogglePlayPause,
+                                onDismissMiniplayer = onDismissMiniplayer,
+                                positionMs = uiState.positionMs,
+                                durationMs = uiState.durationMs,
+                                onSeekTo = onSeekTo,
+                                ownerTab = PrimaryNavTab.HOME,
+                            )
+                        }
                     }
 
                     if (!adaptive.useNavigationRail) {
@@ -142,6 +166,19 @@ fun HomeScreen(
                             activeTab = PrimaryNavTab.HOME,
                             onSelectTab = onNavigateTab,
                             onOpenNowPlaying = onOpenNowPlaying,
+                            hideStatusBar = uiState.settings.hideStatusBar,
+                            batteryBarEnabled = uiState.settings.batteryBarIndicatorEnabled,
+                            collapseFraction = collapseFraction,
+                            collapsedMiniplayerVisible = uiState.isMiniplayerVisible,
+                            miniplayerTrack = activeOrFirst,
+                            isPlaying = uiState.isPlaying,
+                            positionMs = uiState.positionMs,
+                            durationMs = uiState.durationMs,
+                            onSeekTo = onSeekTo,
+                            onSkipNext = onSkipNext,
+                            onSkipPrevious = onSkipPrevious,
+                            onShufflePlay = onShufflePlay,
+                            onTogglePlayPause = onTogglePlayPause,
                         )
                     }
                 }

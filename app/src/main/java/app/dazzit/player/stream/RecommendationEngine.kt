@@ -83,11 +83,64 @@ internal object RecommendationEngine {
             }
         }
 
+        // Album spotlights (respecting Various Artists compilation grouping)
+        app.dazzit.player.data.AlbumGrouping.groupByAlbum(realTracks).forEach { albumGroup ->
+            if (albumGroup.tracks.size >= 2) {
+                pages += HomeRecommendationPage(
+                    id = "local_album_${albumGroup.key}",
+                    title = albumGroup.albumTitle,
+                    sourceTag = albumGroup.displayArtist,
+                    tracks = albumGroup.tracks,
+                    localCoverUri = albumGroup.tracks.firstOrNull { it.uri != null }?.uri,
+                )
+            }
+        }
+
+        // Additional artist spotlights beyond listening-history top hints
+        realTracks
+            .filter { it.artist.isNotBlank() && !it.artist.equals("Unknown Artist", ignoreCase = true) }
+            .groupBy { it.artist.trim() }
+            .entries
+            .sortedByDescending { it.value.size }
+            .forEach { (artistName, artistTracks) ->
+                pages += HomeRecommendationPage(
+                    id = "local_artist_all_${artistName.lowercase(Locale.US)}",
+                    title = artistName,
+                    sourceTag = "Artist Mix",
+                    tracks = artistTracks,
+                    localCoverUri = artistTracks.firstOrNull { it.uri != null }?.uri,
+                )
+            }
+
         val deduped = pages.distinctBy { it.id }
         val safeBatch = batchSize.coerceAtLeast(1)
-        val start = batchIndex.coerceAtLeast(0) * safeBatch
-        if (start >= deduped.size) return emptyList()
-        return deduped.subList(start, minOf(start + safeBatch, deduped.size))
+        val safeIdx = batchIndex.coerceAtLeast(0)
+        val start = safeIdx * safeBatch
+        if (start < deduped.size) {
+            return deduped.subList(start, minOf(start + safeBatch, deduped.size))
+        }
+
+        // Unlimited coherent mixes for subsequent pages when swiping past initial batches
+        val extraOffset = start - deduped.size
+        val generated = mutableListOf<HomeRecommendationPage>()
+        for (i in 0 until safeBatch) {
+            val seedIdx = extraOffset + i
+            val anchor = realTracks[seedIdx % realTracks.size]
+            val djSet = SmartAudioEngine.buildSmartDjSet(
+                pool = realTracks,
+                currentTrack = anchor,
+                moodPivot = seedIdx,
+            )
+            val setTracks = djSet.queue.ifEmpty { listOf(anchor) }
+            generated += HomeRecommendationPage(
+                id = "local_infinite_${safeIdx}_${seedIdx}",
+                title = djSet.chapterTitle,
+                sourceTag = "Local Discovery",
+                tracks = setTracks,
+                localCoverUri = setTracks.firstOrNull { it.uri != null }?.uri ?: anchor.uri,
+            )
+        }
+        return generated
     }
 
     fun assembleHomeRecommendationSlides(

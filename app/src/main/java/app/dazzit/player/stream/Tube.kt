@@ -168,12 +168,15 @@ internal fun fetchYouTubeHomeShelves(
         val tracks = parseTrackNodes(shelf)
         if (tracks.isNotEmpty()) {
             val cover = tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+            val isRecap = headerTitle.contains("recap", ignoreCase = true) ||
+                headerTitle.contains("rewind", ignoreCase = true)
             pages += HomeRecommendationPage(
                 id = "yt_shelf_${headerTitle.lowercase().replace(Regex("[^a-z0-9]+"), "_")}_$idx",
                 title = headerTitle,
-                sourceTag = "YouTube Music",
+                sourceTag = if (isRecap) "YouTube Rewind" else "YouTube Music",
                 tracks = tracks,
                 coverUrl = cover,
+                isYouTubeRewind = isRecap,
             )
         }
     }
@@ -191,9 +194,7 @@ internal fun fetchYouTubeRewind(session: InnerTubeSession? = null): HomeRecommen
     return try {
         val data = request("browse", JSONObject().put("browseId", "FEmusic_listening_overview"), session)
         val tracks = parseTrackNodes(data)
-        if (tracks.isEmpty()) {
-            null
-        } else {
+        if (tracks.isNotEmpty()) {
             HomeRecommendationPage(
                 id = "yt_rewind",
                 title = "Your Recap",
@@ -202,11 +203,15 @@ internal fun fetchYouTubeRewind(session: InnerTubeSession? = null): HomeRecommen
                 coverUrl = tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty(),
                 isYouTubeRewind = true,
             )
+        } else {
+            fetchYouTubeHomeShelves(session = session).pages.firstOrNull { it.isYouTubeRewind }
         }
     } catch (e: InnerTubeSessionExpiredException) {
         throw e
     } catch (_: Exception) {
-        null
+        runCatching {
+            fetchYouTubeHomeShelves(session = session).pages.firstOrNull { it.isYouTubeRewind }
+        }.getOrNull()
     }
 }
 

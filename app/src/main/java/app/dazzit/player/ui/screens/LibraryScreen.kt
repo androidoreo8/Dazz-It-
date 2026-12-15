@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,10 +49,12 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,6 +84,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -88,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.data.LibraryTheme
+import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.EmbeddedArtCache
@@ -97,6 +103,7 @@ import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.LibraryWrapScrollbar
 import app.dazzit.player.ui.components.PlaylistNameDialog
 import app.dazzit.player.ui.components.PrimaryNavTab
+import app.dazzit.player.ui.components.StitchCollapsibleMiniplayerSlot
 import app.dazzit.player.ui.components.StitchMiniplayerCard
 import app.dazzit.player.ui.components.StitchPrimaryNavBar
 import app.dazzit.player.ui.components.StitchPrimaryNavRail
@@ -104,6 +111,8 @@ import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.TrackActionsSheet
 import app.dazzit.player.ui.components.buildCategoryItems
 import app.dazzit.player.ui.components.formatDurationMs
+import app.dazzit.player.ui.components.observeVerticalScrollForChrome
+import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalUiSoundTick
@@ -141,6 +150,9 @@ fun LibraryScreen(
     onSkipPrevious: () -> Unit,
     onShufflePlay: () -> Unit,
     onDismissMiniplayer: () -> Unit = {},
+    onSeekTo: (Long) -> Unit = {},
+    onImportPlaylist: () -> Unit = {},
+    onExportPlaylist: (String, List<LibraryTrack>, PlaylistFormat) -> Unit = { _, _, _ -> },
     onNavigateEq: () -> Unit = {},
     onNavigateProbe: () -> Unit = {},
 ) {
@@ -158,6 +170,7 @@ fun LibraryScreen(
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var renamingPlaylistPair by remember { mutableStateOf<Pair<String, String>?>(null) }
     var deletingPlaylistId by remember { mutableStateOf<String?>(null) }
+    var exportingPlaylistPair by remember { mutableStateOf<Pair<String, List<LibraryTrack>>?>(null) }
     var showInfoForTrack by remember { mutableStateOf<LibraryTrack?>(null) }
     var lastTappedTrackId by remember { mutableStateOf<String?>(null) }
     var lastTappedTimeMs by remember { mutableLongStateOf(0L) }
@@ -181,6 +194,9 @@ fun LibraryScreen(
     val (headerTitle, items) = remember(
         uiState.queue,
         uiState.customPlaylists,
+        uiState.savedTracks,
+        uiState.settings.localRecentlyAddedLimit,
+        uiState.settings.streamingRecentlyAddedLimit,
         selectedCategory,
         sortDescending,
         searchQuery,
@@ -191,6 +207,9 @@ fun LibraryScreen(
             sortDescending = sortDescending,
             customPlaylists = uiState.customPlaylists,
             query = searchQuery,
+            savedTracks = uiState.savedTracks,
+            localRecentlyAddedLimit = uiState.settings.localRecentlyAddedLimit,
+            streamingRecentlyAddedLimit = uiState.settings.streamingRecentlyAddedLimit,
         )
     }
 
@@ -252,6 +271,16 @@ fun LibraryScreen(
     val hPad = adaptive.horizontalPadding
     val emitUiTick = LocalUiSoundTick.current
     val context = LocalContext.current
+    val collapseState = rememberScrollChromeCollapseState()
+    val isEmptyUnfilteredLibrary =
+        items.isEmpty() && activeDrillDownItem == null && !searchExpanded && searchQuery.isBlank()
+    val canMorphMiniplayer =
+        uiState.isMiniplayerVisible && !isEmptyUnfilteredLibrary && !adaptive.useNavigationRail
+    val collapseFraction by animateFloatAsState(
+        targetValue = if (collapseState.isCollapsed && canMorphMiniplayer) 1f else 0f,
+        animationSpec = motion.smoothSpringSpec(),
+        label = "libraryCollapseFraction",
+    )
 
     Row(
         modifier = Modifier
@@ -465,7 +494,8 @@ fun LibraryScreen(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .observeVerticalScrollForChrome(collapseState),
             ) {
                 AnimatedContent(
                     targetState = activeDrillDownItem,
@@ -487,8 +517,13 @@ fun LibraryScreen(
                         LibraryDrillDownOverlay(
                             groupItem = drillItem,
                             activeTrackId = uiState.activeTrack?.id,
+                            showExportButton = selectedCategory == LibraryCategory.PLAYLISTS && drillItem.tracks.isNotEmpty(),
+                            collapseState = collapseState,
                             onPlayAll = { onPlayTrackList(drillItem.tracks, 0, false) },
                             onShuffleAll = { onPlayTrackList(drillItem.tracks, 0, true) },
+                            onExportPlaylist = {
+                                exportingPlaylistPair = drillItem.title to drillItem.tracks
+                            },
                             onPlayTrackAt = { idx ->
                                 onPlayTrackList(drillItem.tracks, idx, false)
                             },
@@ -523,6 +558,9 @@ fun LibraryScreen(
                             val (catItems) = remember(
                                 uiState.queue,
                                 uiState.customPlaylists,
+                                uiState.savedTracks,
+                                uiState.settings.localRecentlyAddedLimit,
+                                uiState.settings.streamingRecentlyAddedLimit,
                                 categoryState,
                                 sortDescending,
                                 searchQuery,
@@ -533,13 +571,15 @@ fun LibraryScreen(
                                     sortDescending = sortDescending,
                                     customPlaylists = uiState.customPlaylists,
                                     query = searchQuery,
+                                    savedTracks = uiState.savedTracks,
+                                    localRecentlyAddedLimit = uiState.settings.localRecentlyAddedLimit,
+                                    streamingRecentlyAddedLimit = uiState.settings.streamingRecentlyAddedLimit,
                                 ).let { (_, list) -> list to Unit }
                             }
                             if (catItems.isEmpty()) {
                                 EmptyLibraryStage(
                                     hasSearchFilter = searchQuery.isNotBlank(),
                                     onClearFilter = { searchQuery = "" },
-                                    onAddFiles = { showImportSheet = true },
                                 )
                             } else {
                                 Column(
@@ -703,6 +743,7 @@ fun LibraryScreen(
             }
 
             // Lower Stack: Bottom-right Action Dock (OneUI thumb zone) -> Miniplayer -> Category Tabs -> Primary Page Nav
+            val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -713,9 +754,9 @@ fun LibraryScreen(
                         bottom = adaptive.footerBottomPadding,
                     )
                     .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(adaptive.footerSpacing),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
-                if (activeDrillDownItem == null) {
+                if (activeDrillDownItem == null && !isEmptyUnfilteredLibrary) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -812,24 +853,57 @@ fun LibraryScreen(
                             }
                         }
                     }
+                    Spacer(modifier = Modifier.height(adaptive.footerSpacing))
                 }
 
-                AnimatedVisibility(
-                    visible = uiState.isMiniplayerVisible,
-                    enter = motion.expandVerticalEnter(280),
-                    exit = motion.shrinkVerticalExit(220),
-                ) {
-                    StitchMiniplayerCard(
-                        track = uiState.activeTrack ?: uiState.queue.firstOrNull(),
-                        isPlaying = uiState.isPlaying,
-                        onOpenNowPlaying = onOpenNowPlaying,
-                        onSkipNext = onSkipNext,
-                        onSkipPrevious = onSkipPrevious,
-                        onShufflePlay = onShufflePlay,
-                        onTogglePlayPause = onTogglePlayPause,
-                        onDismissMiniplayer = onDismissMiniplayer,
-                        ownerTab = PrimaryNavTab.LIBRARY,
-                    )
+                if (isEmptyUnfilteredLibrary) {
+                    Button(
+                        onClick = { showImportSheet = true },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = adaptive.miniplayerMinHeight)
+                            .applePressScale(0.98f)
+                            .testTag("library_empty_add_to_library_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(
+                            text = "Add to Library",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(adaptive.footerSpacing))
+                } else {
+                    AnimatedVisibility(
+                        visible = uiState.isMiniplayerVisible,
+                        enter = motion.expandVerticalEnter(280),
+                        exit = motion.shrinkVerticalExit(220),
+                    ) {
+                        StitchCollapsibleMiniplayerSlot(
+                            collapseFraction = collapseFraction,
+                            bottomGap = adaptive.footerSpacing,
+                        ) {
+                            StitchMiniplayerCard(
+                                track = activeOrFirst,
+                                isPlaying = uiState.isPlaying,
+                                onOpenNowPlaying = onOpenNowPlaying,
+                                onSkipNext = onSkipNext,
+                                onSkipPrevious = onSkipPrevious,
+                                onShufflePlay = onShufflePlay,
+                                onTogglePlayPause = onTogglePlayPause,
+                                onDismissMiniplayer = onDismissMiniplayer,
+                                positionMs = uiState.positionMs,
+                                durationMs = uiState.durationMs,
+                                onSeekTo = onSeekTo,
+                                ownerTab = PrimaryNavTab.LIBRARY,
+                            )
+                        }
+                    }
                 }
 
                 LibraryCategoryTabs(
@@ -844,10 +918,24 @@ fun LibraryScreen(
                 )
 
                 if (!adaptive.useNavigationRail) {
+                    Spacer(modifier = Modifier.height(adaptive.footerSpacing))
                     StitchPrimaryNavBar(
                         activeTab = PrimaryNavTab.LIBRARY,
                         onSelectTab = onNavigateTab,
                         onOpenNowPlaying = onOpenNowPlaying,
+                        hideStatusBar = uiState.settings.hideStatusBar,
+                        batteryBarEnabled = uiState.settings.batteryBarIndicatorEnabled,
+                        collapseFraction = collapseFraction,
+                        collapsedMiniplayerVisible = uiState.isMiniplayerVisible && !isEmptyUnfilteredLibrary,
+                        miniplayerTrack = activeOrFirst,
+                        isPlaying = uiState.isPlaying,
+                        positionMs = uiState.positionMs,
+                        durationMs = uiState.durationMs,
+                        onSeekTo = onSeekTo,
+                        onSkipNext = onSkipNext,
+                        onSkipPrevious = onSkipPrevious,
+                        onShufflePlay = onShufflePlay,
+                        onTogglePlayPause = onTogglePlayPause,
                     )
                 }
             }
@@ -866,7 +954,23 @@ fun LibraryScreen(
             onScanLibrary = onScanLibrary,
             onScanAllStorage = onScanAllStorage,
             onRemoveFolder = onRemoveFolder,
+            onImportPlaylist = {
+                showImportSheet = false
+                onImportPlaylist()
+            },
             onDismiss = { showImportSheet = false },
+        )
+    }
+
+    val exportPair = exportingPlaylistPair
+    if (exportPair != null) {
+        ExportPlaylistFormatSheet(
+            playlistName = exportPair.first,
+            onSelectFormat = { fmt ->
+                exportingPlaylistPair = null
+                onExportPlaylist(exportPair.first, exportPair.second, fmt)
+            },
+            onDismiss = { exportingPlaylistPair = null },
         )
     }
 
@@ -973,8 +1077,11 @@ fun LibraryScreen(
 private fun LibraryDrillDownOverlay(
     groupItem: LibraryBrowserItem,
     activeTrackId: String?,
+    showExportButton: Boolean,
+    collapseState: app.dazzit.player.ui.components.ScrollChromeCollapseState,
     onPlayAll: () -> Unit,
     onShuffleAll: () -> Unit,
+    onExportPlaylist: () -> Unit,
     onPlayTrackAt: (Int) -> Unit,
     onMoveTrack: (Int, Int) -> Unit,
     onMoreTrack: (LibraryTrack) -> Unit,
@@ -1052,6 +1159,33 @@ private fun LibraryDrillDownOverlay(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
+
+                if (showExportButton) {
+                    Row(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .applePressScale()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                RoundedCornerShape(12.dp),
+                            )
+                            .clickable(onClick = onExportPlaylist)
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .testTag("drilldown_export_playlist"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.IosShare,
+                            contentDescription = "Export playlist",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
         }
 
@@ -1078,7 +1212,9 @@ private fun LibraryDrillDownOverlay(
             ) {
                 LazyColumn(
                     state = drillListState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(collapseState.nestedScrollConnection),
                     contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp, end = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -1284,7 +1420,6 @@ private fun XmbVerticalGuideArcs(modifier: Modifier = Modifier) {
 private fun EmptyLibraryStage(
     hasSearchFilter: Boolean,
     onClearFilter: () -> Unit,
-    onAddFiles: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -1305,21 +1440,23 @@ private fun EmptyLibraryStage(
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Spacer(modifier = Modifier.height(16.dp))
-        Surface(
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = if (hasSearchFilter) onClearFilter else onAddFiles)
-                .testTag("empty_library_add_button"),
-            color = MaterialTheme.colorScheme.primary,
-        ) {
-            Text(
-                text = if (hasSearchFilter) "Clear Search" else "Add and Scan",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onPrimary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-            )
+        if (hasSearchFilter) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onClearFilter)
+                    .testTag("empty_library_clear_search_button"),
+                color = MaterialTheme.colorScheme.primary,
+            ) {
+                Text(
+                    text = "Clear Search",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                )
+            }
         }
     }
 }

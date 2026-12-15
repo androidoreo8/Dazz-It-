@@ -449,6 +449,7 @@ internal fun MusicHomeFeedList(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
                             modifier = Modifier
+                                .size(48.dp)
                                 .applePressScale(0.92f)
                                 .clip(RoundedCornerShape(14.dp))
                                 .border(
@@ -459,30 +460,18 @@ internal fun MusicHomeFeedList(
                                 .clickable { modeMenuExpanded = true }
                                 .testTag("home_mode_dropdown_trigger"),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            Box(
+                                modifier = Modifier.fillMaxSize().padding(5.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Image(
                                     painter = painterResource(id = R.drawable.img_splash_logo_1797308624502),
-                                    contentDescription = "Dazz It! Feed Mode: ${mode.title}",
+                                    contentDescription = "Dazz It! Feed Mode",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .fillMaxSize()
                                         .clip(RoundedCornerShape(10.dp))
                                         .testTag("home_top_app_icon"),
-                                )
-                                Text(
-                                    text = mode.title,
-                                    style = MonoSmStyle,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Icon(
-                                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                                    contentDescription = "Switch Home Mode",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp),
                                 )
                             }
                         }

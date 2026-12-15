@@ -57,6 +57,7 @@ import app.dazzit.player.data.LibraryFolderEntry
 import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.data.ModeSwipeAction
 import app.dazzit.player.data.PlaySwipeAction
+import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.data.RescanIntervalUnit
 import app.dazzit.player.data.formatFadeSeconds
 import app.dazzit.player.data.formatRescanInterval
@@ -346,6 +347,7 @@ fun LibraryImportSheet(
     onScanLibrary: (LibraryScanDepth) -> Unit,
     onScanAllStorage: (LibraryScanDepth) -> Unit,
     onRemoveFolder: (String) -> Unit,
+    onImportPlaylist: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     var selectedDepth by remember { mutableStateOf(LibraryScanDepth.QUICK) }
@@ -446,6 +448,19 @@ fun LibraryImportSheet(
                     onAddFiles()
                 },
             )
+
+            if (onImportPlaylist != null) {
+                ImportActionRow(
+                    icon = Icons.Outlined.ManageSearch,
+                    title = "Import Playlist",
+                    trailing = "M3U · PLS · XSPF · CUE…",
+                    tag = "import_action_playlist_file",
+                    onClick = {
+                        onDismiss()
+                        onImportPlaylist()
+                    },
+                )
+            }
 
             ImportActionRow(
                 icon = Icons.Outlined.CreateNewFolder,
@@ -789,5 +804,201 @@ private fun BoxButtonChip(
             style = MaterialTheme.typography.labelLarge,
             color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun RecentlyAddedLimitSheet(
+    title: String,
+    currentLimit: Int,
+    onSelectLimit: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var inputText by remember(title, currentLimit) { mutableStateOf(currentLimit.toString()) }
+    val parsedLimit = (inputText.toIntOrNull() ?: currentLimit).coerceIn(10, 500)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "$parsedLimit tracks",
+                    style = MonoMdStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(10, 25, 50, 100, 200, 500).forEach { preset ->
+                    val selected = parsedLimit == preset
+                    Text(
+                        text = "$preset",
+                        style = MonoSmStyle,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceContainerHigh
+                            )
+                            .clickable {
+                                inputText = preset.toString()
+                                onSelectLimit(preset)
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .testTag("recent_limit_preset_$preset"),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                IconButton(
+                    onClick = {
+                        val next = (parsedLimit - 5).coerceAtLeast(10)
+                        inputText = next.toString()
+                        onSelectLimit(next)
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .testTag("recent_limit_dec"),
+                ) {
+                    Icon(Icons.Outlined.Remove, contentDescription = "Decrease limit")
+                }
+
+                OutlinedTextField(
+                    value = inputText,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { it.isDigit() }.take(3)
+                        inputText = digits
+                        digits.toIntOrNull()?.let { onSelectLimit(it.coerceIn(10, 500)) }
+                    },
+                    singleLine = true,
+                    label = { Text("Track Limit (10–500)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("recent_limit_input"),
+                )
+
+                IconButton(
+                    onClick = {
+                        val next = (parsedLimit + 5).coerceAtMost(500)
+                        inputText = next.toString()
+                        onSelectLimit(next)
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .testTag("recent_limit_inc"),
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = "Increase limit")
+                }
+            }
+
+            Button(
+                onClick = {
+                    onSelectLimit(parsedLimit)
+                    onDismiss()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("recent_limit_done"),
+            ) {
+                Text("Done")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ExportPlaylistFormatSheet(
+    playlistName: String,
+    onSelectFormat: (PlaylistFormat) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Export $playlistName",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            PlaylistFormat.entries.forEach { fmt ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            RoundedCornerShape(14.dp),
+                        )
+                        .clickable {
+                            onDismiss()
+                            onSelectFormat(fmt)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("export_format_${fmt.extension}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = fmt.label,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = ".${fmt.extension.uppercase(Locale.US)}",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
     }
 }
