@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+
+    <!-- Subtle silk wave ribbon accent inside API 31 splash safe circle -->
+    <path
+        android:pathData="M56,154 C96,128 136,174 176,144 C202,126 220,136 232,146"
+        android:strokeColor="#3D69D6DF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+    <path
+        android:pathData="M56,170 C98,144 138,186 182,158 C206,142 222,152 232,162"
+        android:strokeColor="#28BFC4F0"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.0" />
+
+    <!-- Quest 'd' bowl, lavender stem, and amber dot centered in 288dp icon safe zone -->
+    <group
+        android:scaleX="0.64"
+        android:scaleY="0.64"
+        android:translateX="74.88"
+        android:translateY="66.24">
+        <path
+            android:fillColor="#FF69D6DF"
+            android:pathData="M134,114 C122,108 108,106 96,108 C70,112 56,134 56,160 C56,186 70,208 96,212 C108,214 122,212 134,206 L134,182 C124,188 112,190 102,188 C89,185 83,174 83,160 C83,146 89,135 102,132 C112,130 124,132 134,138 Z" />
+        <path
+            android:fillColor="#FFBFC4F0"
+            android:pathData="M144,76 C152.837,76 160,83.163 160,92 L160,196 C160,204.837 152.837,212 144,212 C135.163,212 128,204.837 128,196 L128,92 C128,83.163 135.163,76 144,76 Z" />
+        <path
+            android:fillColor="#FFFFBA36"
+            android:pathData="M144,29 A16,16 0 1,1 143.999,29 Z" />
+    </group>
+</vector>

@@ -468,6 +468,29 @@ object EmbeddedArtCache {
         return bmp
     }
 
+    /**
+     * Returns the exact cached resolution if available, or falls back synchronously to the largest
+     * already-cached resolution for [uri] (e.g. 192px miniplayer art while 960px decodes) so
+     * shared-element transitions never flash the fallback placeholder.
+     */
+    fun getBestCached(uri: Uri, preferredMaxDimPx: Int = 360): ImageBitmap? {
+        getCached(uri, preferredMaxDimPx)?.let { return it }
+        val prefix = "${uri}_"
+        var bestDim = -1
+        var bestBmp: ImageBitmap? = null
+        cache.snapshot().forEach { (k, bmp) ->
+            if (k.startsWith(prefix)) {
+                val dim = k.removePrefix(prefix).toIntOrNull() ?: 0
+                if (bestBmp == null || dim > bestDim) {
+                    bestDim = dim
+                    bestBmp = bmp
+                }
+            }
+        }
+        if (bestBmp != null) PerformanceTelemetry.recordArtCacheAccess(hit = true)
+        return bestBmp
+    }
+
     fun getAccentColor(uri: Uri): Color? = accentCache.get(uri.toString())
 
     fun isKnownMiss(uri: Uri): Boolean = misses.contains(uri.toString())
@@ -539,11 +562,13 @@ fun StitchTrackArtwork(
     val context = LocalContext.current
     val uriKey = uri?.toString()
     val artState = remember(uriKey, maxDimPx) {
-        mutableStateOf(uri?.let { EmbeddedArtCache.getCached(it, maxDimPx) })
+        mutableStateOf(uri?.let { EmbeddedArtCache.getBestCached(it, maxDimPx) })
     }
     LaunchedEffect(uriKey, maxDimPx) {
-        if (uri != null && artState.value == null && !EmbeddedArtCache.isKnownMiss(uri)) {
-            artState.value = EmbeddedArtCache.load(context, uri, maxDimPx)
+        if (uri != null && EmbeddedArtCache.getCached(uri, maxDimPx) == null && !EmbeddedArtCache.isKnownMiss(uri)) {
+            EmbeddedArtCache.load(context, uri, maxDimPx)?.let { loaded ->
+                artState.value = loaded
+            }
         }
     }
     val resolvedBitmap = artState.value
@@ -627,7 +652,7 @@ fun StitchMiniplayerCard(
     @Composable
     fun MiniplayerCardBody(animatedVisibilityScope: AnimatedVisibilityScope?) {
         val cardShape = RoundedCornerShape(8.dp)
-        val containerSharedMod = if (canShareMorph && sharedCtx != null && animatedVisibilityScope != null) {
+        val containerSharedMod = if (canShareMorph && animatedVisibilityScope != null) {
             with(sharedCtx.sharedTransitionScope) {
                 Modifier.sharedBounds(
                     sharedContentState = rememberSharedContentState(key = "player_container"),
@@ -641,7 +666,7 @@ fun StitchMiniplayerCard(
         } else {
             Modifier
         }
-        val artworkSharedMod = if (canShareMorph && sharedCtx != null && animatedVisibilityScope != null) {
+        val artworkSharedMod = if (canShareMorph && animatedVisibilityScope != null) {
             with(sharedCtx.sharedTransitionScope) {
                 Modifier.sharedBounds(
                     sharedContentState = rememberSharedContentState(key = "player_artwork"),
@@ -889,7 +914,7 @@ fun StitchMiniplayerCard(
         }
     }
 
-    if (canShareMorph && sharedCtx != null) {
+    if (canShareMorph) {
         AnimatedVisibility(
             visible = !sharedCtx.isExpanded,
             enter = fadeIn(motion.smoothSpringSpec()),
@@ -1248,7 +1273,7 @@ fun StitchPrimaryNavBar(
                         .graphicsLayer {
                             alpha = ((effectiveCollapse - 0.10f) / 0.90f).coerceIn(0f, 1f)
                         }
-                    if (canShareCollapsed && sharedCtx != null) {
+                    if (canShareCollapsed) {
                         AnimatedVisibility(
                             visible = !sharedCtx.isExpanded,
                             enter = fadeIn(motion.smoothSpringSpec()),

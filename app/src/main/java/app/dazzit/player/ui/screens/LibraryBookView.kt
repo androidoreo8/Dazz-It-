@@ -78,7 +78,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sin
 
-private val PaperFoldCurve = CubicBezierEasing(0.26f, 0.0f, 0.18f, 1.0f)
+private val PaperFoldCurve = CubicBezierEasing(0.24f, 0.04f, 0.16f, 1.0f)
+private val BookTurnGlideEasing = CubicBezierEasing(0.22f, 0.08f, 0.18f, 1.0f)
 
 internal data class PaperCurveSlice(
     val index: Int,
@@ -89,6 +90,7 @@ internal data class PaperCurveSlice(
     val perspScale: Float,
     val showingBack: Boolean,
     val shadeAlpha: Float,
+    val foldHighlightAlpha: Float = 0f,
 )
 
 internal fun computePaperCurveSlices(
@@ -100,7 +102,7 @@ internal fun computePaperCurveSlices(
     if (sliceCount <= 0 || pageWidthPx <= 0f) return emptyList()
     val t = turnT.coerceIn(0f, 1f)
     val stripW = pageWidthPx / sliceCount.toFloat()
-    val waveBias = sin(2.0 * PI * t.toDouble()).toFloat() * 0.24f
+    val peelWave = sin(2.0 * PI * t.toDouble()).toFloat() * 0.26f
     val archLift = sin(PI * t.toDouble()).toFloat()
     val safeCam = cameraDistPx.coerceAtLeast(pageWidthPx * 2f)
 
@@ -109,9 +111,11 @@ internal fun computePaperCurveSlices(
     val out = ArrayList<PaperCurveSlice>(sliceCount)
     for (s in 0 until sliceCount) {
         val u = (s + 0.5f) / sliceCount.toFloat()
-        // Outer edge lifts smoothly ahead on peel (t < 0.5) and trails softly onto the left stack (t > 0.5)
+        // Outer edge lifts ahead on peel (t < 0.5) and settles softly last (t > 0.5),
+        // while dragBelly maintains a smooth convex-concave paper bow right through t = 0.5.
         val edgeCurlFactor = 0.25f + 0.75f * u
-        val stripT = (t + waveBias * (edgeCurlFactor - 0.15f)).coerceIn(0f, 1f)
+        val dragBelly = archLift * 0.115f * sin(PI * (u - 0.12f)).toFloat()
+        val stripT = (t + peelWave * (edgeCurlFactor - 0.15f) + dragBelly).coerceIn(0f, 1f)
         val angleDeg = 180f * stripT
         val thetaRad = (angleDeg * PI / 180.0)
         val dx = (cos(thetaRad) * stripW).toFloat()
@@ -121,15 +125,16 @@ internal fun computePaperCurveSlices(
         curX += dx
         curZ += dz
 
-        val persp = (safeCam / (safeCam - centerZ)).coerceIn(0.86f, 1.18f)
+        val persp = (safeCam / (safeCam - centerZ)).coerceIn(0.84f, 1.20f)
         val showingBack = angleDeg > 90f
-        val bell = sin(PI * u.toDouble()).toFloat()
-        val liftYDp = -archLift * (6.5f + 7.5f * bell)
+        val bellyCurve = sin(PI * (u * 0.84f).toDouble()).toFloat()
+        val liftYDp = -archLift * (5.5f + 13.5f * bellyCurve + 5.0f * u)
         val shade = if (!showingBack) {
-            (sin(thetaRad).toFloat() * 0.16f * (1f - 0.35f * u)).coerceIn(0f, 0.22f)
+            (sin(thetaRad).toFloat() * 0.18f * (1f - 0.32f * u)).coerceIn(0f, 0.24f)
         } else {
-            (sin(thetaRad).toFloat() * 0.14f * (0.4f + 0.6f * u)).coerceIn(0f, 0.20f)
+            (sin(thetaRad).toFloat() * 0.16f * (0.38f + 0.62f * u)).coerceIn(0f, 0.22f)
         }
+        val highlight = (archLift * sin(PI * u.toDouble()).toFloat() * 0.16f).coerceIn(0f, 0.18f)
         out.add(
             PaperCurveSlice(
                 index = s,
@@ -140,6 +145,7 @@ internal fun computePaperCurveSlices(
                 perspScale = persp,
                 showingBack = showingBack,
                 shadeAlpha = shade,
+                foldHighlightAlpha = highlight,
             ),
         )
     }
@@ -222,12 +228,12 @@ fun BookSpreadLibraryStage(
             if (currentWrapped != activeIndex) {
                 val target = shortestWrapTarget(scrollPos.value, activeIndex, items.size)
                 if (latestMotion.enabled) {
-                    val turnDur = (920f / latestConfig.pageTurnSpeed).roundToInt().coerceIn(620, 1450)
+                    val turnDur = (1620f / latestConfig.pageTurnSpeed).roundToInt().coerceIn(1150, 2600)
                     scrollPos.animateTo(
                         targetValue = target,
                         animationSpec = tween(
                             durationMillis = latestMotion.duration(turnDur),
-                            easing = AppleIceGlideEasing,
+                            easing = BookTurnGlideEasing,
                         ),
                     )
                 } else {
@@ -257,8 +263,8 @@ fun BookSpreadLibraryStage(
         val bookHeightDp = (maxHeight.value - 36f).coerceIn(220f, 430f)
         val pageWidthDp = bookWidthDp * 0.485f
         val pageOffsetPx = with(density) { (pageWidthDp * 0.52f).dp.toPx() }
-        // Heavy paper resistance: wider travel distance per page so light flicks never skip ahead unintentionally
-        val stepPx = with(density) { (pageWidthDp * 1.38f).dp.toPx().coerceAtLeast(185f) }
+        // Heavy paper resistance: wider travel distance per page so an invisible hand guides each fold deliberately
+        val stepPx = with(density) { (pageWidthDp * 1.62f).dp.toPx().coerceAtLeast(210f) }
         val commitThresholdPx = with(density) { 46.dp.toPx() }
 
         val pos = if (isDragging) liveScrollPos else scrollPos.value
@@ -341,7 +347,7 @@ fun BookSpreadLibraryStage(
                                 settlingTarget = snapped
                                 isDragging = false
                                 latestOnIndex(wrapIndex(snapped, latestSize))
-                                val turnDur = (980f / latestConfig.pageTurnSpeed).roundToInt().coerceIn(680, 1550)
+                                val turnDur = (1720f / latestConfig.pageTurnSpeed).roundToInt().coerceIn(1200, 2700)
                                 scope.launch {
                                     scrollPos.snapTo(fromPos)
                                     if (latestMotion.enabled) {
@@ -349,7 +355,7 @@ fun BookSpreadLibraryStage(
                                             targetValue = snapped.toFloat(),
                                             animationSpec = tween(
                                                 durationMillis = latestMotion.duration(turnDur),
-                                                easing = AppleIceGlideEasing,
+                                                easing = BookTurnGlideEasing,
                                             ),
                                         )
                                     } else {
@@ -374,8 +380,8 @@ fun BookSpreadLibraryStage(
                                         scrollPos.animateTo(
                                             targetValue = snapped.toFloat(),
                                             animationSpec = tween(
-                                                durationMillis = latestMotion.duration(720),
-                                                easing = AppleIceGlideEasing,
+                                                durationMillis = latestMotion.duration(1050),
+                                                easing = BookTurnGlideEasing,
                                             ),
                                         )
                                     } else {
@@ -473,7 +479,7 @@ fun BookSpreadLibraryStage(
                                         if (latestMotion.enabled) {
                                             scrollPos.animateTo(
                                                 targetSlot,
-                                                tween(latestMotion.duration(880), easing = AppleIceGlideEasing),
+                                                tween(latestMotion.duration(1480), easing = BookTurnGlideEasing),
                                             )
                                         } else {
                                             scrollPos.snapTo(targetSlot)
@@ -570,7 +576,7 @@ fun BookSpreadLibraryStage(
 
                         val frontRight = items[rightIdxNow]
                         val backLeftPreview = items[nextLeftIdx]
-                        val sliceCount = 10
+                        val sliceCount = 18
                         val stripShapes = remember(sliceCount) {
                             List(sliceCount) { idx -> HorizontalPaperStripShape(idx, sliceCount) }
                         }
@@ -601,7 +607,7 @@ fun BookSpreadLibraryStage(
                                                 if (latestMotion.enabled) {
                                                     scrollPos.animateTo(
                                                         targetSlot,
-                                                        tween(latestMotion.duration(880), easing = AppleIceGlideEasing),
+                                                        tween(latestMotion.duration(1480), easing = BookTurnGlideEasing),
                                                     )
                                                 } else {
                                                     scrollPos.snapTo(targetSlot)
@@ -639,9 +645,12 @@ fun BookSpreadLibraryStage(
                                 val showingBack = slice.showingBack
                                 val contentSliceIdx = if (showingBack) (sliceCount - 1 - slice.index) else slice.index
                                 val origCenterU = (contentSliceIdx + 0.5f) / sliceCount.toFloat()
+                                val uNorm = (slice.index + 0.5f) / sliceCount.toFloat()
                                 val origCenterPx = origCenterU * pagePx
                                 val targetCenterPx = slice.centerX * slice.perspScale
                                 val sliceRotY = if (showingBack) (180f - slice.angleDeg) else -slice.angleDeg
+                                val handDragTiltX = turnArch * (uNorm - 0.35f) * 5.2f
+                                val handDragTwistZ = turnArch * (0.45f - uNorm) * 2.4f * (if (showingBack) -1f else 1f)
 
                                 Box(
                                     modifier = Modifier
@@ -652,10 +661,12 @@ fun BookSpreadLibraryStage(
                                             translationX = targetCenterPx - origCenterPx
                                             translationY = slice.liftYDp.dp.toPx()
                                             rotationY = sliceRotY
-                                            scaleX = slice.perspScale * 1.05f
-                                            scaleY = slice.perspScale + turnArch * 0.025f
+                                            rotationX = handDragTiltX
+                                            rotationZ = handDragTwistZ
+                                            scaleX = slice.perspScale * 1.07f
+                                            scaleY = slice.perspScale + turnArch * 0.03f
                                             cameraDistance = cameraDistPx
-                                            shadowElevation = (turnArch * 10f).dp.toPx()
+                                            shadowElevation = (turnArch * 12f).dp.toPx()
                                         }
                                         .clip(stripShapes[contentSliceIdx]),
                                 ) {
@@ -681,7 +692,7 @@ fun BookSpreadLibraryStage(
                                                     if (latestMotion.enabled) {
                                                         scrollPos.animateTo(
                                                             targetSlot,
-                                                            tween(latestMotion.duration(880), easing = AppleIceGlideEasing),
+                                                            tween(latestMotion.duration(1480), easing = BookTurnGlideEasing),
                                                         )
                                                     } else {
                                                         scrollPos.snapTo(targetSlot)
@@ -692,16 +703,16 @@ fun BookSpreadLibraryStage(
                                         modifier = Modifier.fillMaxSize(),
                                     )
 
-                                    if (slice.shadeAlpha > 0.005f) {
+                                    if (slice.shadeAlpha > 0.005f || slice.foldHighlightAlpha > 0.005f) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .background(
-                                                    if (slice.index in 3..6 && turnArch > 0.2f) {
+                                                    if (slice.foldHighlightAlpha > 0.02f && turnArch > 0.15f) {
                                                         Brush.horizontalGradient(
-                                                            0.0f to Color.Black.copy(alpha = slice.shadeAlpha * 0.45f),
-                                                            0.5f to Color.White.copy(alpha = turnArch * 0.14f),
-                                                            1.0f to Color.Black.copy(alpha = slice.shadeAlpha * 0.45f),
+                                                            0.0f to Color.Black.copy(alpha = slice.shadeAlpha * 0.50f),
+                                                            0.5f to Color.White.copy(alpha = slice.foldHighlightAlpha),
+                                                            1.0f to Color.Black.copy(alpha = slice.shadeAlpha * 0.42f),
                                                         )
                                                     } else {
                                                         Brush.horizontalGradient(

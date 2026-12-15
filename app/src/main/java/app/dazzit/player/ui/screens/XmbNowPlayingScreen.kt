@@ -265,12 +265,22 @@ fun XmbNowPlayingScreen(
     val latestDragEnd by rememberUpdatedState(onSheetDragEnd)
     val latestDragCancel by rememberUpdatedState(onSheetDragCancel)
     val sharedCtx = LocalSharedPlayerTransition.current
+    val isSharedTransitionActive = sharedCtx?.sharedTransitionScope?.isTransitionActive == true
+    var heroRevealStarted by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        heroRevealStarted = true
+    }
 
     val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
     val artworkScale by animateFloatAsState(
-        targetValue = if (uiState.isPlaying) 1.0f else 0.85f,
+        targetValue = if (uiState.isPlaying || !heroRevealStarted || isSharedTransitionActive) 1.0f else 0.85f,
         animationSpec = motion.smoothSpringSpec(),
         label = "xmbArtworkPlayScale",
+    )
+    val gradientBlend by animateFloatAsState(
+        targetValue = if (heroRevealStarted) 1f else 0f,
+        animationSpec = if (motion.enabled) motion.tweenSpec(340) else motion.tweenSpec(0),
+        label = "xmbHeroGradientBlend",
     )
 
     Box(
@@ -385,7 +395,8 @@ fun XmbNowPlayingScreen(
                                 Modifier
                             }
 
-                            // Full-bleed edge-to-edge gradient artwork (sharedBounds encloses both artwork scale and gradient so nothing snaps on settle)
+                            // Full-bleed edge-to-edge gradient artwork (sharedBounds starts opaque at 1.0f scale matching
+                            // the miniplayer tile, then blends cleanly into the translucent gradient and resting scale)
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -409,7 +420,7 @@ fun XmbNowPlayingScreen(
                                             if (!motion.enabled) {
                                                 EnterTransition.None togetherWith ExitTransition.None
                                             } else {
-                                                (fadeIn(motion.microSpringSpec()) + scaleIn(motion.smoothSpringSpec(), initialScale = 0.96f)) togetherWith
+                                                fadeIn(motion.microSpringSpec()) togetherWith
                                                     fadeOut(motion.microSpringSpec())
                                             }
                                         },
@@ -424,10 +435,11 @@ fun XmbNowPlayingScreen(
                                     }
                                 }
 
-                                // Seamless vertical fade into surface background (kept inside shared bounds so opacity blends cleanly)
+                                // Smoothly blended translucent vertical fade into surface background
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        .graphicsLayer { alpha = gradientBlend }
                                         .background(
                                             Brush.verticalGradient(
                                                 0.0f to Color.Transparent,

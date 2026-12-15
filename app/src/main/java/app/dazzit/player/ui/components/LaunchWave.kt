@@ -294,9 +294,24 @@ internal fun evaluateQuestLogoLoopMotion(t: Float): QuestLogoMotionFrame {
 }
 
 /**
+ * Synchronized wave-surge curve aligned with [evaluateQuestLogoMotion]:
+ * accelerates during the d-spin and dot launch, peaks right at the amber ring burst (`t = 0.74f`),
+ * and sustains high wave energy while content finishes loading.
+ */
+internal fun evaluateSplashWavePulse(t: Float): Float {
+    val p = t.coerceIn(0f, 1f)
+    return when {
+        p <= 0.45f -> lerp(0.15f, 0.65f, keyframeSegment(p, 0f, 0.45f, QuestEase))
+        p <= 0.74f -> lerp(0.65f, 1.0f, keyframeSegment(p, 0.45f, 0.74f, QuestEase))
+        else -> lerp(1.0f, 0.85f, keyframeSegment(p, 0.74f, 1f, QuestEase))
+    }
+}
+
+/**
  * Launch splash overlay rendered directly on top of the live [XmbPspGoWallpaper] waves.
- * Drives [XmbWaveState.splashBoostActive] so the background waves accelerate smoothly during splash
- * and continue spinning fast if startup loading is still in progress, then decelerate gently once ready.
+ * Drives [XmbWaveState.splashBoostActive] and [XmbWaveState.splashPulse] so the background waves
+ * accelerate smoothly in sync with the logo animation, remain fast if startup loading is still
+ * in progress, and decelerate gently to idle wave speed once ready.
  */
 @Composable
 internal fun LaunchWave(
@@ -310,7 +325,9 @@ internal fun LaunchWave(
     if (finished) return
     val motion = LocalDazzitMotion.current
     val logoClock = remember { Animatable(if (!enabled || !motion.enabled) 1f else 0f) }
+    val loadingHoldClock = remember { Animatable(0f) }
     val overlayAlpha = remember { Animatable(1f) }
+    var inLoadingHold by remember { mutableStateOf(false) }
     val latestAppReady by rememberUpdatedState(isAppReady)
     val latestOnReveal by rememberUpdatedState(onRevealContent)
     val latestOnFinished by rememberUpdatedState(onFinished)
@@ -318,6 +335,7 @@ internal fun LaunchWave(
     DisposableEffect(Unit) {
         onDispose {
             waveState.splashBoostActive = false
+            waveState.splashPulse = 0f
         }
     }
 
@@ -325,20 +343,40 @@ internal fun LaunchWave(
         waveState.splashBoostActive = true
         if (enabled && motion.enabled) {
             val logoDurationMs = motion.duration(1180).coerceAtLeast(380)
-            logoClock.animateTo(1f, tween(logoDurationMs, easing = LinearEasing))
+            logoClock.animateTo(1f, tween(logoDurationMs, easing = LinearEasing)) {
+                waveState.splashPulse = evaluateSplashWavePulse(value)
+            }
         } else {
             logoClock.snapTo(1f)
+            waveState.splashPulse = 0f
         }
         // Keep fast waves and splash active while initial settings/library load completes behind splash
         if (!latestAppReady) {
+            inLoadingHold = true
             withTimeoutOrNull(4500L) {
-                snapshotFlow { latestAppReady }.first { it }
+                while (!latestAppReady) {
+                    loadingHoldClock.snapTo(0f)
+                    if (enabled && motion.enabled) {
+                        loadingHoldClock.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(motion.duration(1400).coerceAtLeast(500), easing = LinearEasing),
+                        ) {
+                            val wavePulse = 0.72f + 0.28f * kotlin.math.sin(value * kotlin.math.PI.toFloat() * 2f)
+                            waveState.splashPulse = wavePulse
+                            if (latestAppReady) return@animateTo
+                        }
+                    } else {
+                        snapshotFlow { latestAppReady }.first { it }
+                    }
+                }
             }
+            inLoadingHold = false
         }
         waveState.splashBoostActive = false
+        waveState.splashPulse = 0f
         latestOnReveal()
         if (enabled && motion.enabled) {
-            overlayAlpha.animateTo(0f, tween(motion.duration(360).coerceAtLeast(160), easing = FastOutSlowInEasing))
+            overlayAlpha.animateTo(0f, tween(motion.duration(380).coerceAtLeast(160), easing = FastOutSlowInEasing))
         }
         finished = true
         latestOnFinished()
@@ -357,9 +395,14 @@ internal fun LaunchWave(
         contentAlignment = Alignment.Center,
     ) {
         val logoSize = (minOf(maxWidth, maxHeight) * 0.42f).coerceIn(124.dp, 184.dp)
+        val logoFrame = if (inLoadingHold) {
+            evaluateQuestLogoLoopMotion(loadingHoldClock.value)
+        } else {
+            evaluateQuestLogoMotion(logoClock.value)
+        }
 
         QuestSplashLogo(
-            progress = logoClock.value,
+            frame = logoFrame,
             modifier = Modifier
                 .size(logoSize)
                 .graphicsLayer {
@@ -375,11 +418,22 @@ internal fun QuestSplashLogo(
     progress: Float,
     modifier: Modifier = Modifier,
 ) {
+    QuestSplashLogo(
+        frame = evaluateQuestLogoMotion(progress),
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun QuestSplashLogo(
+    frame: QuestLogoMotionFrame,
+    modifier: Modifier = Modifier,
+) {
     val (bowlPath, stemPath) = rememberQuestLogoPaths()
 
     Canvas(modifier = modifier) {
         drawQuestLogoFrame(
-            frame = evaluateQuestLogoMotion(progress),
+            frame = frame,
             bowlPath = bowlPath,
             stemPath = stemPath,
         )

@@ -12,8 +12,11 @@ import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.core.Verification
 import app.dazzit.player.core.VolumeMode
 import androidx.compose.ui.graphics.Color
+import app.dazzit.player.core.dsp.DspChainComposer
+import app.dazzit.player.core.dsp.DspToneAndGraphicState
 import app.dazzit.player.data.AlbumGrouping
 import app.dazzit.player.data.BookSpreadConfig
+import app.dazzit.player.data.DeviceEqBinding
 import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.PlaylistCodec
@@ -41,10 +44,12 @@ import app.dazzit.player.ui.components.XmbAudioPipelineTelemetry
 import app.dazzit.player.ui.components.XmbWaveState
 import app.dazzit.player.ui.components.buildCategoryItems
 import app.dazzit.player.ui.components.computeScrubTargetIndex
+import app.dazzit.player.ui.components.computeTargetSplashWaveFactor
 import app.dazzit.player.ui.components.computeVerticalScrubTargetIndex
 import app.dazzit.player.ui.components.computeWrappedScrollFraction
 import app.dazzit.player.ui.components.evaluateQuestLogoLoopMotion
 import app.dazzit.player.ui.components.evaluateQuestLogoMotion
+import app.dazzit.player.ui.components.evaluateSplashWavePulse
 import app.dazzit.player.ui.components.resolveActiveScrollbarLetter
 import app.dazzit.player.ui.components.resolveBatteryTierColor
 import app.dazzit.player.ui.components.resolveCollapsedLeftNavTab
@@ -787,5 +792,85 @@ class ExperienceOverhaulTests {
         assertEquals(180f, flatEnd.last().angleDeg, 0.01f)
         assertTrue(flatEnd.last().showingBack)
         assertTrue(flatEnd.last().centerX < -180f)
+    }
+
+    @Test
+    fun splashWaveSyncAcceleratesWithPulseAndDeceleratesAfterSplash() {
+        val earlyPulse = evaluateSplashWavePulse(0.10f)
+        val midPulse = evaluateSplashWavePulse(0.50f)
+        val launchPeak = evaluateSplashWavePulse(0.74f)
+        val settledPulse = evaluateSplashWavePulse(1.0f)
+
+        assertTrue("Splash wave pulse should surge toward dot launch", launchPeak > midPulse)
+        assertTrue("Launch burst should exceed idle start", launchPeak > earlyPulse)
+        assertTrue("End of splash sequence stays smoothly damped >= 0", settledPulse >= 0f)
+
+        val idleFactor = computeTargetSplashWaveFactor(splashBoostActive = false, splashPulse = 1.0f)
+        assertEquals(0f, idleFactor, 0.0001f)
+
+        val holdFactorLow = computeTargetSplashWaveFactor(splashBoostActive = true, splashPulse = 0.25f)
+        val holdFactorPeak = computeTargetSplashWaveFactor(splashBoostActive = true, splashPulse = 1.0f)
+        assertTrue("Splash boost must accelerate background waves", holdFactorLow > 0.7f)
+        assertTrue("Higher splash pulse must increase wave velocity", holdFactorPeak > holdFactorLow)
+    }
+
+    @Test
+    fun eqAndAutoEqDefaultOffAcrossModelsAndViewModel() {
+        val defaultSettings = UserSettings()
+        assertFalse(defaultSettings.autoSwitchEqByDevice)
+        assertFalse(defaultSettings.graphicEqEnabled)
+        assertFalse(defaultSettings.toneEnabled)
+        assertEquals(0f, defaultSettings.bassDb, 0.0001f)
+        assertEquals(0f, defaultSettings.trebleDb, 0.0001f)
+        assertTrue(defaultSettings.graphicEqBandsDb.all { it == 0f })
+
+        val defaultBinding = DeviceEqBinding(presetName = "Test", apoText = "")
+        assertFalse(defaultBinding.enabled)
+
+        val defaultUi = DazzitUiState()
+        assertFalse(defaultUi.eqEnabled)
+        assertNull(
+            DspChainComposer.composeEffectivePreset(
+                peqEnabled = defaultUi.eqEnabled,
+                peqPreset = defaultUi.eqPreset,
+                extras = DspToneAndGraphicState(
+                    graphicEqEnabled = defaultSettings.graphicEqEnabled,
+                    graphicEqBandsDb = defaultSettings.graphicEqBandsDb,
+                    toneEnabled = defaultSettings.toneEnabled,
+                    bassDb = defaultSettings.bassDb,
+                    trebleDb = defaultSettings.trebleDb,
+                ),
+            ),
+        )
+
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = DazzitViewModel(app)
+        val st = vm.uiState.value
+        assertFalse(st.eqEnabled)
+        assertFalse(st.settings.autoSwitchEqByDevice)
+        assertFalse(st.settings.graphicEqEnabled)
+        assertFalse(st.settings.toneEnabled)
+    }
+
+    @Test
+    fun bookSpreadMidTurnMaintainsHandDraggedPaperCurvatureAndScrollbarPrioritizesEnglishAtoZ() {
+        // Book spread at turnT = 0.5 must NOT flatten into a rigid 90-deg board
+        val halfTurn = computePaperCurveSlices(turnT = 0.5f, pageWidthPx = 240f, cameraDistPx = 1450f, sliceCount = 18)
+        assertEquals(18, halfTurn.size)
+        val minDeg = halfTurn.minOf { it.angleDeg }
+        val maxDeg = halfTurn.maxOf { it.angleDeg }
+        assertTrue("Paper should bow smoothly across slices at mid-turn, not flatten (span=${maxDeg - minDeg})", maxDeg - minDeg > 15f)
+        assertTrue("Lifted paper belly should rise upward across the spread", halfTurn[halfTurn.size / 2].liftYDp < -15f)
+
+        // Scrollbar strictly prioritizes English A..Z even with many leading/trailing non-English chars
+        val mixedLetters = listOf('#', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'あ', 'か', 'さ', 'た', '나', '다', 'Ω')
+        val visible = sampleAlphabetLetters(mixedLetters, maxVisible = 26)
+        assertEquals(26, visible.size)
+        assertEquals('A', visible.first())
+        assertTrue(('A'..'Z').all { it in visible })
+
+        // Active trailing non-English character highlights the last scrollbar character instead of null
+        val activeIdx = mixedLetters.lastIndex // 'Ω' (not in visible)
+        assertEquals('Z', resolveActiveScrollbarLetter(mixedLetters, activeIdx, visible))
     }
 }

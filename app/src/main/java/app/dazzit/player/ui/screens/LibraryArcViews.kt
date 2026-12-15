@@ -1269,6 +1269,7 @@ internal fun VerticalAzRail(
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubbingYRatio by remember { mutableFloatStateOf(0f) }
     var lastDispatchedIdx by remember { mutableIntStateOf(-1) }
+    var pendingJumpTargetIdx by remember { mutableIntStateOf(-1) }
 
     val itemLetters = remember(items) { items.map { it.letter } }
     val rawLetters = remember(itemLetters) { itemLetters.distinct() }
@@ -1279,7 +1280,23 @@ internal fun VerticalAzRail(
             ((rounded % items.size) + items.size) % items.size
         }
     }
-    val effectiveActiveIndex = if (items.isEmpty()) 0 else continuousIdx.coerceIn(0, items.lastIndex)
+    LaunchedEffect(pendingJumpTargetIdx, scrollPos, isScrubbing) {
+        if (pendingJumpTargetIdx >= 0 && !isScrubbing) {
+            if (kotlin.math.abs(scrollPos - pendingJumpTargetIdx.toFloat()) <= 0.6f) {
+                pendingJumpTargetIdx = -1
+            } else {
+                kotlinx.coroutines.delay(650L)
+                pendingJumpTargetIdx = -1
+            }
+        }
+    }
+    val effectiveActiveIndex = if (items.isEmpty()) {
+        0
+    } else if (pendingJumpTargetIdx >= 0) {
+        pendingJumpTargetIdx.coerceIn(0, items.lastIndex)
+    } else {
+        continuousIdx.coerceIn(0, items.lastIndex)
+    }
 
     Column(
         modifier = modifier
@@ -1299,14 +1316,20 @@ internal fun VerticalAzRail(
         ) {
             val trackHeightDp = maxHeight
             val verticalInsetDp = 6.dp
+            val pillHeightDp = 13.dp
             val innerHeightPx = with(density) { (trackHeightDp - verticalInsetDp * 2).toPx() }.coerceAtLeast(1f)
-            val maxVisibleLetters = ((trackHeightDp.value - 12f) / 14.5f).toInt().coerceIn(7, 26)
+            val pillHeightPx = with(density) { pillHeightDp.toPx() }
+            val maxVisibleLetters = ((trackHeightDp.value - 12f) / 13.2f).toInt().coerceIn(7, 26)
             val visibleLetters = remember(rawLetters, maxVisibleLetters) {
                 sampleAlphabetLetters(rawLetters, maxVisibleLetters)
             }
             val resolvedActiveLetter = remember(itemLetters, effectiveActiveIndex, visibleLetters, isScrubbing, scrubbingYRatio) {
                 if (isScrubbing && visibleLetters.isNotEmpty()) {
-                    val slotIdx = (scrubbingYRatio * visibleLetters.size.toFloat()).toInt().coerceIn(0, visibleLetters.lastIndex)
+                    val slotIdx = if (visibleLetters.size == 1) {
+                        0
+                    } else {
+                        (scrubbingYRatio * (visibleLetters.size - 1)).roundToInt().coerceIn(0, visibleLetters.lastIndex)
+                    }
                     visibleLetters[slotIdx]
                 } else {
                     resolveActiveScrollbarLetter(itemLetters, effectiveActiveIndex, visibleLetters)
@@ -1338,11 +1361,15 @@ internal fun VerticalAzRail(
                 val list = latestItems
                 if (list.isEmpty()) return
                 val curLetters = list.map { it.letter }
-                scrubbingYRatio = (yPx / innerHeightPx).coerceIn(0f, 1f)
+                val spanPx = (innerHeightPx - pillHeightPx).coerceAtLeast(1f)
+                val normalized = ((yPx - pillHeightPx * 0.5f) / spanPx).coerceIn(0f, 1f)
+                scrubbingYRatio = normalized
                 val targetIdx = if (isTap && visibleLetters.isNotEmpty()) {
-                    val slotIdx = (scrubbingYRatio * visibleLetters.size.toFloat())
-                        .toInt()
-                        .coerceIn(0, visibleLetters.lastIndex)
+                    val slotIdx = if (visibleLetters.size == 1) {
+                        0
+                    } else {
+                        (normalized * (visibleLetters.size - 1)).roundToInt().coerceIn(0, visibleLetters.lastIndex)
+                    }
                     val tappedLetter = visibleLetters[slotIdx]
                     list.indexOfFirst { it.letter == tappedLetter }.takeIf { it >= 0 }
                         ?: computeVerticalScrubTargetIndex(yPx, innerHeightPx, curLetters, visibleLetters)
@@ -1351,6 +1378,7 @@ internal fun VerticalAzRail(
                 }
                 if (isTap || targetIdx != lastDispatchedIdx) {
                     lastDispatchedIdx = targetIdx
+                    pendingJumpTargetIdx = targetIdx
                     emitUiTick()
                     latestOnSelect(targetIdx)
                 }
@@ -1425,7 +1453,7 @@ internal fun VerticalAzRail(
                         val isSelected = letter == resolvedActiveLetter
                         Box(
                             modifier = Modifier
-                                .size(width = 22.dp, height = 14.dp)
+                                .size(width = 22.dp, height = pillHeightDp)
                                 .clip(CircleShape)
                                 .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
                                 .semantics { contentDescription = "Jump to $letter" }
@@ -1436,6 +1464,7 @@ internal fun VerticalAzRail(
                                 text = letter.toString(),
                                 style = MonoSmStyle,
                                 maxLines = 1,
+                                softWrap = false,
                                 color = if (isSelected) {
                                     MaterialTheme.colorScheme.onPrimary
                                 } else {

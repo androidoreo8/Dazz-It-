@@ -164,7 +164,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         if (Build.VERSION.SDK_INT >= 31) {
             splashScreen.setOnExitAnimationListener { splashScreenView ->
-                splashScreenView.remove()
+                splashScreenView.animate()
+                    .alpha(0f)
+                    .setDuration(220L)
+                    .withEndAction { splashScreenView.remove() }
+                    .start()
             }
         }
         super.onCreate(savedInstanceState)
@@ -485,6 +489,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val waveState = rememberXmbWaveState()
+                LaunchedEffect(splashOverlayActive) {
+                    if (!splashOverlayActive) {
+                        waveState.splashBoostActive = false
+                        waveState.splashSpeedFactor = 0f
+                        waveState.splashPulse = 0f
+                    }
+                }
 
                 fun tabOrder(destination: NavDestination?): Int = when {
                     destination?.hasRoute<HomeRoute>() == true -> 0

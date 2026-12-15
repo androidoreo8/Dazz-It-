@@ -527,7 +527,7 @@ fun Wall3DLibraryStage(
                             rawAccumX += pan.x
                             rawAccumY += pan.y
 
-                            if (!gestureClaimed && (isMultiTouch || hypot(rawAccumX, rawAccumY) > touchSlop || abs(zoomChange - 1f) > 0.02f)) {
+                            if (!gestureClaimed && (isMultiTouch || hypot(rawAccumX, rawAccumY) > (touchSlop * 1.25f) || abs(zoomChange - 1f) > 0.02f)) {
                                 gestureClaimed = true
                                 moved = true
                                 isGesturing = true
@@ -695,8 +695,7 @@ fun Wall3DLibraryStage(
                                     )
                                 }
                                 .size(effectiveTileDp)
-                                .zIndex(if (isSelected) 10f else 1f)
-                                .testTag("wall_tile_${c}_${r}"),
+                                .zIndex(if (isSelected) 10f else 1f),
                         ) {
                             // Subtle recessed slot on the shelf when the tile is picked up by invisible hands
                             if (isPickedOverlay) {
@@ -731,7 +730,18 @@ fun Wall3DLibraryStage(
                                         },
                                         shape = RoundedCornerShape(6.dp),
                                     )
-                                    .clickable {
+                                    .clickable(
+                                        enabled = !isPickedOverlay,
+                                        onClickLabel = if (latestFirstTapInstaPlay || isSelected) {
+                                            "Play ${item.title}"
+                                        } else {
+                                            "Select ${item.title}"
+                                        },
+                                    ) {
+                                        vx = 0f
+                                        vy = 0f
+                                        oneStepTargetX = null
+                                        oneStepTargetY = null
                                         emitUiTick()
                                         latestOnActiveIndex(linearIdx)
                                         if (latestFirstTapInstaPlay) {
@@ -745,7 +755,8 @@ fun Wall3DLibraryStage(
                                                 onAutoPlayTrack(item.primaryTrack)
                                             }
                                         }
-                                    },
+                                    }
+                                    .testTag("wall_tile_${c}_${r}"),
                             ) {
                                 if (safeConfig.gradientStyle == CardGradientStyle.DEFAULT) {
                                     StitchTrackArtwork(
@@ -953,7 +964,7 @@ fun Wall3DLibraryStage(
         val panelSlideSpec = motion.springSpec<IntOffset>(dampingRatio = 0.86f, baseStiffness = 280f)
         val panelFadeSpec = motion.tweenSpec<Float>(220)
         AnimatedVisibility(
-            visible = showLeftSidebar && selectedItem != null,
+            visible = showLeftSidebar,
             enter = if (motion.enabled) {
                 slideInHorizontally(animationSpec = panelSlideSpec) { fullW -> -fullW - 48 } + fadeIn(panelFadeSpec)
             } else {
@@ -1009,7 +1020,10 @@ private fun Wall3DLeftDetailsPanel(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                 shape = RoundedCornerShape(16.dp),
             )
-            .clickable(enabled = true) {}
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+            ) {}
             .padding(if (compact) 10.dp else 14.dp)
             .testTag("wall_3d_details_panel"),
         verticalArrangement = Arrangement.SpaceBetween,

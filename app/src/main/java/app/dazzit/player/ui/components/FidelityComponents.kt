@@ -151,13 +151,23 @@ fun RenegotiationStatusPill(
 class XmbWaveState {
     var travelPhase by androidx.compose.runtime.mutableFloatStateOf(0f)
     var directionalVelocity by androidx.compose.runtime.mutableFloatStateOf(0f)
-    var splashBoostActive by androidx.compose.runtime.mutableStateOf(false)
-    var splashSpeedFactor by androidx.compose.runtime.mutableFloatStateOf(0f)
+    var splashBoostActive by androidx.compose.runtime.mutableStateOf(true)
+    var splashSpeedFactor by androidx.compose.runtime.mutableFloatStateOf(0.75f)
+    var splashPulse by androidx.compose.runtime.mutableFloatStateOf(0.15f)
 }
 
 @Composable
 fun rememberXmbWaveState(): XmbWaveState =
     androidx.compose.runtime.remember { XmbWaveState() }
+
+internal fun computeTargetSplashWaveFactor(
+    splashBoostActive: Boolean,
+    splashPulse: Float,
+): Float = if (splashBoostActive) {
+    (0.72f + 0.53f * splashPulse.coerceIn(0f, 1f)).coerceIn(0.65f, 1.25f)
+} else {
+    0.0f
+}
 
 internal fun sampleXmbRibbonY(
     u: Float,
@@ -222,6 +232,7 @@ fun XmbPspGoWallpaper(
     androidx.compose.runtime.LaunchedEffect(motion.enabled, isPlaying) {
         if (!motion.enabled) {
             waveState.splashSpeedFactor = 0f
+            waveState.splashPulse = 0f
             return@LaunchedEffect
         }
         var lastNanos = 0L
@@ -229,14 +240,18 @@ fun XmbPspGoWallpaper(
             androidx.compose.runtime.withFrameNanos { now ->
                 if (lastNanos != 0L) {
                     val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    val targetSplash = if (waveState.splashBoostActive) 1.0f else 0.0f
-                    val splashRate = if (waveState.splashBoostActive) 6.5f else 2.4f
+                    val targetSplash = computeTargetSplashWaveFactor(
+                        splashBoostActive = waveState.splashBoostActive,
+                        splashPulse = waveState.splashPulse,
+                    )
+                    // Accelerate sharply in sync with the splash surge, then decelerate smoothly once app loads
+                    val splashRate = if (waveState.splashBoostActive) 7.5f else 1.85f
                     val nextSplashFactor = waveState.splashSpeedFactor +
                         (targetSplash - waveState.splashSpeedFactor) * (1f - kotlin.math.exp(-splashRate * dt))
                     waveState.splashSpeedFactor = if (nextSplashFactor < 0.002f && !waveState.splashBoostActive) 0f else nextSplashFactor
 
                     val baseSpeed = if (isPlaying) 0.56f else 0.24f
-                    val splashBoostVelocity = 3.65f * waveState.splashSpeedFactor
+                    val splashBoostVelocity = 4.25f * waveState.splashSpeedFactor
                     val impulse = waveState.directionalVelocity
                     waveState.travelPhase = (waveState.travelPhase + (baseSpeed + splashBoostVelocity + impulse) * dt * motion.clampedSpeed)
                     waveState.directionalVelocity = impulse * kotlin.math.exp(-3.1f * dt * motion.clampedSpeed)

@@ -23,7 +23,7 @@ import kotlinx.serialization.json.Json
 data class DeviceEqBinding(
     val presetName: String,
     val apoText: String,
-    val enabled: Boolean = true,
+    val enabled: Boolean = false,
 )
 
 private val Context.dazzitDataStore: DataStore<Preferences> by preferencesDataStore(name = "dazzit_settings")
