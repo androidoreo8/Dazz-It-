@@ -176,6 +176,7 @@ data class PeqBand(
     val freqHz: Float,
     val gainDb: Float,
     val q: Float,
+    val side: String = "ALL",
 )
 
 data class PeqPreset(

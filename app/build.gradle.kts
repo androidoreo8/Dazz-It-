@@ -45,6 +45,9 @@ android {
             )
         }
         debug {
+            if (providers.environmentVariable("GITHUB_HEAD_REF").orNull == "codex/session-studio") {
+                applicationIdSuffix = ".bridge"
+            }
             signingConfig = signingConfigs.getByName("debug")
         }
     }
@@ -67,6 +70,7 @@ android {
 }
 
 dependencies {
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     implementation("com.google.android.gms:play-services-auth:21.3.0")

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "Example source",
+  "tracks": [
+    {
+      "title": "Replace with your track",
+      "artist": "Example artist",
+      "album": "Example album",
+      "url": "https://media.example.org/audio/example.flac"
+    }
+  ]
+}
