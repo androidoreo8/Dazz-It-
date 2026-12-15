@@ -418,7 +418,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     internal val musicLogin = app.dazzit.player.stream.MusicLogin(application, viewModelScope)
     internal val muzoConnect = app.dazzit.player.stream.MuzoConnect(application, viewModelScope)
-    val songs = SongCache(application)
+    val songs = SongCache(application) { refreshSavedSongCount() }
     private val _uiState = MutableStateFlow(
         DazzitUiState(
             streaming = songs.settings,
@@ -851,6 +851,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             }
             _uiState.update { it.copy(transientStatus = if (prepared.videoId == null) "Playing local" else null) }
             if (prepared.videoId == null) reader?.close()
+            if (prepared.videoId != null) refreshSavedSongCount()
             play(prepared, reader.takeIf { prepared.videoId != null })
         }
     }

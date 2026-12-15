@@ -2,6 +2,7 @@ package app.dazzit.player.stream
 
 import android.net.Uri
 import app.dazzit.player.core.smart.SmartAudioEngine
+import app.dazzit.player.core.smart.SmartSessionMemory
 import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.ui.LibraryTrack
 import java.util.Locale
@@ -129,6 +130,7 @@ internal object RecommendationEngine {
             val djSet = SmartAudioEngine.buildSmartDjSet(
                 pool = realTracks,
                 currentTrack = anchor,
+                memory = SmartSessionMemory(),
                 moodPivot = seedIdx,
             )
             val setTracks = djSet.queue.ifEmpty { listOf(anchor) }
@@ -159,14 +161,17 @@ internal object RecommendationEngine {
                 ?: localPages.firstNotNullOfOrNull { it.localCoverUri },
         )
 
-        val ytSlides = buildList {
-            if (youtubeRewind != null && youtubeRewind.tracks.isNotEmpty()) {
-                add(youtubeRewind.toSlide())
+        val rewindSlide = youtubeRewind
+            ?.takeIf { mode != HomeFeedMode.LOCAL && it.tracks.isNotEmpty() }
+            ?.toSlide()
+
+        val ytSlides = youtubePages
+            .filter {
+                it.tracks.isNotEmpty() &&
+                    !it.isYouTubeRewind &&
+                    (rewindSlide == null || it.id != rewindSlide.id)
             }
-            youtubePages
-                .filter { it.tracks.isNotEmpty() }
-                .forEach { add(it.toSlide()) }
-        }
+            .map { it.toSlide() }
         val localSlides = localPages
             .filter { it.tracks.isNotEmpty() }
             .map { it.toSlide() }
@@ -185,7 +190,12 @@ internal object RecommendationEngine {
             }
         }
 
-        return (listOf(heroSlide) + combined).distinctBy { it.id }
+        val leadSlides = if (rewindSlide != null) {
+            listOf(rewindSlide, heroSlide)
+        } else {
+            listOf(heroSlide)
+        }
+        return (leadSlides + combined).distinctBy { it.id }
     }
 
     fun buildHomeSongFeed(

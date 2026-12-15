@@ -1022,7 +1022,7 @@ fun StitchPrimaryNavBar(
             .clip(RoundedCornerShape(12.dp)),
     ) {
         if (showBatteryBar) {
-            // Subtle full-bar battery background + crisp bottom progress strip acting as the battery indicator
+            // Subtle full-bar battery fill behind nav + morphed miniplayer
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -1034,13 +1034,6 @@ fun StitchPrimaryNavBar(
                         .fillMaxHeight()
                         .fillMaxWidth(batteryFraction)
                         .background(batteryColor.copy(alpha = 0.14f)),
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .height(3.dp)
-                        .fillMaxWidth(batteryFraction)
-                        .background(batteryColor),
                 )
             }
         }
@@ -1154,7 +1147,6 @@ fun StitchPrimaryNavBar(
                         isPlaying = isPlaying,
                         positionMs = positionMs,
                         durationMs = durationMs,
-                        onOpenNowPlaying = onOpenNowPlaying,
                         onSeekTo = onSeekTo,
                         onSkipNext = onSkipNext,
                         onSkipPrevious = onSkipPrevious,
@@ -1163,13 +1155,24 @@ fun StitchPrimaryNavBar(
                         modifier = Modifier
                             .width(inlineMiniWidth)
                             .fillMaxHeight()
-                            .padding(start = 4.dp, top = 2.dp, bottom = 2.dp)
+                            .padding(start = 4.dp, top = 2.dp, bottom = if (showBatteryBar) 4.dp else 2.dp)
                             .graphicsLayer {
                                 alpha = ((effectiveCollapse - 0.10f) / 0.90f).coerceIn(0f, 1f)
                             },
                     )
                 }
             }
+        }
+
+        if (showBatteryBar) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .height(3.dp)
+                    .fillMaxWidth(batteryFraction)
+                    .background(batteryColor)
+                    .testTag("nav_battery_strip"),
+            )
         }
     }
 }
@@ -1180,7 +1183,6 @@ private fun StitchCompactNavMiniplayer(
     isPlaying: Boolean,
     positionMs: Long,
     durationMs: Long,
-    onOpenNowPlaying: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -1189,7 +1191,6 @@ private fun StitchCompactNavMiniplayer(
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalDazzitMotion.current
-    val latestOpen by rememberUpdatedState(onOpenNowPlaying)
     val latestNext by rememberUpdatedState(onSkipNext)
     val latestPrev by rememberUpdatedState(onSkipPrevious)
     val latestShuffle by rememberUpdatedState(onShufflePlay)
@@ -1218,9 +1219,6 @@ private fun StitchCompactNavMiniplayer(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .pointerInput(Unit) {
-                    detectTapGestures(onTap = { latestOpen() })
-                }
                 .pointerInput(Unit) {
                     var dragX = 0f
                     var dragY = 0f

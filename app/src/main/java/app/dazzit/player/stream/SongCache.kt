@@ -15,7 +15,10 @@ import java.net.URL
 import kotlin.coroutines.CoroutineContext
 
 /** Store complete entries together. Never persist access tokens or expiring stream URLs. */
-class SongCache(context: Context) {
+class SongCache(
+    context: Context,
+    private val onCacheUpdated: () -> Unit = {},
+) {
     private val root = File(context.cacheDir, "songs")
     private val prefs = context.getSharedPreferences("stream", Context.MODE_PRIVATE)
     @Volatile private var epoch = 0L
@@ -152,6 +155,7 @@ class SongCache(context: Context) {
         if (!temp.renameTo(dir)) return false
         dir.setLastModified(System.currentTimeMillis())
         trim()
+        onCacheUpdated()
         return true
     }
 }

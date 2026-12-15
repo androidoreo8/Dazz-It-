@@ -215,6 +215,8 @@ internal fun rememberMusicHomeFeedState(
                 } else {
                     null
                 }
+                val shelfRewind = browse?.pages?.firstOrNull { it.isYouTubeRewind }
+                val effectiveRewind = rewind ?: shelfRewind
                 val tracks = when {
                     feedState.showLikedOnly && session != null -> likedMusic(session)
                     feedState.query.isNotBlank() -> catalogue(feedState.query, session)
@@ -222,9 +224,11 @@ internal fun rememberMusicHomeFeedState(
                         browse.pages.flatMap { it.tracks }.distinctBy { it.id }
                     else -> catalogue("", session)
                 }
-                feedState.youtubeRewind = rewind
+                feedState.youtubeRewind = effectiveRewind
                 if (browse != null) {
-                    feedState.youtubePages = browse.pages
+                    feedState.youtubePages = browse.pages.filterNot {
+                        it.isYouTubeRewind || (effectiveRewind != null && it.id == effectiveRewind.id)
+                    }
                     feedState.youtubeContinuation = browse.nextContinuation
                 }
                 feedState.results = tracks
