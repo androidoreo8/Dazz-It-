@@ -1,5 +1,13 @@
 package uniffi.dazzit_core
 
+import app.dazzit.player.core.FilterKind as CoreFilterKind
+import app.dazzit.player.core.dsp.Biquad
+import app.dazzit.player.core.dsp.PeqEngine
+import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.sinh
+
 /**
  * Compile-time fallback stubs used ONLY when UniFFI Kotlin bindings have not been
  * generated into `app/src/generated/kotlin` (for example in Android-only build
@@ -112,6 +120,38 @@ data class PeqPreset(
     var bands: List<PeqBand>,
 )
 
+data class FitOptions(
+    var advanced: Boolean,
+    var shelves: Boolean,
+    var bands: UInt,
+    var lowHz: Float,
+    var highHz: Float,
+    var minQ: Float,
+    var maxQ: Float,
+    var cutDb: Float,
+    var boostDb: Float,
+    var strength: Float,
+)
+
+data class FitResult(
+    var beforeDb: Float,
+    var afterDb: Float,
+    var preset: PeqPreset,
+)
+
+data class SourceTrack(
+    var title: String,
+    var url: String,
+    var artist: String,
+    var album: String,
+)
+
+data class SourceCatalog(
+    var version: UInt,
+    var name: String,
+    var tracks: List<SourceTrack>,
+)
+
 interface PlaybackObserver {
     fun onStateChanged(state: PlaybackState)
     fun onTrackEnded()
@@ -121,6 +161,136 @@ interface PlaybackObserver {
 }
 
 fun helloFromRust(): String = missingNativeCore()
+
+fun parsePeqText(name: String, text: String): PeqPreset {
+    val parsed = PeqEngine.parseText(name, text)
+    return PeqPreset(
+        name = parsed.name,
+        preampDb = parsed.preampDb,
+        bands = parsed.bands.map { b ->
+            PeqBand(
+                enabled = b.enabled,
+                kind = FilterKind.valueOf(b.kind.name),
+                freqHz = b.freqHz,
+                gainDb = b.gainDb,
+                q = b.q,
+            )
+        },
+    )
+}
+
+fun eqBandLimit(): UInt = PeqEngine.MAX_BANDS.toUInt()
+
+fun graphicEq(gains: List<Float>): PeqPreset {
+    val count = gains.size.coerceIn(1, PeqEngine.MAX_BANDS)
+    val q = if (count <= 1) {
+        1.0f
+    } else {
+        val bwOctaves = 9.0 / (count - 1).toDouble()
+        val half = ln(2.0) * 0.5 * bwOctaves
+        (1.0 / (2.0 * sinh(half))).coerceIn(0.5, 20.0).toFloat()
+    }
+    val bands = List(count) { i ->
+        val freqHz = if (count == 1) {
+            1000.0f
+        } else {
+            (31.25 * (16_000.0 / 31.25).pow(i.toDouble() / (count - 1).toDouble())).toFloat()
+        }
+        val raw = gains.getOrNull(i) ?: 0.0f
+        val gainDb = if (raw.isFinite()) raw.coerceIn(-40.0f, 40.0f) else 0.0f
+        PeqBand(
+            enabled = true,
+            kind = FilterKind.PEAKING,
+            freqHz = freqHz,
+            gainDb = gainDb,
+            q = q,
+        )
+    }
+    return PeqPreset(name = "Graphic $count-band", preampDb = 0.0f, bands = bands)
+}
+
+fun eqPreview(preset: PeqPreset): List<Float> {
+    val fs = 48_000.0
+    val filters = preset.bands
+        .filter { it.enabled }
+        .mapNotNull { b ->
+            Biquad.design(
+                kind = CoreFilterKind.valueOf(b.kind.name),
+                fs = fs,
+                f0 = b.freqHz.toDouble(),
+                gainDb = b.gainDb.toDouble(),
+                q = b.q.toDouble(),
+            )
+        }
+    val raw = DoubleArray(121)
+    var peak = 0.0
+    for (i in 0..120) {
+        val f = minOf(20.0 * 10.0.pow(i.toDouble() / 40.0), 20_000.0)
+        var sum = 0.0
+        for (b in filters) {
+            sum += b.responseDb(fs, f)
+        }
+        if (sum > peak) peak = sum
+        raw[i] = sum
+    }
+    val guard = minOf(preset.preampDb.toDouble(), -peak)
+    val out = ArrayList<Float>(122)
+    out.add(guard.toFloat())
+    for (v in raw) {
+        out.add((v + guard).toFloat())
+    }
+    return out
+}
+
+fun measurementCurve(text: String): List<Float> {
+    fun invalid(): Nothing =
+        throw IllegalArgumentException("Expected ascending frequency and dB columns spanning 1 kHz")
+    val rows = ArrayList<Pair<Float, Float>>()
+    for (rawLine in text.lines()) {
+        val line = rawLine.trim().trimStart('\uFEFF')
+        if (line.isEmpty() || line.startsWith('#') || line.startsWith('*') || line.startsWith(';')) {
+            continue
+        }
+        val cells = line.split(' ', '\t', ',', ';').filter { it.isNotEmpty() }
+        val hz = cells.getOrNull(0)?.toFloatOrNull() ?: continue
+        if (hz == 0f) continue
+        val db = cells.getOrNull(1)?.toFloatOrNull() ?: invalid()
+        if (!hz.isFinite() || hz < 0f || !db.isFinite() || abs(db) > 300f) {
+            invalid()
+        }
+        val last = rows.lastOrNull()
+        if (last != null && last.first >= hz) {
+            invalid()
+        }
+        rows.add(hz to db)
+    }
+    if (rows.size < 3 || rows.first().first >= 1000f || rows.last().first <= 1000f) {
+        invalid()
+    }
+    fun at(hz: Float): Float {
+        if (hz < rows.first().first || hz > rows.last().first) return Float.NaN
+        var lo = 0
+        var hi = rows.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (rows[mid].first < hz) lo = mid + 1 else hi = mid
+        }
+        val idx = lo.coerceAtLeast(1)
+        val (x, a) = rows[idx - 1]
+        val (y, b) = rows[idx]
+        return a + (b - a) * (ln(hz / x) / ln(y / x))
+    }
+    val base = at(1000f)
+    return List(121) { i ->
+        val freq = minOf(20f * 10f.pow(i / 40f), 20_000f)
+        at(freq) - base
+    }
+}
+
+fun fitEqualizer(measured: List<Float>, target: List<Float>, options: FitOptions): FitResult =
+    missingNativeCore()
+
+fun parseSourceCatalog(body: String): SourceCatalog = missingNativeCore()
 
 class Player() : AutoCloseable {
     init {

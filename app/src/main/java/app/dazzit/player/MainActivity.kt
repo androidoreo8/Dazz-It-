@@ -108,6 +108,7 @@ object DazzWazzItRoute
 class MainActivity : ComponentActivity() {
 
     private val player by viewModels<DazzitViewModel>()
+    internal val targetFiles = TargetFiles(this)
 
     override fun onStart() {
         super.onStart()

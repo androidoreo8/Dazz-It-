@@ -99,7 +99,10 @@ mod tests {
     }
     #[test]
     fn reads_m3u() {
-        let c=parse("\u{feff}#EXTM3U\r\n#PLAYLIST:Hi\n#EXTINF:-1,First\nhttps://example.org/a\nhttps://example.org/b.wav?key=foo").unwrap();
+        let c = parse(
+            "\u{feff}#EXTM3U\r\n#PLAYLIST:Hi\n#EXTINF:-1,First\nhttps://example.org/a\nhttps://example.org/b.wav?key=foo",
+        )
+        .unwrap();
         assert_eq!(c.name, "Hi");
         assert_eq!(c.tracks[0].title, "First");
         assert_eq!(c.tracks[1].title, "b.wav");
