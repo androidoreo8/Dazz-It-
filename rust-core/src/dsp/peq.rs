@@ -10,7 +10,7 @@
 use crate::api::{FilterKind, PeqBand, PeqPreset, PlayerError};
 use crate::dsp::biquad::{Biquad, BiquadState};
 
-pub const MAX_BANDS: usize = 64;
+pub const MAX_BANDS: usize = 32;
 const MAX_ABS_GAIN_DB: f32 = 40.0;
 const DEFAULT_Q: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
@@ -183,31 +183,6 @@ fn designed(preset: &PeqPreset, fs: f64) -> Vec<Biquad> {
         .collect()
 }
 
-pub fn graphic(gains: &[f32]) -> Result<PeqPreset, PlayerError> {
-    let count = gains.len();
-    if !(1..=MAX_BANDS).contains(&count) || gains.iter().any(|g| !g.is_finite() || g.abs() > 12.) {
-        return Err(err("Use 1–64 graphic bands within ±12 dB"));
-    }
-    let ratio = 1000f64.powf(1. / count as f64);
-    let q = (ratio.sqrt() / (ratio - 1.)).max(0.05) as f32;
-    let bands = gains
-        .iter()
-        .enumerate()
-        .map(|(i, &gain_db)| PeqBand {
-            enabled: true,
-            kind: FilterKind::Peaking,
-            freq_hz: (20. * ratio.powf(i as f64 + 0.5)) as f32,
-            gain_db,
-            q,
-        })
-        .collect();
-    Ok(PeqPreset {
-        name: "Graphic EQ".into(),
-        preamp_db: 0.,
-        bands,
-    })
-}
-
 /// Combined response (preamp + all enabled bands) in dB at `freq_hz`.
 pub fn response_db(preset: &PeqPreset, sample_rate: u32, freq_hz: f32) -> f32 {
     let fs = sample_rate as f64;
@@ -268,17 +243,6 @@ impl PeqProcessor {
             }
         }
     }
-}
-
-#[test]
-fn studio_graphic_limits() {
-    for count in [1, 10, 32, 64] {
-        let preset = graphic(&vec![0.; count]).unwrap();
-        assert_eq!(preset.bands.len(), count);
-        assert!(!changes_audio(&preset));
-    }
-    assert!(graphic(&[0.; 65]).is_err());
-    assert!(graphic(&[f32::NAN]).is_err());
 }
 
 #[cfg(test)]

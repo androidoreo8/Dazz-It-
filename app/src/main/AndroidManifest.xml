@@ -53,7 +53,6 @@
         <service
             android:name=".hardware.PlaybackService"
             android:exported="false"
-            android:stopWithTask="false"
             android:foregroundServiceType="mediaPlayback" />
     </application>
 

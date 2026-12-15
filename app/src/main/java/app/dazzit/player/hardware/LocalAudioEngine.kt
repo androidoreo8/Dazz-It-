@@ -270,13 +270,7 @@ class LocalAudioEngine(
         val ext = MediaExtractor()
         var mc: MediaCodec? = null
         return try {
-            when {
-                source != null -> ext.setDataSource(source)
-                targetUri.scheme == "byos" -> app.dazzit.player.Byos(context).open(context, targetUri).use {
-                    ext.setDataSource(it.fileDescriptor)
-                }
-                else -> ext.setDataSource(context, targetUri, null)
-            }
+            if (source == null) ext.setDataSource(context, targetUri, null) else ext.setDataSource(source)
             var audioTrackIndex = -1
             var inputFormat: MediaFormat? = null
             for (i in 0 until ext.trackCount) {

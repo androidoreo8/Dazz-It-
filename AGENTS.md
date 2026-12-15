@@ -14,7 +14,3 @@ Read `BRIEF.md` and `STATUS.md` first. Then:
 10. If unsure about an Android API or crate feature, check current documentation and say so rather than guessing.
 11. Clean-room: never decompile, copy or derive code, assets or presets from proprietary apps (USB Audio Player PRO, Poweramp, etc.). Use public specs only.
 12. Before finishing, update `STATUS.md`.
-
-## Squig studio ownership
-
-Gemini owns visual design. Preserve the placement, ordering, behavior, gestures, accessibility and callbacks of the Squig · GEQ entry and every studio control. Restyle colors, typography, icons and surfaces only. Keep the graph, reviewer credit, Sources, target picker, channel editing, graphic bands and advanced Fit / Preview / Apply flow. Preserve MainActivity.targetFiles and the shared playback owner across UI edits.

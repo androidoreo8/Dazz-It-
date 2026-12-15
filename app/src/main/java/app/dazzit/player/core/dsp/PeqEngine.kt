@@ -15,7 +15,7 @@ import kotlin.math.sqrt
  * and frequency response curve calculation.
  */
 object PeqEngine {
-    const val MAX_BANDS: Int = 64
+    const val MAX_BANDS: Int = 32
     private const val MAX_ABS_GAIN_DB: Float = 40.0f
     private val DEFAULT_Q: Float = (1.0 / sqrt(2.0)).toFloat()
 
@@ -46,7 +46,6 @@ object PeqEngine {
 
     fun parseText(name: String, text: String): PeqPreset {
         var preampDb = 0.0f
-        var side = "ALL"
         val bands = mutableListOf<PeqBand>()
         val whitespaceRegex = Regex("\\s+")
 
@@ -72,11 +71,6 @@ object PeqEngine {
                 return@forEachIndexed
             }
 
-            if (lower.startsWith("channel:")) {
-                side = line.substringAfter(':').trim().uppercase(Locale.US)
-                if (side !in setOf("ALL","L","R")) err("Unknown channel at $lineno")
-                return@forEachIndexed
-            }
             if (lower.startsWith("filter")) {
                 val afterColon = line.substringAfter(':', "")
                 val tokens = afterColon.trim().split(whitespaceRegex).filter { it.isNotEmpty() }
@@ -104,8 +98,7 @@ object PeqEngine {
                 if (!q.isFinite() || q !in 0.05f..100.0f) {
                     err("line $lineno: Q out of range")
                 }
-                if (listOf("L","R").any { ch -> (side == "ALL" || side == ch) &&
-                        bands.count { it.side == ch || it.side == "ALL" } >= MAX_BANDS }) {
+                if (bands.size >= MAX_BANDS) {
                     err("too many filters (max $MAX_BANDS)")
                 }
                 bands.add(
@@ -115,7 +108,6 @@ object PeqEngine {
                         freqHz = freqHz,
                         gainDb = gainDb,
                         q = q,
-                        side = side,
                     )
                 )
             }
@@ -129,12 +121,7 @@ object PeqEngine {
 
     fun toText(preset: PeqPreset): String = buildString {
         append(String.format(Locale.US, "Preamp: %.1f dB\n", preset.preampDb))
-        var side = "ALL"
         preset.bands.forEachIndexed { index, b ->
-            if (side != b.side) {
-                side = b.side
-                appendLine("Channel: $side")
-            }
             val freqStr = if (b.freqHz % 1.0f == 0.0f) {
                 b.freqHz.toInt().toString()
             } else {
@@ -180,14 +167,7 @@ object PeqEngine {
             }
             .toList()
 
-    private fun split(preset: PeqPreset) = listOf("L","R").map { side ->
-        preset.copy(bands = preset.bands.filter { it.side == "ALL" || it.side == side }
-            .map { it.copy(side = "ALL") })
-    }
-
     fun responseDb(preset: PeqPreset, sampleRate: Int, freqHz: Float): Float {
-        if (preset.bands.any { it.side != "ALL" })
-            return split(preset).maxOf { responseDb(it, sampleRate, freqHz) }
         val fs = sampleRate.toDouble()
         var total = preset.preampDb.toDouble()
         for (f in designed(preset, fs)) {
@@ -197,8 +177,6 @@ object PeqEngine {
     }
 
     fun recommendedPreampDb(preset: PeqPreset, sampleRate: Int): Float {
-        if (preset.bands.any { it.side != "ALL" })
-            return split(preset).minOf { recommendedPreampDb(it, sampleRate) }
         val fs = sampleRate.toDouble()
         val filters = designed(preset, fs)
         val top = min(fs * 0.5, 20_000.0)
@@ -255,9 +233,7 @@ class PeqProcessor(
     sampleRate: Int,
     channels: Int,
 ) {
-    private val banks = Array(channels.coerceAtLeast(1)) { index ->
-        val side = when (index) { 0 -> "L"; 1 -> "R"; else -> "ALL" }
-        preset.bands.filter { it.side == "ALL" || it.side == side }
+    private val filters: List<Biquad> = preset.bands
         .filter { it.enabled }
         .mapNotNull { b ->
             Biquad.design(
@@ -268,10 +244,9 @@ class PeqProcessor(
                 q = b.q.toDouble(),
             )
         }
-    }
     private val channelCount: Int = channels.coerceAtLeast(1)
     private val states: Array<Array<BiquadState>> =
-        Array(channelCount) { ch -> Array(banks[ch].size) { BiquadState() } }
+        Array(channelCount) { Array(filters.size) { BiquadState() } }
     private val preamp: Float = 10.0f.pow(preset.preampDb / 20.0f)
 
     fun processInterleaved(samples: FloatArray, sampleCount: Int = samples.size) {
@@ -281,7 +256,6 @@ class PeqProcessor(
             for (ch in 0 until channelCount) {
                 var x = samples[i + ch] * preamp
                 val chStates = states[ch]
-                val filters = banks[ch]
                 for (fIdx in filters.indices) {
                     x = chStates[fIdx].process(filters[fIdx], x)
                 }

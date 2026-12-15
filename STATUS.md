@@ -1,11 +1,5 @@
 # Status
 
-Reconciliation of #14 and #15 into #26 is partial. The catalog backend and BYOS extractor adapter, private-copy tagging, LRC parsing, texture and varispeed modules are restored. Gemini source management, tag editing and live effect controls still need wiring. Preserve current DSD, streaming and USB policies. Do not replace the app with an older branch.
-
-PR #26 restores Squig · GEQ from the PEQ header. Global and custom sources, saved local targets, AIME credit, graph controls, stereo fitting and 1–64 graphic bands are ported from the lab. Studio Apply uses the PEQ slot. The separate ten-band rack remains independent. Validate on hardware before merge.
-
-Playback uses a process-owned transport so removing a task cannot clear the queue or stop the foreground service. Check active playback, reopening, focus loss and explicit Stop on Android 15. Process death and force-stop remain distinct. Device validation pending.
-
 Home restores the pre-streaming layout from a4a740f. YouTube Music uses the same ranked rows and artwork dimensions. Streaming uses shared settings controls. The optional external browser flow requires a deployed HTTPS callback and Google web client. See [setup](docs/p4-playback.md). Actions uploads only the APK. DSD references stay available to tests.
 
 Playback defaults to Android audio without an exclusive USB prompt. Direct USB is opt-in. Once enabled, permission can be requested on open, on DAC connection, or on playback. Existing saved preferences are preserved. Ask on connect works while the app is visible or on return after an observed connection. Use Open on connect for a cold USB launch. PCM decimation is the default for DSD files. Native DSD still requires separate volume consent.
