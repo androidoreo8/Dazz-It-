@@ -392,6 +392,7 @@ data class UserSettings(
     val bassDb: Float = 0.0f,
     val trebleDb: Float = 0.0f,
     val ditherMode: DitherMode = DitherMode.AUTO,
+    val verificationChecklist: Map<String, String> = emptyMap(),
 )
 
 private val ConfigJson = Json {
@@ -480,6 +481,7 @@ class SettingsRepository(private val context: Context) {
         val BASS_DB = floatPreferencesKey("bass_db")
         val TREBLE_DB = floatPreferencesKey("treble_db")
         val DITHER_MODE = stringPreferencesKey("dither_mode")
+        val VERIFICATION_CHECKLIST_JSON = stringPreferencesKey("verification_checklist_json")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data.map { prefs ->
@@ -576,6 +578,9 @@ class SettingsRepository(private val context: Context) {
             bassDb = (prefs[Keys.BASS_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
             trebleDb = (prefs[Keys.TREBLE_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
             ditherMode = DitherMode.fromStoredName(prefs[Keys.DITHER_MODE]),
+            verificationChecklist = decodeOrDefault(prefs[Keys.VERIFICATION_CHECKLIST_JSON]) {
+                emptyMap<String, String>()
+            },
         )
     }
 
@@ -910,5 +915,25 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setDitherMode(mode: DitherMode) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.DITHER_MODE] = mode.name }
+    }
+
+    suspend fun setVerificationCheckResult(itemId: String, result: CheckResult) {
+        context.dazzitDataStore.edit { prefs ->
+            val current = decodeOrDefault(prefs[Keys.VERIFICATION_CHECKLIST_JSON]) {
+                emptyMap<String, String>()
+            }.toMutableMap()
+            if (result == CheckResult.PENDING) {
+                current.remove(itemId)
+            } else {
+                current[itemId] = result.name
+            }
+            prefs[Keys.VERIFICATION_CHECKLIST_JSON] = ConfigJson.encodeToString(current)
+        }
+    }
+
+    suspend fun resetVerificationChecklist() {
+        context.dazzitDataStore.edit { prefs ->
+            prefs.remove(Keys.VERIFICATION_CHECKLIST_JSON)
+        }
     }
 }

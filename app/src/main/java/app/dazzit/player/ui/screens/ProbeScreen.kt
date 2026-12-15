@@ -76,6 +76,10 @@ fun ProbeScreen(
     onReadUsbHardwareVolume: () -> Unit = {},
     onSetUsbHardwareVolumeDb: (Float) -> Unit = {},
     onSetUsbHardwareMute: (Boolean) -> Unit = {},
+    oauthSignedIn: Boolean = false,
+    onCycleVerificationCheck: (String) -> Unit = {},
+    onResetVerificationChecklist: () -> Unit = {},
+    buildVerificationReport: () -> String = { uiState.probeLog },
 ) {
     val context = LocalContext.current
     val directCheck = rememberDirectCheck(uiState.isPlaying)
@@ -131,6 +135,15 @@ fun ProbeScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                item {
+                    VerificationCockpitCard(
+                        uiState = uiState,
+                        oauthSignedIn = oauthSignedIn,
+                        onCycleCheck = onCycleVerificationCheck,
+                        onResetChecklist = onResetVerificationChecklist,
+                        buildVerificationReport = buildVerificationReport,
+                    )
+                }
                 item {
                     directCheck()
                 }

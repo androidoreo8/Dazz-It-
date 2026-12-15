@@ -646,6 +646,7 @@ struct Inner {
     facts: Option<OutputFacts>,
     last_status: Option<OutputStatus>,
     eq: Option<PeqPreset>,
+    dither_active: bool,
     dsd_decimating: bool,
 }
 
@@ -691,6 +692,13 @@ impl Player {
         Self::recompute(&mut inner);
     }
 
+    /// Mark software TPDF dither active (forces Processing).
+    pub fn set_dither_active(&self, active: bool) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.dither_active = active;
+        Self::recompute(&mut inner);
+    }
+
     /// Mark software DSD-to-PCM decimation active (forces Processing).
     pub fn set_dsd_decimating(&self, active: bool) {
         let mut inner = self.inner.lock().unwrap();
@@ -730,7 +738,8 @@ impl Player {
 impl Player {
     /// True if any of OUR software is altering the samples.
     fn dsp_active(inner: &Inner) -> bool {
-        inner.dsd_decimating
+        inner.dither_active
+            || inner.dsd_decimating
             || inner
                 .eq
                 .as_ref()
@@ -892,6 +901,26 @@ mod tests {
         assert_eq!(p.current_status(), OutputStatus::Processing);
 
         p.set_dsd_decimating(false);
+        assert_eq!(p.current_status(), OutputStatus::BitPerfect);
+    }
+
+    #[test]
+    fn dither_active_demotes_bit_perfect_and_disabling_restores_it() {
+        let p = Player::new();
+        p.load_source(
+            TrackSource::LocalFile {
+                path: "a.flac".into(),
+                codec: LocalCodec::Flac,
+            },
+            fmt(),
+        );
+        p.report_output_facts(good_facts());
+        assert_eq!(p.current_status(), OutputStatus::BitPerfect);
+
+        p.set_dither_active(true);
+        assert_eq!(p.current_status(), OutputStatus::Processing);
+
+        p.set_dither_active(false);
         assert_eq!(p.current_status(), OutputStatus::BitPerfect);
     }
 }

@@ -16,10 +16,10 @@ The audio engine, streaming protocol, library scanner and YouTube client are wri
 
 1. **Bit-perfect means lossless local files (FLAC, WAV, ALAC) and native peer PCM only.** Nothing lossy (MP3, AAC, OGG, Opus, YouTube Music), nothing mixed, nothing resampled or volume-scaled in software ever carries the "Bit-Perfect" label.
 2. **Fidelity truth model.** Whether Android actually granted bit-perfect output is a framework fact only Kotlin can observe. Kotlin reports **facts** through `report_output_facts`. Rust **decides** in `fidelity.rs` and emits `OutputStatus`. The UI shows the status read-only and can never set it. Missing or `Assumed` facts degrade the label, never raise it.
-3. **The Rust engine owns the audio path.** Decode (Symphonia), output, sample-rate negotiation, gapless buffering, streaming, the YouTube client and library scanning live in Rust. The honest benefit is deterministic memory behavior with no GC pauses, which prevents buffer underruns. It does not reduce DAC clock jitter, which is a hardware matter. Do not claim otherwise in docs or UI.
+3. **The Rust engine owns the fidelity truth model and direct USB/DSD audio core.** `rust-core/src/fidelity.rs` is the sole authority for `OutputStatus` (wired from Kotlin via UniFFI `Player`; if native `libdazzit_core.so` is absent, Kotlin degrades conservatively and can never emit `BitPerfect`). Direct UAC2 USB PCM (`usbfs.rs`), isolated Symphonia integrity playback (`local.rs`), Native/DoP DSD (`direct_dsd.rs`), and DSD FIR decimation (`dsd_filter.rs`) run in Rust. As a transitional step while P3/P3.5/P4.1 hardware checks are completed, general local playback and Android `AudioTrack` output currently use Kotlin `MediaExtractor`/`MediaCodec` until migrated to a unified Rust Symphonia/Oboe pipeline. The honest benefit of Rust in the audio path is deterministic memory behavior with no GC pauses, which prevents buffer underruns. It does not reduce DAC clock jitter, which is a hardware matter. Do not claim otherwise in docs or UI.
 4. **Kotlin owns every Android framework API.** `UsbManager`, AOA transport, Wi-Fi Direct, hotspot and QR, `MediaSession`, foreground service, notification, media buttons, permission flows, and `AudioManager` mixer-attribute queries.
-5. **UniFFI is the boundary.** Defined in Rust first (`rust-core/src/api.rs`); Kotlin is generated from it. No hand-written JNI.
-6. **Prove risk first.** Bit-perfect output on real hardware and USB UAC2 are validated before UI work. Verify Opus and YouTube extraction during P4.1.
+5. **UniFFI is the boundary.** Defined in Rust first (`rust-core/src/api.rs`); Kotlin is generated from it (`app/src/generated/kotlin`, with compile-time fallback stubs used only in Android-only environments without a Rust toolchain). No hand-written JNI.
+6. **Prove risk first.** Bit-perfect output on real hardware and USB UAC2 are validated before P5 streaming work. Verify Opus and YouTube extraction during P4.1.
 
 ## 3. Output strategy: three tiers
 
@@ -91,15 +91,18 @@ dazzit/
 ├── Cargo.toml                       workspace root
 ├── rust-core/src/
 │   ├── lib.rs                       UniFFI scaffolding
-│   ├── api.rs                       THE boundary, written first
+│   ├── api.rs                       THE boundary, written first (`Player`, `LocalCheck`, `UsbPcmStream`, `DirectDsd`, `DsdFilter`)
 │   ├── fidelity.rs                  facts + source -> OutputStatus (only place that decides)
+│   ├── local.rs                     isolated Symphonia -> usbfs CRC32 integrity path
+│   ├── dsd.rs                       DSD packing & native/DoP helpers
+│   ├── usb/                         UAC2 descriptor parser, rate/volume controls, pacing, usbfs worker
 │   ├── dsp/                         biquad filters, parametric EQ, AutoEq/APO import
 │   └── engine/state.rs              renegotiation state machine (pure, tested)
-│       (planned: decode/, output/, stream/, library/, youtube/)
+│       (planned: stream/, unified decode/output/)
 ├── uniffi-bindgen/                  helper that generates Kotlin from api.rs
-├── android-shell/                   Gradle project (module: app)
+├── app/                             Gradle Android application module (Compose UI, hardware probes, MediaSession, streaming)
 ├── scripts/                         build-rust.sh, gen-bindings.sh, check.sh
-└── .github/workflows/android.yml    CI: Rust checks, then debug APK
+└── .github/workflows/ci.yml         CI: Rust checks, ARM64 UniFFI build, debug APK & Kotlin unit tests
 ```
 
 Audio paths (mutually exclusive for bit-perfect):
@@ -156,22 +159,21 @@ Payload is interleaved PCM at the track's native rate and depth. Payload length 
 
 Each phase produces something runnable. Fidelity is proven before UI work.
 
-- **P0, boundary and toolchain spike.** `api.rs`, UniFFI hello-world, CI scripts. **Exit:** CI builds Rust for arm64-v8a, generates bindings, assembles an APK that calls Rust and receives a callback. *Rust side is done and tested; the Android build still needs a first run (see `STATUS.md`).*
+- **P0, boundary and toolchain spike (done).** `api.rs`, UniFFI bindings, CI scripts (`.github/workflows/ci.yml`) verified on real hardware.
 - **P1a, hardware probe (done).** Result on the owner's tablet (Lenovo TB321FU, Android 15, USB DAC): Android lists the DAC's formats (48 kHz to 384 kHz, 16/24/32 bit) but offers **no** system bit-perfect mixer behavior. Tier A is therefore unavailable on this hardware, and **Tier B is the primary route to bit-perfect here.**
-- **P1b, engine on Tier C.** Symphonia FLAC/WAV/ALAC decode, lock-free ring buffer, Oboe output through the Android mixer. Audio plays, label correctly reads `Processing`.
-- **P1c, Tier B spike (promoted from P3).** Steps: (1) *done:* descriptor parser, rate queries, alt-setting choice, bit-exact packing and microframe pacing, all tested on real test DAC data; (2) *done in code, untested on hardware:* Rust `usbdevfs` layer (URB structures with layout tests, submit/reap) over the fd from Kotlin; (3) *first tone verified on the test DAC: clock set, native 44.1 kHz accepted, no packet errors; static after ~1 s led to feedback-driven pacing, deeper queue and diagnostics, retest pending;* (4) volume through the feature unit's left/right controls; (5) hot-plug and clean release. Read the DAC's USB descriptors, parse them in Rust against real test DAC data, claim the audio streaming interface via the Kotlin-provided file descriptor, play a test tone over isochronous transfers. **Exit:** a verified bit-exact stream to the test DAC.
-- **P1, bit-perfect local playback (summary of P1a to P1c).** Symphonia FLAC/WAV/ALAC decode into a lock-free ring buffer; Oboe output; Kotlin requests Tier A and reports facts; gapless within identical formats; debug screen only. **Exit:** plays a local FLAC to the owner's USB DAC; `BitPerfect` only when verified (section 10).
-- **P1.5, DSP chain.** Wire `PeqProcessor` into the output path, float-to-integer conversion with dither, headroom guard, EQ UI (curve, bands, import). **Exit:** EQ audibly works on a phone; label drops to `Processing` when active and returns to `BitPerfect` when off.
-- **P2, library and Flick UI.** Scanner (lofty), queue, ViewModels, Flick shell, `PlaybackService`, `MediaSession`, notification. **Exit:** a usable daily-driver local player.
-- **P3, Tier B production hardening:** clock and feedback endpoint handling, hardware volume, hot-plug, gapless across rate changes. **Exit:** bit-perfect where Tier A fails, or an explicit decision in `STATUS.md` to drop Tier B.
-- **P3.5, DSD.** DoP playback, then optional PCM-to-DSD.
-- **P4, YouTube Music** (including Opus verification).
-- **P5, streaming receiver.** **Exit:** a peer streams native-rate PCM and this device plays it bit-perfect.
+- **P1b, engine on Tier C (implemented via transitional Kotlin `MediaCodec`/`AudioTrack`).** Audio plays with Rust `fidelity.rs` enforcing `Processing` on managed mixer paths; unified Rust Symphonia/Oboe migration remains open.
+- **P1c, Tier B spike (implemented; Probe CRC32 verified for 44.1 kHz/16-bit).** Descriptor parser, rate queries, alt-setting choice, bit-exact packing, feedback-driven `usbfs.rs` isochronous worker, hardware volume, and isolated Symphonia integrity check are built and unit-tested. Full live playback retest on physical DAC remains pending.
+- **P1.5, DSP chain (implemented, awaiting hardware & AutoEq verification).** Parametric EQ, 10-band graphic EQ, tone shelves, AutoEq/APO import/export, device presets, headroom guard, and TPDF dither wired to Rust `Player` fidelity gating (`set_eq`, `set_dither_active`).
+- **P2, library and Flick UI (implemented ahead of schedule; single `:app` module retained for now).** Library scanner, queue, playlists, synced lyrics, `PlaybackService`, `MediaSession`, notifications, and multiple selectable Library UIs built.
+- **P3, Tier B production hardening (implemented, awaiting physical DAC check):** live `UsbDirectPcmSink`, feedback pacing, UAC2 Feature Unit hardware volume/mute, hot-plug monitor, AudioTrack fallback notice, and USB launch policy.
+- **P3.5, DSD (implemented, awaiting physical DAC check).** Native raw DSD and DoP64/128 output (`DirectDsd`), plus Rust `DsdFilter` PCM decimation. `DirectDsd` remains conservatively `Assumed` (`Processing`) until physical DAC playback is verified. Optional PCM-to-DSD modulator not yet started.
+- **P4 / P4.1, YouTube Music & Opus verification (current phase — implemented, awaiting on-device verification).** Guest InnerTube discovery, NewPipeExtractor fallback, PKCE / Play Services OAuth Liked, range streaming, `SongCache` (`Auto`/`Ahead`/`Full`), `Prefer Local`, `Mixed Queue`, and Opus PCM decode telemetry.
+- **P5, streaming receiver (next after P3/P3.5/P4.1 device checks).** **Exit:** a peer streams native-rate BPA1 PCM and this device plays it bit-perfect.
 - **P6, streaming sender.** **Exit:** two devices, bit-perfect end to end over USB and Wi-Fi.
-- **P7, extra themes** (Watch grid, JRiver D-pad), theme choice in DataStore.
+- **P7, extra themes** (Cluster/Watch grid, 3D Wall, Cover Flow, Door Flip, Card Deck implemented; DAP D-pad focus pending).
 - **P8, polish and hardening:** gapless verification across codecs, underrun counter, permission audit, multi-ABI CI.
 - **P9, Telegram FLAC download** (BYOB).
-- **P10, future:** fourth theme, remote receiver controls, DSD if hardware and decoder allow.
+- **P10, future:** fourth theme, remote receiver controls, optional PCM-to-DSD modulator.
 
 ## 10. Bit-perfect verification checklist
 

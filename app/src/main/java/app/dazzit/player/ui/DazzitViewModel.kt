@@ -190,6 +190,9 @@ data class DazzitUiState(
     val usbSelectedAltSummary: String? = null,
     val streamBufferMs: Int = 0,
     val streamUnderruns: Int = 0,
+    val rustFidelityActive: Boolean = false,
+    val rustCoreHello: String = "",
+    val savedSongCount: Int = 0,
 ) {
     fun dspExtras(): DspToneAndGraphicState = DspToneAndGraphicState(
         graphicEqEnabled = settings.graphicEqEnabled,
@@ -397,6 +400,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         DazzitUiState(
             streaming = songs.settings,
             probeLog = corePlayer.helloFromCore() + "\nReady. Open a local audio file or run a hardware probe.",
+            rustFidelityActive = corePlayer.isRustFidelityActive,
+            rustCoreHello = corePlayer.helloFromCore(),
         )
     )
     val uiState: StateFlow<DazzitUiState> = _uiState.asStateFlow()
@@ -444,6 +449,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         refreshActiveOutputDevice(autoApplyEq = false)
         usbProbe.startHotPlugMonitor()
         initialUsbScanDone = true
+        refreshSavedSongCount()
         viewModelScope.launch {
             settingsRepo.settingsFlow.collect { settings ->
                 PerformanceTelemetry.setEnabled(settings.performanceTelemetryEnabled)
@@ -507,6 +513,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         songReader = null
         localEngine.stop()
         usbProbe.stop()
+        corePlayer.close()
         super.onCleared()
     }
 
@@ -724,7 +731,14 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         streamJob?.cancel()
         viewModelScope.launch {
             withContext(Dispatchers.IO) { songs.trim(0) }
-            _uiState.update { it.copy(transientStatus = "Cache cleared") }
+            _uiState.update { it.copy(transientStatus = "Cache cleared", savedSongCount = 0) }
+        }
+    }
+
+    fun refreshSavedSongCount() {
+        viewModelScope.launch {
+            val count = withContext(Dispatchers.IO) { runCatching { songs.saved().size }.getOrDefault(0) }
+            _uiState.update { it.copy(savedSongCount = count) }
         }
     }
 
@@ -2763,7 +2777,48 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     // ---- Hardware & USB DAC Probe ----
 
     fun pingCore() {
+        appendProbeLog("${corePlayer.helloFromCore()}\nAuthority: ${corePlayer.fidelityAuthorityLabel()}")
         corePlayer.emitTestEvents()
+    }
+
+    fun cycleVerificationCheck(itemId: String) {
+        val current = app.dazzit.player.data.CheckResult.fromStoredName(
+            _uiState.value.settings.verificationChecklist[itemId]
+        )
+        val next = current.next()
+        viewModelScope.launch {
+            settingsRepo.setVerificationCheckResult(itemId, next)
+        }
+    }
+
+    fun resetVerificationChecklist() {
+        viewModelScope.launch {
+            settingsRepo.resetVerificationChecklist()
+            _uiState.update { it.copy(transientStatus = "Verification checklist reset") }
+        }
+    }
+
+    fun buildVerificationReport(): String {
+        val st = _uiState.value
+        val rawDsdAlt = st.usbDacInfo?.let { app.dazzit.player.core.usb.UsbFormat.selectDsdAlt(it, 2) } != null
+        val telemetry = app.dazzit.player.data.VerificationTelemetry(
+            rustAuthorityActive = st.rustFidelityActive,
+            rustHello = st.rustCoreHello,
+            deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
+            androidSdk = android.os.Build.VERSION.SDK_INT,
+            usbDacName = st.usbDacName,
+            usbSupportedRatesHz = st.usbSupportedRatesHz,
+            usbHasRawDsdAlt = rawDsdAlt,
+            usbHasHardwareVolume = st.usbDacInfo?.hasHardwareVolume == true,
+            opusReport = st.opusReport,
+            oauthSignedIn = musicLogin.token != null,
+            oauthModeLabel = if (app.dazzit.player.BuildConfig.AUTH_ORIGIN.isNotBlank()) "External PKCE" else "Play Services",
+            savedSongCount = st.savedSongCount,
+        )
+        return app.dazzit.player.data.VerificationCatalog.formatMarkdownReport(
+            storedResults = st.settings.verificationChecklist,
+            telemetry = telemetry,
+        )
     }
 
     fun scanOutputs() {

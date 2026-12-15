@@ -1134,6 +1134,12 @@ class LocalAudioEngine(
             if (!stopRequested.get()) {
                 onCompleted()
             }
+        } catch (e: LinkageError) {
+            if (!stopRequested.get()) {
+                val msg = e.message ?: "Native Rust audio library unavailable in this build."
+                onDsdReport(msg)
+                onError(msg)
+            }
         } catch (e: Exception) {
             if (!stopRequested.get()) {
                 onDsdReport(e.message ?: "DSD playback error")

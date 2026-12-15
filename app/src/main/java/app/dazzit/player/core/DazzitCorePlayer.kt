@@ -3,42 +3,52 @@ package app.dazzit.player.core
 import app.dazzit.player.core.dsp.PeqEngine
 
 /**
- * Core player state coordinator owning source, output facts, EQ preset,
- * and observer push notifications.
+ * Core player state coordinator owning source metadata, renegotiation state,
+ * and delegating ALL fidelity truth decisions (`OutputStatus`) to the
+ * authoritative Rust `Player` engine via [FidelityAuthority].
  */
-class DazzitCorePlayer {
+class DazzitCorePlayer(
+    private val authority: FidelityAuthority = RustFidelityBridge.createDefault(),
+) : AutoCloseable {
     private val lock = Any()
     private var observer: PlaybackObserver? = null
     private var source: TrackSource? = null
     private var sourceFormat: AudioFormat? = null
     private var facts: OutputFacts? = null
     private var playbackState: PlaybackState = PlaybackState.Stopped
-    private var lastStatus: OutputStatus? = null
     private var eq: PeqPreset? = null
     private var ditherActive: Boolean = false
     private var dsdDecimatingActive: Boolean = false
 
-    fun helloFromCore(): String = "Dazz It! Engine v1.0.0"
+    val isRustFidelityActive: Boolean
+        get() = authority.isRustBacked
+
+    fun fidelityAuthorityLabel(): String =
+        if (authority.isRustBacked) "Rust fidelity.rs (authoritative)"
+        else "Fallback mode (Bit-Perfect disabled)"
+
+    fun helloFromCore(): String = authority.hello()
 
     fun setObserver(observer: PlaybackObserver) {
         synchronized(lock) {
             this.observer = observer
         }
+        authority.setObserver(observer)
     }
 
     fun reportOutputFacts(facts: OutputFacts) {
         synchronized(lock) {
             this.facts = facts
-            recomputeLocked()
         }
+        authority.reportOutputFacts(facts)
     }
 
     fun loadSource(source: TrackSource, format: AudioFormat) {
         synchronized(lock) {
             this.source = source
             this.sourceFormat = format
-            recomputeLocked()
         }
+        authority.loadSource(source, format)
     }
 
     fun updatePlaybackState(state: PlaybackState) {
@@ -79,9 +89,9 @@ class DazzitCorePlayer {
             )
             playbackState = t.next
             facts = freshFacts
-            recomputeLocked()
             t
         }
+        authority.reportOutputFacts(freshFacts)
         val obs = synchronized(lock) { observer }
         obs?.onStateChanged(transition.next)
         return transition
@@ -91,6 +101,7 @@ class DazzitCorePlayer {
         fallbackAvailable: Boolean,
         fallbackFacts: OutputFacts? = null,
     ): RenegotiationStateMachine.Transition {
+        var shouldClear = false
         val transition = synchronized(lock) {
             val t = RenegotiationStateMachine.transition(
                 state = playbackState,
@@ -103,9 +114,14 @@ class DazzitCorePlayer {
                 source = null
                 sourceFormat = null
                 facts = null
+                shouldClear = true
             }
-            recomputeLocked()
             t
+        }
+        if (shouldClear) {
+            authority.clearSource()
+        } else if (fallbackAvailable && fallbackFacts != null) {
+            authority.reportOutputFacts(fallbackFacts)
         }
         val obs = synchronized(lock) { observer }
         transition.effects.filterIsInstance<RenegotiationStateMachine.Effect.EmitError>()
@@ -115,6 +131,7 @@ class DazzitCorePlayer {
     }
 
     fun abortRenegotiation(): RenegotiationStateMachine.Transition {
+        var shouldClear = false
         val transition = synchronized(lock) {
             val t = RenegotiationStateMachine.transition(
                 state = playbackState,
@@ -125,10 +142,13 @@ class DazzitCorePlayer {
                 if (t.effects.any { it is RenegotiationStateMachine.Effect.SetStatusIdle }) {
                     source = null
                     sourceFormat = null
+                    shouldClear = true
                 }
-                recomputeLocked()
             }
             t
+        }
+        if (shouldClear) {
+            authority.clearSource()
         }
         val obs = synchronized(lock) { observer }
         obs?.onStateChanged(transition.next)
@@ -138,25 +158,29 @@ class DazzitCorePlayer {
     fun setEq(preset: PeqPreset?) {
         synchronized(lock) {
             this.eq = preset
-            recomputeLocked()
         }
+        authority.setEq(preset)
     }
 
     fun setDitherActive(active: Boolean) {
-        synchronized(lock) {
-            if (this.ditherActive != active) {
-                this.ditherActive = active
-                recomputeLocked()
-            }
+        val changed = synchronized(lock) {
+            val diff = this.ditherActive != active
+            this.ditherActive = active
+            diff
+        }
+        if (changed) {
+            authority.setDitherActive(active)
         }
     }
 
     fun setDsdDecimating(active: Boolean) {
-        synchronized(lock) {
-            if (this.dsdDecimatingActive != active) {
-                this.dsdDecimatingActive = active
-                recomputeLocked()
-            }
+        val changed = synchronized(lock) {
+            val diff = this.dsdDecimatingActive != active
+            this.dsdDecimatingActive = active
+            diff
+        }
+        if (changed) {
+            authority.setDsdDecimating(active)
         }
     }
 
@@ -166,18 +190,11 @@ class DazzitCorePlayer {
             this.sourceFormat = null
             this.dsdDecimatingActive = false
             this.playbackState = PlaybackState.Stopped
-            recomputeLocked()
         }
+        authority.clearSource()
     }
 
-    fun currentStatus(): OutputStatus = synchronized(lock) {
-        FidelityEngine.compute(
-            source = source,
-            sourceFormat = sourceFormat,
-            facts = facts,
-            softwareDsp = dspActiveLocked(),
-        )
-    }
+    fun currentStatus(): OutputStatus = authority.currentStatus()
 
     fun currentFacts(): OutputFacts? = synchronized(lock) { facts }
 
@@ -185,27 +202,15 @@ class DazzitCorePlayer {
 
     fun currentSourceFormat(): AudioFormat? = synchronized(lock) { sourceFormat }
 
-    fun isDspActive(): Boolean = synchronized(lock) { dspActiveLocked() }
-
-    fun emitTestEvents() {
-        val obs = synchronized(lock) { observer }
-        obs?.onStateChanged(PlaybackState.Stopped)
-        obs?.onOutputStatusChanged(OutputStatus.IDLE)
+    fun isDspActive(): Boolean = synchronized(lock) {
+        ditherActive || dsdDecimatingActive || (eq?.let { PeqEngine.changesAudio(it) } == true)
     }
 
-    private fun dspActiveLocked(): Boolean =
-        ditherActive || dsdDecimatingActive || (eq?.let { PeqEngine.changesAudio(it) } == true)
+    fun emitTestEvents() {
+        authority.emitTestEvents()
+    }
 
-    private fun recomputeLocked() {
-        val status = FidelityEngine.compute(
-            source = source,
-            sourceFormat = sourceFormat,
-            facts = facts,
-            softwareDsp = dspActiveLocked(),
-        )
-        if (lastStatus != status) {
-            lastStatus = status
-            observer?.onOutputStatusChanged(status)
-        }
+    override fun close() {
+        authority.close()
     }
 }

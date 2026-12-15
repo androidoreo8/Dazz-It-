@@ -87,33 +87,32 @@ class DazzitCoreTests {
         verification = Verification.VERIFIED,
     )
 
+    private fun testRustAuthority(): app.dazzit.player.core.FidelityAuthority =
+        SimulatedRustFidelityAuthority()
+
     @Test
     fun fidelityEngineRulesMatchTruthModel() {
-        assertEquals(OutputStatus.IDLE, FidelityEngine.compute(null, null, goodFacts(), false))
-        assertEquals(OutputStatus.BIT_PERFECT, FidelityEngine.compute(flac(), fmt96(), goodFacts(), false))
+        // Kotlin fallback MUST NEVER claim BIT_PERFECT (only rust-core/src/fidelity.rs may)
+        assertEquals(OutputStatus.IDLE, FidelityEngine.computeConservativeFallback(null))
+        assertEquals(OutputStatus.PROCESSING, FidelityEngine.computeConservativeFallback(flac()))
         assertEquals(
             OutputStatus.LOSSY,
-            FidelityEngine.compute(TrackSource.YouTubeMusic("x"), fmt96(), goodFacts(), false),
+            FidelityEngine.computeConservativeFallback(TrackSource.YouTubeMusic("x")),
         )
         assertEquals(
             OutputStatus.LOSSY,
-            FidelityEngine.compute(TrackSource.LocalFile("a.mp3", LocalCodec.MP3), fmt96(), goodFacts(), false),
-        )
-        assertEquals(OutputStatus.PROCESSING, FidelityEngine.compute(flac(), fmt96(), goodFacts(), true))
-        assertEquals(
-            OutputStatus.PROCESSING,
-            FidelityEngine.compute(flac(), fmt96(), goodFacts().copy(verification = Verification.ASSUMED), false),
+            FidelityEngine.computeConservativeFallback(TrackSource.LocalFile("a.mp3", LocalCodec.MP3)),
         )
         assertEquals(
             OutputStatus.PROCESSING,
-            FidelityEngine.compute(flac(), fmt96(), goodFacts().copy(deviceType = OutputDeviceType.BLUETOOTH), false),
+            FidelityEngine.computeConservativeFallback(TrackSource.PeerStream("peer-1")),
         )
     }
 
     @Test
     fun enablingEqDemotesBitPerfectAndFlatEqPreservesIt() {
         val log = mutableListOf<OutputStatus>()
-        val player = DazzitCorePlayer()
+        val player = DazzitCorePlayer(authority = testRustAuthority())
         player.setObserver(object : PlaybackObserver {
             override fun onStateChanged(state: PlaybackState) {}
             override fun onTrackEnded() {}
@@ -408,7 +407,7 @@ class DazzitCoreTests {
 
     @Test
     fun dazzWazzItStatsAndMergeDefaultAreAccurate() {
-        assertEquals("Dazz It! Engine v1.0.0", DazzitCorePlayer().helloFromCore())
+        assertTrue(DazzitCorePlayer().helloFromCore().contains("Dazz It!"))
         assertTrue(app.dazzit.player.data.UserSettings().mergeListeningStats)
 
         val flacTrack = app.dazzit.player.ui.LibraryTrack(
@@ -936,24 +935,12 @@ class DazzitCoreTests {
         assertTrue(defaults.tierABitPerfectEnabled)
         assertTrue(defaults.deviceEqBindings.isEmpty())
 
-        assertEquals(
-            OutputStatus.PROCESSING,
-            FidelityEngine.compute(
-                flac(),
-                fmt96(),
-                goodFacts().copy(volumeMode = VolumeMode.SOFTWARE),
-                softwareDsp = false,
-            ),
-        )
-        assertEquals(
-            OutputStatus.BIT_PERFECT,
-            FidelityEngine.compute(
-                flac(),
-                fmt96(),
-                goodFacts(),
-                softwareDsp = false,
-            ),
-        )
+        val core = DazzitCorePlayer(authority = testRustAuthority())
+        core.loadSource(flac(), fmt96())
+        core.reportOutputFacts(goodFacts().copy(volumeMode = VolumeMode.SOFTWARE))
+        assertEquals(OutputStatus.PROCESSING, core.currentStatus())
+        core.reportOutputFacts(goodFacts())
+        assertEquals(OutputStatus.BIT_PERFECT, core.currentStatus())
     }
 
     @Test
@@ -1019,7 +1006,7 @@ class DazzitCoreTests {
         assertTrue(PeqEngine.responseDb(composedTone, 48_000, 35f) > 2.0f)
         assertTrue(PeqEngine.responseDb(composedTone, 48_000, 16_000f) < -1.5f)
 
-        val core = DazzitCorePlayer()
+        val core = DazzitCorePlayer(authority = testRustAuthority())
         core.loadSource(flac(), fmt96())
         core.reportOutputFacts(goodFacts())
         assertEquals(OutputStatus.BIT_PERFECT, core.currentStatus())
@@ -1162,7 +1149,7 @@ class DazzitCoreTests {
 
         val events = mutableListOf<PlaybackState>()
         val statuses = mutableListOf<OutputStatus>()
-        val core = DazzitCorePlayer()
+        val core = DazzitCorePlayer(authority = testRustAuthority())
         core.setObserver(object : PlaybackObserver {
             override fun onStateChanged(state: PlaybackState) { events += state }
             override fun onTrackEnded() = Unit
@@ -1452,17 +1439,23 @@ class DazzitCoreTests {
         val dop16Facts = goodFacts().copy(actualFormat = AudioFormat(176_400, 16, 2))
         val decimFacts = goodFacts().copy(actualFormat = AudioFormat(88_200, 24, 2))
 
-        // DoP (24/32-bit at rate/16) or native DSD on verified Tier A/B = BIT_PERFECT
-        assertEquals(OutputStatus.BIT_PERFECT, FidelityEngine.compute(dsfSource, dsd64Fmt, dop24Facts, false))
-        assertEquals(OutputStatus.BIT_PERFECT, FidelityEngine.compute(dsfSource, dsd64Fmt, dop32Facts, false))
-        assertEquals(OutputStatus.BIT_PERFECT, FidelityEngine.compute(dsfSource, dsd64Fmt, goodFacts().copy(actualFormat = dsd64Fmt), false))
+        // DoP (24/32-bit at rate/16) or native DSD on verified Tier A/B = BIT_PERFECT via Rust authority
+        val core = DazzitCorePlayer(authority = testRustAuthority())
+        core.loadSource(dsfSource, dsd64Fmt)
+        core.reportOutputFacts(dop24Facts)
+        assertEquals(OutputStatus.BIT_PERFECT, core.currentStatus())
+        core.reportOutputFacts(dop32Facts)
+        assertEquals(OutputStatus.BIT_PERFECT, core.currentStatus())
+        core.reportOutputFacts(goodFacts().copy(actualFormat = dsd64Fmt))
+        assertEquals(OutputStatus.BIT_PERFECT, core.currentStatus())
+
         // 16-bit DoP or PCM decimation = PROCESSING
-        assertEquals(OutputStatus.PROCESSING, FidelityEngine.compute(dsfSource, dsd64Fmt, dop16Facts, false))
-        assertEquals(OutputStatus.PROCESSING, FidelityEngine.compute(dsfSource, dsd64Fmt, decimFacts, false))
+        core.reportOutputFacts(dop16Facts)
+        assertEquals(OutputStatus.PROCESSING, core.currentStatus())
+        core.reportOutputFacts(decimFacts)
+        assertEquals(OutputStatus.PROCESSING, core.currentStatus())
 
         // DazzitCorePlayer must drop to PROCESSING when setDsdDecimating(true) is set
-        val core = DazzitCorePlayer()
-        core.loadSource(dsfSource, dsd64Fmt)
         core.reportOutputFacts(dop24Facts)
         assertEquals(OutputStatus.BIT_PERFECT, core.currentStatus())
         core.setDsdDecimating(true)

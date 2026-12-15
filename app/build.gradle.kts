@@ -5,7 +5,12 @@ plugins {
 }
 
 android {
-    sourceSets.getByName("main").kotlin.srcDir("src/generated/kotlin")
+    val generatedUniffiDir = file("src/generated/kotlin")
+    val hasGeneratedUniffi = generatedUniffiDir.exists() &&
+        generatedUniffiDir.walkTopDown().any { it.isFile && it.extension == "kt" }
+    sourceSets.getByName("main").kotlin.srcDir(
+        if (hasGeneratedUniffi) "src/generated/kotlin" else "src/uniffiFallback/kotlin"
+    )
     namespace = "app.dazzit.player"
     compileSdk = 36
 

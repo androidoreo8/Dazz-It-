@@ -1,0 +1,207 @@
+package uniffi.dazzit_core
+
+/**
+ * Compile-time fallback stubs used ONLY when UniFFI Kotlin bindings have not been
+ * generated into `app/src/generated/kotlin` (for example in Android-only build
+ * environments without a Rust/NDK toolchain).
+ *
+ * When `scripts/gen-bindings.sh` generates `app/src/generated/kotlin`, `app/build.gradle.kts`
+ * excludes this source directory and compiles against the real UniFFI bindings instead.
+ */
+private fun missingNativeCore(): Nothing =
+    throw UnsatisfiedLinkError(
+        "Native Rust library libdazzit_core.so is not bundled in this build."
+    )
+
+data class AudioFormat(
+    var sampleRate: UInt,
+    var bitDepth: UShort,
+    var channels: UByte,
+)
+
+enum class LocalCodec {
+    FLAC,
+    WAV,
+    ALAC,
+    DSF,
+    DFF,
+    MP3,
+    AAC,
+    OGG,
+    OPUS,
+}
+
+sealed class TrackSource {
+    data class LocalFile(val path: String, val codec: LocalCodec) : TrackSource()
+    data class PeerStream(val peerId: String) : TrackSource()
+    data class YouTubeMusic(val videoId: String) : TrackSource()
+}
+
+enum class OutputDeviceType {
+    USB_DAC,
+    BLUETOOTH,
+    SPEAKER,
+    HEADSET,
+    OTHER,
+}
+
+enum class MixerBehavior {
+    BIT_PERFECT,
+    EXCLUSIVE_DIRECT,
+    DEFAULT,
+    UNSPECIFIED,
+}
+
+enum class VolumeMode {
+    HARDWARE,
+    SOFTWARE,
+    UNKNOWN,
+}
+
+enum class Verification {
+    VERIFIED,
+    ASSUMED,
+}
+
+data class OutputFacts(
+    var deviceId: Int,
+    var deviceType: OutputDeviceType,
+    var mixerBehaviorGranted: MixerBehavior,
+    var actualFormat: AudioFormat?,
+    var effectsActive: Boolean,
+    var volumeMode: VolumeMode,
+    var verification: Verification,
+)
+
+enum class OutputStatus {
+    BIT_PERFECT,
+    PROCESSING,
+    LOSSY,
+    IDLE,
+}
+
+sealed class PlaybackState {
+    data object Stopped : PlaybackState()
+    data object Buffering : PlaybackState()
+    data class RenegotiatingHardware(val targetFormat: AudioFormat) : PlaybackState()
+    data class Playing(val positionMs: ULong, val durationMs: ULong) : PlaybackState()
+    data class Paused(val positionMs: ULong) : PlaybackState()
+}
+
+enum class FilterKind {
+    PEAKING,
+    LOW_SHELF,
+    HIGH_SHELF,
+    LOW_PASS,
+    HIGH_PASS,
+    NOTCH,
+    BAND_PASS,
+}
+
+data class PeqBand(
+    var enabled: Boolean,
+    var kind: FilterKind,
+    var freqHz: Float,
+    var gainDb: Float,
+    var q: Float,
+)
+
+data class PeqPreset(
+    var name: String,
+    var preampDb: Float,
+    var bands: List<PeqBand>,
+)
+
+interface PlaybackObserver {
+    fun onStateChanged(state: PlaybackState)
+    fun onTrackEnded()
+    fun onOutputStatusChanged(status: OutputStatus)
+    fun onStreamStats(bufferMs: UInt, underruns: UInt)
+    fun onError(message: String)
+}
+
+fun helloFromRust(): String = missingNativeCore()
+
+class Player() : AutoCloseable {
+    init {
+        missingNativeCore()
+    }
+
+    fun setObserver(observer: PlaybackObserver): Unit = missingNativeCore()
+    fun reportOutputFacts(facts: OutputFacts): Unit = missingNativeCore()
+    fun loadSource(source: TrackSource, format: AudioFormat): Unit = missingNativeCore()
+    fun setEq(preset: PeqPreset?): Unit = missingNativeCore()
+    fun setDitherActive(active: Boolean): Unit = missingNativeCore()
+    fun setDsdDecimating(active: Boolean): Unit = missingNativeCore()
+    fun clearSource(): Unit = missingNativeCore()
+    fun currentStatus(): OutputStatus = missingNativeCore()
+    fun emitTestEvents(): Unit = missingNativeCore()
+    override fun close() = Unit
+}
+
+data class UsbStreamStats(
+    val urbsSubmitted: ULong = 0uL,
+    val urbsCompleted: ULong = 0uL,
+    val framesSent: ULong = 0uL,
+    val bytesSent: ULong = 0uL,
+    val packetErrors: ULong = 0uL,
+    val feedbackCount: ULong = 0uL,
+    val feedbackLast: UInt? = null,
+    val maxGapUs: ULong = 0uL,
+    val lateCompletions: ULong = 0uL,
+    val underruns: UInt = 0u,
+)
+
+class UsbPcmStream internal constructor() : AutoCloseable {
+    fun pushPcmI32(interleavedMsbI32: List<Int>): UInt = missingNativeCore()
+    fun markEof() = Unit
+    fun stop() = Unit
+    fun bufferedMs(): UInt = 0u
+    fun underruns(): UInt = 0u
+    fun finishStats(): UsbStreamStats = UsbStreamStats()
+    override fun close() = Unit
+}
+
+fun startUsbPcmStream(
+    fd: Int,
+    rawDescriptors: ByteArray,
+    sampleRate: UInt,
+    bitDepth: UByte,
+    channels: UByte,
+    useFeedback: Boolean,
+): UsbPcmStream = missingNativeCore()
+
+class DirectDsd internal constructor() : AutoCloseable {
+    fun nativeMode(): Boolean = false
+    fun bits(): UByte = 0u
+    fun clockHz(): UInt = 0u
+    fun bufferedMs(): UInt = 0u
+    fun writeBlock(left: ByteArray, right: ByteArray): Unit = missingNativeCore()
+    fun finish(drain: Boolean): String = missingNativeCore()
+    override fun close() = Unit
+}
+
+fun openDirectDsd(
+    fd: Int,
+    descriptors: ByteArray,
+    dsdHz: UInt,
+    native: Boolean,
+    dop: Boolean,
+): DirectDsd = missingNativeCore()
+
+class DsdFilter(hz: UInt, channels: UByte) : AutoCloseable {
+    init {
+        missingNativeCore()
+    }
+
+    fun outputRate(): UInt = 0u
+    fun reset() = Unit
+    fun convert(planes: List<ByteArray>): ByteArray = missingNativeCore()
+    override fun close() = Unit
+}
+
+class LocalCheck() : AutoCloseable {
+    fun cancel() = Unit
+    fun playFile(inputFd: Int, fd: Int, descriptors: ByteArray): String = missingNativeCore()
+    override fun close() = Unit
+}

@@ -668,6 +668,9 @@ class MainActivity : ComponentActivity() {
                             popEnterTransition = { motion.pushEnter(fromRight = false) },
                             popExitTransition = { motion.pushExit(toLeft = false) },
                         ) {
+                            androidx.compose.runtime.LaunchedEffect(Unit) {
+                                vm.refreshSavedSongCount()
+                            }
                             ProbeScreen(
                                 uiState = uiState,
                                 onBack = { navController.popBackStack() },
@@ -682,6 +685,10 @@ class MainActivity : ComponentActivity() {
                                 onReadUsbHardwareVolume = vm::readUsbHardwareVolume,
                                 onSetUsbHardwareVolumeDb = vm::setUsbHardwareVolumeDb,
                                 onSetUsbHardwareMute = vm::setUsbHardwareMute,
+                                oauthSignedIn = vm.musicLogin.token != null,
+                                onCycleVerificationCheck = vm::cycleVerificationCheck,
+                                onResetVerificationChecklist = vm::resetVerificationChecklist,
+                                buildVerificationReport = vm::buildVerificationReport,
                             )
                         }
                     }
