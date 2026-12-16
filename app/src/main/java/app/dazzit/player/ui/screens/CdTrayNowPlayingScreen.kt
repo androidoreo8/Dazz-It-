@@ -1,0 +1,1103 @@
+package app.dazzit.player.ui.screens
+
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Eject
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import app.dazzit.player.hardware.PlayerUiSfx
+import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.components.LocalSharedPlayerTransition
+import app.dazzit.player.ui.theme.LocalDazzitMotion
+import app.dazzit.player.ui.theme.LocalPlayerUiSfx
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Interactive Hi-Fi Motorized CD Tray Player UI strictly aligned to CD_Player_Tray_c4175409.html.
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun CdTrayNowPlayingScreen(
+    uiState: DazzitUiState,
+    onOpenAudioFile: () -> Unit,
+    onMinimize: () -> Unit,
+    onNavigateHome: () -> Unit,
+    onNavigateLibrary: () -> Unit,
+    onNavigateEq: () -> Unit,
+    onNavigateProbe: () -> Unit,
+    onNavigateSettings: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSkipNext: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onStopAndReset: () -> Unit,
+    onRestartTrack: () -> Unit,
+    onCyclePlaybackMode: (Int) -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onToggleLyrics: () -> Unit,
+    onDockIndexChange: (Int) -> Unit,
+    onPivotSmartDj: () -> Unit = {},
+    onSelectTrack: (LibraryTrack) -> Unit = {},
+    onSetSmartDjVoice: (Boolean) -> Unit = {},
+    onSetSmartTransitions: (Boolean) -> Unit = {},
+    onLoadLrcFile: () -> Unit = {},
+    onRefreshLyrics: () -> Unit = {},
+    onToggleAutoRomanize: () -> Unit = {},
+    onPlayFromUpNext: (Int) -> Unit = {},
+    onRemoveFromUpNext: (Int) -> Unit = {},
+    onMoveUpNext: (Int, Int) -> Unit = { _, _ -> },
+    onClearUpNext: () -> Unit = {},
+    onToggleLikeTrack: (LibraryTrack?) -> Unit = {},
+    onAddTrackToPlaylist: (String, LibraryTrack) -> Unit = { _, _ -> },
+    onCreatePlaylist: (String, List<LibraryTrack>) -> Unit = { _, _ -> },
+    sharedVisibilityScope: AnimatedVisibilityScope? = null,
+    onSheetDragDelta: ((Float) -> Unit)? = null,
+    onSheetDragEnd: ((Float) -> Unit)? = null,
+    onSheetDragCancel: (() -> Unit)? = null,
+) {
+    val motion = LocalDazzitMotion.current
+    val emitPlayerSfx = LocalPlayerUiSfx.current
+    val sharedCtx = LocalSharedPlayerTransition.current
+    val scope = rememberCoroutineScope()
+    val trayCfg = uiState.settings.cdTrayPlayerConfig
+
+    // Motorized tray mechanical state
+    var isTrayOpen by remember { mutableStateOf(false) }
+    var isTrayMoving by remember { mutableStateOf(false) }
+    var isSwapping by remember { mutableStateOf(false) }
+    var isStopFlashing by remember { mutableStateOf(false) }
+    var heldSeekKeyDir by remember { mutableIntStateOf(0) }
+    var trayOpenedLaserPct by remember { mutableFloatStateOf(0f) }
+
+    // Disc manipulation & swap state
+    var isDiscHeld by remember { mutableStateOf(false) }
+    var isDiscDragging by remember { mutableStateOf(false) }
+    var discTargetTxPx by remember { mutableFloatStateOf(0f) }
+    var isSeatingResist by remember { mutableStateOf(false) }
+
+    val swapSlideRatio = remember { Animatable(0f) }
+    val swapAlpha = remember { Animatable(1f) }
+    val swapScale = remember { Animatable(1f) }
+    val swapTiltDeg = remember { Animatable(0f) }
+
+    // Motor coast & spin-up kick
+    val motorKickDeg = remember { Animatable(0f) }
+    var prevIsPlaying by remember { mutableStateOf(uiState.isPlaying) }
+    var suppressNextSpinSfx by remember { mutableStateOf(false) }
+
+    // 1.45s/rev (~248.3 deg/sec) matching CSS cd-spin
+    val spinDegPerSec = when {
+        heldSeekKeyDir > 0 -> 1000f
+        heldSeekKeyDir < 0 -> -1000f
+        else -> 248.3f
+    }
+    val baseDiscAngle = rememberContinuousSpinAngle(
+        isPlaying = (uiState.isPlaying || heldSeekKeyDir != 0) && !isTrayOpen && !isTrayMoving && !isSwapping,
+        degreesPerSecond = spinDegPerSec,
+        motionEnabled = motion.enabled,
+        motionSpeed = motion.speed,
+    )
+    val discAngle = baseDiscAngle + motorKickDeg.value
+
+    LaunchedEffect(uiState.isPlaying) {
+        if (uiState.isPlaying != prevIsPlaying) {
+            val nowPlaying = uiState.isPlaying
+            prevIsPlaying = nowPlaying
+            if (!suppressNextSpinSfx && !isSwapping) {
+                emitPlayerSfx(if (nowPlaying) PlayerUiSfx.CD_SPIN_UP else PlayerUiSfx.CD_SPIN_DOWN)
+            }
+            suppressNextSpinSfx = false
+            if (motion.enabled) {
+                if (!nowPlaying) {
+                    motorKickDeg.animateTo(motorKickDeg.value + 16f, tween(210, easing = FastOutSlowInEasing))
+                    motorKickDeg.animateTo(motorKickDeg.value - 5f, tween(320, easing = FastOutSlowInEasing))
+                } else {
+                    motorKickDeg.animateTo(motorKickDeg.value - 3f, tween(130, easing = FastOutLinearInEasing))
+                    motorKickDeg.animateTo(motorKickDeg.value + 14f, tween(260, easing = FastOutSlowInEasing))
+                }
+            }
+        }
+    }
+
+    val latestIsPlaying by rememberUpdatedState(uiState.isPlaying)
+    val latestPositionMs by rememberUpdatedState(uiState.positionMs)
+    val latestDurationMs by rememberUpdatedState(uiState.durationMs)
+    val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
+    val latestOnSkipNext by rememberUpdatedState(onSkipNext)
+    val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
+    val latestOnSeekTo by rememberUpdatedState(onSeekTo)
+
+    fun openTray() {
+        if (isTrayOpen || isTrayMoving || isSwapping) return
+        if (latestIsPlaying) {
+            latestOnTogglePlayPause()
+        }
+        trayOpenedLaserPct = if (latestDurationMs > 0L) {
+            (latestPositionMs.toFloat() / latestDurationMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        isTrayMoving = true
+        isTrayOpen = true
+        emitPlayerSfx(PlayerUiSfx.CD_TRAY_OUT)
+        if (!motion.enabled) {
+            isTrayMoving = false
+            return
+        }
+        scope.launch {
+            delay(460L)
+            isTrayMoving = false
+        }
+    }
+
+    fun closeTray(resumeAfter: Boolean) {
+        if (!isTrayOpen || isTrayMoving || isSwapping) return
+        isTrayMoving = true
+        isTrayOpen = false
+        emitPlayerSfx(PlayerUiSfx.CD_TRAY_IN)
+        if (!motion.enabled) {
+            isTrayMoving = false
+            emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
+            if (resumeAfter && !latestIsPlaying) {
+                suppressNextSpinSfx = true
+                emitPlayerSfx(PlayerUiSfx.CD_SPIN_UP)
+                latestOnTogglePlayPause()
+            }
+            return
+        }
+        scope.launch {
+            delay(500L)
+            isTrayMoving = false
+            emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
+            delay(160L)
+            if (resumeAfter && !latestIsPlaying) {
+                suppressNextSpinSfx = true
+                emitPlayerSfx(PlayerUiSfx.CD_SPIN_UP)
+                latestOnTogglePlayPause()
+            }
+        }
+    }
+
+    fun togglePlaybackWithTrayDeck() {
+        if (isSwapping || isTrayMoving) return
+        if (!latestIsPlaying) {
+            emitPlayerSfx(PlayerUiSfx.CD_KEY_PLAY)
+            if (isTrayOpen) {
+                closeTray(resumeAfter = true)
+            } else {
+                latestOnTogglePlayPause()
+            }
+        } else {
+            emitPlayerSfx(PlayerUiSfx.CD_KEY_STOP)
+            scope.launch {
+                isStopFlashing = true
+                delay(160L)
+                isStopFlashing = false
+            }
+            latestOnTogglePlayPause()
+        }
+    }
+
+    fun swapTrayDisc(dir: Int, fromSwipe: Boolean = false) {
+        if (isSwapping) return
+        isSwapping = true
+        isDiscHeld = false
+        isDiscDragging = false
+        discTargetTxPx = 0f
+        val wasPlaying = latestIsPlaying
+        if (wasPlaying) {
+            latestOnTogglePlayPause()
+        }
+
+        if (!motion.enabled) {
+            try {
+                if (!isTrayOpen) {
+                    emitPlayerSfx(PlayerUiSfx.CD_KEY_OPEN)
+                    emitPlayerSfx(PlayerUiSfx.CD_TRAY_OUT)
+                    isTrayOpen = true
+                }
+                emitPlayerSfx(PlayerUiSfx.CD_DISC_SLIDE)
+                if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                emitPlayerSfx(PlayerUiSfx.CD_DISC_SEAT)
+                if (!(fromSwipe && !wasPlaying)) {
+                    emitPlayerSfx(PlayerUiSfx.CD_TRAY_IN)
+                    isTrayOpen = false
+                    emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
+                    if (wasPlaying) {
+                        suppressNextSpinSfx = true
+                        emitPlayerSfx(PlayerUiSfx.CD_SPIN_UP)
+                        latestOnTogglePlayPause()
+                    }
+                }
+            } finally {
+                isSeatingResist = false
+                isSwapping = false
+            }
+            return
+        }
+
+        scope.launch {
+            try {
+
+                if (!isTrayOpen) {
+                    emitPlayerSfx(PlayerUiSfx.CD_KEY_OPEN)
+                    emitPlayerSfx(PlayerUiSfx.CD_TRAY_OUT)
+                    isTrayOpen = true
+                    delay(motion.duration(380).toLong())
+                }
+                if (!fromSwipe) {
+                    emitPlayerSfx(PlayerUiSfx.CD_DISC_TUG)
+                    swapScale.animateTo(1.036f, tween(motion.duration(120), easing = FastOutSlowInEasing))
+                    delay(motion.duration(30).toLong())
+                } else {
+                    swapScale.snapTo(1.036f)
+                }
+
+                emitPlayerSfx(PlayerUiSfx.CD_DISC_SLIDE)
+                val outTarget = if (dir > 0) -1.25f else 1.25f
+                val outTilt = if (dir > 0) -6f else 6f
+                val exitSlide = launch { swapSlideRatio.animateTo(outTarget, tween(motion.duration(300), easing = FastOutLinearInEasing)) }
+                val exitAlpha = launch { swapAlpha.animateTo(0f, tween(motion.duration(240), easing = FastOutLinearInEasing)) }
+                val exitTilt = launch { swapTiltDeg.animateTo(outTilt, tween(motion.duration(260))) }
+                exitSlide.join()
+                exitAlpha.join()
+                exitTilt.join()
+
+                if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                swapSlideRatio.snapTo(if (dir > 0) 1.25f else -1.25f)
+                swapTiltDeg.snapTo(if (dir > 0) 5f else -5f)
+                swapAlpha.snapTo(0f)
+                delay(32L)
+
+                emitPlayerSfx(PlayerUiSfx.CD_DISC_SLIDE)
+                val enterSlide = launch { swapSlideRatio.animateTo(0f, tween(motion.duration(320), easing = FastOutSlowInEasing)) }
+                val enterAlpha = launch { swapAlpha.animateTo(1f, tween(motion.duration(220), easing = FastOutSlowInEasing)) }
+                val enterTilt = launch { swapTiltDeg.animateTo(0f, tween(motion.duration(300), easing = FastOutSlowInEasing)) }
+                val enterScale = launch { swapScale.animateTo(1.02f, tween(motion.duration(300), easing = FastOutSlowInEasing)) }
+                enterSlide.join()
+                enterAlpha.join()
+                enterTilt.join()
+                enterScale.join()
+
+                isSeatingResist = true
+                emitPlayerSfx(PlayerUiSfx.CD_DISC_SEAT)
+                swapScale.animateTo(1f, tween(motion.duration(150), easing = FastOutSlowInEasing))
+                isSeatingResist = false
+
+                if (fromSwipe && !wasPlaying) {
+                    return@launch
+                }
+
+                delay(motion.duration(100).toLong())
+                emitPlayerSfx(PlayerUiSfx.CD_TRAY_IN)
+                isTrayOpen = false
+                delay(motion.duration(420).toLong())
+                emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
+                if (wasPlaying) {
+                    suppressNextSpinSfx = true
+                    emitPlayerSfx(PlayerUiSfx.CD_SPIN_UP)
+                    latestOnTogglePlayPause()
+                }
+            } finally {
+                swapSlideRatio.snapTo(0f)
+                swapAlpha.snapTo(1f)
+                swapScale.snapTo(1f)
+                swapTiltDeg.snapTo(0f)
+                isSeatingResist = false
+                isSwapping = false
+            }
+        }
+    }
+
+    LaunchedEffect(heldSeekKeyDir) {
+        if (heldSeekKeyDir == 0) return@LaunchedEffect
+        val dir = heldSeekKeyDir
+        emitPlayerSfx(PlayerUiSfx.CD_KEY_PLAY)
+        while (true) {
+            val dur = latestDurationMs
+            val nextMs = if (dur > 0L) (latestPositionMs + dir * 3000L).coerceIn(0L, dur) else 0L
+            latestOnSeekTo(nextMs)
+            emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
+            delay(95L)
+        }
+    }
+
+    AnalogNowPlayingShell(
+        uiState = uiState,
+        onOpenAudioFile = onOpenAudioFile,
+        onMinimize = onMinimize,
+        onNavigateHome = onNavigateHome,
+        onNavigateLibrary = onNavigateLibrary,
+        onNavigateEq = onNavigateEq,
+        onNavigateProbe = onNavigateProbe,
+        onNavigateSettings = onNavigateSettings,
+        onTogglePlayPause = { togglePlaybackWithTrayDeck() },
+        onSkipNext = { swapTrayDisc(1, fromSwipe = false) },
+        onSkipPrevious = { swapTrayDisc(-1, fromSwipe = false) },
+        onStopAndReset = onStopAndReset,
+        onRestartTrack = onRestartTrack,
+        onCyclePlaybackMode = onCyclePlaybackMode,
+        onSeekTo = onSeekTo,
+        onVolumeChange = onVolumeChange,
+        onToggleLyrics = onToggleLyrics,
+        onDockIndexChange = onDockIndexChange,
+        onPivotSmartDj = onPivotSmartDj,
+        onSelectTrack = onSelectTrack,
+        onSetSmartDjVoice = onSetSmartDjVoice,
+        onSetSmartTransitions = onSetSmartTransitions,
+        onLoadLrcFile = onLoadLrcFile,
+        onRefreshLyrics = onRefreshLyrics,
+        onToggleAutoRomanize = onToggleAutoRomanize,
+        onPlayFromUpNext = onPlayFromUpNext,
+        onRemoveFromUpNext = onRemoveFromUpNext,
+        onMoveUpNext = onMoveUpNext,
+        onClearUpNext = onClearUpNext,
+        onToggleLikeTrack = onToggleLikeTrack,
+        onAddTrackToPlaylist = onAddTrackToPlaylist,
+        onCreatePlaylist = onCreatePlaylist,
+        onSheetDragDelta = onSheetDragDelta,
+        onSheetDragEnd = onSheetDragEnd,
+        onSheetDragCancel = onSheetDragCancel,
+        onSeekScrubStep = { _, _ ->
+            emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
+        },
+    ) { track, progress, onTapStage ->
+        val artSharedMod = if (sharedCtx != null && sharedVisibilityScope != null) {
+            with(sharedCtx.sharedTransitionScope) {
+                Modifier.sharedElement(
+                    sharedContentState = rememberSharedContentState(key = "player_artwork"),
+                    animatedVisibilityScope = sharedVisibilityScope,
+                    boundsTransform = { _, _ -> motion.smoothSpringSpec() },
+                )
+            }
+        } else {
+            Modifier
+        }
+
+        val colorScheme = MaterialTheme.colorScheme
+        val density = LocalDensity.current
+        val latestOnTapStage by rememberUpdatedState(onTapStage)
+
+        val trayOpenProgress by animateFloatAsState(
+            targetValue = if (isTrayOpen) 1f else 0f,
+            animationSpec = if (motion.enabled) {
+                spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessLow)
+            } else {
+                motion.tweenSpec(1)
+            },
+            label = "cdTraySlideProgress",
+        )
+        val discFollowTxPx by animateFloatAsState(
+            targetValue = if (isDiscDragging && isTrayOpen) discTargetTxPx else 0f,
+            animationSpec = if (isDiscDragging && isTrayOpen && motion.enabled) {
+                spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+            } else {
+                motion.smoothSpringSpec()
+            },
+            label = "cdTrayDiscFollowTx",
+        )
+        val discLiftDp by animateDpAsState(
+            targetValue = when {
+                isDiscHeld || (isDiscDragging && isTrayOpen) -> (-10).dp
+                isSeatingResist -> (-3).dp
+                else -> 0.dp
+            },
+            animationSpec = motion.smoothSpringSpec(),
+            label = "cdTrayDiscLift",
+        )
+        val discInteractScale by animateFloatAsState(
+            targetValue = when {
+                isDiscHeld || (isDiscDragging && isTrayOpen) -> 1.036f
+                isSeatingResist -> 1.01f
+                else -> 1f
+            },
+            animationSpec = motion.smoothSpringSpec(),
+            label = "cdTrayDiscInteractScale",
+        )
+        val targetLaserPct = if (isTrayOpen) trayOpenedLaserPct else progress.coerceIn(0f, 1f)
+        val animatedLaserProgress by animateFloatAsState(
+            targetValue = targetLaserPct,
+            animationSpec = motion.tweenSpec(180),
+            label = "cdTrayLaserSled",
+        )
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp)
+                .testTag("cd_tray_deck_stage"),
+            contentAlignment = Alignment.Center,
+        ) {
+            val stageW = constraints.maxWidth.toFloat()
+            val stageH = constraints.maxHeight.toFloat()
+            val deckWidthPx = min(stageW * 0.88f, stageH * 0.78f)
+            val deckWidthDp = with(density) { deckWidthPx.toDp() }.coerceIn(220.dp, 308.dp)
+            val deckHeightDp = deckWidthDp * (296f / 308f)
+            val deckHeightPx = with(density) { deckHeightDp.toPx() }
+            val trayExtendPx = deckHeightPx * (245f / 296f)
+            // Synchronized camera focus pan keeps the extended tray & disc centered in reach zone
+            val chassisPanY = if (trayCfg.autoPanOnTrayOpen) -trayOpenProgress * trayExtendPx * 0.76f else 0f
+            val discDiameterDp = deckWidthDp * (236f / 308f)
+            val discDiameterPx = with(density) { discDiameterDp.toPx() }.coerceAtLeast(1f)
+            val swipeSwapThresholdPx = with(density) { 45.dp.toPx() }
+            val spindleClearancePx = with(density) { 20.dp.toPx() }
+
+            // Full-stage panned container so extended tray, disc, and bottom keys remain 100% inside hit-test bounds
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { translationY = chassisPanY },
+                contentAlignment = Alignment.Center,
+            ) {
+                // Base Hi-Fi Optical Chassis & Recessed Bay
+                Box(
+                    modifier = Modifier
+                        .size(width = deckWidthDp, height = deckHeightDp)
+                        .shadow(22.dp, RoundedCornerShape(16.dp), clip = false)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.linearGradient(
+                                0.0f to colorScheme.surfaceContainerHigh,
+                                0.65f to colorScheme.surfaceContainerLow,
+                                1.0f to colorScheme.surfaceContainerLowest,
+                            ),
+                        )
+                        .border(1.dp, colorScheme.outline.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                        .padding(12.dp),
+                ) {
+                    // Recessed Optical Well (Left/Right Stainless Tray Rails + Horizontal Right-Half Laser Rails & Sled + Center Hub)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                Brush.radialGradient(
+                                    0.0f to colorScheme.surfaceContainerLowest,
+                                    0.72f to colorScheme.surfaceContainerLow,
+                                    1.0f to colorScheme.surfaceContainer,
+                                ),
+                            ),
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val w = size.width
+                            val h = size.height
+                            val c = Offset(w * 0.5f, h * 0.5f)
+                            val railInset = 10.dp.toPx()
+
+                            // Left & Right Vertical Stainless Tray Guide Rails
+                            listOf(railInset, w - railInset).forEach { rx ->
+                                drawLine(
+                                    color = colorScheme.outline.copy(alpha = 0.30f),
+                                    start = Offset(rx, 12.dp.toPx()),
+                                    end = Offset(rx, h - 12.dp.toPx()),
+                                    strokeWidth = 4.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                )
+                            }
+
+                            // Horizontal Twin Stainless Laser Guide Rails (RIGHT half: 61%..90% of bay width)
+                            val railStartX = w * 0.61f
+                            val railEndX = w * 0.90f
+                            val railHalfSpan = (12.dp.toPx()).coerceAtMost(h * 0.06f)
+                            drawLine(
+                                color = colorScheme.outline.copy(alpha = 0.6f),
+                                start = Offset(railStartX, c.y - railHalfSpan),
+                                end = Offset(railEndX, c.y - railHalfSpan),
+                                strokeWidth = 2.dp.toPx(),
+                                cap = StrokeCap.Round,
+                            )
+                            drawLine(
+                                color = colorScheme.outline.copy(alpha = 0.6f),
+                                start = Offset(railStartX, c.y + railHalfSpan),
+                                end = Offset(railEndX, c.y + railHalfSpan),
+                                strokeWidth = 2.dp.toPx(),
+                                cap = StrokeCap.Round,
+                            )
+
+                            // Animated Optical Laser Sled & Lens
+                            val sledW = 22.dp.toPx()
+                            val sledH = 30.dp.toPx()
+                            val sledX = railStartX + (railEndX - railStartX - sledW) * animatedLaserProgress
+                            drawRoundRect(
+                                color = colorScheme.surfaceContainerHighest,
+                                topLeft = Offset(sledX, c.y - sledH * 0.5f),
+                                size = Size(sledW, sledH),
+                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                            )
+                            drawRoundRect(
+                                color = colorScheme.outline,
+                                topLeft = Offset(sledX, c.y - sledH * 0.5f),
+                                size = Size(sledW, sledH),
+                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                                style = Stroke(width = 1.dp.toPx()),
+                            )
+                            val lensCenter = Offset(sledX + sledW * 0.5f, c.y)
+                            if (trayCfg.showLaserBeam) {
+                                val beamActive = uiState.isPlaying && !isTrayOpen && !isTrayMoving
+                                drawCircle(
+                                    color = colorScheme.primary.copy(alpha = if (beamActive) 0.45f else 0.18f),
+                                    radius = if (beamActive) 9.dp.toPx() else 6.dp.toPx(),
+                                    center = lensCenter,
+                                )
+                            }
+                            drawCircle(
+                                color = colorScheme.primary.copy(alpha = 0.9f),
+                                radius = 5.5.dp.toPx(),
+                                center = lensCenter,
+                            )
+                            drawCircle(
+                                color = colorScheme.onPrimary,
+                                radius = 5.5.dp.toPx(),
+                                center = lensCenter,
+                                style = Stroke(width = 1.dp.toPx()),
+                            )
+
+                            // Magnetic Center Spindle Hub (44px outer, 14px inner dot)
+                            val hubR = (w * (22f / 284f)).coerceIn(16.dp.toPx(), 23.dp.toPx())
+                            drawCircle(colorScheme.surfaceContainerHigh, radius = hubR, center = c)
+                            drawCircle(
+                                color = colorScheme.outline,
+                                radius = hubR,
+                                center = c,
+                                style = Stroke(width = 1.dp.toPx()),
+                            )
+                            drawCircle(colorScheme.surfaceContainerLowest, radius = hubR * 0.32f, center = c)
+                            drawCircle(
+                                color = colorScheme.outlineVariant,
+                                radius = hubR * 0.32f,
+                                center = c,
+                                style = Stroke(width = 1.dp.toPx()),
+                            )
+                        }
+                    }
+                }
+
+                // Motorized Sliding Disc Tray Carriage (slides out below front slot)
+                Box(
+                    modifier = Modifier
+                        .zIndex(if (isTrayOpen || isDiscHeld || isDiscDragging || isSwapping) 4.2f else 1.5f)
+                        .graphicsLayer {
+                            translationY = trayOpenProgress * trayExtendPx
+                        }
+                        .size(width = deckWidthDp, height = deckHeightDp)
+                        .padding(12.dp)
+                        .testTag("cd_tray_carriage"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // Tray Frame Surface & Circular Disc Cradle Ring
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .shadow(
+                                elevation = if (isTrayOpen) 20.dp else 8.dp,
+                                shape = RoundedCornerShape(12.dp),
+                                clip = false,
+                            )
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                                        colorScheme.surfaceContainerLow.copy(alpha = 0.96f),
+                                    ),
+                                ),
+                            )
+                            .border(
+                                1.dp,
+                                if (isTrayOpen) colorScheme.primary.copy(alpha = 0.38f) else colorScheme.outline.copy(alpha = 0.25f),
+                                RoundedCornerShape(12.dp),
+                            )
+                            .padding(12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        // Circular Recessed Disc Cradle Ring on Tray
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                                .background(colorScheme.surfaceContainerLowest.copy(alpha = 0.35f))
+                                .border(1.dp, colorScheme.outline.copy(alpha = 0.35f), CircleShape),
+                        )
+                    }
+
+                    // Interactive 120mm Compact Disc (unclipped direct child of tray so it lifts & slides out horizontally!)
+                    val combinedDiscScale = if (isSwapping) swapScale.value else discInteractScale
+                    Box(
+                        modifier = Modifier
+                            .zIndex(2f)
+                            .size(discDiameterDp)
+                            .pointerInput(Unit) {
+                                val touchSlop = viewConfiguration.touchSlop
+                                awaitEachGesture {
+                                    // ALWAYS suspend on awaitFirstDown first!
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    if (isSwapping || !isTrayOpen) return@awaitEachGesture
+
+                                    val startX = down.position.x
+                                    val startY = down.position.y
+                                    var moved = false
+                                    var dxTotal = 0f
+
+                                    isDiscHeld = true
+                                    emitPlayerSfx(PlayerUiSfx.CD_DISC_LIFT)
+
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id }
+                                                ?: event.changes.firstOrNull()
+                                                ?: break
+
+                                            if (!change.pressed) {
+                                                change.consume()
+                                                isDiscHeld = false
+                                                isDiscDragging = false
+                                                if (!moved) {
+                                                    scope.launch {
+                                                        delay(220L)
+                                                        isSeatingResist = true
+                                                        emitPlayerSfx(PlayerUiSfx.CD_DISC_SEAT)
+                                                        delay(130L)
+                                                        isSeatingResist = false
+                                                    }
+                                                    latestOnTapStage()
+                                                } else if (abs(dxTotal) > swipeSwapThresholdPx) {
+                                                    discTargetTxPx = 0f
+                                                    swapTrayDisc(if (dxTotal < 0f) 1 else -1, fromSwipe = true)
+                                                } else {
+                                                    discTargetTxPx = 0f
+                                                    scope.launch {
+                                                        delay(280L)
+                                                        isSeatingResist = true
+                                                        emitPlayerSfx(PlayerUiSfx.CD_DISC_SEAT)
+                                                        delay(140L)
+                                                        isSeatingResist = false
+                                                    }
+                                                }
+                                                break
+                                            }
+
+                                            dxTotal = change.position.x - startX
+                                            val dyTotal = change.position.y - startY
+                                            if (!moved && hypot(dxTotal, dyTotal) > touchSlop) {
+                                                moved = true
+                                                isDiscHeld = false
+                                                isDiscDragging = true
+                                            }
+                                            if (moved && abs(dxTotal) >= abs(dyTotal) * 0.7f) {
+                                                change.consume()
+                                                val absDx = abs(dxTotal)
+                                                val sgn = if (dxTotal < 0f) -1f else 1f
+                                                discTargetTxPx = if (absDx <= spindleClearancePx) {
+                                                    dxTotal * 0.42f
+                                                } else {
+                                                    sgn * (spindleClearancePx * 0.42f + (absDx - spindleClearancePx) * 0.85f)
+                                                }
+                                            }
+                                        }
+                                    } finally {
+                                        isDiscHeld = false
+                                        isDiscDragging = false
+                                    }
+                                }
+                            }
+                            .graphicsLayer {
+                                translationX = discFollowTxPx + swapSlideRatio.value * discDiameterPx
+                                translationY = with(density) { discLiftDp.toPx() }
+                                scaleX = combinedDiscScale
+                                scaleY = combinedDiscScale
+                                alpha = swapAlpha.value
+                                cameraDistance = 12f * density.density
+                                when {
+                                    isSwapping -> {
+                                        rotationZ = swapTiltDeg.value
+                                    }
+                                    isDiscHeld || (isDiscDragging && isTrayOpen) -> {
+                                        rotationX = 4f
+                                        rotationY = (discFollowTxPx / discDiameterPx * 10f).coerceIn(-5f, 5f)
+                                        rotationZ = (discFollowTxPx * 0.015f).coerceIn(-2.5f, 2.5f)
+                                    }
+                                }
+                            }
+                            .shadow(
+                                elevation = if (isDiscHeld || isTrayOpen) 16.dp else 8.dp,
+                                shape = CircleShape,
+                                clip = false,
+                            )
+                            .clip(CircleShape)
+                            .testTag("cd_tray_disc_surface"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CompactDiscSurfaceContent(
+                            track = track,
+                            spinAngleDeg = discAngle,
+                            fullDiscArtwork = trayCfg.fullDiscArtwork,
+                            rainbowSheenIntensity = trayCfg.rainbowSheenIntensity,
+                            artSharedMod = artSharedMod,
+                            fullDiscArtTag = "cd_tray_full_disc_artwork",
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    // Protruding Front Tray Bezel Lip (-bottom-1.5 inset-x-4 h-3 rounded-b-lg, 48dp invisible hit area)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .offset(y = 18.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .minimumInteractiveComponentSize()
+                            .height(48.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Button,
+                                onClick = {
+                                    if (!isSwapping && !isTrayMoving) {
+                                        emitPlayerSfx(PlayerUiSfx.CD_KEY_OPEN)
+                                        if (isTrayOpen) {
+                                            closeTray(resumeAfter = false)
+                                        } else {
+                                            openTray()
+                                        }
+                                    }
+                                },
+                            )
+                            .semantics {
+                                contentDescription = if (isTrayOpen) "Close CD tray" else "Open CD tray"
+                                stateDescription = if (isTrayOpen) "Ejected" else "Closed"
+                            }
+                            .testTag("cd_tray_lip"),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 12.dp)
+                                .fillMaxWidth()
+                                .height(12.dp)
+                                .clip(RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp))
+                                .background(colorScheme.surfaceContainerHigh)
+                                .border(
+                                    1.dp,
+                                    colorScheme.outline.copy(alpha = 0.7f),
+                                    RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 48.dp, height = 2.dp)
+                                    .clip(CircleShape)
+                                    .background(colorScheme.outline.copy(alpha = 0.7f)),
+                            )
+                        }
+                    }
+                }
+
+                // Fixed Smoked-Glass Top Viewing Window (pure hardware: ONLY top-right status LED + bottom center dash!)
+                Box(
+                    modifier = Modifier
+                        .zIndex(3f)
+                        .size(width = deckWidthDp, height = deckHeightDp)
+                        .padding(12.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(12.dp)),
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                0.00f to Color.White.copy(alpha = (trayCfg.glassTintAlpha * 0.45f).coerceIn(0.03f, 0.24f)),
+                                0.32f to Color.Transparent,
+                                0.55f to colorScheme.primary.copy(alpha = 0.04f),
+                                0.72f to Color.Transparent,
+                                start = Offset(0f, 0f),
+                                end = Offset(size.width * 0.9f, size.height * 0.7f),
+                            ),
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            isTrayOpen -> colorScheme.tertiary
+                                            uiState.isPlaying -> colorScheme.primary
+                                            else -> colorScheme.outline
+                                        },
+                                    ),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 4.dp),
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 40.dp, height = 2.dp)
+                                    .clip(CircleShape)
+                                    .background(colorScheme.outline.copy(alpha = 0.4f)),
+                            )
+                        }
+                    }
+                }
+
+                // Stationary Horizontal Optical Laser Pickup Beam Overlay (above smoked glass, tracks sled!)
+                if (trayCfg.showLaserBeam && !isTrayOpen && !isTrayMoving && !isSwapping) {
+                    Canvas(
+                        modifier = Modifier
+                            .zIndex(3.5f)
+                            .size(width = deckWidthDp, height = deckHeightDp)
+                            .padding(14.dp),
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        val beamStartX = w * 0.65f
+                        val beamEndX = w * 0.87f
+                        val bx = beamStartX + (beamEndX - beamStartX) * animatedLaserProgress
+                        val beamCenter = Offset(bx, h * 0.5f)
+                        val beamR = if (uiState.isPlaying) 14.dp.toPx() else 9.dp.toPx()
+                        val beamGain = if (uiState.isPlaying) 1f else 0.45f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                0.00f to Color(0xFFE1FCFF).copy(alpha = 0.92f * beamGain),
+                                0.16f to colorScheme.primary.copy(alpha = 0.72f * beamGain),
+                                0.42f to colorScheme.primary.copy(alpha = 0.28f * beamGain),
+                                0.68f to colorScheme.primary.copy(alpha = 0.08f * beamGain),
+                                1.00f to Color.Transparent,
+                                center = beamCenter,
+                                radius = beamR,
+                            ),
+                            radius = beamR,
+                            center = beamCenter,
+                        )
+                    }
+                }
+
+                // Integrated Front-Panel Mechanical Buttons Straddling Bottom Edge (-bottom-5 left-5 right-5)
+                if (trayCfg.showDeckKeys) {
+                    Box(
+                        modifier = Modifier
+                            .zIndex(5f)
+                            .offset(y = deckHeightDp * 0.5f)
+                            .width(deckWidthDp)
+                            .padding(horizontal = 20.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        // Visual metallic pill console lip (40dp tall)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                                .shadow(14.dp, CircleShape, clip = false)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            colorScheme.surfaceContainerHigh,
+                                            colorScheme.surfaceContainerLow,
+                                            colorScheme.surfaceContainerLowest,
+                                        ),
+                                    ),
+                                )
+                                .border(1.dp, colorScheme.outline.copy(alpha = 0.35f), CircleShape),
+                        )
+
+                        // 5 Flush Metallic Keys (REW, PLAY 1.35x, FF, STOP, EJECT — icons only, 48dp touch height)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val leftCap = RoundedCornerShape(
+                                topStart = 999.dp,
+                                bottomStart = 999.dp,
+                                topEnd = 4.dp,
+                                bottomEnd = 4.dp,
+                            )
+                            val innerCap = RoundedCornerShape(4.dp)
+                            val rightCap = RoundedCornerShape(
+                                topStart = 4.dp,
+                                bottomStart = 4.dp,
+                                topEnd = 999.dp,
+                                bottomEnd = 999.dp,
+                            )
+
+                            CdHoldKey(
+                                icon = Icons.Filled.FastRewind,
+                                label = "REW",
+                                active = heldSeekKeyDir < 0,
+                                enabled = !isSwapping && !isTrayOpen,
+                                shape = leftCap,
+                                tag = "cd_tray_key_rew",
+                                onStart = { heldSeekKeyDir = -1 },
+                                onEnd = {
+                                    if (heldSeekKeyDir < 0) {
+                                        heldSeekKeyDir = 0
+                                        emitPlayerSfx(PlayerUiSfx.CD_KEY_STOP)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            CdTapKey(
+                                icon = Icons.Filled.PlayArrow,
+                                label = "PLAY",
+                                active = uiState.isPlaying && !isTrayOpen,
+                                shape = innerCap,
+                                tag = "cd_tray_key_play",
+                                onClick = {
+                                    if (!uiState.isPlaying || isTrayOpen) {
+                                        togglePlaybackWithTrayDeck()
+                                    }
+                                },
+                                modifier = Modifier.weight(1.35f),
+                            )
+                            CdHoldKey(
+                                icon = Icons.Filled.FastForward,
+                                label = "FF",
+                                active = heldSeekKeyDir > 0,
+                                enabled = !isSwapping && !isTrayOpen,
+                                shape = innerCap,
+                                tag = "cd_tray_key_ff",
+                                onStart = { heldSeekKeyDir = 1 },
+                                onEnd = {
+                                    if (heldSeekKeyDir > 0) {
+                                        heldSeekKeyDir = 0
+                                        emitPlayerSfx(PlayerUiSfx.CD_KEY_STOP)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            CdTapKey(
+                                icon = Icons.Filled.Stop,
+                                label = "STOP",
+                                active = isStopFlashing,
+                                shape = innerCap,
+                                tag = "cd_tray_key_stop",
+                                onClick = {
+                                    if (uiState.isPlaying) {
+                                        togglePlaybackWithTrayDeck()
+                                    } else {
+                                        emitPlayerSfx(PlayerUiSfx.CD_KEY_STOP)
+                                        scope.launch {
+                                            isStopFlashing = true
+                                            delay(150L)
+                                            isStopFlashing = false
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            CdTapKey(
+                                icon = Icons.Filled.Eject,
+                                label = "EJECT",
+                                active = isTrayOpen,
+                                shape = rightCap,
+                                tag = "cd_tray_key_eject",
+                                onClick = {
+                                    if (!isSwapping && !isTrayMoving) {
+                                        emitPlayerSfx(PlayerUiSfx.CD_KEY_OPEN)
+                                        if (isTrayOpen) {
+                                            closeTray(resumeAfter = false)
+                                        } else {
+                                            openTray()
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

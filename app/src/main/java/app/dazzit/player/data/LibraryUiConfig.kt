@@ -41,6 +41,7 @@ enum class PlayerUiStyle(
     CASSETTE("Cassette Tape", "Analog"),
     VINYL("Vinyl Turntable", "Analog"),
     CD_PLAYER("CD Player", "Disc"),
+    CD_TRAY("CD Tray", "Deck"),
     ;
 
     companion object {

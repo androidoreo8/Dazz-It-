@@ -6,8 +6,10 @@ import android.media.SoundPool
 import android.net.Uri
 import android.provider.OpenableColumns
 import app.dazzit.player.R
+import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.UiSoundOutputChannel
 import app.dazzit.player.data.UiSoundPreset
+import app.dazzit.player.data.UserSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -52,6 +54,23 @@ enum class PlayerUiSfx(
     VINYL_DISC_SEAT(R.raw.sfx_vinyl_disc_seat, 0.85f),
     VINYL_LOCKED_RESIST(R.raw.sfx_vinyl_locked_resist, 0.75f),
     VINYL_GROOVE_SEEK_TICK(R.raw.sfx_vinyl_groove_seek_tick, 0.45f),
+
+    // CD Discman & Motorized CD Tray mechanical cues
+    CD_KEY_PLAY(R.raw.sfx_cd_key_play, 0.80f),
+    CD_KEY_STOP(R.raw.sfx_cd_key_stop, 0.82f),
+    CD_KEY_OPEN(R.raw.sfx_cd_key_open, 0.80f),
+    CD_LID_OPEN(R.raw.sfx_cd_lid_open, 0.78f),
+    CD_LID_CLOSE(R.raw.sfx_cd_lid_close, 0.84f),
+    CD_LOCKED_RESIST(R.raw.sfx_cd_locked_resist, 0.75f),
+    CD_DISC_LIFT(R.raw.sfx_cd_disc_lift, 0.74f),
+    CD_DISC_TUG(R.raw.sfx_cd_disc_tug, 0.76f),
+    CD_DISC_SLIDE(R.raw.sfx_cd_disc_slide, 0.62f),
+    CD_DISC_SEAT(R.raw.sfx_cd_disc_seat, 0.85f),
+    CD_SPIN_UP(R.raw.sfx_cd_spin_up, 0.56f),
+    CD_SPIN_DOWN(R.raw.sfx_cd_spin_down, 0.54f),
+    CD_LASER_SEEK(R.raw.sfx_cd_laser_seek, 0.48f),
+    CD_TRAY_OUT(R.raw.sfx_cd_tray_out, 0.76f),
+    CD_TRAY_IN(R.raw.sfx_cd_tray_in, 0.80f),
 }
 
 /**
@@ -64,6 +83,7 @@ object UiSoundEngine {
     private const val MIN_TICK_INTERVAL_MS = 38L
     private const val MIN_GROOVE_SEEK_MS = 85L
     private const val MIN_CASSETTE_CHATTER_MS = 160L
+    private const val MIN_CD_LASER_SEEK_MS = 140L
     private const val CUSTOM_SOUND_FILENAME = "custom_ui_sound.bin"
 
     @Volatile
@@ -75,6 +95,7 @@ object UiSoundEngine {
     private val lastPlayedMs = AtomicLong(0L)
     private val lastGrooveSeekMs = AtomicLong(0L)
     private val lastSeekChatterMs = AtomicLong(0L)
+    private val lastLaserSeekMs = AtomicLong(0L)
 
     fun audioUsageForChannel(channel: UiSoundOutputChannel): Int = when (channel) {
         UiSoundOutputChannel.MEDIA -> AudioAttributes.USAGE_MEDIA
@@ -88,6 +109,34 @@ object UiSoundEngine {
     ): Boolean = enabled && !(muteWhilePlaying && isMusicPlaying)
 
     fun shouldPlayPlayerUiSound(enabled: Boolean): Boolean = enabled
+
+    fun shouldPlayPlayerUiSfxForStyle(
+        settings: UserSettings,
+        sfx: PlayerUiSfx,
+    ): Boolean {
+        if (!settings.playerUiSoundsEnabled) return false
+        return when {
+            sfx == PlayerUiSfx.CD_TRAY_OUT || sfx == PlayerUiSfx.CD_TRAY_IN ->
+                settings.cdTrayPlayerConfig.uiSoundsEnabled
+            sfx == PlayerUiSfx.CD_LID_OPEN || sfx == PlayerUiSfx.CD_LID_CLOSE ->
+                settings.cdPlayerConfig.uiSoundsEnabled
+            sfx.name.startsWith("CD_") -> when (settings.playerUiStyle) {
+                PlayerUiStyle.CD_TRAY -> settings.cdTrayPlayerConfig.uiSoundsEnabled
+                PlayerUiStyle.CD_PLAYER -> settings.cdPlayerConfig.uiSoundsEnabled
+                else -> settings.cdPlayerConfig.uiSoundsEnabled || settings.cdTrayPlayerConfig.uiSoundsEnabled
+            }
+            sfx.name.startsWith("VINYL_") -> settings.vinylPlayerConfig.uiSoundsEnabled
+            sfx.name.startsWith("CASSETTE_") -> settings.cassettePlayerConfig.uiSoundsEnabled
+            else -> when (settings.playerUiStyle) {
+                PlayerUiStyle.DEFAULT -> settings.defaultPlayerConfig.uiSoundsEnabled
+                PlayerUiStyle.COVERFLOW -> settings.coverFlowPlayerConfig.uiSoundsEnabled
+                PlayerUiStyle.CASSETTE -> settings.cassettePlayerConfig.uiSoundsEnabled
+                PlayerUiStyle.VINYL -> settings.vinylPlayerConfig.uiSoundsEnabled
+                PlayerUiStyle.CD_PLAYER -> settings.cdPlayerConfig.uiSoundsEnabled
+                PlayerUiStyle.CD_TRAY -> settings.cdTrayPlayerConfig.uiSoundsEnabled
+            }
+        }
+    }
 
     fun init(context: Context, channel: UiSoundOutputChannel = UiSoundOutputChannel.NOTIFICATION_SYSTEM) {
         val app = context.applicationContext
@@ -281,6 +330,12 @@ object UiSoundEngine {
                 val prev = lastSeekChatterMs.get()
                 if (now - prev < MIN_CASSETTE_CHATTER_MS) return
                 if (!lastSeekChatterMs.compareAndSet(prev, now)) return
+                effectiveRate = 0.96f + ThreadLocalRandom.current().nextFloat() * 0.08f
+            }
+            PlayerUiSfx.CD_LASER_SEEK -> {
+                val prev = lastLaserSeekMs.get()
+                if (now - prev < MIN_CD_LASER_SEEK_MS) return
+                if (!lastLaserSeekMs.compareAndSet(prev, now)) return
                 effectiveRate = 0.96f + ThreadLocalRandom.current().nextFloat() * 0.08f
             }
             else -> Unit

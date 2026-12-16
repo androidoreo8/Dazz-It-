@@ -17,12 +17,19 @@ import app.dazzit.player.core.dsp.DspChainComposer
 import app.dazzit.player.core.dsp.DspToneAndGraphicState
 import app.dazzit.player.data.AlbumGrouping
 import app.dazzit.player.data.BookSpreadConfig
+import app.dazzit.player.data.CassettePlayerConfig
+import app.dazzit.player.data.CdPlayerConfig
+import app.dazzit.player.data.CdTrayPlayerConfig
+import app.dazzit.player.data.CoverFlowPlayerConfig
+import app.dazzit.player.data.DefaultPlayerConfig
 import app.dazzit.player.data.DeviceEqBinding
 import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.data.LibraryTheme
+import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.PlaylistCodec
 import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.data.UserSettings
+import app.dazzit.player.data.VinylPlayerConfig
 import app.dazzit.player.core.usb.PcmPacker
 import app.dazzit.player.hardware.AudioTagWriter
 import app.dazzit.player.hardware.LyricsResolver
@@ -80,7 +87,11 @@ import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.hardware.UiSoundEngine
 import app.dazzit.player.ui.screens.CassetteNowPlayingScreen
 import app.dazzit.player.ui.screens.CassetteSeekMode
+import app.dazzit.player.ui.screens.CdPlayerNowPlayingScreen
+import app.dazzit.player.ui.screens.CdTrayNowPlayingScreen
+import app.dazzit.player.ui.screens.LibraryUiStudioScreen
 import app.dazzit.player.ui.screens.MusicHomeFeedState
+import app.dazzit.player.ui.screens.PlayerUiStudioScreen
 import app.dazzit.player.ui.screens.SettingsScreen
 import app.dazzit.player.ui.screens.VINYL_ARM_ANGLE_INNER
 import app.dazzit.player.ui.screens.VINYL_ARM_ANGLE_OUTER
@@ -103,6 +114,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1329,6 +1341,20 @@ class ExperienceOverhaulTests {
         return invoked
     }
 
+    private fun findLiveNodeByTag(composeView: ComposeView, tag: String): SemanticsNode? {
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(32L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        val root = composeView.getChildAt(0) as? ViewRootForTest ?: return null
+        val queue = ArrayDeque<SemanticsNode>()
+        queue.add(root.semanticsOwner.unmergedRootSemanticsNode)
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            if (cur.config.getOrNull(SemanticsProperties.TestTag) == tag) return cur
+            queue.addAll(cur.children)
+        }
+        return null
+    }
+
     @Test
     fun uiSoundChannelRoutingAndFourSettingsTogglesPersistAndUpdateViewModel() {
         val defaults = UserSettings()
@@ -1358,9 +1384,9 @@ class ExperienceOverhaulTests {
         assertTrue(UiSoundEngine.shouldPlayPlayerUiSound(enabled = true))
         assertFalse(UiSoundEngine.shouldPlayPlayerUiSound(enabled = false))
 
-        // All 25 foley raw resources must resolve cleanly in the app resources
+        // All 40 foley raw resources (Vinyl + Cassette + CD / CD Tray) must resolve cleanly
         val app = ApplicationProvider.getApplicationContext<Application>()
-        assertEquals(25, PlayerUiSfx.entries.size)
+        assertEquals(40, PlayerUiSfx.entries.size)
         PlayerUiSfx.entries.forEach { sfx ->
             val typeName = app.resources.getResourceTypeName(sfx.rawResId)
             assertEquals("Expected raw resource for ${sfx.name}", "raw", typeName)
@@ -1655,6 +1681,686 @@ class ExperienceOverhaulTests {
         assertNotNull(findByTag(vinylView, "vinyl_tonearm_assembly"))
 
         controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun playerUiConfigsPerStyleSoundTogglesAndViewModelSyncWorkCleanly() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = DazzitViewModel(app)
+
+        // All 6 Player UI styles including new CD Tray
+        assertEquals(6, PlayerUiStyle.entries.size)
+        assertEquals(PlayerUiStyle.CD_TRAY, PlayerUiStyle.fromStoredName("CD_TRAY"))
+
+        // Config clamping
+        assertEquals(45.0f, VinylPlayerConfig(platterRpm = 99f).clamped().platterRpm, 0.001f)
+        assertEquals(0.65f, CassettePlayerConfig(windowArtOpacity = 5f).clamped().windowArtOpacity, 0.001f)
+        assertEquals(1.6f, CdPlayerConfig(rainbowSheenIntensity = 9f).clamped().rainbowSheenIntensity, 0.001f)
+        assertEquals(0.06f, CdTrayPlayerConfig(glassTintAlpha = 0.01f).clamped().glassTintAlpha, 0.001f)
+        assertEquals(44f, DefaultPlayerConfig(artworkCornerDp = 99f).clamped().artworkCornerDp, 0.001f)
+        assertEquals(320f, CoverFlowPlayerConfig(coverSizeDp = 999f).clamped().coverSizeDp, 0.001f)
+
+        // Per-Player UI sound gating
+        val base = UserSettings(playerUiSoundsEnabled = true, playerUiStyle = PlayerUiStyle.CD_TRAY)
+        assertTrue(UiSoundEngine.shouldPlayPlayerUiSfxForStyle(base, PlayerUiSfx.CD_TRAY_OUT))
+        val cdTrayMuted = base.copy(cdTrayPlayerConfig = CdTrayPlayerConfig(uiSoundsEnabled = false))
+        assertFalse(UiSoundEngine.shouldPlayPlayerUiSfxForStyle(cdTrayMuted, PlayerUiSfx.CD_TRAY_OUT))
+        val cdMuted = base.copy(
+            playerUiStyle = PlayerUiStyle.CD_PLAYER,
+            cdPlayerConfig = CdPlayerConfig(uiSoundsEnabled = false),
+        )
+        assertFalse(UiSoundEngine.shouldPlayPlayerUiSfxForStyle(cdMuted, PlayerUiSfx.CD_LID_OPEN))
+        val vinylMuted = base.copy(
+            playerUiStyle = PlayerUiStyle.VINYL,
+            vinylPlayerConfig = VinylPlayerConfig(uiSoundsEnabled = false),
+        )
+        assertFalse(UiSoundEngine.shouldPlayPlayerUiSfxForStyle(vinylMuted, PlayerUiSfx.VINYL_ARM_DROP))
+        val cassetteMuted = base.copy(
+            playerUiStyle = PlayerUiStyle.CASSETTE,
+            cassettePlayerConfig = CassettePlayerConfig(uiSoundsEnabled = false),
+        )
+        assertFalse(UiSoundEngine.shouldPlayPlayerUiSfxForStyle(cassetteMuted, PlayerUiSfx.CASSETTE_KEY_PLAY))
+        val globalMuted = base.copy(playerUiSoundsEnabled = false)
+        assertFalse(UiSoundEngine.shouldPlayPlayerUiSfxForStyle(globalMuted, PlayerUiSfx.CD_TRAY_OUT))
+
+        // ViewModel synchronous setters and resetters for all 6 player configs
+        vm.setPlayerUiStyle(PlayerUiStyle.CD_TRAY)
+        assertEquals(PlayerUiStyle.CD_TRAY, vm.uiState.value.settings.playerUiStyle)
+
+        vm.setVinylPlayerConfig(VinylPlayerConfig(fullDiscArtwork = true, disableTonearmSeekbar = true))
+        assertTrue(vm.uiState.value.settings.vinylPlayerConfig.fullDiscArtwork)
+        assertTrue(vm.uiState.value.settings.vinylPlayerConfig.disableTonearmSeekbar)
+        vm.resetVinylPlayerConfig()
+        assertFalse(vm.uiState.value.settings.vinylPlayerConfig.fullDiscArtwork)
+        assertFalse(vm.uiState.value.settings.vinylPlayerConfig.disableTonearmSeekbar)
+
+        vm.setCdPlayerConfig(CdPlayerConfig(fullDiscArtwork = true, uiSoundsEnabled = false))
+        assertTrue(vm.uiState.value.settings.cdPlayerConfig.fullDiscArtwork)
+        assertFalse(vm.uiState.value.settings.cdPlayerConfig.uiSoundsEnabled)
+        vm.resetCdPlayerConfig()
+        assertFalse(vm.uiState.value.settings.cdPlayerConfig.fullDiscArtwork)
+        assertTrue(vm.uiState.value.settings.cdPlayerConfig.uiSoundsEnabled)
+
+        vm.setCdTrayPlayerConfig(CdTrayPlayerConfig(fullDiscArtwork = true, autoPanOnTrayOpen = false))
+        assertTrue(vm.uiState.value.settings.cdTrayPlayerConfig.fullDiscArtwork)
+        assertFalse(vm.uiState.value.settings.cdTrayPlayerConfig.autoPanOnTrayOpen)
+        vm.resetCdTrayPlayerConfig()
+        assertFalse(vm.uiState.value.settings.cdTrayPlayerConfig.fullDiscArtwork)
+        assertTrue(vm.uiState.value.settings.cdTrayPlayerConfig.autoPanOnTrayOpen)
+
+        vm.setCassettePlayerConfig(CassettePlayerConfig(showMicroScrews = false, showVuMeter = false))
+        assertFalse(vm.uiState.value.settings.cassettePlayerConfig.showMicroScrews)
+        vm.resetCassettePlayerConfig()
+        assertTrue(vm.uiState.value.settings.cassettePlayerConfig.showMicroScrews)
+
+        vm.setDefaultPlayerConfig(DefaultPlayerConfig(showCodecBadge = false))
+        assertFalse(vm.uiState.value.settings.defaultPlayerConfig.showCodecBadge)
+        vm.resetDefaultPlayerConfig()
+        assertTrue(vm.uiState.value.settings.defaultPlayerConfig.showCodecBadge)
+
+        vm.setCoverFlowPlayerConfig(CoverFlowPlayerConfig(showReflection = false))
+        assertFalse(vm.uiState.value.settings.coverFlowPlayerConfig.showReflection)
+        vm.resetCoverFlowPlayerConfig()
+        assertTrue(vm.uiState.value.settings.coverFlowPlayerConfig.showReflection)
+    }
+
+    @Test
+    fun cdPlayerCdTrayVinylFullDiscAndStudioScreensRenderAndRespondToInteractions() {
+        val controller = org.robolectric.Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        val sampleTrack = LibraryTrack(
+            id = "studio-test-1",
+            title = "Optical Drive",
+            artist = "Test Artist",
+            album = "Red Book PCM",
+            codec = LocalCodec.FLAC,
+            format = AudioFormat(sampleRate = 44_100, bitDepth = 16, channels = 2),
+            durationMs = 210_000L,
+            bitrateKbps = 1411,
+        )
+
+        // 1. CD Player (Discman) UI + Full-Disc Artwork + CD SFX
+        val cdSfx = mutableListOf<PlayerUiSfx>()
+        val cdView = ComposeView(activity)
+        activity.setContentView(cdView)
+        cdView.setContent {
+            DazzitTheme(
+                darkTheme = true,
+                motionConfig = DazzitMotionConfig(enabled = false),
+                onPlayerUiSfx = { cdSfx += it },
+            ) {
+                ProvideDazzitAdaptive {
+                    CdPlayerNowPlayingScreen(
+                        uiState = DazzitUiState(
+                            activeTrack = sampleTrack,
+                            isPlaying = false,
+                            positionMs = 30_000L,
+                            durationMs = 210_000L,
+                            settings = UserSettings(
+                                animationsEnabled = false,
+                                playerUiStyle = PlayerUiStyle.CD_PLAYER,
+                                cdPlayerConfig = CdPlayerConfig(fullDiscArtwork = true),
+                            ),
+                        ),
+                        onOpenAudioFile = {},
+                        onMinimize = {},
+                        onNavigateHome = {},
+                        onNavigateLibrary = {},
+                        onNavigateEq = {},
+                        onNavigateProbe = {},
+                        onNavigateSettings = {},
+                        onTogglePlayPause = {},
+                        onSkipNext = {},
+                        onSkipPrevious = {},
+                        onStopAndReset = {},
+                        onRestartTrack = {},
+                        onCyclePlaybackMode = {},
+                        onSeekTo = {},
+                        onVolumeChange = {},
+                        onToggleLyrics = {},
+                        onDockIndexChange = {},
+                    )
+                }
+            }
+        }
+        assertNotNull(findByTag(cdView, "cd_discman_stage"))
+        assertNotNull(findByTag(cdView, "cd_lid_cover"))
+        assertNotNull(findByTag(cdView, "cd_full_disc_artwork"))
+        assertTrue(clickByTag(cdView, "cd_key_play"))
+        assertTrue(cdSfx.contains(PlayerUiSfx.CD_KEY_PLAY))
+        cdSfx.clear()
+        assertTrue(clickByTag(cdView, "cd_lid_cover"))
+        assertTrue(cdSfx.contains(PlayerUiSfx.CD_LID_OPEN))
+
+        // 2. CD Tray (Hi-Fi Deck) UI + Full-Disc Artwork + Tray Eject SFX
+        val traySfx = mutableListOf<PlayerUiSfx>()
+        val trayView = ComposeView(activity)
+        activity.setContentView(trayView)
+        trayView.setContent {
+            DazzitTheme(
+                darkTheme = true,
+                motionConfig = DazzitMotionConfig(enabled = false),
+                onPlayerUiSfx = { traySfx += it },
+            ) {
+                ProvideDazzitAdaptive {
+                    CdTrayNowPlayingScreen(
+                        uiState = DazzitUiState(
+                            activeTrack = sampleTrack,
+                            isPlaying = false,
+                            positionMs = 30_000L,
+                            durationMs = 210_000L,
+                            settings = UserSettings(
+                                animationsEnabled = false,
+                                playerUiStyle = PlayerUiStyle.CD_TRAY,
+                                cdTrayPlayerConfig = CdTrayPlayerConfig(fullDiscArtwork = true),
+                            ),
+                        ),
+                        onOpenAudioFile = {},
+                        onMinimize = {},
+                        onNavigateHome = {},
+                        onNavigateLibrary = {},
+                        onNavigateEq = {},
+                        onNavigateProbe = {},
+                        onNavigateSettings = {},
+                        onTogglePlayPause = {},
+                        onSkipNext = {},
+                        onSkipPrevious = {},
+                        onStopAndReset = {},
+                        onRestartTrack = {},
+                        onCyclePlaybackMode = {},
+                        onSeekTo = {},
+                        onVolumeChange = {},
+                        onToggleLyrics = {},
+                        onDockIndexChange = {},
+                    )
+                }
+            }
+        }
+        assertNotNull(findByTag(trayView, "cd_tray_deck_stage"))
+        assertNotNull(findByTag(trayView, "cd_tray_carriage"))
+        assertNotNull(findByTag(trayView, "cd_tray_full_disc_artwork"))
+        assertTrue(clickByTag(trayView, "cd_tray_key_eject"))
+        assertTrue(traySfx.contains(PlayerUiSfx.CD_TRAY_OUT))
+
+        // 3. Vinyl Full-Disc Artwork & Disable Tonearm Seekbar
+        val vinylView = ComposeView(activity)
+        activity.setContentView(vinylView)
+        vinylView.setContent {
+            DazzitTheme(
+                darkTheme = true,
+                motionConfig = DazzitMotionConfig(enabled = false),
+            ) {
+                ProvideDazzitAdaptive {
+                    VinylNowPlayingScreen(
+                        uiState = DazzitUiState(
+                            activeTrack = sampleTrack,
+                            isPlaying = false,
+                            positionMs = 40_000L,
+                            durationMs = 210_000L,
+                            settings = UserSettings(
+                                animationsEnabled = false,
+                                playerUiStyle = PlayerUiStyle.VINYL,
+                                vinylPlayerConfig = VinylPlayerConfig(
+                                    fullDiscArtwork = true,
+                                    disableTonearmSeekbar = true,
+                                ),
+                            ),
+                        ),
+                        onOpenAudioFile = {},
+                        onMinimize = {},
+                        onNavigateHome = {},
+                        onNavigateLibrary = {},
+                        onNavigateEq = {},
+                        onNavigateProbe = {},
+                        onNavigateSettings = {},
+                        onTogglePlayPause = {},
+                        onSkipNext = {},
+                        onSkipPrevious = {},
+                        onStopAndReset = {},
+                        onRestartTrack = {},
+                        onCyclePlaybackMode = {},
+                        onSeekTo = {},
+                        onVolumeChange = {},
+                        onToggleLyrics = {},
+                        onDockIndexChange = {},
+                    )
+                }
+            }
+        }
+        assertNotNull(findByTag(vinylView, "vinyl_full_disc_artwork"))
+        assertNotNull(findByTag(vinylView, "vinyl_tonearm_assembly"))
+
+        // 4. Player UI Studio Screen: live preview, style switching, Vinyl toggles
+        var studioSettings by mutableStateOf(
+            UserSettings(animationsEnabled = false, playerUiStyle = PlayerUiStyle.VINYL),
+        )
+        val playerStudioView = ComposeView(activity)
+        activity.setContentView(playerStudioView)
+        playerStudioView.setContent {
+            DazzitTheme(
+                darkTheme = true,
+                motionConfig = DazzitMotionConfig(enabled = false),
+            ) {
+                ProvideDazzitAdaptive {
+                    PlayerUiStudioScreen(
+                        uiState = DazzitUiState(activeTrack = sampleTrack, settings = studioSettings),
+                        onBack = {},
+                        onSelectPlayerUiStyle = { studioSettings = studioSettings.copy(playerUiStyle = it) },
+                        onSelectSeekbarStyle = { studioSettings = studioSettings.copy(seekbarStyle = it) },
+                        onSetPlayerUiSoundsEnabled = { studioSettings = studioSettings.copy(playerUiSoundsEnabled = it) },
+                        onSetPlayerUiSoundChannel = { studioSettings = studioSettings.copy(playerUiSoundChannel = it) },
+                        onUpdateDefaultPlayerConfig = { studioSettings = studioSettings.copy(defaultPlayerConfig = it) },
+                        onResetDefaultPlayerConfig = { studioSettings = studioSettings.copy(defaultPlayerConfig = DefaultPlayerConfig()) },
+                        onUpdateCoverFlowPlayerConfig = { studioSettings = studioSettings.copy(coverFlowPlayerConfig = it) },
+                        onResetCoverFlowPlayerConfig = { studioSettings = studioSettings.copy(coverFlowPlayerConfig = CoverFlowPlayerConfig()) },
+                        onUpdateCassettePlayerConfig = { studioSettings = studioSettings.copy(cassettePlayerConfig = it) },
+                        onResetCassettePlayerConfig = { studioSettings = studioSettings.copy(cassettePlayerConfig = CassettePlayerConfig()) },
+                        onUpdateVinylPlayerConfig = { studioSettings = studioSettings.copy(vinylPlayerConfig = it) },
+                        onResetVinylPlayerConfig = { studioSettings = studioSettings.copy(vinylPlayerConfig = VinylPlayerConfig()) },
+                        onUpdateCdPlayerConfig = { studioSettings = studioSettings.copy(cdPlayerConfig = it) },
+                        onResetCdPlayerConfig = { studioSettings = studioSettings.copy(cdPlayerConfig = CdPlayerConfig()) },
+                        onUpdateCdTrayPlayerConfig = { studioSettings = studioSettings.copy(cdTrayPlayerConfig = it) },
+                        onResetCdTrayPlayerConfig = { studioSettings = studioSettings.copy(cdTrayPlayerConfig = CdTrayPlayerConfig()) },
+                    )
+                }
+            }
+        }
+        assertNotNull(findByTag(playerStudioView, "player_studio_preview"))
+        assertTrue(clickByTag(playerStudioView, "vinyl_full_disc_artwork_toggle"))
+        assertTrue(studioSettings.vinylPlayerConfig.fullDiscArtwork)
+        assertTrue(clickByTag(playerStudioView, "vinyl_disable_tonearm_seekbar_toggle"))
+        assertTrue(studioSettings.vinylPlayerConfig.disableTonearmSeekbar)
+        assertTrue(clickByTag(playerStudioView, "player_studio_style_cd_tray"))
+        assertEquals(PlayerUiStyle.CD_TRAY, studioSettings.playerUiStyle)
+
+        // 5. Library UI Studio Screen: live preview & theme switching
+        var libStudioSettings by mutableStateOf(
+            UserSettings(animationsEnabled = false, libraryTheme = LibraryTheme.DEFAULT),
+        )
+        val libStudioView = ComposeView(activity)
+        activity.setContentView(libStudioView)
+        libStudioView.setContent {
+            DazzitTheme(
+                darkTheme = true,
+                motionConfig = DazzitMotionConfig(enabled = false),
+            ) {
+                ProvideDazzitAdaptive {
+                    LibraryUiStudioScreen(
+                        uiState = DazzitUiState(activeTrack = sampleTrack, settings = libStudioSettings),
+                        onBack = {},
+                        onSelectLibraryTheme = { libStudioSettings = libStudioSettings.copy(libraryTheme = it) },
+                        onSelectDefaultLibraryStyle = { libStudioSettings = libStudioSettings.copy(defaultLibraryStyle = it) },
+                        onUpdateArcConfig = { libStudioSettings = libStudioSettings.copy(arcConfig = it) },
+                        onResetArcConfig = {},
+                        onUpdateCardDeckConfig = { libStudioSettings = libStudioSettings.copy(cardDeckConfig = it) },
+                        onResetCardDeckConfig = {},
+                        onUpdateClusterConfig = { libStudioSettings = libStudioSettings.copy(clusterConfig = it) },
+                        onResetClusterConfig = {},
+                        onUpdateDoorFlipConfig = { libStudioSettings = libStudioSettings.copy(doorFlipConfig = it) },
+                        onResetDoorFlipConfig = {},
+                        onUpdateWall3DConfig = { libStudioSettings = libStudioSettings.copy(wall3DConfig = it) },
+                        onResetWall3DConfig = {},
+                        onUpdateCoverFlowConfig = { libStudioSettings = libStudioSettings.copy(coverFlowConfig = it) },
+                        onResetCoverFlowConfig = {},
+                        onUpdateBookSpreadConfig = { libStudioSettings = libStudioSettings.copy(bookSpreadConfig = it) },
+                        onResetBookSpreadConfig = {},
+                        onSetLibraryUiSoundsEnabled = { libStudioSettings = libStudioSettings.copy(libraryUiSoundsEnabled = it) },
+                        onSetLibraryUiSoundChannel = { libStudioSettings = libStudioSettings.copy(libraryUiSoundChannel = it) },
+                        onSetUiSoundPreset = { libStudioSettings = libStudioSettings.copy(uiSoundPreset = it) },
+                        onSetMuteUiSoundsWhilePlaying = { libStudioSettings = libStudioSettings.copy(muteUiSoundsWhilePlaying = it) },
+                    )
+                }
+            }
+        }
+        assertNotNull(findByTag(libStudioView, "library_studio_preview"))
+        assertTrue(clickByTag(libStudioView, "library_studio_theme_wall_3d"))
+        assertEquals(LibraryTheme.WALL_3D, libStudioSettings.libraryTheme)
+
+        // 6. SettingsScreen exposes Player UI Studio & Library UI Studio entry buttons
+        var openedPlayerStudio = 0
+        var openedLibraryStudio = 0
+        fun verifySettingsButton(category: SettingsCategory, tag: String) {
+            val sv = ComposeView(activity)
+            activity.setContentView(sv)
+            sv.setContent {
+                DazzitTheme(darkTheme = true, motionConfig = DazzitMotionConfig(enabled = false)) {
+                    ProvideDazzitAdaptive {
+                        SettingsScreen(
+                            uiState = DazzitUiState(settings = UserSettings(lastSettingsCategory = category, animationsEnabled = false)),
+                            onNavigateTab = {},
+                            onOpenNowPlaying = {},
+                            onAddFiles = {},
+                            onSelectLibraryTheme = {},
+                            onSelectDefaultLibraryStyle = {},
+                            onSelectSeekbarStyle = {},
+                            onSelectPlaySwipeUp = {},
+                            onSelectPlaySwipeDown = {},
+                            onSelectModeSwipeLeft = {},
+                            onSelectModeSwipeRight = {},
+                            onSetControlsFadeSeconds = {},
+                            onSetFadeSeekbar = {},
+                            onSetFadeBottomButtons = {},
+                            onSetFadeTopButtons = {},
+                            onSetFadeActionDock = {},
+                            onSetTextFadeSeconds = {},
+                            onSetHudFadeSeconds = {},
+                            onSetFadeGhostOpacity = {},
+                            onSetShowRemainingTime = {},
+                            onSetShowArtworkWaveOverlay = {},
+                            onSetPlayerNavButtonTarget = {},
+                            onSelectSettingsCategory = {},
+                            onSetAnimationsEnabled = {},
+                            onSetAnimationSpeed = {},
+                            onSetHideStatusBar = {},
+                            onSetLibraryScrollMode = {},
+                            onSetAutoPlayOnLibrarySelect = {},
+                            onSetRescanInterval = { _, _ -> },
+                            onAddFolder = {},
+                            onScanLibrary = {},
+                            onScanAllStorage = {},
+                            onRemoveFolder = {},
+                            onSetSmartTransitions = {},
+                            onSetSmartDjVoice = {},
+                            onSetMergeListeningStats = {},
+                            onToggleDarkTheme = {},
+                            onToggleEq = {},
+                            onOpenEq = {},
+                            onOpenProbe = {},
+                            onOpenPlayerUiStudio = { openedPlayerStudio++ },
+                            onOpenLibraryUiStudio = { openedLibraryStudio++ },
+                            onTogglePlayPause = {},
+                            onSkipNext = {},
+                            onSkipPrevious = {},
+                            onShufflePlay = {},
+                        )
+                    }
+                }
+            }
+            assertTrue(clickByTag(sv, tag))
+        }
+        verifySettingsButton(SettingsCategory.PLAYER_UI, "settings_open_player_ui_studio")
+        assertEquals(1, openedPlayerStudio)
+        verifySettingsButton(SettingsCategory.LIBRARY_UI, "settings_open_library_ui_studio")
+        assertEquals(1, openedLibraryStudio)
+
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun manualEjectAndHorizontalSwipeAcrossCassetteAndCdCompletesWithoutHanging() {
+        val controller = org.robolectric.Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        val mainDispatcher = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                mainHandler.post(block)
+            }
+        }
+        val frameClock = androidx.compose.runtime.BroadcastFrameClock()
+        val recomposerJob = SupervisorJob()
+        val recomposerScope = CoroutineScope(recomposerJob + mainDispatcher + frameClock)
+        val recomposer = androidx.compose.runtime.Recomposer(recomposerScope.coroutineContext)
+        recomposerScope.launch {
+            recomposer.runRecomposeAndApplyChanges()
+        }
+
+        var frameTimeNanos = 1_000_000_000L
+        fun pumpCompose(frames: Int = 4, stepMs: Long = 16L) {
+            repeat(frames) {
+                androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+                frameTimeNanos += stepMs * 1_000_000L
+                frameClock.sendFrame(frameTimeNanos)
+                org.robolectric.shadows.ShadowLooper.idleMainLooper(stepMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            }
+        }
+
+        fun clickWithClock(composeView: ComposeView, tag: String): Boolean {
+            pumpCompose()
+            val node = findLiveNodeByTag(composeView, tag) ?: return false
+            val action = node.config.getOrNull(SemanticsActions.OnClick)?.action ?: return false
+            val invoked = action.invoke()
+            pumpCompose(frames = 6)
+            return invoked
+        }
+
+        fun dragWithClock(composeView: ComposeView, tag: String, deltaX: Float, steps: Int = 6): Boolean {
+            pumpCompose()
+            val node = findLiveNodeByTag(composeView, tag) ?: return false
+            val bounds = node.boundsInRoot
+            val startX = bounds.center.x
+            val startY = bounds.center.y
+            val downTime = android.os.SystemClock.uptimeMillis()
+            val targetView = composeView.getChildAt(0) ?: composeView
+
+            fun dispatch(action: Int, x: Float, y: Float, eventTime: Long) {
+                val props = arrayOf(
+                    android.view.MotionEvent.PointerProperties().apply {
+                        id = 0
+                        toolType = android.view.MotionEvent.TOOL_TYPE_FINGER
+                    },
+                )
+                val coords = arrayOf(
+                    android.view.MotionEvent.PointerCoords().apply {
+                        this.x = x
+                        this.y = y
+                        pressure = 1f
+                        size = 1f
+                    },
+                )
+                val ev = android.view.MotionEvent.obtain(
+                    downTime,
+                    eventTime,
+                    action,
+                    1,
+                    props,
+                    coords,
+                    0,
+                    0,
+                    1f,
+                    1f,
+                    0,
+                    0,
+                    android.view.InputDevice.SOURCE_TOUCHSCREEN,
+                    0,
+                )
+                targetView.dispatchTouchEvent(ev)
+                ev.recycle()
+                pumpCompose(frames = 2, stepMs = 16L)
+            }
+
+            dispatch(android.view.MotionEvent.ACTION_DOWN, startX, startY, downTime)
+            for (i in 1..steps) {
+                val frac = i.toFloat() / steps.toFloat()
+                dispatch(
+                    android.view.MotionEvent.ACTION_MOVE,
+                    startX + deltaX * frac,
+                    startY,
+                    downTime + i * 16L,
+                )
+            }
+            dispatch(
+                android.view.MotionEvent.ACTION_UP,
+                startX + deltaX,
+                startY,
+                downTime + (steps + 1) * 16L,
+            )
+            pumpCompose(frames = 8, stepMs = 50L)
+            return true
+        }
+
+        val sampleTrack = LibraryTrack(
+            id = "swipe_regression_1",
+            title = "Chrome Type II",
+            artist = "Analog Lab",
+            album = "Walkman Sessions",
+            codec = LocalCodec.FLAC,
+            format = AudioFormat(sampleRate = 96_000, bitDepth = 24, channels = 2),
+            durationMs = 240_000L,
+            bitrateKbps = 2800,
+        )
+
+        try {
+            // 1. Cassette: manually eject door, then swipe left (next) and right (previous) on cassette shell
+            var cassetteNext = 0
+            var cassettePrev = 0
+            val cassetteSfx = mutableListOf<PlayerUiSfx>()
+            val cassetteView = ComposeView(activity).apply {
+                setParentCompositionContext(recomposer)
+            }
+            activity.setContentView(cassetteView)
+            cassetteView.setContent {
+                DazzitTheme(
+                    darkTheme = true,
+                    motionConfig = DazzitMotionConfig(enabled = false),
+                    onPlayerUiSfx = { cassetteSfx += it },
+                ) {
+                    ProvideDazzitAdaptive {
+                        CassetteNowPlayingScreen(
+                            uiState = DazzitUiState(
+                                activeTrack = sampleTrack,
+                                isPlaying = false,
+                                positionMs = 30_000L,
+                                durationMs = 240_000L,
+                                settings = UserSettings(
+                                    animationsEnabled = false,
+                                    playerUiStyle = PlayerUiStyle.CASSETTE,
+                                ),
+                            ),
+                            onOpenAudioFile = {},
+                            onMinimize = {},
+                            onNavigateHome = {},
+                            onNavigateLibrary = {},
+                            onNavigateEq = {},
+                            onNavigateProbe = {},
+                            onNavigateSettings = {},
+                            onTogglePlayPause = {},
+                            onSkipNext = { cassetteNext++ },
+                            onSkipPrevious = { cassettePrev++ },
+                            onStopAndReset = {},
+                            onRestartTrack = {},
+                            onCyclePlaybackMode = {},
+                            onSeekTo = {},
+                            onVolumeChange = {},
+                            onToggleLyrics = {},
+                            onDockIndexChange = {},
+                        )
+                    }
+                }
+            }
+            assertTrue(clickWithClock(cassetteView, "cassette_key_eject"))
+            assertTrue(dragWithClock(cassetteView, "cassette_shell", deltaX = -320f))
+            assertEquals(1, cassetteNext)
+            assertTrue(dragWithClock(cassetteView, "cassette_shell", deltaX = 320f))
+            assertEquals(1, cassettePrev)
+            assertTrue(cassetteSfx.contains(PlayerUiSfx.CASSETTE_TAPE_SLIDE))
+
+            // 2. CD Player: open lid, then swipe left on disc surface
+            var cdNext = 0
+            val cdSfx = mutableListOf<PlayerUiSfx>()
+            val cdView = ComposeView(activity).apply {
+                setParentCompositionContext(recomposer)
+            }
+            activity.setContentView(cdView)
+            cdView.setContent {
+                DazzitTheme(
+                    darkTheme = true,
+                    motionConfig = DazzitMotionConfig(enabled = false),
+                    onPlayerUiSfx = { cdSfx += it },
+                ) {
+                    ProvideDazzitAdaptive {
+                        CdPlayerNowPlayingScreen(
+                            uiState = DazzitUiState(
+                                activeTrack = sampleTrack,
+                                isPlaying = false,
+                                positionMs = 15_000L,
+                                durationMs = 240_000L,
+                                settings = UserSettings(
+                                    animationsEnabled = false,
+                                    playerUiStyle = PlayerUiStyle.CD_PLAYER,
+                                ),
+                            ),
+                            onOpenAudioFile = {},
+                            onMinimize = {},
+                            onNavigateHome = {},
+                            onNavigateLibrary = {},
+                            onNavigateEq = {},
+                            onNavigateProbe = {},
+                            onNavigateSettings = {},
+                            onTogglePlayPause = {},
+                            onSkipNext = { cdNext++ },
+                            onSkipPrevious = {},
+                            onStopAndReset = {},
+                            onRestartTrack = {},
+                            onCyclePlaybackMode = {},
+                            onSeekTo = {},
+                            onVolumeChange = {},
+                            onToggleLyrics = {},
+                            onDockIndexChange = {},
+                        )
+                    }
+                }
+            }
+            assertTrue(clickWithClock(cdView, "cd_lid_cover"))
+            assertTrue(dragWithClock(cdView, "cd_disc_surface", deltaX = -320f))
+            assertEquals(1, cdNext)
+            assertTrue(cdSfx.contains(PlayerUiSfx.CD_DISC_SLIDE))
+
+            // 3. CD Tray: eject tray, then swipe right on disc surface
+            var trayPrev = 0
+            val traySfx = mutableListOf<PlayerUiSfx>()
+            val trayView = ComposeView(activity).apply {
+                setParentCompositionContext(recomposer)
+            }
+            activity.setContentView(trayView)
+            trayView.setContent {
+                DazzitTheme(
+                    darkTheme = true,
+                    motionConfig = DazzitMotionConfig(enabled = false),
+                    onPlayerUiSfx = { traySfx += it },
+                ) {
+                    ProvideDazzitAdaptive {
+                        CdTrayNowPlayingScreen(
+                            uiState = DazzitUiState(
+                                activeTrack = sampleTrack,
+                                isPlaying = false,
+                                positionMs = 20_000L,
+                                durationMs = 240_000L,
+                                settings = UserSettings(
+                                    animationsEnabled = false,
+                                    playerUiStyle = PlayerUiStyle.CD_TRAY,
+                                ),
+                            ),
+                            onOpenAudioFile = {},
+                            onMinimize = {},
+                            onNavigateHome = {},
+                            onNavigateLibrary = {},
+                            onNavigateEq = {},
+                            onNavigateProbe = {},
+                            onNavigateSettings = {},
+                            onTogglePlayPause = {},
+                            onSkipNext = {},
+                            onSkipPrevious = { trayPrev++ },
+                            onStopAndReset = {},
+                            onRestartTrack = {},
+                            onCyclePlaybackMode = {},
+                            onSeekTo = {},
+                            onVolumeChange = {},
+                            onToggleLyrics = {},
+                            onDockIndexChange = {},
+                        )
+                    }
+                }
+            }
+            assertTrue(clickWithClock(trayView, "cd_tray_key_eject"))
+            assertTrue(dragWithClock(trayView, "cd_tray_disc_surface", deltaX = 320f))
+            assertEquals(1, trayPrev)
+            assertTrue(traySfx.contains(PlayerUiSfx.CD_DISC_SLIDE))
+        } finally {
+            recomposer.cancel()
+            recomposerScope.cancel()
+            controller.pause().stop().destroy()
+        }
     }
 }
 

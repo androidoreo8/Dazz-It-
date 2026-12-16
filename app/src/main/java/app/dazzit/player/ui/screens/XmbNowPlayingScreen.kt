@@ -300,12 +300,15 @@ fun XmbNowPlayingScreen(
                 }
             },
     ) {
+        val defaultCfg = settings.defaultPlayerConfig
         AmbientAlbumMeshBackdrop(
             trackUri = activeTrack?.uri,
             isPlaying = uiState.isPlaying,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = defaultCfg.ambientBackdropAlpha },
         )
-        if (settings.showArtworkWaveOverlay) {
+        if (settings.showArtworkWaveOverlay && defaultCfg.showArtworkWaveOverlay) {
             XmbSilkWaveBackdrop(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -411,9 +414,11 @@ fun XmbNowPlayingScreen(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer {
-                                            scaleX = artworkScale
-                                            scaleY = artworkScale
-                                        },
+                                            val effectiveScale = artworkScale * defaultCfg.artworkScale
+                                            scaleX = effectiveScale
+                                            scaleY = effectiveScale
+                                        }
+                                        .clip(RoundedCornerShape(defaultCfg.artworkCornerDp.dp)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     AnimatedContent(
@@ -452,7 +457,7 @@ fun XmbNowPlayingScreen(
                                 )
                             }
 
-                            if (settings.showArtworkWaveOverlay) {
+                            if (settings.showArtworkWaveOverlay && defaultCfg.showArtworkWaveOverlay) {
                                 XmbSilkWaveBackdrop(
                                     modifier = Modifier.fillMaxSize(),
                                     alpha = 0.28f,

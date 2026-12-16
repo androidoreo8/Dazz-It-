@@ -404,6 +404,12 @@ data class UserSettings(
     val wall3DConfig: Wall3DConfig = Wall3DConfig(),
     val coverFlowConfig: CoverFlowConfig = CoverFlowConfig(),
     val bookSpreadConfig: BookSpreadConfig = BookSpreadConfig(),
+    val defaultPlayerConfig: DefaultPlayerConfig = DefaultPlayerConfig(),
+    val coverFlowPlayerConfig: CoverFlowPlayerConfig = CoverFlowPlayerConfig(),
+    val cassettePlayerConfig: CassettePlayerConfig = CassettePlayerConfig(),
+    val vinylPlayerConfig: VinylPlayerConfig = VinylPlayerConfig(),
+    val cdPlayerConfig: CdPlayerConfig = CdPlayerConfig(),
+    val cdTrayPlayerConfig: CdTrayPlayerConfig = CdTrayPlayerConfig(),
     val uiSoundsEnabled: Boolean = true,
     val libraryUiSoundsEnabled: Boolean = uiSoundsEnabled,
     val libraryUiSoundChannel: UiSoundOutputChannel = UiSoundOutputChannel.NOTIFICATION_SYSTEM,
@@ -502,6 +508,12 @@ class SettingsRepository(private val context: Context) {
         val WALL_3D_CONFIG_JSON = stringPreferencesKey("wall_3d_config_json")
         val COVER_FLOW_CONFIG_JSON = stringPreferencesKey("cover_flow_config_json")
         val BOOK_SPREAD_CONFIG_JSON = stringPreferencesKey("book_spread_config_json")
+        val DEFAULT_PLAYER_CONFIG_JSON = stringPreferencesKey("default_player_config_json")
+        val COVERFLOW_PLAYER_CONFIG_JSON = stringPreferencesKey("coverflow_player_config_json")
+        val CASSETTE_PLAYER_CONFIG_JSON = stringPreferencesKey("cassette_player_config_json")
+        val VINYL_PLAYER_CONFIG_JSON = stringPreferencesKey("vinyl_player_config_json")
+        val CD_PLAYER_CONFIG_JSON = stringPreferencesKey("cd_player_config_json")
+        val CD_TRAY_PLAYER_CONFIG_JSON = stringPreferencesKey("cd_tray_player_config_json")
         val UI_SOUNDS_ENABLED = booleanPreferencesKey("ui_sounds_enabled")
         val LIBRARY_UI_SOUNDS_ENABLED = booleanPreferencesKey("library_ui_sounds_enabled")
         val LIBRARY_UI_SOUND_CHANNEL = stringPreferencesKey("library_ui_sound_channel")
@@ -606,6 +618,12 @@ class SettingsRepository(private val context: Context) {
             wall3DConfig = decodeOrDefault(prefs[Keys.WALL_3D_CONFIG_JSON]) { Wall3DConfig() }.clamped(),
             coverFlowConfig = decodeOrDefault(prefs[Keys.COVER_FLOW_CONFIG_JSON]) { CoverFlowConfig() }.clamped(),
             bookSpreadConfig = decodeOrDefault(prefs[Keys.BOOK_SPREAD_CONFIG_JSON]) { BookSpreadConfig() }.clamped(),
+            defaultPlayerConfig = decodeOrDefault(prefs[Keys.DEFAULT_PLAYER_CONFIG_JSON]) { DefaultPlayerConfig() }.clamped(),
+            coverFlowPlayerConfig = decodeOrDefault(prefs[Keys.COVERFLOW_PLAYER_CONFIG_JSON]) { CoverFlowPlayerConfig() }.clamped(),
+            cassettePlayerConfig = decodeOrDefault(prefs[Keys.CASSETTE_PLAYER_CONFIG_JSON]) { CassettePlayerConfig() }.clamped(),
+            vinylPlayerConfig = decodeOrDefault(prefs[Keys.VINYL_PLAYER_CONFIG_JSON]) { VinylPlayerConfig() }.clamped(),
+            cdPlayerConfig = decodeOrDefault(prefs[Keys.CD_PLAYER_CONFIG_JSON]) { CdPlayerConfig() }.clamped(),
+            cdTrayPlayerConfig = decodeOrDefault(prefs[Keys.CD_TRAY_PLAYER_CONFIG_JSON]) { CdTrayPlayerConfig() }.clamped(),
             uiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
             libraryUiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
             libraryUiSoundChannel = UiSoundOutputChannel.fromLibraryStoredName(prefs[Keys.LIBRARY_UI_SOUND_CHANNEL]),
@@ -872,6 +890,49 @@ class SettingsRepository(private val context: Context) {
     suspend fun resetWall3DConfig() = setWall3DConfig(Wall3DConfig())
     suspend fun resetCoverFlowConfig() = setCoverFlowConfig(CoverFlowConfig())
     suspend fun resetBookSpreadConfig() = setBookSpreadConfig(BookSpreadConfig())
+
+    suspend fun setDefaultPlayerConfig(config: DefaultPlayerConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.DEFAULT_PLAYER_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
+    suspend fun setCoverFlowPlayerConfig(config: CoverFlowPlayerConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.COVERFLOW_PLAYER_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
+    suspend fun setCassettePlayerConfig(config: CassettePlayerConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.CASSETTE_PLAYER_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
+    suspend fun setVinylPlayerConfig(config: VinylPlayerConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.VINYL_PLAYER_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
+    suspend fun setCdPlayerConfig(config: CdPlayerConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.CD_PLAYER_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
+    suspend fun setCdTrayPlayerConfig(config: CdTrayPlayerConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.CD_TRAY_PLAYER_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
+    suspend fun resetDefaultPlayerConfig() = setDefaultPlayerConfig(DefaultPlayerConfig())
+    suspend fun resetCoverFlowPlayerConfig() = setCoverFlowPlayerConfig(CoverFlowPlayerConfig())
+    suspend fun resetCassettePlayerConfig() = setCassettePlayerConfig(CassettePlayerConfig())
+    suspend fun resetVinylPlayerConfig() = setVinylPlayerConfig(VinylPlayerConfig())
+    suspend fun resetCdPlayerConfig() = setCdPlayerConfig(CdPlayerConfig())
+    suspend fun resetCdTrayPlayerConfig() = setCdTrayPlayerConfig(CdTrayPlayerConfig())
 
     suspend fun setUiSoundsEnabled(enabled: Boolean) {
         setLibraryUiSoundsEnabled(enabled)

@@ -3111,6 +3111,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setPlayerUiStyle(style: PlayerUiStyle) {
+        _uiState.update { it.copy(settings = it.settings.copy(playerUiStyle = style)) }
         viewModelScope.launch { settingsRepo.setPlayerUiStyle(style) }
     }
 
@@ -3223,6 +3224,108 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setDefaultPlayerConfig(config: app.dazzit.player.data.DefaultPlayerConfig) {
+        val safe = config.clamped()
+        _uiState.update { it.copy(settings = it.settings.copy(defaultPlayerConfig = safe)) }
+        viewModelScope.launch { settingsRepo.setDefaultPlayerConfig(safe) }
+    }
+
+    fun resetDefaultPlayerConfig() {
+        val defaults = app.dazzit.player.data.DefaultPlayerConfig()
+        _uiState.update {
+            it.copy(
+                settings = it.settings.copy(defaultPlayerConfig = defaults),
+                transientStatus = "Default Player settings reset",
+            )
+        }
+        viewModelScope.launch { settingsRepo.resetDefaultPlayerConfig() }
+    }
+
+    fun setCoverFlowPlayerConfig(config: app.dazzit.player.data.CoverFlowPlayerConfig) {
+        val safe = config.clamped()
+        _uiState.update { it.copy(settings = it.settings.copy(coverFlowPlayerConfig = safe)) }
+        viewModelScope.launch { settingsRepo.setCoverFlowPlayerConfig(safe) }
+    }
+
+    fun resetCoverFlowPlayerConfig() {
+        val defaults = app.dazzit.player.data.CoverFlowPlayerConfig()
+        _uiState.update {
+            it.copy(
+                settings = it.settings.copy(coverFlowPlayerConfig = defaults),
+                transientStatus = "Cover Flow Player settings reset",
+            )
+        }
+        viewModelScope.launch { settingsRepo.resetCoverFlowPlayerConfig() }
+    }
+
+    fun setCassettePlayerConfig(config: app.dazzit.player.data.CassettePlayerConfig) {
+        val safe = config.clamped()
+        _uiState.update { it.copy(settings = it.settings.copy(cassettePlayerConfig = safe)) }
+        viewModelScope.launch { settingsRepo.setCassettePlayerConfig(safe) }
+    }
+
+    fun resetCassettePlayerConfig() {
+        val defaults = app.dazzit.player.data.CassettePlayerConfig()
+        _uiState.update {
+            it.copy(
+                settings = it.settings.copy(cassettePlayerConfig = defaults),
+                transientStatus = "Cassette settings reset",
+            )
+        }
+        viewModelScope.launch { settingsRepo.resetCassettePlayerConfig() }
+    }
+
+    fun setVinylPlayerConfig(config: app.dazzit.player.data.VinylPlayerConfig) {
+        val safe = config.clamped()
+        _uiState.update { it.copy(settings = it.settings.copy(vinylPlayerConfig = safe)) }
+        viewModelScope.launch { settingsRepo.setVinylPlayerConfig(safe) }
+    }
+
+    fun resetVinylPlayerConfig() {
+        val defaults = app.dazzit.player.data.VinylPlayerConfig()
+        _uiState.update {
+            it.copy(
+                settings = it.settings.copy(vinylPlayerConfig = defaults),
+                transientStatus = "Vinyl settings reset",
+            )
+        }
+        viewModelScope.launch { settingsRepo.resetVinylPlayerConfig() }
+    }
+
+    fun setCdPlayerConfig(config: app.dazzit.player.data.CdPlayerConfig) {
+        val safe = config.clamped()
+        _uiState.update { it.copy(settings = it.settings.copy(cdPlayerConfig = safe)) }
+        viewModelScope.launch { settingsRepo.setCdPlayerConfig(safe) }
+    }
+
+    fun resetCdPlayerConfig() {
+        val defaults = app.dazzit.player.data.CdPlayerConfig()
+        _uiState.update {
+            it.copy(
+                settings = it.settings.copy(cdPlayerConfig = defaults),
+                transientStatus = "CD Player settings reset",
+            )
+        }
+        viewModelScope.launch { settingsRepo.resetCdPlayerConfig() }
+    }
+
+    fun setCdTrayPlayerConfig(config: app.dazzit.player.data.CdTrayPlayerConfig) {
+        val safe = config.clamped()
+        _uiState.update { it.copy(settings = it.settings.copy(cdTrayPlayerConfig = safe)) }
+        viewModelScope.launch { settingsRepo.setCdTrayPlayerConfig(safe) }
+    }
+
+    fun resetCdTrayPlayerConfig() {
+        val defaults = app.dazzit.player.data.CdTrayPlayerConfig()
+        _uiState.update {
+            it.copy(
+                settings = it.settings.copy(cdTrayPlayerConfig = defaults),
+                transientStatus = "CD Tray settings reset",
+            )
+        }
+        viewModelScope.launch { settingsRepo.resetCdTrayPlayerConfig() }
+    }
+
     fun setAutoRomanizeLyrics(enabled: Boolean) {
         _uiState.update { it.copy(settings = it.settings.copy(autoRomanizeLyrics = enabled)) }
         viewModelScope.launch { settingsRepo.setAutoRomanizeLyrics(enabled) }
@@ -3246,7 +3349,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         UiSoundEngine.playPlayerSfx(
             context = getApplication(),
             sfx = sfx,
-            enabled = s.playerUiSoundsEnabled,
+            enabled = UiSoundEngine.shouldPlayPlayerUiSfxForStyle(s, sfx),
             channel = s.playerUiSoundChannel,
             volume = s.uiSoundVolume,
         )

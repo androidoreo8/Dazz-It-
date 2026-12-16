@@ -310,10 +310,13 @@ fun CoverFlowNowPlayingScreen(
             }
             .testTag("coverflow_player_screen"),
     ) {
+        val cfPlayerCfg = settings.coverFlowPlayerConfig
         AmbientAlbumMeshBackdrop(
             trackUri = activeTrack?.uri,
             isPlaying = uiState.isPlaying,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = cfPlayerCfg.ambientBackdropAlpha },
         )
         Box(
             modifier = Modifier
@@ -841,10 +844,16 @@ private fun CoverFlowStageBody(
                     )
                 }
             } else {
+                val cfPlayerCfg = settings.coverFlowPlayerConfig
                 CoverFlowCarousel(
                     items = carouselItems,
                     activeIndex = activeIdx,
-                    config = settings.coverFlowConfig,
+                    config = settings.coverFlowConfig.copy(
+                        coverSizeDp = cfPlayerCfg.coverSizeDp,
+                        sideTiltDeg = cfPlayerCfg.sideTiltDeg,
+                        reflectionAlpha = cfPlayerCfg.reflectionAlpha,
+                        showReflection = cfPlayerCfg.showReflection,
+                    ),
                     scrollMode = settings.libraryScrollMode,
                     onActiveIndexChange = { nextIdx ->
                         carouselItems.getOrNull(nextIdx)?.primaryTrack?.let { onSelectTrack(it) }

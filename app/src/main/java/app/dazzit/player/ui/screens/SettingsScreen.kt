@@ -313,6 +313,8 @@ fun SettingsScreen(
     onOpenEq: () -> Unit,
     onOpenProbe: () -> Unit,
     onOpenStreamReceiver: () -> Unit = {},
+    onOpenPlayerUiStudio: () -> Unit = {},
+    onOpenLibraryUiStudio: () -> Unit = {},
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -476,12 +478,19 @@ fun SettingsScreen(
                         var matchCount = 0
 
                         // PLAYER UI
-                        if (matches("style", "player ui", "cassette", "vinyl", "cd player", "cover flow", "seekbar", "wave")) {
+                        if (matches("style", "player ui", "player studio", "studio", "preview", "customize", "cassette", "vinyl", "cd player", "cd tray", "discman", "tray", "full-disc", "full disc", "tonearm", "cover flow", "seekbar", "wave")) {
                             matchCount++
                             item(key = "srch_style_seekbar") {
                                 SectionHeader("Player Interface")
                                 Spacer(Modifier.height(6.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.Tune,
+                                        title = "Player UI Studio",
+                                        value = "${settings.playerUiStyle.title} · Preview & Customize",
+                                        onClick = onOpenPlayerUiStudio,
+                                        tag = "settings_search_open_player_ui_studio",
+                                    )
                                     PlayerUiStyle.entries.forEach { playerStyle ->
                                         SelectableOptionCard(
                                             icon = if (playerStyle == PlayerUiStyle.COVERFLOW) Icons.Outlined.ViewCarousel else Icons.Outlined.Album,
@@ -637,6 +646,20 @@ fun SettingsScreen(
                         }
 
                         // LIBRARY UI
+                        if (matches("library ui", "library studio", "library theme", "studio", "preview", "customize")) {
+                            matchCount++
+                            item(key = "srch_lib_studio") {
+                                SectionHeader("Library Interface")
+                                Spacer(Modifier.height(6.dp))
+                                SettingsNavRow(
+                                    icon = Icons.Outlined.Tune,
+                                    title = "Library UI Studio",
+                                    value = "${settings.libraryTheme.title} · Preview & Customize",
+                                    onClick = onOpenLibraryUiStudio,
+                                    tag = "settings_search_open_library_ui_studio",
+                                )
+                            }
+                        }
                         LibraryTheme.entries.filter {
                             matches(it.title, it.name, "library theme", "customize", "orientation", "zoom")
                         }.forEach { theme ->
@@ -680,14 +703,14 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                        if (matches("sound", "ui sound", "sfx", "click", "volume", "rescan", "indexing", "recently added", "local", "folder", "media", "notification", "system", "player sound", "vinyl", "cassette")) {
+                        if (matches("sound", "ui sound", "sfx", "click", "volume", "rescan", "indexing", "recently added", "local", "folder", "media", "notification", "system", "player sound", "vinyl", "cassette", "cd", "cd tray", "disc")) {
                             matchCount++
                             item(key = "srch_sounds_indexing") {
                                 val realCount = uiState.queue.count { !it.isReferenceTone }
                                 SectionHeader("UI Sounds & Library Indexing")
                                 Spacer(Modifier.height(6.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (matches("sound", "ui sound", "sfx", "click", "volume", "media", "notification", "system", "player sound", "vinyl", "cassette")) {
+                                    if (matches("sound", "ui sound", "sfx", "click", "volume", "media", "notification", "system", "player sound", "vinyl", "cassette", "cd", "cd tray", "disc")) {
                                         SettingsSwitchRow(Icons.Outlined.VolumeUp, "Library UI Sounds", settings.libraryUiSoundsEnabled, "settings_search_ui_sounds", onSetUiSoundsEnabled)
                                         UiSoundOutputChannelRow(
                                             title = "Library Sound Output",
@@ -848,6 +871,15 @@ fun SettingsScreen(
                             }
                             when (category) {
                             SettingsCategory.PLAYER_UI -> {
+                                item(key = "btn_player_ui_studio") {
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.Tune,
+                                        title = "Player UI Studio",
+                                        value = "${settings.playerUiStyle.title} · Preview & Customize",
+                                        onClick = onOpenPlayerUiStudio,
+                                        tag = "settings_open_player_ui_studio",
+                                    )
+                                }
                                 item(key = "grp_style_seekbar") {
                                 SettingsSubmenuGroupCard(
                                     title = "Style & Seekbar",
@@ -1420,6 +1452,15 @@ fun SettingsScreen(
                         }
 
                         SettingsCategory.LIBRARY_UI -> {
+                            item(key = "btn_library_ui_studio") {
+                                SettingsNavRow(
+                                    icon = Icons.Outlined.Tune,
+                                    title = "Library UI Studio",
+                                    value = "${settings.libraryTheme.title} · Preview & Customize",
+                                    onClick = onOpenLibraryUiStudio,
+                                    tag = "settings_open_library_ui_studio",
+                                )
+                            }
                             LibraryTheme.entries.forEach { theme ->
                                 item(key = "lib_theme_${theme.name}") {
                                     val icon = when (theme) {
