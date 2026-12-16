@@ -105,8 +105,8 @@ pub fn decode_audio_frame(frame_bytes: &[u8]) -> Result<(Bpa1Header, Vec<i32>), 
         return Err("BPA1 frame length mismatch");
     }
     let payload = &frame_bytes[BPA1_HEADER_BYTES..expected_total];
-    let samples = pcm::unpack(payload, hdr.slot_bytes())
-        .ok_or("failed to unpack BPA1 PCM payload")?;
+    let samples =
+        pcm::unpack(payload, hdr.slot_bytes()).ok_or("failed to unpack BPA1 PCM payload")?;
     Ok((hdr, samples))
 }
 
@@ -158,7 +158,7 @@ fn push_str(out: &mut Vec<u8>, s: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn read_str<'a>(buf: &'a [u8], pos: &mut usize) -> Result<String, &'static str> {
+fn read_str(buf: &[u8], pos: &mut usize) -> Result<String, &'static str> {
     if *pos + 2 > buf.len() {
         return Err("truncated string length in control message");
     }
@@ -167,7 +167,7 @@ fn read_str<'a>(buf: &'a [u8], pos: &mut usize) -> Result<String, &'static str> 
     if *pos + len > buf.len() {
         return Err("truncated string payload in control message");
     }
-    let slice: &'a [u8] = &buf[*pos..*pos + len];
+    let slice = &buf[*pos..*pos + len];
     *pos += len;
     String::from_utf8(slice.to_vec()).map_err(|_| "non-UTF8 string in control message")
 }
@@ -455,20 +455,23 @@ impl ReceiverRingBuffer {
         self.primed = false;
     }
 
-    pub fn push_frame(&mut self, hdr: &Bpa1Header, interleaved_i32: &[i32]) -> Result<usize, &'static str> {
+    pub fn push_frame(
+        &mut self,
+        hdr: &Bpa1Header,
+        interleaved_i32: &[i32],
+    ) -> Result<usize, &'static str> {
         if hdr.audio_format() != self.format {
             return Err("BPA1 frame format does not match active track format");
         }
-        if let Some(expected) = self.expected_sequence {
-            if hdr.sequence != expected {
-                self.sequence_gaps = self.sequence_gaps.saturating_add(1);
-            }
+        if self.expected_sequence.is_some_and(|expected| hdr.sequence != expected) {
+            self.sequence_gaps = self.sequence_gaps.saturating_add(1);
         }
         self.expected_sequence = Some(hdr.sequence.wrapping_add(1));
 
         let free_samples = self.capacity_samples.saturating_sub(self.samples.len());
         let accepted = interleaved_i32.len().min(free_samples);
-        self.samples.extend(interleaved_i32[..accepted].iter().copied());
+        self.samples
+            .extend(interleaved_i32[..accepted].iter().copied());
         if self.samples.len() >= self.start_watermark_samples {
             self.primed = true;
         }
@@ -598,7 +601,7 @@ mod tests {
 
     #[test]
     fn control_messages_round_trip() {
-        let msgs = vec![
+        let msgs = [
             ControlMessage::Hello {
                 version: 1,
                 pairing_token: "942815".into(),
@@ -677,7 +680,10 @@ mod tests {
         assert!(!ring.is_primed());
 
         // Sequence jump is recorded cleanly
-        let hdr_jump = Bpa1Header { sequence: 12, ..hdr0 };
+        let hdr_jump = Bpa1Header {
+            sequence: 12,
+            ..hdr0
+        };
         ring.push_frame(&hdr_jump, &samples).unwrap();
         assert_eq!(ring.sequence_gaps(), 1);
     }
