@@ -345,10 +345,10 @@ fun XmbPspGoWallpaper(
                 return linePath to fillPath
             }
 
-            val fillAlpha1 = if (darkTheme) 0.11f else 0.20f
-            val fillAlpha2 = if (darkTheme) 0.08f else 0.14f
-            val strokeAlpha1 = if (darkTheme) 0.38f else 0.45f
-            val strokeAlpha2 = if (darkTheme) 0.24f else 0.29f
+            val fillAlpha1 = if (darkTheme) 0.048f else 0.085f
+            val fillAlpha2 = if (darkTheme) 0.032f else 0.060f
+            val strokeAlpha1 = if (darkTheme) 0.16f else 0.20f
+            val strokeAlpha2 = if (darkTheme) 0.10f else 0.13f
 
             val (line1, ribbon1) = buildRibbonPaths(
                 centerFrac = 0.44f,
@@ -370,7 +370,7 @@ fun XmbPspGoWallpaper(
             drawPath(
                 path = line1,
                 color = primary.copy(alpha = strokeAlpha1),
-                style = Stroke(width = 2.6f, cap = StrokeCap.Round),
+                style = Stroke(width = 2.0f, cap = StrokeCap.Round),
             )
 
             val (line2, ribbon2) = buildRibbonPaths(
@@ -393,7 +393,7 @@ fun XmbPspGoWallpaper(
             drawPath(
                 path = line2,
                 color = secondary.copy(alpha = strokeAlpha2),
-                style = Stroke(width = 1.8f, cap = StrokeCap.Round),
+                style = Stroke(width = 1.4f, cap = StrokeCap.Round),
             )
 
             val (line3, _) = buildRibbonPaths(
@@ -405,8 +405,8 @@ fun XmbPspGoWallpaper(
             )
             drawPath(
                 path = line3,
-                color = primary.copy(alpha = strokeAlpha2 * 0.65f),
-                style = Stroke(width = 1.25f, cap = StrokeCap.Round),
+                color = primary.copy(alpha = strokeAlpha2 * 0.55f),
+                style = Stroke(width = 1.0f, cap = StrokeCap.Round),
             )
         }
     }

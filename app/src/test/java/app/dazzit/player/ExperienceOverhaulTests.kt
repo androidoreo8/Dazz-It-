@@ -2124,12 +2124,18 @@ class ExperienceOverhaulTests {
             return invoked
         }
 
-        fun dragWithClock(composeView: ComposeView, tag: String, deltaX: Float, steps: Int = 6): Boolean {
+        fun dragWithClock(
+            composeView: ComposeView,
+            tag: String,
+            deltaX: Float,
+            steps: Int = 6,
+            yFraction: Float = 0.5f,
+        ): Boolean {
             pumpCompose()
             val node = findLiveNodeByTag(composeView, tag) ?: return false
             val bounds = node.boundsInRoot
             val startX = bounds.center.x
-            val startY = bounds.center.y
+            val startY = bounds.top + bounds.height * yFraction
             val downTime = android.os.SystemClock.uptimeMillis()
             val targetView = composeView.getChildAt(0) ?: composeView
 
@@ -2249,9 +2255,10 @@ class ExperienceOverhaulTests {
                 }
             }
             assertTrue(clickWithClock(cassetteView, "cassette_key_eject"))
-            assertTrue(dragWithClock(cassetteView, "cassette_shell", deltaX = -320f))
+            // Open hinged door foreshortens to bottom 56%; swipe upper exposed bay (top 44%) to swap tape
+            assertTrue(dragWithClock(cassetteView, "cassette_shell", deltaX = -320f, yFraction = 0.22f))
             assertEquals(1, cassetteNext)
-            assertTrue(dragWithClock(cassetteView, "cassette_shell", deltaX = 320f))
+            assertTrue(dragWithClock(cassetteView, "cassette_shell", deltaX = 320f, yFraction = 0.22f))
             assertEquals(1, cassettePrev)
             assertTrue(cassetteSfx.contains(PlayerUiSfx.CASSETTE_TAPE_SLIDE))
 

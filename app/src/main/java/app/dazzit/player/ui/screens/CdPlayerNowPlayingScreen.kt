@@ -120,6 +120,7 @@ fun CdPlayerNowPlayingScreen(
     onSetSmartTransitions: (Boolean) -> Unit = {},
     onLoadLrcFile: () -> Unit = {},
     onRefreshLyrics: () -> Unit = {},
+    onSearchLyricsWithMetadata: ((String, String, String) -> Unit)? = null,
     onToggleAutoRomanize: () -> Unit = {},
     onPlayFromUpNext: (Int) -> Unit = {},
     onRemoveFromUpNext: (Int) -> Unit = {},
@@ -436,6 +437,7 @@ fun CdPlayerNowPlayingScreen(
         onSetSmartTransitions = onSetSmartTransitions,
         onLoadLrcFile = onLoadLrcFile,
         onRefreshLyrics = onRefreshLyrics,
+        onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
         onToggleAutoRomanize = onToggleAutoRomanize,
         onPlayFromUpNext = onPlayFromUpNext,
         onRemoveFromUpNext = onRemoveFromUpNext,
@@ -451,17 +453,10 @@ fun CdPlayerNowPlayingScreen(
             emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
         },
     ) { track, progress, onTapStage ->
-        val artSharedMod = if (sharedCtx != null && sharedVisibilityScope != null) {
-            with(sharedCtx.sharedTransitionScope) {
-                Modifier.sharedElement(
-                    sharedContentState = rememberSharedContentState(key = "player_artwork"),
-                    animatedVisibilityScope = sharedVisibilityScope,
-                    boundsTransform = { _, _ -> motion.smoothSpringSpec() },
-                )
-            }
-        } else {
-            Modifier
-        }
+        val artSharedMod = app.dazzit.player.ui.components.rememberPlayerArtworkSharedModifier(
+            sharedCtx = sharedCtx,
+            animatedVisibilityScope = sharedVisibilityScope,
+        )
 
         val colorScheme = MaterialTheme.colorScheme
         val density = LocalDensity.current
@@ -852,7 +847,7 @@ fun CdPlayerNowPlayingScreen(
                                                         isLidDragging = false
                                                         if (!moved) {
                                                             if (latestIsPlaying) {
-                                                                triggerLockedLidResist()
+                                                                togglePlaybackWithDiscman()
                                                             } else {
                                                                 emitPlayerSfx(PlayerUiSfx.CD_KEY_OPEN)
                                                                 openLid()
@@ -1042,6 +1037,7 @@ fun CdPlayerNowPlayingScreen(
                                     enabled = !isSwapping && !isLidOpen,
                                     shape = leftCap,
                                     tag = "cd_key_rew",
+                                    onShortTap = { swapCdDisc(-1, fromSwipe = false) },
                                     onStart = { heldSeekKeyDir = -1 },
                                     onEnd = {
                                         if (heldSeekKeyDir < 0) {
@@ -1071,6 +1067,7 @@ fun CdPlayerNowPlayingScreen(
                                     enabled = !isSwapping && !isLidOpen,
                                     shape = innerCap,
                                     tag = "cd_key_ff",
+                                    onShortTap = { swapCdDisc(1, fromSwipe = false) },
                                     onStart = { heldSeekKeyDir = 1 },
                                     onEnd = {
                                         if (heldSeekKeyDir > 0) {
@@ -1127,21 +1124,26 @@ internal fun CompactDiscSurfaceContent(
     val colorScheme = MaterialTheme.colorScheme
     Box(
         modifier = modifier
-            .clip(CircleShape)
-            .graphicsLayer { rotationZ = spinAngleDeg },
+            .then(if (fullDiscArtwork) artSharedMod else Modifier)
+            .clip(CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        if (fullDiscArtwork) {
-            StitchTrackArtwork(
-                uri = track?.uri,
-                contentDescription = track?.title ?: "Full-disc CD artwork",
-                maxDimPx = 640,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(artSharedMod)
-                    .then(if (fullDiscArtTag != null) Modifier.testTag(fullDiscArtTag) else Modifier),
-            )
-        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { rotationZ = spinAngleDeg },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (fullDiscArtwork) {
+                StitchTrackArtwork(
+                    uri = track?.uri,
+                    contentDescription = track?.title ?: "Full-disc CD artwork",
+                    maxDimPx = 640,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (fullDiscArtTag != null) Modifier.testTag(fullDiscArtTag) else Modifier),
+                )
+            }
 
         // Polycarbonate optical layer, conic rainbow diffraction sheen, concentric microgrooves
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1220,7 +1222,10 @@ internal fun CompactDiscSurfaceContent(
             )
         }
 
+        }
+
         // Printed Artwork Ring Around Inner Hub (124/236 diameter when Full-Disc Artwork is off)
+        // Wrapper stays unrotated so live shared-element morph glides cleanly while inner artwork spins.
         if (!fullDiscArtwork) {
             BoxWithConstraints(
                 modifier = Modifier.fillMaxSize(),
@@ -1241,6 +1246,7 @@ internal fun CompactDiscSurfaceContent(
                         maxDimPx = 420,
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer { rotationZ = spinAngleDeg }
                             .alpha(0.90f),
                     )
                 }
@@ -1366,6 +1372,7 @@ internal fun CdHoldKey(
     tag: String,
     onStart: () -> Unit,
     onEnd: () -> Unit,
+    onShortTap: (() -> Unit)? = null,
     shape: Shape = RoundedCornerShape(4.dp),
     modifier: Modifier = Modifier,
 ) {
@@ -1374,6 +1381,8 @@ internal fun CdHoldKey(
     val latestEnabled by rememberUpdatedState(enabled)
     val latestStart by rememberUpdatedState(onStart)
     val latestEnd by rememberUpdatedState(onEnd)
+    val latestShortTap by rememberUpdatedState(onShortTap)
+    val keyScope = rememberCoroutineScope()
 
     val bgBrush = if (active) {
         Brush.verticalGradient(
@@ -1402,7 +1411,12 @@ internal fun CdHoldKey(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (!latestEnabled) return@awaitEachGesture
                     down.consume()
-                    latestStart()
+                    var holdActivated = false
+                    val holdJob = keyScope.launch {
+                        delay(220L)
+                        holdActivated = true
+                        latestStart()
+                    }
                     try {
                         while (true) {
                             val event = awaitPointerEvent()
@@ -1415,7 +1429,12 @@ internal fun CdHoldKey(
                             }
                         }
                     } finally {
-                        latestEnd()
+                        holdJob.cancel()
+                        if (holdActivated) {
+                            latestEnd()
+                        } else {
+                            latestShortTap?.invoke()
+                        }
                     }
                 }
             }

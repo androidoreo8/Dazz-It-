@@ -171,6 +171,7 @@ fun VinylNowPlayingScreen(
     onSetSmartTransitions: (Boolean) -> Unit = {},
     onLoadLrcFile: () -> Unit = {},
     onRefreshLyrics: () -> Unit = {},
+    onSearchLyricsWithMetadata: ((String, String, String) -> Unit)? = null,
     onToggleAutoRomanize: () -> Unit = {},
     onPlayFromUpNext: (Int) -> Unit = {},
     onRemoveFromUpNext: (Int) -> Unit = {},
@@ -434,6 +435,7 @@ fun VinylNowPlayingScreen(
         onSetSmartTransitions = onSetSmartTransitions,
         onLoadLrcFile = onLoadLrcFile,
         onRefreshLyrics = onRefreshLyrics,
+        onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
         onToggleAutoRomanize = onToggleAutoRomanize,
         onPlayFromUpNext = onPlayFromUpNext,
         onRemoveFromUpNext = onRemoveFromUpNext,
@@ -455,17 +457,10 @@ fun VinylNowPlayingScreen(
             isGrooveSeeking = false
         },
     ) { track, progress, onTapStage ->
-        val artSharedMod = if (sharedCtx != null && sharedVisibilityScope != null) {
-            with(sharedCtx.sharedTransitionScope) {
-                Modifier.sharedElement(
-                    sharedContentState = rememberSharedContentState(key = "player_artwork"),
-                    animatedVisibilityScope = sharedVisibilityScope,
-                    boundsTransform = { _, _ -> motion.smoothSpringSpec() },
-                )
-            }
-        } else {
-            Modifier
-        }
+        val artSharedMod = app.dazzit.player.ui.components.rememberPlayerArtworkSharedModifier(
+            sharedCtx = sharedCtx,
+            animatedVisibilityScope = sharedVisibilityScope,
+        )
 
         var isDraggingArm by remember { mutableStateOf(false) }
         var draggedArmAngle by remember { mutableFloatStateOf(VINYL_ARM_ANGLE_PARKED) }
@@ -531,16 +526,22 @@ fun VinylNowPlayingScreen(
         ) {
             val stageW = constraints.maxWidth.toFloat()
             val stageH = constraints.maxHeight.toFloat()
-            val platterRadiusPx = min(stageW * 0.50f, stageH / 2.34f)
-                .coerceIn(
-                    with(density) { 88.dp.toPx() },
-                    with(density) { 208.dp.toPx() },
-                )
+            // Maximize platter radius dynamically while reserving exact clearance for the bottom-left
+            // counterweight/gimbal (y = center.y + 1.36R) and top/bottom safe padding.
+            val horizMarginPx = with(density) { 8.dp.toPx() }
+            val vertMarginPx = with(density) { 18.dp.toPx() }
+            val platterRadiusPx = min(
+                (stageW - horizMarginPx) * 0.50f,
+                (stageH - vertMarginPx) / 2.38f,
+            ).coerceIn(
+                with(density) { 92.dp.toPx() },
+                with(density) { 290.dp.toPx() },
+            )
             val platterDiameterDp = with(density) { (platterRadiusPx * 2f).toDp() }
             val discDiameterDp = platterDiameterDp * (380f / 400f)
             val labelDiameterDp = discDiameterDp * (128f / 380f)
 
-            val topMarginPx = ((stageH - platterRadiusPx * 2.32f) * 0.36f).coerceAtLeast(0f)
+            val topMarginPx = ((stageH - platterRadiusPx * 2.36f) * 0.34f).coerceAtLeast(with(density) { 6.dp.toPx() })
             val platterCenter = Offset(x = stageW * 0.5f, y = topMarginPx + platterRadiusPx)
             val pivot = Offset(
                 x = platterCenter.x - 0.54f * platterRadiusPx,
@@ -754,6 +755,7 @@ fun VinylNowPlayingScreen(
                             shape = CircleShape,
                             clip = false,
                         )
+                        .then(if (vinylCfg.fullDiscArtwork) artSharedMod else Modifier)
                         .clip(CircleShape)
                         .testTag("vinyl_disc_surface"),
                     contentAlignment = Alignment.Center,
@@ -772,7 +774,6 @@ fun VinylNowPlayingScreen(
                                 maxDimPx = 640,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .then(artSharedMod)
                                     .testTag("vinyl_full_disc_artwork"),
                             )
                         }
@@ -912,10 +913,11 @@ fun VinylNowPlayingScreen(
                                 )
                             }
                         } else {
-                            // Center Album Label (128/380 diameter) + Chrome Spindle Pin & Bore
+                            // Stationary Center Label Bounds Wrapper so shared-element morph never fights rotationZ
                             Box(
                                 modifier = Modifier
                                     .size(labelDiameterDp)
+                                    .graphicsLayer { rotationZ = -platterAngle }
                                     .then(artSharedMod)
                                     .shadow(8.dp, CircleShape, clip = false)
                                     .clip(CircleShape)
@@ -926,7 +928,9 @@ fun VinylNowPlayingScreen(
                                     uri = track?.uri,
                                     contentDescription = track?.title ?: "Vinyl record center label",
                                     maxDimPx = 420,
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer { rotationZ = platterAngle },
                                 )
                                 Box(
                                     modifier = Modifier

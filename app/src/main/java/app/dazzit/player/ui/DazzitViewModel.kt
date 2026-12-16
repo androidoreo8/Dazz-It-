@@ -65,6 +65,7 @@ import app.dazzit.player.data.LibraryScrollMode
 import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.ListeningStatsRepository
 import app.dazzit.player.data.LyricsAnimationStyle
+import app.dazzit.player.data.LyricsProvidersConfig
 import app.dazzit.player.data.LyricsSaveDestination
 import app.dazzit.player.data.ModeSwipeAction
 import app.dazzit.player.data.PerformanceTelemetry
@@ -72,6 +73,7 @@ import app.dazzit.player.data.PersistedLibraryTrack
 import app.dazzit.player.data.PlaySwipeAction
 import app.dazzit.player.data.PlayerNavButtonTarget
 import app.dazzit.player.data.PlayerUiStyle
+import app.dazzit.player.data.updateCassetteSimulationHistory
 import app.dazzit.player.data.PlaylistCodec
 import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.data.PlaylistRepository
@@ -211,6 +213,8 @@ data class DazzitUiState(
     val customPlaylists: List<CustomPlaylist> = emptyList(),
     val activeLyrics: TrackLyrics? = null,
     val isLoadingLyrics: Boolean = false,
+    val lyricsLookupFailedPromptToken: Int = 0,
+    val cassetteSimulationPositionsMs: Map<String, Long> = emptyMap(),
     val dazzWazzItSummary: DazzWazzItSummary = DazzWazzItSummary(),
     val libraryFolders: List<LibraryFolderEntry> = emptyList(),
     val includeAllStorageInIndex: Boolean = false,
@@ -897,8 +901,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             ?: return
 
         if (prevTrack != null && prevTrack.id != nextTrack.id) {
-            playHistory.add(prevTrack)
-            if (playHistory.size > 32) playHistory.removeAt(0)
+            recordPlayHistoryTrack(prevTrack)
+            maybeRememberCassetteSimulationPosition(prevTrack, state.positionMs, state.durationMs)
         }
 
         val effectiveDur = if (reportedDurationMs > 0L) reportedDurationMs else nextTrack.durationMs
@@ -1201,9 +1205,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         flushListeningBuffer()
         val prevState = _uiState.value
         val prevTrack = prevState.activeTrack
-        if (prevTrack != null && prevTrack.id != track.id && recordInHistory) {
-            playHistory.add(prevTrack)
-            if (playHistory.size > 32) playHistory.removeAt(0)
+        if (prevTrack != null && prevTrack.id != track.id) {
+            if (recordInHistory) {
+                recordPlayHistoryTrack(prevTrack)
+            }
+            maybeRememberCassetteSimulationPosition(prevTrack, prevState.positionMs, prevState.durationMs)
         }
 
         val prevWasPlayingReal = (prevState.isPlaying || prevState.playbackState is PlaybackState.RenegotiatingHardware) &&
@@ -2276,27 +2282,90 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun refreshLyricsForActiveTrack() {
         val track = _uiState.value.activeTrack ?: return
-        resolveLyricsForTrack(track)
+        resolveLyricsForTrack(
+            track = track,
+            forceOnlineOnly = true,
+            promptOnFailure = true,
+        )
     }
 
-    private fun resolveLyricsForTrack(track: LibraryTrack) {
+    fun searchLyricsWithMetadata(title: String, artist: String, album: String) {
+        val track = _uiState.value.activeTrack ?: return
+        val providers = _uiState.value.settings.lyricsProviders
         lyricsJob?.cancel()
-        val overrideUri = customLrcUris[track.id]
-            ?: _uiState.value.settings.customLrcUris[track.id]?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        val onlineEnabled = _uiState.value.settings.onlineLyricsEnabled
         lyricsJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingLyrics = true, activeLyrics = null) }
+            _uiState.update { it.copy(isLoadingLyrics = true) }
+            val resolved = LyricsResolver.searchOnlineWithMetadata(
+                context = getApplication(),
+                track = track,
+                titleOverride = title,
+                artistOverride = artist,
+                albumOverride = album,
+                providers = providers,
+            )
+            if (_uiState.value.activeTrack?.id == track.id) {
+                _uiState.update { st ->
+                    st.copy(
+                        activeLyrics = resolved ?: st.activeLyrics,
+                        isLoadingLyrics = false,
+                        lyricsLookupFailedPromptToken = if (resolved == null) {
+                            st.lyricsLookupFailedPromptToken + 1
+                        } else {
+                            st.lyricsLookupFailedPromptToken
+                        },
+                        transientStatus = if (resolved != null) {
+                            "Lyrics loaded (${resolved.sourceLabel})"
+                        } else {
+                            "No verified lyrics match found"
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun resolveLyricsForTrack(
+        track: LibraryTrack,
+        forceOnlineOnly: Boolean = false,
+        promptOnFailure: Boolean = false,
+    ) {
+        lyricsJob?.cancel()
+        val settings = _uiState.value.settings
+        val overrideUri = customLrcUris[track.id]
+            ?: settings.customLrcUris[track.id]?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val onlineEnabled = settings.onlineLyricsEnabled
+        val providers = settings.lyricsProviders
+        lyricsJob = viewModelScope.launch {
+            _uiState.update { st ->
+                st.copy(
+                    isLoadingLyrics = true,
+                    activeLyrics = if (forceOnlineOnly) st.activeLyrics else null,
+                )
+            }
             val resolved = LyricsResolver.resolveForTrack(
                 context = getApplication(),
                 track = track,
                 lrcUriOverride = overrideUri,
                 onlineEnabled = onlineEnabled,
+                providers = providers,
+                forceOnlineOnly = forceOnlineOnly,
             )
             if (_uiState.value.activeTrack?.id == track.id) {
-                _uiState.update {
-                    it.copy(
-                        activeLyrics = resolved,
+                _uiState.update { st ->
+                    val failedRefresh = promptOnFailure && resolved == null
+                    st.copy(
+                        activeLyrics = resolved ?: if (forceOnlineOnly) st.activeLyrics else null,
                         isLoadingLyrics = false,
+                        lyricsLookupFailedPromptToken = if (failedRefresh) {
+                            st.lyricsLookupFailedPromptToken + 1
+                        } else {
+                            st.lyricsLookupFailedPromptToken
+                        },
+                        transientStatus = when {
+                            forceOnlineOnly && resolved != null -> "Lyrics refreshed (${resolved.sourceLabel})"
+                            failedRefresh -> "No verified lyrics found · Edit tags to retry"
+                            else -> st.transientStatus
+                        },
                     )
                 }
             }
@@ -2448,21 +2517,104 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun recordPlayHistoryTrack(track: LibraryTrack) {
+        playHistory.removeAll { it.id == track.id }
+        playHistory.add(track)
+        while (playHistory.size > 50) {
+            playHistory.removeAt(0)
+        }
+    }
+
+    private fun maybeRememberCassetteSimulationPosition(
+        track: LibraryTrack,
+        positionMs: Long,
+        durationMs: Long,
+    ) {
+        val settings = _uiState.value.settings
+        if (settings.playerUiStyle != PlayerUiStyle.CASSETTE) return
+        val cfg = settings.cassettePlayerConfig
+        if (!cfg.simulationModeEnabled) return
+        val safePos = positionMs.coerceIn(0L, durationMs.coerceAtLeast(positionMs))
+        recordCassetteSimulationPosition(track.id, safePos)
+    }
+
+    fun recordCassetteSimulationPosition(trackId: String, positionMs: Long) {
+        val maxEntries = _uiState.value.settings.cassettePlayerConfig.simulationHistoryLimit
+        _uiState.update { st ->
+            st.copy(
+                cassetteSimulationPositionsMs = updateCassetteSimulationHistory(
+                    existing = st.cassetteSimulationPositionsMs,
+                    trackId = trackId,
+                    positionMs = positionMs,
+                    maxEntries = maxEntries,
+                ),
+            )
+        }
+    }
+
+    fun clearCassetteSimulationPosition(trackId: String) {
+        _uiState.update { st ->
+            if (trackId !in st.cassetteSimulationPositionsMs) st
+            else st.copy(cassetteSimulationPositionsMs = st.cassetteSimulationPositionsMs - trackId)
+        }
+    }
+
     fun skipPrevious() {
         val state = _uiState.value
         if (state.positionMs > 3000L) {
             seekTo(0L)
             return
         }
-        val prevFromHistory = playHistory.removeLastOrNull()
-        if (prevFromHistory != null) {
-            selectTrackAndPlay(prevFromHistory, recordInHistory = false)
-            return
+        if (state.activeTrack?.videoId != null && !state.streaming.mixed && playHistory.isEmpty()) return
+        val target = resolvePreviousTrack(
+            activeTrack = state.activeTrack,
+            queue = state.queue,
+            playbackMode = state.playbackMode,
+            history = playHistory,
+            memory = smartMemory,
+        )
+        if (target != null) {
+            selectTrackAndPlay(target, recordInHistory = false)
+        } else {
+            seekTo(0L)
         }
-        if (state.queue.isEmpty() || (state.activeTrack?.videoId != null && !state.streaming.mixed)) return
-        val currentIdx = state.queue.indexOfFirst { it.id == state.activeTrack?.id }
-        val prevIdx = if (currentIdx <= 0) state.queue.lastIndex else currentIdx - 1
-        selectTrackAndPlay(state.queue[prevIdx], recordInHistory = false)
+    }
+
+    internal companion object {
+        internal fun resolvePreviousTrack(
+            activeTrack: LibraryTrack?,
+            queue: List<LibraryTrack>,
+            playbackMode: PlaybackMode,
+            history: MutableList<LibraryTrack>,
+            memory: SmartSessionMemory = SmartSessionMemory(),
+        ): LibraryTrack? {
+            val activeId = activeTrack?.id
+            while (history.isNotEmpty()) {
+                val candidate = history.removeLastOrNull() ?: break
+                if (candidate.id != activeId) {
+                    return candidate
+                }
+            }
+            if (queue.isEmpty()) return null
+            val distinctOthers = queue.filter { it.id != activeId }
+            if (distinctOthers.isEmpty()) return null
+            return when (playbackMode) {
+                PlaybackMode.SHUFFLE, PlaybackMode.SMART_SHUFFLE -> {
+                    SmartAudioEngine.pickNextSmartShuffle(
+                        queue = distinctOthers,
+                        currentTrack = activeTrack,
+                        memory = memory,
+                        temperature = 0.65f,
+                    ) ?: distinctOthers.last()
+                }
+                else -> {
+                    val currentIdx = queue.indexOfFirst { it.id == activeId }
+                    val prevIdx = if (currentIdx <= 0) queue.lastIndex else currentIdx - 1
+                    val chosen = queue[prevIdx]
+                    if (chosen.id == activeId) distinctOthers.last() else chosen
+                }
+            }
+        }
     }
 
     fun shufflePlay() {
@@ -3468,6 +3620,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setLyricsProviders(config: LyricsProvidersConfig) {
+        viewModelScope.launch {
+            settingsRepo.setLyricsProviders(config)
+        }
+    }
+
     fun setLyricsAnimationStyle(style: LyricsAnimationStyle) {
         viewModelScope.launch { settingsRepo.setLyricsAnimationStyle(style) }
     }
@@ -4133,6 +4291,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                         track = track,
                         lrcUriOverride = overrideUri,
                         onlineEnabled = true,
+                        providers = _uiState.value.settings.lyricsProviders,
                     )
                     if (payload != null && payload.rawText.isNotBlank()) {
                         if (saveDest == LyricsSaveDestination.SEPARATE_LRC) {

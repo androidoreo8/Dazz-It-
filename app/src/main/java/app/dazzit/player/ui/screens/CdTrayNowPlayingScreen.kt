@@ -116,6 +116,7 @@ fun CdTrayNowPlayingScreen(
     onSetSmartTransitions: (Boolean) -> Unit = {},
     onLoadLrcFile: () -> Unit = {},
     onRefreshLyrics: () -> Unit = {},
+    onSearchLyricsWithMetadata: ((String, String, String) -> Unit)? = null,
     onToggleAutoRomanize: () -> Unit = {},
     onPlayFromUpNext: (Int) -> Unit = {},
     onRemoveFromUpNext: (Int) -> Unit = {},
@@ -203,24 +204,34 @@ fun CdTrayNowPlayingScreen(
 
     fun openTray() {
         if (isTrayOpen || isTrayMoving || isSwapping) return
-        if (latestIsPlaying) {
-            latestOnTogglePlayPause()
-        }
+        val wasPlaying = latestIsPlaying
         trayOpenedLaserPct = if (latestDurationMs > 0L) {
             (latestPositionMs.toFloat() / latestDurationMs.toFloat()).coerceIn(0f, 1f)
         } else {
             0f
         }
-        isTrayMoving = true
-        isTrayOpen = true
-        emitPlayerSfx(PlayerUiSfx.CD_TRAY_OUT)
+        if (wasPlaying) {
+            latestOnTogglePlayPause()
+        }
         if (!motion.enabled) {
+            isTrayOpen = true
             isTrayMoving = false
+            emitPlayerSfx(PlayerUiSfx.CD_TRAY_OUT)
             return
         }
+        isTrayMoving = true
         scope.launch {
-            delay(460L)
-            isTrayMoving = false
+            try {
+                // Match CD Tray HTML spec: pause spindle motor & settle backlash first, then slide tray open
+                if (wasPlaying) {
+                    delay(motion.duration(560).toLong())
+                }
+                isTrayOpen = true
+                emitPlayerSfx(PlayerUiSfx.CD_TRAY_OUT)
+                delay(motion.duration(460).toLong())
+            } finally {
+                isTrayMoving = false
+            }
         }
     }
 
@@ -421,6 +432,7 @@ fun CdTrayNowPlayingScreen(
         onSetSmartTransitions = onSetSmartTransitions,
         onLoadLrcFile = onLoadLrcFile,
         onRefreshLyrics = onRefreshLyrics,
+        onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
         onToggleAutoRomanize = onToggleAutoRomanize,
         onPlayFromUpNext = onPlayFromUpNext,
         onRemoveFromUpNext = onRemoveFromUpNext,
@@ -436,17 +448,10 @@ fun CdTrayNowPlayingScreen(
             emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
         },
     ) { track, progress, onTapStage ->
-        val artSharedMod = if (sharedCtx != null && sharedVisibilityScope != null) {
-            with(sharedCtx.sharedTransitionScope) {
-                Modifier.sharedElement(
-                    sharedContentState = rememberSharedContentState(key = "player_artwork"),
-                    animatedVisibilityScope = sharedVisibilityScope,
-                    boundsTransform = { _, _ -> motion.smoothSpringSpec() },
-                )
-            }
-        } else {
-            Modifier
-        }
+        val artSharedMod = app.dazzit.player.ui.components.rememberPlayerArtworkSharedModifier(
+            sharedCtx = sharedCtx,
+            animatedVisibilityScope = sharedVisibilityScope,
+        )
 
         val colorScheme = MaterialTheme.colorScheme
         val density = LocalDensity.current
@@ -1018,6 +1023,7 @@ fun CdTrayNowPlayingScreen(
                                 enabled = !isSwapping && !isTrayOpen,
                                 shape = leftCap,
                                 tag = "cd_tray_key_rew",
+                                onShortTap = { swapTrayDisc(-1, fromSwipe = false) },
                                 onStart = { heldSeekKeyDir = -1 },
                                 onEnd = {
                                     if (heldSeekKeyDir < 0) {
@@ -1047,6 +1053,7 @@ fun CdTrayNowPlayingScreen(
                                 enabled = !isSwapping && !isTrayOpen,
                                 shape = innerCap,
                                 tag = "cd_tray_key_ff",
+                                onShortTap = { swapTrayDisc(1, fromSwipe = false) },
                                 onStart = { heldSeekKeyDir = 1 },
                                 onEnd = {
                                     if (heldSeekKeyDir > 0) {

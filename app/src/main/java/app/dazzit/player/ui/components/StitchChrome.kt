@@ -19,7 +19,10 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -82,6 +85,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -106,6 +111,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import app.dazzit.player.R
@@ -114,6 +121,7 @@ import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.data.AlbumGrouping
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.PerformanceTelemetry
+import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -599,10 +607,125 @@ data class SharedPlayerTransitionContext(
     val sharedTransitionScope: SharedTransitionScope,
     val isExpanded: Boolean,
     val activeSourceTab: PrimaryNavTab?,
+    val playerUiStyle: PlayerUiStyle = PlayerUiStyle.DEFAULT,
+    val morphProgressProvider: () -> Float = { if (isExpanded) 1f else 0f },
 )
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 val LocalSharedPlayerTransition = compositionLocalOf<SharedPlayerTransitionContext?> { null }
+
+/**
+ * Computes the continuously interpolated corner radius (in pixels) for the shared artwork overlay
+ * during Apple-style miniplayer <-> player morphing.
+ *
+ * Vinyl, CD Discman, and CD Tray continuously round from a 6dp miniplayer tile into a perfect circle;
+ * Cassette, Cover Flow, and Default morph cleanly into their respective container corner profiles.
+ */
+fun computeMorphCornerRadiusPx(
+    playerUiStyle: PlayerUiStyle,
+    progress: Float,
+    boundsWidthPx: Float,
+    boundsHeightPx: Float,
+    startRadiusPx: Float,
+    densityPx: Float,
+): Float {
+    val p = progress.coerceIn(0f, 1f)
+    // Smoothstep curve rounds corners early during the launch impulse so artwork never lingers square.
+    val t = p * p * (3f - 2f * p)
+    val minDim = minOf(boundsWidthPx, boundsHeightPx).coerceAtLeast(0f)
+    val targetRadiusPx = when (playerUiStyle) {
+        PlayerUiStyle.VINYL,
+        PlayerUiStyle.CD_PLAYER,
+        PlayerUiStyle.CD_TRAY,
+        -> minDim * 0.5f
+        PlayerUiStyle.CASSETTE -> 8f * densityPx
+        PlayerUiStyle.COVERFLOW -> 14f * densityPx
+        PlayerUiStyle.DEFAULT -> 0f
+    }
+    return (startRadiusPx + (targetRadiusPx - startRadiusPx) * t).coerceIn(0f, minDim * 0.5f)
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+class MorphingArtworkOverlayClip(
+    private val playerUiStyle: PlayerUiStyle,
+    private val startRadiusDp: Float = 6f,
+    private val progressProvider: () -> Float,
+) : SharedTransitionScope.OverlayClip {
+    private val clipPath = Path()
+
+    override fun getClipPath(
+        state: SharedTransitionScope.SharedContentState,
+        bounds: Rect,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Path {
+        val radiusPx = computeMorphCornerRadiusPx(
+            playerUiStyle = playerUiStyle,
+            progress = progressProvider(),
+            boundsWidthPx = bounds.width,
+            boundsHeightPx = bounds.height,
+            startRadiusPx = with(density) { startRadiusDp.dp.toPx() },
+            densityPx = density.density,
+        )
+        clipPath.reset()
+        clipPath.addRoundRect(
+            RoundRect(
+                rect = bounds,
+                cornerRadius = CornerRadius(radiusPx, radiusPx),
+            ),
+        )
+        return clipPath
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun rememberPlayerArtworkSharedModifier(
+    sharedCtx: SharedPlayerTransitionContext?,
+    animatedVisibilityScope: AnimatedVisibilityScope?,
+    enabled: Boolean = true,
+    startRadiusDp: Float = 6f,
+): Modifier {
+    if (!enabled || sharedCtx == null || animatedVisibilityScope == null) return Modifier
+    val motion = LocalDazzitMotion.current
+    val overlayClip = remember(sharedCtx.playerUiStyle, startRadiusDp, sharedCtx.morphProgressProvider) {
+        MorphingArtworkOverlayClip(
+            playerUiStyle = sharedCtx.playerUiStyle,
+            startRadiusDp = startRadiusDp,
+            progressProvider = sharedCtx.morphProgressProvider,
+        )
+    }
+    val boundsSpec = remember(motion.enabled, motion.clampedSpeed) {
+        if (!motion.enabled) {
+            tween<Rect>(1)
+        } else {
+            val speed = motion.clampedSpeed
+            spring(
+                dampingRatio = 0.88f,
+                stiffness = (420f * speed * speed).coerceIn(220f, 1800f),
+                visibilityThreshold = Rect.VisibilityThreshold,
+            )
+        }
+    }
+    val enterFadeMs = if (motion.enabled) (170f / motion.clampedSpeed).roundToInt().coerceIn(80, 260) else 1
+    val exitFadeMs = if (motion.enabled) (130f / motion.clampedSpeed).roundToInt().coerceIn(60, 220) else 1
+
+    return with(sharedCtx.sharedTransitionScope) {
+        Modifier.sharedBounds(
+            sharedContentState = rememberSharedContentState(key = "player_artwork"),
+            animatedVisibilityScope = animatedVisibilityScope,
+            enter = fadeIn(tween(enterFadeMs)),
+            exit = fadeOut(tween(exitFadeMs)),
+            boundsTransform = { _, _ -> boundsSpec },
+            resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.Center,
+            ),
+            clipInOverlayDuringTransition = overlayClip,
+            zIndexInOverlay = 2f,
+        )
+    }
+}
 
 /**
  * Shared Stitch miniplayer card rendered identically on Home, Library, and Settings.
@@ -666,25 +789,12 @@ fun StitchMiniplayerCard(
         } else {
             Modifier
         }
-        val artworkSharedMod = if (canShareMorph && animatedVisibilityScope != null) {
-            with(sharedCtx.sharedTransitionScope) {
-                Modifier.sharedBounds(
-                    sharedContentState = rememberSharedContentState(key = "player_artwork"),
-                    animatedVisibilityScope = animatedVisibilityScope,
-                    enter = fadeIn(motion.smoothSpringSpec()),
-                    exit = fadeOut(motion.smoothSpringSpec()),
-                    boundsTransform = { _, _ -> motion.smoothSpringSpec() },
-                    resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(
-                        contentScale = ContentScale.Crop,
-                        alignment = Alignment.Center,
-                    ),
-                    clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(6.dp)),
-                    zIndexInOverlay = 1f,
-                )
-            }
-        } else {
-            Modifier
-        }
+        val artworkSharedMod = rememberPlayerArtworkSharedModifier(
+            sharedCtx = sharedCtx,
+            animatedVisibilityScope = animatedVisibilityScope,
+            enabled = canShareMorph,
+            startRadiusDp = 6f,
+        )
 
         Row(
             modifier = modifier
@@ -1381,25 +1491,12 @@ private fun StitchCompactNavMiniplayer(
     } else {
         Modifier
     }
-    val artworkSharedMod = if (sharedCtx != null && animatedVisibilityScope != null) {
-        with(sharedCtx.sharedTransitionScope) {
-            Modifier.sharedBounds(
-                sharedContentState = rememberSharedContentState(key = "player_artwork"),
-                animatedVisibilityScope = animatedVisibilityScope,
-                enter = fadeIn(motion.smoothSpringSpec()),
-                exit = fadeOut(motion.smoothSpringSpec()),
-                boundsTransform = { _, _ -> motion.smoothSpringSpec() },
-                resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.Center,
-                ),
-                clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(5.dp)),
-                zIndexInOverlay = 1f,
-            )
-        }
-    } else {
-        Modifier
-    }
+    val artworkSharedMod = rememberPlayerArtworkSharedModifier(
+        sharedCtx = sharedCtx,
+        animatedVisibilityScope = animatedVisibilityScope,
+        enabled = true,
+        startRadiusDp = 5f,
+    )
 
     Row(
         modifier = modifier

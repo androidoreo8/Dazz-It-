@@ -161,6 +161,7 @@ import androidx.compose.ui.graphics.Color
 import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.LocationPerfStats
 import app.dazzit.player.data.LyricsAnimationStyle
+import app.dazzit.player.data.LyricsProvidersConfig
 import app.dazzit.player.data.LyricsSaveDestination
 import app.dazzit.player.data.ModeSwipeAction
 import app.dazzit.player.data.PerformanceTelemetry
@@ -271,6 +272,7 @@ fun SettingsScreen(
     onSetShowBottomLyricsCaption: (Boolean) -> Unit = {},
     onSetLyricsCanvasBackdrop: (Boolean) -> Unit = {},
     onSetOnlineLyricsEnabled: (Boolean) -> Unit = {},
+    onSetLyricsProviders: (LyricsProvidersConfig) -> Unit = {},
     onSetAutoRomanizeLyrics: (Boolean) -> Unit = {},
     onSetLyricsAnimationStyle: (LyricsAnimationStyle) -> Unit = {},
     onSetLyricsFontScale: (Float) -> Unit = {},
@@ -332,9 +334,6 @@ fun SettingsScreen(
     var showDuplicatesSheet by remember { mutableStateOf(false) }
     var showBatchEnrichSheet by remember { mutableStateOf(false) }
     var editingRepairTrack by remember { mutableStateOf<LibraryTrack?>(null) }
-    var expandedTheme by rememberSaveable {
-        mutableStateOf<LibraryTheme?>(null)
-    }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val activeCategory = uiState.settings.lastSettingsCategory
@@ -565,7 +564,7 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                        if (matches("lyric", "romanize", "caption", "backdrop", "font", "size", "align", "cache", "japanese", "chinese", "korean")) {
+                        if (matches("lyric", "romanize", "caption", "backdrop", "font", "size", "align", "cache", "japanese", "chinese", "korean", "provider", "lrclib", "karalyr", "netease", "lyrics.ovh")) {
                             matchCount++
                             item(key = "srch_lyrics") {
                                 SectionHeader("Lyrics & Romanization")
@@ -575,6 +574,18 @@ fun SettingsScreen(
                                     SettingsSwitchRow(Icons.Outlined.Subtitles, "Bottom Captions", settings.showBottomLyricsCaption, "settings_search_bottom_caption", onSetShowBottomLyricsCaption)
                                     SettingsSwitchRow(Icons.Outlined.AutoAwesome, "Canvas Backdrop", settings.lyricsCanvasBackdrop, "settings_search_lyrics_backdrop", onSetLyricsCanvasBackdrop)
                                     SettingsSwitchRow(Icons.Outlined.CloudDownload, "Online Lyrics", settings.onlineLyricsEnabled, "settings_search_online_lyrics", onSetOnlineLyricsEnabled)
+                                    SettingsSwitchRow(Icons.Outlined.Lyrics, "Provider · LRCLIB", settings.lyricsProviders.lrclibEnabled, "settings_search_provider_lrclib") { enabled ->
+                                        onSetLyricsProviders(settings.lyricsProviders.copy(lrclibEnabled = enabled))
+                                    }
+                                    SettingsSwitchRow(Icons.Outlined.Lyrics, "Provider · Karalyr", settings.lyricsProviders.karalyrEnabled, "settings_search_provider_karalyr") { enabled ->
+                                        onSetLyricsProviders(settings.lyricsProviders.copy(karalyrEnabled = enabled))
+                                    }
+                                    SettingsSwitchRow(Icons.Outlined.Lyrics, "Provider · NetEase", settings.lyricsProviders.neteaseEnabled, "settings_search_provider_netease") { enabled ->
+                                        onSetLyricsProviders(settings.lyricsProviders.copy(neteaseEnabled = enabled))
+                                    }
+                                    SettingsSwitchRow(Icons.Outlined.Lyrics, "Provider · Lyrics.ovh", settings.lyricsProviders.lyricsOvhEnabled, "settings_search_provider_lyricsovh") { enabled ->
+                                        onSetLyricsProviders(settings.lyricsProviders.copy(lyricsOvhEnabled = enabled))
+                                    }
                                     SettingsSwitchRow(Icons.Outlined.FormatAlignCenter, "Center Align", settings.lyricsCenterAligned, "settings_search_lyrics_align", onSetLyricsCenterAligned)
                                     LyricsFontScaleSliderCard(settings.lyricsFontScale, onSetLyricsFontScale)
                                     LyricsSaveDestination.entries.forEach { dest ->
@@ -646,7 +657,11 @@ fun SettingsScreen(
                         }
 
                         // LIBRARY UI
-                        if (matches("library ui", "library studio", "library theme", "studio", "preview", "customize")) {
+                        if (matches(
+                                "library ui", "library studio", "library theme", "studio", "preview", "customize",
+                                "default", "arc", "card deck", "cluster", "door flip", "3d wall", "cover flow", "book spread",
+                            )
+                        ) {
                             matchCount++
                             item(key = "srch_lib_studio") {
                                 SectionHeader("Library Interface")
@@ -658,49 +673,6 @@ fun SettingsScreen(
                                     onClick = onOpenLibraryUiStudio,
                                     tag = "settings_search_open_library_ui_studio",
                                 )
-                            }
-                        }
-                        LibraryTheme.entries.filter {
-                            matches(it.title, it.name, "library theme", "customize", "orientation", "zoom")
-                        }.forEach { theme ->
-                            matchCount++
-                            item(key = "srch_lib_theme_${theme.name}") {
-                                val isSelected = settings.libraryTheme == theme
-                                val isExpanded = expandedTheme == theme
-                                val icon = when (theme) {
-                                    LibraryTheme.DEFAULT -> Icons.Outlined.Apps
-                                    LibraryTheme.CARD_DECK -> Icons.Outlined.Style
-                                    LibraryTheme.CLUSTER -> Icons.Outlined.GridView
-                                    LibraryTheme.DOOR_FLIP -> Icons.Outlined.DoorSliding
-                                    LibraryTheme.WALL_3D -> Icons.Outlined.ViewInAr
-                                    LibraryTheme.COVER_FLOW -> Icons.Outlined.ViewCarousel
-                                    LibraryTheme.PHYSICAL_BOOK -> Icons.Outlined.MenuBook
-                                }
-                                ExpandableLibraryThemeCard(
-                                    icon = icon,
-                                    title = theme.title,
-                                    badge = "Library Theme",
-                                    selected = isSelected,
-                                    expanded = isExpanded,
-                                    tag = "settings_search_lib_theme_${theme.name.lowercase()}",
-                                    onClick = {
-                                        if (!isSelected) onSelectLibraryTheme(theme)
-                                        else expandedTheme = if (isExpanded) null else theme
-                                    },
-                                ) {
-                                    when (theme) {
-                                        LibraryTheme.DEFAULT -> ArcCustomizationPanel(settings.defaultLibraryStyle, settings.arcConfig, {
-                                            onSelectLibraryTheme(LibraryTheme.DEFAULT)
-                                            onSelectDefaultLibraryStyle(it)
-                                        }, onUpdateArcConfig, onResetArcConfig)
-                                        LibraryTheme.CARD_DECK -> CardDeckCustomizationPanel(settings.cardDeckConfig, onUpdateCardDeckConfig, onResetCardDeckConfig)
-                                        LibraryTheme.CLUSTER -> ClusterCustomizationPanel(settings.clusterConfig, onUpdateClusterConfig, onResetClusterConfig)
-                                        LibraryTheme.DOOR_FLIP -> DoorFlipCustomizationPanel(settings.doorFlipConfig, onUpdateDoorFlipConfig, onResetDoorFlipConfig)
-                                        LibraryTheme.WALL_3D -> Wall3DCustomizationPanel(settings.wall3DConfig, onUpdateWall3DConfig, onResetWall3DConfig)
-                                        LibraryTheme.COVER_FLOW -> CoverFlowCustomizationPanel(settings.coverFlowConfig, onUpdateCoverFlowConfig, onResetCoverFlowConfig)
-                                        LibraryTheme.PHYSICAL_BOOK -> BookSpreadCustomizationPanel(settings.bookSpreadConfig, onUpdateBookSpreadConfig, onResetBookSpreadConfig)
-                                    }
-                                }
                             }
                         }
                         if (matches("sound", "ui sound", "sfx", "click", "volume", "rescan", "indexing", "recently added", "local", "folder", "media", "notification", "system", "player sound", "vinyl", "cassette", "cd", "cd tray", "disc")) {
@@ -1165,6 +1137,43 @@ fun SettingsScreen(
                                         tag = "settings_lyrics_online",
                                         onToggle = onSetOnlineLyricsEnabled,
                                     )
+                                    SectionHeader("Lyrics Providers (Local Always First)", modifier = Modifier.padding(top = 4.dp))
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Lyrics,
+                                        title = "LRCLIB (Synced & Plain)",
+                                        checked = settings.lyricsProviders.lrclibEnabled,
+                                        tag = "settings_lyrics_provider_lrclib",
+                                        onToggle = { enabled ->
+                                            onSetLyricsProviders(settings.lyricsProviders.copy(lrclibEnabled = enabled))
+                                        },
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Lyrics,
+                                        title = "Karalyr (Word-Synced)",
+                                        checked = settings.lyricsProviders.karalyrEnabled,
+                                        tag = "settings_lyrics_provider_karalyr",
+                                        onToggle = { enabled ->
+                                            onSetLyricsProviders(settings.lyricsProviders.copy(karalyrEnabled = enabled))
+                                        },
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Lyrics,
+                                        title = "NetEase (YRC & LRC)",
+                                        checked = settings.lyricsProviders.neteaseEnabled,
+                                        tag = "settings_lyrics_provider_netease",
+                                        onToggle = { enabled ->
+                                            onSetLyricsProviders(settings.lyricsProviders.copy(neteaseEnabled = enabled))
+                                        },
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Lyrics,
+                                        title = "Lyrics.ovh (Plain Fallback)",
+                                        checked = settings.lyricsProviders.lyricsOvhEnabled,
+                                        tag = "settings_lyrics_provider_lyricsovh",
+                                        onToggle = { enabled ->
+                                            onSetLyricsProviders(settings.lyricsProviders.copy(lyricsOvhEnabled = enabled))
+                                        },
+                                    )
                                     SettingsSwitchRow(
                                         icon = Icons.Outlined.FormatAlignCenter,
                                         title = "Center Align",
@@ -1460,79 +1469,6 @@ fun SettingsScreen(
                                     onClick = onOpenLibraryUiStudio,
                                     tag = "settings_open_library_ui_studio",
                                 )
-                            }
-                            LibraryTheme.entries.forEach { theme ->
-                                item(key = "lib_theme_${theme.name}") {
-                                    val icon = when (theme) {
-                                        LibraryTheme.DEFAULT -> Icons.Outlined.Apps
-                                        LibraryTheme.CARD_DECK -> Icons.Outlined.Style
-                                        LibraryTheme.CLUSTER -> Icons.Outlined.GridView
-                                        LibraryTheme.DOOR_FLIP -> Icons.Outlined.DoorSliding
-                                        LibraryTheme.WALL_3D -> Icons.Outlined.ViewInAr
-                                        LibraryTheme.COVER_FLOW -> Icons.Outlined.ViewCarousel
-                                        LibraryTheme.PHYSICAL_BOOK -> Icons.Outlined.MenuBook
-                                    }
-                                    val isSelected = settings.libraryTheme == theme
-                                    val isExpanded = expandedTheme == theme
-                                    ExpandableLibraryThemeCard(
-                                        icon = icon,
-                                        title = theme.title,
-                                        badge = null,
-                                        selected = isSelected,
-                                        expanded = isExpanded,
-                                        tag = "settings_library_theme_${theme.name.lowercase()}",
-                                        onClick = {
-                                            if (!isSelected) {
-                                                onSelectLibraryTheme(theme)
-                                            } else {
-                                                expandedTheme = if (isExpanded) null else theme
-                                            }
-                                        },
-                                    ) {
-                                        when (theme) {
-                                            LibraryTheme.DEFAULT -> ArcCustomizationPanel(
-                                                selectedVariant = settings.defaultLibraryStyle,
-                                                config = settings.arcConfig,
-                                                onSelectVariant = { variant ->
-                                                    onSelectLibraryTheme(LibraryTheme.DEFAULT)
-                                                    onSelectDefaultLibraryStyle(variant)
-                                                },
-                                                onUpdateConfig = onUpdateArcConfig,
-                                                onReset = onResetArcConfig,
-                                            )
-                                            LibraryTheme.CARD_DECK -> CardDeckCustomizationPanel(
-                                                config = settings.cardDeckConfig,
-                                                onUpdateConfig = onUpdateCardDeckConfig,
-                                                onReset = onResetCardDeckConfig,
-                                            )
-                                            LibraryTheme.CLUSTER -> ClusterCustomizationPanel(
-                                                config = settings.clusterConfig,
-                                                onUpdateConfig = onUpdateClusterConfig,
-                                                onReset = onResetClusterConfig,
-                                            )
-                                            LibraryTheme.DOOR_FLIP -> DoorFlipCustomizationPanel(
-                                                config = settings.doorFlipConfig,
-                                                onUpdateConfig = onUpdateDoorFlipConfig,
-                                                onReset = onResetDoorFlipConfig,
-                                            )
-                                            LibraryTheme.WALL_3D -> Wall3DCustomizationPanel(
-                                                config = settings.wall3DConfig,
-                                                onUpdateConfig = onUpdateWall3DConfig,
-                                                onReset = onResetWall3DConfig,
-                                            )
-                                            LibraryTheme.COVER_FLOW -> CoverFlowCustomizationPanel(
-                                                config = settings.coverFlowConfig,
-                                                onUpdateConfig = onUpdateCoverFlowConfig,
-                                                onReset = onResetCoverFlowConfig,
-                                            )
-                                            LibraryTheme.PHYSICAL_BOOK -> BookSpreadCustomizationPanel(
-                                                config = settings.bookSpreadConfig,
-                                                onUpdateConfig = onUpdateBookSpreadConfig,
-                                                onReset = onResetBookSpreadConfig,
-                                            )
-                                        }
-                                    }
-                                }
                             }
                             item(key = "grp_ui_sounds") {
                                 SettingsSubmenuGroupCard(

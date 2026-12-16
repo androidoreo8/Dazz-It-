@@ -298,7 +298,12 @@ fun LibraryUiStudioScreen(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.58f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                     ) {
-                        Box(modifier = Modifier.padding(14.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
                             when (activeTheme) {
                                 LibraryTheme.DEFAULT -> ArcCustomizationPanel(
                                     selectedVariant = settings.defaultLibraryStyle,

@@ -156,6 +156,7 @@ fun CassetteNowPlayingScreen(
     onSetSmartTransitions: (Boolean) -> Unit = {},
     onLoadLrcFile: () -> Unit = {},
     onRefreshLyrics: () -> Unit = {},
+    onSearchLyricsWithMetadata: ((String, String, String) -> Unit)? = null,
     onToggleAutoRomanize: () -> Unit = {},
     onPlayFromUpNext: (Int) -> Unit = {},
     onRemoveFromUpNext: (Int) -> Unit = {},
@@ -168,6 +169,8 @@ fun CassetteNowPlayingScreen(
     onSheetDragDelta: ((Float) -> Unit)? = null,
     onSheetDragEnd: ((Float) -> Unit)? = null,
     onSheetDragCancel: (() -> Unit)? = null,
+    onRecordSimulationPosition: (String, Long) -> Unit = { _, _ -> },
+    onClearSimulationPosition: (String) -> Unit = {},
 ) {
     val motion = LocalDazzitMotion.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
@@ -185,7 +188,11 @@ fun CassetteNowPlayingScreen(
     var isManualScrubbing by remember { mutableStateOf(false) }
     var lastManualScrubMs by remember { mutableLongStateOf(-1L) }
     var isRepeatRewinding by remember { mutableStateOf(false) }
+    var isSimulationRewinding by remember { mutableStateOf(false) }
     var prevObservedPositionMs by remember { mutableLongStateOf(uiState.positionMs) }
+    var localSimulationPositions by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    var lastSimTrackId by remember { mutableStateOf(uiState.activeTrack?.id) }
+    var lastSimTrackPosMs by remember { mutableLongStateOf(uiState.positionMs) }
 
     // Direct shell manipulation state
     var isShellHeld by remember { mutableStateOf(false) }
@@ -247,7 +254,114 @@ fun CassetteNowPlayingScreen(
         prevObservedPositionMs = uiState.positionMs
     }
 
-    val effectiveSeekDir = if (isRepeatRewinding) -1 else seekSpinDir
+    // Cassette Simulation Mode: continuously track active tape position and clear entry once rewound to start
+    LaunchedEffect(uiState.activeTrack?.id, uiState.positionMs, cassetteCfg.simulationModeEnabled, isSimulationRewinding) {
+        val currentId = uiState.activeTrack?.id
+        if (currentId != null && currentId == lastSimTrackId && !isSimulationRewinding) {
+            lastSimTrackPosMs = uiState.positionMs
+            if (cassetteCfg.simulationModeEnabled && uiState.positionMs <= 1_500L) {
+                if (localSimulationPositions.containsKey(currentId) || uiState.cassetteSimulationPositionsMs.containsKey(currentId)) {
+                    localSimulationPositions = app.dazzit.player.data.updateCassetteSimulationHistory(
+                        existing = localSimulationPositions,
+                        trackId = currentId,
+                        positionMs = 0L,
+                        maxEntries = cassetteCfg.simulationHistoryLimit,
+                    )
+                    onClearSimulationPosition(currentId)
+                }
+            }
+        }
+    }
+
+    // Cassette Simulation Mode: record outgoing tape position and restore/rewind remembered incoming tapes
+    LaunchedEffect(
+        uiState.activeTrack?.id,
+        cassetteCfg.simulationModeEnabled,
+        cassetteCfg.simulationHistoryLimit,
+        cassetteCfg.simulationAutoRewind,
+        cassetteCfg.simulationAutoPlayAfterRewind,
+    ) {
+        val newId = uiState.activeTrack?.id
+        val prevId = lastSimTrackId
+        if (prevId != null && prevId != newId && cassetteCfg.simulationModeEnabled) {
+            localSimulationPositions = app.dazzit.player.data.updateCassetteSimulationHistory(
+                existing = localSimulationPositions,
+                trackId = prevId,
+                positionMs = lastSimTrackPosMs,
+                maxEntries = cassetteCfg.simulationHistoryLimit,
+            )
+            onRecordSimulationPosition(prevId, lastSimTrackPosMs)
+        }
+        lastSimTrackId = newId
+        if (newId == null || !cassetteCfg.simulationModeEnabled) {
+            lastSimTrackPosMs = uiState.positionMs
+            return@LaunchedEffect
+        }
+
+        val rememberedMs = uiState.cassetteSimulationPositionsMs[newId]
+            ?: localSimulationPositions[newId]
+            ?: 0L
+        if (rememberedMs <= 1_500L) {
+            lastSimTrackPosMs = uiState.positionMs
+            return@LaunchedEffect
+        }
+
+        // Restore the physical tape reel position where this cassette was previously stopped
+        val dur = uiState.durationMs.takeIf { it > 0L } ?: (uiState.activeTrack?.durationMs ?: rememberedMs)
+        val clampedSavedMs = rememberedMs.coerceIn(0L, dur.coerceAtLeast(rememberedMs))
+        onSeekTo(clampedSavedMs)
+        lastSimTrackPosMs = clampedSavedMs
+
+        if (cassetteCfg.simulationAutoRewind) {
+            if (uiState.isPlaying) {
+                onTogglePlayPause()
+            }
+            isSimulationRewinding = true
+            try {
+                if (!motion.enabled) {
+                    emitPlayerSfx(PlayerUiSfx.CASSETTE_SEEK_CHATTER)
+                    onSeekTo(0L)
+                } else {
+                    val steps = 16
+                    val totalRewindMs = (620L + ((clampedSavedMs.toFloat() / dur.coerceAtLeast(1L)) * 420f).toLong())
+                        .coerceIn(580L, 1100L)
+                    val stepDelay = (totalRewindMs / steps).coerceAtLeast(24L)
+                    for (step in 1..steps) {
+                        val t = step.toFloat() / steps.toFloat()
+                        val eased = 1f - (1f - t) * (1f - t)
+                        val nextMs = (clampedSavedMs * (1f - eased)).toLong().coerceAtLeast(0L)
+                        onSeekTo(nextMs)
+                        if (step % 4 == 1) {
+                            emitPlayerSfx(PlayerUiSfx.CASSETTE_SEEK_CHATTER)
+                        }
+                        delay(stepDelay)
+                    }
+                    onSeekTo(0L)
+                    emitPlayerSfx(PlayerUiSfx.CASSETTE_KEY_STOP)
+                }
+                localSimulationPositions = app.dazzit.player.data.updateCassetteSimulationHistory(
+                    existing = localSimulationPositions,
+                    trackId = newId,
+                    positionMs = 0L,
+                    maxEntries = cassetteCfg.simulationHistoryLimit,
+                )
+                onClearSimulationPosition(newId)
+                lastSimTrackPosMs = 0L
+            } finally {
+                isSimulationRewinding = false
+            }
+            if (cassetteCfg.simulationAutoPlayAfterRewind && !uiState.isPlaying && !isDoorOpen) {
+                onTogglePlayPause()
+            }
+        } else {
+            // Manual rewind mode: keep tape paused at remembered stop position so user rewinds with REW/scrub
+            if (uiState.isPlaying) {
+                onTogglePlayPause()
+            }
+        }
+    }
+
+    val effectiveSeekDir = if (isRepeatRewinding || isSimulationRewinding) -1 else seekSpinDir
     val seekMode = cassetteSeekModeFor(effectiveSeekDir, uiState.positionMs, uiState.durationMs)
     val isStraining = seekMode == CassetteSeekMode.STRAIN_FF || seekMode == CassetteSeekMode.STRAIN_REW
 
@@ -604,6 +718,7 @@ fun CassetteNowPlayingScreen(
         onSetSmartTransitions = onSetSmartTransitions,
         onLoadLrcFile = onLoadLrcFile,
         onRefreshLyrics = onRefreshLyrics,
+        onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
         onToggleAutoRomanize = onToggleAutoRomanize,
         onPlayFromUpNext = onPlayFromUpNext,
         onRemoveFromUpNext = onRemoveFromUpNext,
@@ -651,17 +766,10 @@ fun CassetteNowPlayingScreen(
             seekSpinDir = 0
         },
     ) { track, progress, onTapStage ->
-        val artSharedMod = if (sharedCtx != null && sharedVisibilityScope != null) {
-            with(sharedCtx.sharedTransitionScope) {
-                Modifier.sharedElement(
-                    sharedContentState = rememberSharedContentState(key = "player_artwork"),
-                    animatedVisibilityScope = sharedVisibilityScope,
-                    boundsTransform = { _, _ -> motion.smoothSpringSpec() },
-                )
-            }
-        } else {
-            Modifier
-        }
+        val artSharedMod = app.dazzit.player.ui.components.rememberPlayerArtworkSharedModifier(
+            sharedCtx = sharedCtx,
+            animatedVisibilityScope = sharedVisibilityScope,
+        )
 
         val colorScheme = MaterialTheme.colorScheme
         val accent = colorScheme.primary
@@ -805,10 +913,10 @@ fun CassetteNowPlayingScreen(
                         .aspectRatio(358f / 238f),
                     contentAlignment = Alignment.Center,
                 ) {
-                    // Recessed Mechanical Cassette Bay (342x222 proportions)
+                    // Recessed Mechanical Cassette Bay (342x222 proportions) — always beneath #cassette-door (zIndex 35f)
                     BoxWithConstraints(
                         modifier = Modifier
-                            .zIndex(if (isDoorOpen) 2.5f else 1f)
+                            .zIndex(10f)
                             .fillMaxSize()
                             .padding(8.dp),
                         contentAlignment = Alignment.Center,
@@ -904,11 +1012,11 @@ fun CassetteNowPlayingScreen(
                             }
                         }
 
-                        // Interactive Translucent Type-IV Cassette Shell (matches #cassette-shell strictly)
+                        // Interactive Translucent Type-IV Cassette Shell (matches #cassette-shell at z-index 12)
                         val combinedScale = if (isSwapping) swapScale.value else shellInteractScale
                         Box(
                             modifier = Modifier
-                                .zIndex(if (isDoorOpen) 2.5f else 1f)
+                                .zIndex(12f)
                                 .fillMaxSize()
                                 .pointerInput(Unit) {
                                     val touchSlop = viewConfiguration.touchSlop
@@ -1404,12 +1512,12 @@ fun CassetteNowPlayingScreen(
                         }
                     }
 
-                    // Animated Hinged Bezeled Cassette Door (-inset-2 around bay, bottom-center 3D pivot)
+                    // Animated Hinged Bezeled Cassette Door (#cassette-door) — ALWAYS stays on top (zIndex 35f)
                     val doorProgress = (abs(doorAngleDeg) / 56f).coerceIn(0f, 1f)
                     val doorSwipeSlopPx = with(density) { 5.dp.toPx() }
                     Box(
                         modifier = Modifier
-                            .zIndex(if (isDoorOpen) 1.5f else 2f)
+                            .zIndex(35f)
                             .fillMaxSize()
                             .graphicsLayer {
                                 cameraDistance = 14f * density.density
@@ -1520,76 +1628,141 @@ fun CassetteNowPlayingScreen(
                                 )
                             }
                         }
+                    }
 
-                        // Dedicated 48dp Interactive Latch Strip at Top of Door (does NOT block cassette shell swipes!)
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .pointerInput(Unit) {
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown(requireUnconsumed = false)
-                                        if (isSwapping) return@awaitEachGesture
+                    // Exact Foreshortened Door Hitbox Overlay (zIndex 36f):
+                    // Closed = 100% door area; Open (-56 deg toward bottom hinge) = bottom 56% (cos 56° ≈ 0.56),
+                    // leaving the upper 44% exposed cassette bay completely open for tape grab & swipe-to-swap.
+                    val latchTapZonePx = with(density) { 44.dp.toPx() }
+                    val lockResistDoorMaxPx = with(density) { 7.dp.toPx() }
+                    Box(
+                        modifier = Modifier
+                            .zIndex(36f)
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .fillMaxHeight(if (isDoorOpen) 0.56f else 1.0f)
+                            .pointerInput(Unit) {
+                                val touchSlop = viewConfiguration.touchSlop
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    if (isSwapping) return@awaitEachGesture
 
-                                        val startOpen = isDoorOpen
-                                        val startY = down.position.y
-                                        var moved = false
-                                        val baseAngle = if (startOpen) -56f else 0f
-                                        doorDragAngleDeg = baseAngle
-                                        isDoorDragging = true
+                                    val startOpen = isDoorOpen
+                                    val startX = down.position.x
+                                    val startY = down.position.y
+                                    val boxWidthPx = size.width.toFloat().coerceAtLeast(1f)
+                                    var lastX = startX
+                                    var startPosMs = latestPositionMs
+                                    var moved = false
+                                    var isHorizontalScrub = false
+                                    var dxTotal = 0f
+                                    var dyTotal = 0f
+                                    val baseAngle = if (startOpen) -56f else 0f
+                                    doorDragAngleDeg = baseAngle
 
-                                        try {
-                                            while (true) {
-                                                val event = awaitPointerEvent()
-                                                val change = event.changes.firstOrNull { it.id == down.id }
-                                                    ?: event.changes.firstOrNull()
-                                                    ?: break
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id }
+                                                ?: event.changes.firstOrNull()
+                                                ?: break
 
-                                                if (!change.pressed) {
-                                                    change.consume()
-                                                    isDoorDragging = false
-                                                    if (!moved) {
-                                                        if (startOpen) {
-                                                            closeDoor(resumeAfter = false)
-                                                        } else {
-                                                            openDoor()
-                                                        }
-                                                    } else if (doorDragAngleDeg < -28f) {
-                                                        if (!startOpen) openDoor()
+                                            if (!change.pressed) {
+                                                change.consume()
+                                                val wasDoorDragging = isDoorDragging
+                                                isDoorDragging = false
+                                                shellLockedResistYPx = 0f
+                                                seekSpinDir = 0
+
+                                                if (!moved) {
+                                                    if (startOpen) {
+                                                        closeDoor(resumeAfter = false)
+                                                    } else if (startY <= latchTapZonePx && !latestIsPlaying) {
+                                                        openDoor()
                                                     } else {
+                                                        togglePlaybackWithDeck()
+                                                    }
+                                                } else if (!isHorizontalScrub) {
+                                                    if (!startOpen && latestIsPlaying) {
+                                                        emitPlayerSfx(PlayerUiSfx.CASSETTE_DOOR_LOCKED_RESIST)
+                                                    } else if (wasDoorDragging && doorDragAngleDeg < -26f) {
+                                                        if (!startOpen) openDoor()
+                                                    } else if (wasDoorDragging) {
                                                         if (startOpen) closeDoor(resumeAfter = false)
                                                     }
-                                                    break
                                                 }
+                                                break
+                                            }
 
-                                                val dy = change.position.y - startY
-                                                if (!moved && abs(dy) > doorSwipeSlopPx) {
-                                                    moved = true
-                                                }
-                                                if (moved) {
-                                                    change.consume()
-                                                    doorDragAngleDeg = (baseAngle - dy * 0.45f).coerceIn(-62f, 2f)
+                                            dxTotal = change.position.x - startX
+                                            dyTotal = change.position.y - startY
+                                            val stepDx = change.position.x - lastX
+                                            lastX = change.position.x
+                                            val dist = hypot(dxTotal, dyTotal)
+
+                                            if (!moved && dist > maxOf(doorSwipeSlopPx, touchSlop * 0.6f)) {
+                                                moved = true
+                                                startPosMs = latestPositionMs
+                                                if (!startOpen && abs(dxTotal) > abs(dyTotal) * 1.15f) {
+                                                    isHorizontalScrub = true
+                                                } else if (!startOpen && latestIsPlaying) {
+                                                    isDoorDragging = false
+                                                } else {
+                                                    isDoorDragging = true
                                                 }
                                             }
-                                        } finally {
-                                            isDoorDragging = false
+
+                                            if (moved) {
+                                                change.consume()
+                                                if (isHorizontalScrub) {
+                                                    val dur = latestDurationMs
+                                                    if (dur > 0L) {
+                                                        val deltaMs = ((dxTotal / (boxWidthPx * 0.72f)) * dur).toLong()
+                                                        val nextMs = (startPosMs + deltaMs).coerceIn(0L, dur)
+                                                        latestOnSeekTo(nextMs)
+                                                        val scrubDir = when {
+                                                            stepDx > 0.5f -> 1
+                                                            stepDx < -0.5f -> -1
+                                                            nextMs >= dur && dxTotal > 0f -> 1
+                                                            nextMs <= 0L && dxTotal < 0f -> -1
+                                                            else -> seekSpinDir
+                                                        }
+                                                        seekSpinDir = scrubDir
+                                                        if (cassetteSeekModeFor(scrubDir, nextMs, dur) in setOf(
+                                                                CassetteSeekMode.FF,
+                                                                CassetteSeekMode.REW,
+                                                            )
+                                                        ) {
+                                                            emitPlayerSfx(PlayerUiSfx.CASSETTE_SEEK_CHATTER)
+                                                        }
+                                                    }
+                                                } else if (!startOpen && latestIsPlaying) {
+                                                    shellLockedResistYPx = (dyTotal * 0.14f).coerceIn(-lockResistDoorMaxPx, lockResistDoorMaxPx)
+                                                } else if (isDoorDragging) {
+                                                    // Dragging DOWN (dy > 0) opens closed door toward -56°; dragging UP (dy < 0) closes open door toward 0°
+                                                    doorDragAngleDeg = (baseAngle - dyTotal * 0.45f).coerceIn(-62f, 2f)
+                                                }
+                                            }
                                         }
+                                    } finally {
+                                        isDoorDragging = false
+                                        shellLockedResistYPx = 0f
+                                        seekSpinDir = 0
                                     }
                                 }
-                                .semantics {
-                                    contentDescription = if (isDoorOpen) "Close cassette door" else "Open cassette door"
-                                    stateDescription = if (isDoorOpen) "Open" else "Latched"
-                                    onClick {
-                                        if (!isSwapping) {
-                                            if (isDoorOpen) closeDoor(resumeAfter = false) else openDoor()
-                                        }
-                                        true
+                            }
+                            .semantics {
+                                contentDescription = if (isDoorOpen) "Close cassette door" else "Open cassette door"
+                                stateDescription = if (isDoorOpen) "Open" else "Latched"
+                                onClick {
+                                    if (!isSwapping) {
+                                        if (isDoorOpen) closeDoor(resumeAfter = false) else openDoor()
                                     }
+                                    true
                                 }
-                                .testTag("cassette_door_cover"),
-                        )
-                    }
+                            }
+                            .testTag("cassette_door_cover"),
+                    )
                 }
 
                 // Optional Dual LED VU Meter (off by default to strictly match HTML; customizable in Player UI Studio)

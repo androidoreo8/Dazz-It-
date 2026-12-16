@@ -161,6 +161,7 @@ internal fun AnalogNowPlayingShell(
     onSetSmartTransitions: (Boolean) -> Unit,
     onLoadLrcFile: () -> Unit,
     onRefreshLyrics: () -> Unit,
+    onSearchLyricsWithMetadata: ((String, String, String) -> Unit)? = null,
     onToggleAutoRomanize: () -> Unit,
     onPlayFromUpNext: (Int) -> Unit,
     onRemoveFromUpNext: (Int) -> Unit,
@@ -337,8 +338,6 @@ internal fun AnalogNowPlayingShell(
                                 val vy = velocityTracker.calculateVelocity().y
                                 if (draggingDownSheet && latestDragEnd != null) {
                                     latestDragEnd?.invoke(vy)
-                                } else if (stageDragY < -48f && !latestShowLyrics) {
-                                    latestOnToggleLyrics()
                                 } else if (stageDragY > 48f) {
                                     latestOnMinimize()
                                 }
@@ -437,6 +436,8 @@ internal fun AnalogNowPlayingShell(
                             onSeekTo = onSeekTo,
                             onLoadLrcFile = onLoadLrcFile,
                             onRefreshLyrics = onRefreshLyrics,
+                            lyricsLookupFailedToken = uiState.lyricsLookupFailedPromptToken,
+                            onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
                             onCloseLyrics = onToggleLyrics,
                             onToggleAutoRomanize = onToggleAutoRomanize,
                             headerTrailing = {

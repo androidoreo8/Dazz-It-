@@ -116,7 +116,6 @@ import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.StitchTrackArtwork
-import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -806,11 +805,6 @@ private fun HomeRecommendationCardPage(
                 )
             }
         }
-
-        XmbSilkWaveBackdrop(
-            modifier = Modifier.fillMaxSize(),
-            alpha = 0.24f,
-        )
 
         Column(
             modifier = Modifier

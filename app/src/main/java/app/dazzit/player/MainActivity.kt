@@ -552,11 +552,27 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                     )
 
+                    val playerArtworkMorphProgress by animateFloatAsState(
+                        targetValue = if (isPlayerExpanded) 1f else 0f,
+                        animationSpec = if (motion.enabled) {
+                            androidx.compose.animation.core.spring(
+                                dampingRatio = 0.88f,
+                                stiffness = (420f * motion.clampedSpeed * motion.clampedSpeed).coerceIn(220f, 1800f),
+                                visibilityThreshold = 0.004f,
+                            )
+                        } else {
+                            motion.tweenSpec(1)
+                        },
+                        label = "playerArtworkMorphProgress",
+                    )
+
                     CompositionLocalProvider(
                         LocalSharedPlayerTransition provides SharedPlayerTransitionContext(
                             sharedTransitionScope = this@SharedTransitionLayout,
                             isExpanded = isPlayerExpanded,
                             activeSourceTab = activeTopTab,
+                            playerUiStyle = uiState.settings.playerUiStyle,
+                            morphProgressProvider = { playerArtworkMorphProgress },
                         ),
                     ) {
                     Box(
@@ -665,6 +681,7 @@ class MainActivity : ComponentActivity() {
                                     onSetSmartTransitions = vm::setSmartTransitions,
                                     onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
                                     onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
@@ -706,6 +723,7 @@ class MainActivity : ComponentActivity() {
                                     onSetSmartTransitions = vm::setSmartTransitions,
                                     onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
                                     onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
@@ -716,6 +734,8 @@ class MainActivity : ComponentActivity() {
                                     onToggleLikeTrack = vm::toggleLikeTrack,
                                     onAddTrackToPlaylist = vm::addTrackToPlaylist,
                                     onCreatePlaylist = vm::createPlaylist,
+                                    onRecordSimulationPosition = vm::recordCassetteSimulationPosition,
+                                    onClearSimulationPosition = vm::clearCassetteSimulationPosition,
                                 )
                                 PlayerUiStyle.VINYL -> VinylNowPlayingScreen(
                                     uiState = uiState,
@@ -747,6 +767,7 @@ class MainActivity : ComponentActivity() {
                                     onSetSmartTransitions = vm::setSmartTransitions,
                                     onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
                                     onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
@@ -788,6 +809,7 @@ class MainActivity : ComponentActivity() {
                                     onSetSmartTransitions = vm::setSmartTransitions,
                                     onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
                                     onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
@@ -829,6 +851,7 @@ class MainActivity : ComponentActivity() {
                                     onSetSmartTransitions = vm::setSmartTransitions,
                                     onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
                                     onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
@@ -870,6 +893,7 @@ class MainActivity : ComponentActivity() {
                                     onSetSmartTransitions = vm::setSmartTransitions,
                                     onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
                                     onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
@@ -1002,6 +1026,7 @@ class MainActivity : ComponentActivity() {
                                 onSetShowBottomLyricsCaption = vm::setShowBottomLyricsCaption,
                                 onSetLyricsCanvasBackdrop = vm::setLyricsCanvasBackdrop,
                                 onSetOnlineLyricsEnabled = vm::setOnlineLyricsEnabled,
+                                onSetLyricsProviders = vm::setLyricsProviders,
                                 onSetAutoRomanizeLyrics = vm::setAutoRomanizeLyrics,
                                 onSetLyricsAnimationStyle = vm::setLyricsAnimationStyle,
                                 onSetLyricsFontScale = vm::setLyricsFontScale,
@@ -1337,6 +1362,7 @@ class MainActivity : ComponentActivity() {
                                     onSetSmartTransitions = vm::setSmartTransitions,
                                     onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
                                     onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
@@ -1393,6 +1419,7 @@ class MainActivity : ComponentActivity() {
                                     onSetSmartTransitions = vm::setSmartTransitions,
                                     onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
                                     onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
@@ -1407,6 +1434,8 @@ class MainActivity : ComponentActivity() {
                                     onSheetDragDelta = handleSheetDragDelta,
                                     onSheetDragEnd = handleSheetDragEnd,
                                     onSheetDragCancel = handleSheetDragCancel,
+                                    onRecordSimulationPosition = vm::recordCassetteSimulationPosition,
+                                    onClearSimulationPosition = vm::clearCassetteSimulationPosition,
                                 )
                                 PlayerUiStyle.VINYL -> VinylNowPlayingScreen(
                                     uiState = uiState,
@@ -1449,6 +1478,7 @@ class MainActivity : ComponentActivity() {
                                     onSetSmartTransitions = vm::setSmartTransitions,
                                     onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
                                     onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
@@ -1505,6 +1535,7 @@ class MainActivity : ComponentActivity() {
                                     onSetSmartTransitions = vm::setSmartTransitions,
                                     onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
                                     onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
@@ -1561,6 +1592,7 @@ class MainActivity : ComponentActivity() {
                                     onSetSmartTransitions = vm::setSmartTransitions,
                                     onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
                                     onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
@@ -1617,6 +1649,7 @@ class MainActivity : ComponentActivity() {
                                     onSetSmartTransitions = vm::setSmartTransitions,
                                     onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
                                     onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },

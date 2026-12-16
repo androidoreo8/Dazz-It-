@@ -149,6 +149,7 @@ fun CoverFlowNowPlayingScreen(
     onSetSmartTransitions: (Boolean) -> Unit = {},
     onLoadLrcFile: () -> Unit = {},
     onRefreshLyrics: () -> Unit = {},
+    onSearchLyricsWithMetadata: ((String, String, String) -> Unit)? = null,
     onToggleAutoRomanize: () -> Unit = {},
     onPlayFromUpNext: (Int) -> Unit = {},
     onRemoveFromUpNext: (Int) -> Unit = {},
@@ -456,6 +457,7 @@ fun CoverFlowNowPlayingScreen(
                             onSeekTo = onSeekTo,
                             onLoadLrcFile = onLoadLrcFile,
                             onRefreshLyrics = onRefreshLyrics,
+                            onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
                             onCloseLyrics = onToggleLyrics,
                             onToggleAutoRomanize = onToggleAutoRomanize,
                             onOpenInfo = { showInfoSheet = true },
@@ -568,17 +570,10 @@ fun CoverFlowNowPlayingScreen(
                         )
                     }
 
-                    val artSharedMod = if (sharedCtx != null && sharedVisibilityScope != null) {
-                        with(sharedCtx.sharedTransitionScope) {
-                            Modifier.sharedElement(
-                                sharedContentState = rememberSharedContentState(key = "player_artwork"),
-                                animatedVisibilityScope = sharedVisibilityScope,
-                                boundsTransform = { _, _ -> motion.smoothSpringSpec() },
-                            )
-                        }
-                    } else {
-                        Modifier
-                    }
+                    val artSharedMod = app.dazzit.player.ui.components.rememberPlayerArtworkSharedModifier(
+                        sharedCtx = sharedCtx,
+                        animatedVisibilityScope = sharedVisibilityScope,
+                    )
 
                     Box(
                         modifier = Modifier
@@ -632,6 +627,7 @@ fun CoverFlowNowPlayingScreen(
                             onSeekTo = onSeekTo,
                             onLoadLrcFile = onLoadLrcFile,
                             onRefreshLyrics = onRefreshLyrics,
+                            onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
                             onCloseLyrics = onToggleLyrics,
                             onToggleAutoRomanize = onToggleAutoRomanize,
                             onOpenInfo = { showInfoSheet = true },
@@ -801,6 +797,7 @@ private fun CoverFlowStageBody(
     onSeekTo: (Long) -> Unit,
     onLoadLrcFile: () -> Unit,
     onRefreshLyrics: () -> Unit,
+    onSearchLyricsWithMetadata: ((String, String, String) -> Unit)? = null,
     onCloseLyrics: () -> Unit,
     onToggleAutoRomanize: () -> Unit,
     onOpenInfo: () -> Unit,
@@ -886,6 +883,8 @@ private fun CoverFlowStageBody(
                 onSeekTo = onSeekTo,
                 onLoadLrcFile = onLoadLrcFile,
                 onRefreshLyrics = onRefreshLyrics,
+                lyricsLookupFailedToken = uiState.lyricsLookupFailedPromptToken,
+                onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
                 onCloseLyrics = onCloseLyrics,
                 onToggleAutoRomanize = onToggleAutoRomanize,
                 headerTrailing = {

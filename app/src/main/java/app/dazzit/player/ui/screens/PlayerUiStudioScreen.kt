@@ -450,6 +450,47 @@ fun PlayerUiStudioScreen(
                                     tag = "cassette_motor_backlash_toggle",
                                     onToggle = { onUpdateCassettePlayerConfig(cfg.copy(enableMotorBacklash = it)) },
                                 )
+                                SettingsSwitchRow(
+                                    icon = Icons.Outlined.RestartAlt,
+                                    title = "Simulation Mode",
+                                    checked = cfg.simulationModeEnabled,
+                                    tag = "cassette_simulation_mode_toggle",
+                                    onToggle = { onUpdateCassettePlayerConfig(cfg.copy(simulationModeEnabled = it)) },
+                                )
+                                if (cfg.simulationModeEnabled) {
+                                    StudioSliderCard(
+                                        title = "Remembered Tape History",
+                                        valueText = "${cfg.simulationHistoryLimit} songs",
+                                        value = cfg.simulationHistoryLimit.toFloat(),
+                                        range = 1f..50f,
+                                        tag = "cassette_simulation_history_slider",
+                                        onValueChange = {
+                                            onUpdateCassettePlayerConfig(
+                                                cfg.copy(simulationHistoryLimit = it.roundToInt().coerceIn(1, 50)),
+                                            )
+                                        },
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.RestartAlt,
+                                        title = "Auto-Rewind Remembered Tapes",
+                                        checked = cfg.simulationAutoRewind,
+                                        tag = "cassette_simulation_auto_rewind_toggle",
+                                        onToggle = { onUpdateCassettePlayerConfig(cfg.copy(simulationAutoRewind = it)) },
+                                    )
+                                    if (cfg.simulationAutoRewind) {
+                                        SettingsSwitchRow(
+                                            icon = Icons.Filled.PlayArrow,
+                                            title = "Auto-Play After Rewind",
+                                            checked = cfg.simulationAutoPlayAfterRewind,
+                                            tag = "cassette_simulation_auto_play_toggle",
+                                            onToggle = {
+                                                onUpdateCassettePlayerConfig(
+                                                    cfg.copy(simulationAutoPlayAfterRewind = it),
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
                                 StudioSliderCard(
                                     title = "Window Artwork Underlay",
                                     valueText = "${(cfg.windowArtOpacity * 100f).roundToInt()}%",

@@ -47,12 +47,42 @@ data class CassettePlayerConfig(
     val showVuMeter: Boolean = false,
     val reelSpinSpeed: Float = 1.0f,
     val enableMotorBacklash: Boolean = true,
+    val simulationModeEnabled: Boolean = false,
+    val simulationHistoryLimit: Int = 15,
+    val simulationAutoRewind: Boolean = true,
+    val simulationAutoPlayAfterRewind: Boolean = true,
     val uiSoundsEnabled: Boolean = true,
 ) {
     fun clamped(): CassettePlayerConfig = copy(
         windowArtOpacity = windowArtOpacity.coerceIn(0f, 0.65f),
         reelSpinSpeed = reelSpinSpeed.coerceIn(0.55f, 1.75f),
+        simulationHistoryLimit = simulationHistoryLimit.coerceIn(1, 50),
     )
+}
+
+/**
+ * Updates an ordered, bounded map of remembered cassette tape stopped positions (trackId -> positionMs).
+ * Retains up to [maxEntries] (clamped to 1..50) most recently stopped tracks whose position exceeds 1.5s.
+ * Passing [positionMs] <= 1500ms clears the entry (tape is already at 0:00).
+ */
+fun updateCassetteSimulationHistory(
+    existing: Map<String, Long>,
+    trackId: String,
+    positionMs: Long,
+    maxEntries: Int,
+): Map<String, Long> {
+    if (trackId.isBlank()) return existing
+    val limit = maxEntries.coerceIn(1, 50)
+    val next = LinkedHashMap<String, Long>(existing)
+    next.remove(trackId)
+    if (positionMs > 1_500L) {
+        next[trackId] = positionMs
+        while (next.size > limit) {
+            val oldest = next.keys.firstOrNull() ?: break
+            next.remove(oldest)
+        }
+    }
+    return next
 }
 
 @Serializable

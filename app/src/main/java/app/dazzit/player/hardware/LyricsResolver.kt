@@ -3,6 +3,7 @@ package app.dazzit.player.hardware
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import app.dazzit.player.data.LyricsProvidersConfig
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -13,11 +14,14 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.InputStream
@@ -369,52 +373,84 @@ object LyricsResolver {
         track: LibraryTrack,
         lrcUriOverride: Uri? = null,
         onlineEnabled: Boolean = true,
+        providers: LyricsProvidersConfig = LyricsProvidersConfig(),
+        forceOnlineOnly: Boolean = false,
     ): TrackLyrics? = withContext(Dispatchers.IO) {
-        if (lrcUriOverride != null) {
-            readUriText(context, lrcUriOverride)?.let { raw ->
-                parseLyricsText(raw, "Custom LRC")
-            }?.let { return@withContext it }
-        }
+        if (!forceOnlineOnly) {
+            if (lrcUriOverride != null) {
+                readUriText(context, lrcUriOverride)?.let { raw ->
+                    parseLyricsText(raw, "Custom LRC")
+                }?.let { return@withContext it }
+            }
 
-        val uri = track.uri
-        var bestPlain: TrackLyrics? = null
+            val uri = track.uri
+            var bestLocalPlain: TrackLyrics? = null
 
-        // 1. Local sibling files (.elrc, .lrc, .ttml, .srt, .vtt, .txt)
-        if (uri != null) {
-            findSiblingLrcText(context, uri)?.let { (ext, raw) ->
-                parseLyricsText(raw, ext.uppercase(Locale.US))?.let { parsed ->
-                    if (parsed.isSynced) return@withContext parsed
-                    bestPlain = parsed
+            // 1. Local sibling files (.elrc, .lrc, .ttml, .srt, .vtt, .txt) — STRICT local-first
+            if (uri != null) {
+                findSiblingLrcText(context, uri)?.let { (ext, raw) ->
+                    parseLyricsText(raw, ext.uppercase(Locale.US))?.let { parsed ->
+                        if (parsed.isSynced) return@withContext parsed
+                        bestLocalPlain = parsed
+                    }
+                }
+
+                // 2. Embedded metadata frames (SYLT first, then USLT, TXXX, FLAC/OGG Vorbis, MP4, APEv2, RIFF ID3)
+                extractEmbeddedLyrics(context, uri)?.let { embedded ->
+                    if (embedded.isSynced) return@withContext embedded
+                    if (bestLocalPlain == null) bestLocalPlain = embedded
                 }
             }
 
-            // 2. Embedded metadata frames (SYLT first, then USLT, TXXX, FLAC/OGG Vorbis, MP4, APEv2, RIFF ID3)
-            extractEmbeddedLyrics(context, uri)?.let { embedded ->
-                if (embedded.isSynced) return@withContext embedded
-                if (bestPlain == null) bestPlain = embedded
+            // Strict local-first guarantee: if ANY local lyrics exist (even unsynced plain),
+            // return them immediately without querying online providers.
+            if (bestLocalPlain != null) {
+                return@withContext bestLocalPlain
             }
         }
 
-        if (track.isReferenceTone || !onlineEnabled) {
-            return@withContext bestPlain
+        if (track.isReferenceTone || !onlineEnabled || !providers.anyEnabled()) {
+            return@withContext null
         }
 
-        // 3. Cached online lyrics (returns immediately if synced, holds plain only as fallback)
-        readCachedOnline(context, track)?.let { cached ->
-            if (cached.isSynced) return@withContext cached
-            if (bestPlain == null) bestPlain = cached
+        // 3. Cached online lyrics (only when not forcing a fresh live refresh)
+        var bestOnlinePlain: TrackLyrics? = null
+        if (!forceOnlineOnly) {
+            readCachedOnline(context, track)?.let { cached ->
+                if (cached.isSynced) return@withContext cached
+                bestOnlinePlain = cached
+            }
         }
 
-        // 4. Live free online lyrics waterfall: LRCLIB -> Karalyr -> NetEase -> Lyrics.ovh
-        val onlineCandidate = fetchBestOnlineLyrics(track)
+        // 4. Live free online lyrics waterfall honoring enabled providers & strict metadata matching
+        val onlineCandidate = fetchBestOnlineLyrics(track, providers)
         if (onlineCandidate != null) {
             val (parsed, rawText, tier) = onlineCandidate
             writeCachedOnline(context, track, rawText, parsed.sourceLabel, tier)
             if (parsed.isSynced) return@withContext parsed
-            if (bestPlain == null) bestPlain = parsed
+            if (bestOnlinePlain == null) bestOnlinePlain = parsed
         }
 
-        bestPlain
+        bestOnlinePlain
+    }
+
+    suspend fun searchOnlineWithMetadata(
+        context: Context,
+        track: LibraryTrack,
+        titleOverride: String,
+        artistOverride: String,
+        albumOverride: String,
+        providers: LyricsProvidersConfig = LyricsProvidersConfig(),
+    ): TrackLyrics? = withContext(Dispatchers.IO) {
+        if (track.isReferenceTone || !providers.anyEnabled()) return@withContext null
+        val queryTrack = track.copy(
+            title = titleOverride.trim().ifBlank { track.title },
+            artist = artistOverride.trim(),
+            album = albumOverride.trim(),
+        )
+        val candidate = fetchBestOnlineLyrics(queryTrack, providers) ?: return@withContext null
+        writeCachedOnline(context, track, candidate.rawText, candidate.parsed.sourceLabel, candidate.tier)
+        candidate.parsed
     }
 
     suspend fun resolveRawAndParsedForTrack(
@@ -422,53 +458,64 @@ object LyricsResolver {
         track: LibraryTrack,
         lrcUriOverride: Uri? = null,
         onlineEnabled: Boolean = true,
+        providers: LyricsProvidersConfig = LyricsProvidersConfig(),
+        forceOnlineOnly: Boolean = false,
     ): ResolvedLyricsPayload? = withContext(Dispatchers.IO) {
-        if (lrcUriOverride != null) {
-            readUriText(context, lrcUriOverride)?.let { raw ->
-                parseLyricsText(raw, "Custom LRC")?.let { parsed ->
-                    return@withContext ResolvedLyricsPayload(parsed, formatTrackLyricsAsLrc(parsed, raw))
-                }
-            }
-        }
-
-        val uri = track.uri
-        var bestPlain: ResolvedLyricsPayload? = null
-
-        if (uri != null) {
-            findSiblingLrcText(context, uri)?.let { (ext, raw) ->
-                parseLyricsText(raw, ext.uppercase(Locale.US))?.let { parsed ->
-                    val formatted = formatTrackLyricsAsLrc(parsed, raw)
-                    if (parsed.isSynced) return@withContext ResolvedLyricsPayload(parsed, formatted)
-                    bestPlain = ResolvedLyricsPayload(parsed, formatted)
+        if (!forceOnlineOnly) {
+            if (lrcUriOverride != null) {
+                readUriText(context, lrcUriOverride)?.let { raw ->
+                    parseLyricsText(raw, "Custom LRC")?.let { parsed ->
+                        return@withContext ResolvedLyricsPayload(parsed, formatTrackLyricsAsLrc(parsed, raw))
+                    }
                 }
             }
 
-            extractEmbeddedLyrics(context, uri)?.let { embedded ->
-                val formatted = formatTrackLyricsAsLrc(embedded, null)
-                if (embedded.isSynced) return@withContext ResolvedLyricsPayload(embedded, formatted)
-                if (bestPlain == null) bestPlain = ResolvedLyricsPayload(embedded, formatted)
+            val uri = track.uri
+            var bestLocalPlain: ResolvedLyricsPayload? = null
+
+            if (uri != null) {
+                findSiblingLrcText(context, uri)?.let { (ext, raw) ->
+                    parseLyricsText(raw, ext.uppercase(Locale.US))?.let { parsed ->
+                        val formatted = formatTrackLyricsAsLrc(parsed, raw)
+                        if (parsed.isSynced) return@withContext ResolvedLyricsPayload(parsed, formatted)
+                        bestLocalPlain = ResolvedLyricsPayload(parsed, formatted)
+                    }
+                }
+
+                extractEmbeddedLyrics(context, uri)?.let { embedded ->
+                    val formatted = formatTrackLyricsAsLrc(embedded, null)
+                    if (embedded.isSynced) return@withContext ResolvedLyricsPayload(embedded, formatted)
+                    if (bestLocalPlain == null) bestLocalPlain = ResolvedLyricsPayload(embedded, formatted)
+                }
+            }
+
+            if (bestLocalPlain != null) {
+                return@withContext bestLocalPlain
             }
         }
 
-        if (track.isReferenceTone || track.videoId != null || !onlineEnabled) {
-            return@withContext bestPlain
+        if (track.isReferenceTone || track.videoId != null || !onlineEnabled || !providers.anyEnabled()) {
+            return@withContext null
         }
 
-        readCachedOnlineRawAndParsed(context, track)?.let { cached ->
-            if (cached.parsed.isSynced) return@withContext cached
-            if (bestPlain == null) bestPlain = cached
+        var bestOnlinePlain: ResolvedLyricsPayload? = null
+        if (!forceOnlineOnly) {
+            readCachedOnlineRawAndParsed(context, track)?.let { cached ->
+                if (cached.parsed.isSynced) return@withContext cached
+                bestOnlinePlain = cached
+            }
         }
 
-        val onlineCandidate = fetchBestOnlineLyrics(track)
+        val onlineCandidate = fetchBestOnlineLyrics(track, providers)
         if (onlineCandidate != null) {
             val (parsed, rawText, tier) = onlineCandidate
             writeCachedOnline(context, track, rawText, parsed.sourceLabel, tier)
             val formatted = formatTrackLyricsAsLrc(parsed, rawText)
             if (parsed.isSynced) return@withContext ResolvedLyricsPayload(parsed, formatted)
-            if (bestPlain == null) bestPlain = ResolvedLyricsPayload(parsed, formatted)
+            if (bestOnlinePlain == null) bestOnlinePlain = ResolvedLyricsPayload(parsed, formatted)
         }
 
-        bestPlain
+        bestOnlinePlain
     }
 
     private fun readCachedOnlineRawAndParsed(context: Context, track: LibraryTrack): ResolvedLyricsPayload? {
@@ -540,7 +587,68 @@ object LyricsResolver {
         return if (candidate.tier > current.tier) candidate else current
     }
 
-    private fun fetchBestOnlineLyrics(track: LibraryTrack): OnlineFetchCandidate? {
+    internal fun isMetadataMatch(
+        expectedTitle: String,
+        expectedArtist: String,
+        expectedDurationSec: Int?,
+        candidateTitle: String?,
+        candidateArtist: String?,
+        candidateDurationSec: Int?,
+    ): Boolean {
+        val normExpTitle = normalizeForMatch(expectedTitle)
+        val normCandTitle = normalizeForMatch(candidateTitle.orEmpty())
+        if (normExpTitle.isBlank() || normCandTitle.isBlank()) return false
+        if (!stringsCloselyMatch(normExpTitle, normCandTitle, minOverlapRatio = 0.70f)) {
+            return false
+        }
+
+        val normExpArtist = normalizeForMatch(expectedArtist)
+        val artistRequired = normExpArtist.isNotBlank() &&
+            normExpArtist != "unknown artist" &&
+            normExpArtist != "unknown"
+        if (artistRequired) {
+            val normCandArtist = normalizeForMatch(candidateArtist.orEmpty())
+            if (normCandArtist.isBlank()) return false
+            if (!stringsCloselyMatch(normExpArtist, normCandArtist, minOverlapRatio = 0.50f)) {
+                return false
+            }
+        }
+
+        if (expectedDurationSec != null && expectedDurationSec > 0 &&
+            candidateDurationSec != null && candidateDurationSec > 0
+        ) {
+            if (abs(expectedDurationSec - candidateDurationSec) > 15) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun normalizeForMatch(raw: String): String {
+        return cleanTrackMetadata(raw)
+            .lowercase(Locale.US)
+            .replace(Regex("[\\p{Punct}·•–—]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    private fun stringsCloselyMatch(a: String, b: String, minOverlapRatio: Float): Boolean {
+        if (a == b) return true
+        val shorter = if (a.length <= b.length) a else b
+        val longer = if (a.length > b.length) a else b
+        if (shorter.length >= 4 && longer.contains(shorter)) return true
+        val aTokens = a.split(' ').filter { it.isNotBlank() }.toSet()
+        val bTokens = b.split(' ').filter { it.isNotBlank() }.toSet()
+        if (aTokens.isEmpty() || bTokens.isEmpty()) return false
+        val common = aTokens.intersect(bTokens).size
+        val denom = minOf(aTokens.size, bTokens.size).coerceAtLeast(1)
+        return (common.toFloat() / denom.toFloat()) >= minOverlapRatio
+    }
+
+    private fun fetchBestOnlineLyrics(
+        track: LibraryTrack,
+        providers: LyricsProvidersConfig = LyricsProvidersConfig(),
+    ): OnlineFetchCandidate? {
         val cleanTitle = cleanTrackMetadata(track.title)
         val cleanArtist = cleanTrackMetadata(track.artist)
         val cleanAlbum = cleanTrackMetadata(track.album)
@@ -550,19 +658,25 @@ object LyricsResolver {
         var best: OnlineFetchCandidate? = null
 
         // Provider A: LRCLIB (get -> search)
-        best = pickBetter(best, queryLrcLibLike("https://lrclib.net", "LRCLIB", cleanTitle, cleanArtist, cleanAlbum, durationSec))
-        if (best != null && best.tier >= TIER_WORD_SYNCED) return best
+        if (providers.lrclibEnabled) {
+            best = pickBetter(best, queryLrcLibLike("https://lrclib.net", "LRCLIB", cleanTitle, cleanArtist, cleanAlbum, durationSec))
+            if (best != null && best.tier >= TIER_WORD_SYNCED) return best
+        }
 
         // Provider B: Karalyr (LRCLIB-compatible karaoke / word-sync)
-        best = pickBetter(best, queryLrcLibLike("https://karalyr.com", "Karalyr", cleanTitle, cleanArtist, cleanAlbum, durationSec))
-        if (best != null && best.tier >= TIER_WORD_SYNCED) return best
+        if (providers.karalyrEnabled) {
+            best = pickBetter(best, queryLrcLibLike("https://karalyr.com", "Karalyr", cleanTitle, cleanArtist, cleanAlbum, durationSec))
+            if (best != null && best.tier >= TIER_WORD_SYNCED) return best
+        }
 
         // Provider C: NetEase Cloud Music (YRC word-sync + LRC + plain)
-        best = pickBetter(best, queryNetEase(cleanTitle, cleanArtist))
-        if (best != null && best.tier >= TIER_LINE_SYNCED) return best
+        if (providers.neteaseEnabled) {
+            best = pickBetter(best, queryNetEase(cleanTitle, cleanArtist, durationSec))
+            if (best != null && best.tier >= TIER_LINE_SYNCED) return best
+        }
 
         // Provider D: Lyrics.ovh (plain-lyrics fallback only if nothing synced found)
-        if (best == null && cleanArtist.isNotBlank()) {
+        if (providers.lyricsOvhEnabled && best == null && cleanArtist.isNotBlank()) {
             best = queryLyricsOvh(cleanTitle, cleanArtist)
         }
 
@@ -585,15 +699,14 @@ object LyricsResolver {
                 if (durationSec != null) add("duration=$durationSec")
             }.joinToString("&")
             httpGet("$baseUrl/api/get?$params")?.let { body ->
-                extractFromLrcLibObject(body, providerName)?.let { candidate ->
+                extractFromLrcLibObject(body, providerName, title, artist, durationSec)?.let { candidate ->
                     if (candidate.tier >= TIER_LINE_SYNCED) return candidate
-                    // hold plain candidate and try search too
-                    val searched = searchLrcLibLike(baseUrl, providerName, title, artist, album)
+                    val searched = searchLrcLibLike(baseUrl, providerName, title, artist, album, durationSec)
                     return pickBetter(candidate, searched)
                 }
             }
         }
-        return searchLrcLibLike(baseUrl, providerName, title, artist, album)
+        return searchLrcLibLike(baseUrl, providerName, title, artist, album, durationSec)
     }
 
     private fun searchLrcLibLike(
@@ -602,6 +715,7 @@ object LyricsResolver {
         title: String,
         artist: String,
         album: String,
+        durationSec: Int?,
     ): OnlineFetchCandidate? {
         val params = buildList {
             add("track_name=${urlEnc(title)}")
@@ -612,9 +726,9 @@ object LyricsResolver {
         return try {
             val arr = RelaxedJson.parseToJsonElement(body) as? JsonArray ?: return null
             var best: OnlineFetchCandidate? = null
-            for (elem in arr.take(8)) {
+            for (elem in arr.take(10)) {
                 val obj = elem as? JsonObject ?: continue
-                val cand = parseLrcLibJsonObject(obj, providerName)
+                val cand = parseLrcLibJsonObject(obj, providerName, title, artist, durationSec)
                 best = pickBetter(best, cand)
                 if (best != null && best.tier >= TIER_WORD_SYNCED) break
             }
@@ -624,17 +738,37 @@ object LyricsResolver {
         }
     }
 
-    private fun extractFromLrcLibObject(body: String, providerName: String): OnlineFetchCandidate? {
+    private fun extractFromLrcLibObject(
+        body: String,
+        providerName: String,
+        expectedTitle: String,
+        expectedArtist: String,
+        expectedDurationSec: Int?,
+    ): OnlineFetchCandidate? {
         return try {
             val obj = RelaxedJson.parseToJsonElement(body).jsonObject
-            parseLrcLibJsonObject(obj, providerName)
+            parseLrcLibJsonObject(obj, providerName, expectedTitle, expectedArtist, expectedDurationSec)
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun parseLrcLibJsonObject(obj: JsonObject, providerName: String): OnlineFetchCandidate? {
+    private fun parseLrcLibJsonObject(
+        obj: JsonObject,
+        providerName: String,
+        expectedTitle: String,
+        expectedArtist: String,
+        expectedDurationSec: Int?,
+    ): OnlineFetchCandidate? {
         if (obj["instrumental"]?.jsonPrimitive?.booleanOrNull == true) return null
+        val candTitle = obj["trackName"]?.jsonPrimitive?.contentOrNull
+            ?: obj["name"]?.jsonPrimitive?.contentOrNull
+        val candArtist = obj["artistName"]?.jsonPrimitive?.contentOrNull
+        val candDurSec = obj["duration"]?.jsonPrimitive?.doubleOrNull?.roundToInt()
+            ?: obj["duration"]?.jsonPrimitive?.intOrNull
+        if (!isMetadataMatch(expectedTitle, expectedArtist, expectedDurationSec, candTitle, candArtist, candDurSec)) {
+            return null
+        }
         val synced = obj["syncedLyrics"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         val plain = obj["plainLyrics"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         if (synced != null) {
@@ -648,19 +782,38 @@ object LyricsResolver {
         return null
     }
 
-    private fun queryNetEase(title: String, artist: String): OnlineFetchCandidate? {
+    private fun queryNetEase(
+        title: String,
+        artist: String,
+        expectedDurationSec: Int?,
+    ): OnlineFetchCandidate? {
         val query = if (artist.isNotBlank()) "$artist $title" else title
-        val searchBody = httpGet("https://music.163.com/api/search/get?s=${urlEnc(query)}&type=1&limit=4")
+        val searchBody = httpGet("https://music.163.com/api/search/get?s=${urlEnc(query)}&type=1&limit=6")
             ?: return null
-        val songIds = try {
+        val matchingSongIds = try {
             val root = RelaxedJson.parseToJsonElement(searchBody).jsonObject
             val songs = root["result"]?.jsonObject?.get("songs")?.jsonArray ?: return null
-            songs.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.longOrNull }
+            songs.mapNotNull { elem ->
+                val songObj = elem as? JsonObject ?: return@mapNotNull null
+                val id = songObj["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+                val songName = songObj["name"]?.jsonPrimitive?.contentOrNull
+                val songArtists = songObj["artists"]?.jsonArray
+                    ?.mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull }
+                    ?.joinToString(" ")
+                val songDurSec = songObj["duration"]?.jsonPrimitive?.longOrNull
+                    ?.takeIf { it > 0L }
+                    ?.let { (it / 1000L).toInt() }
+                if (isMetadataMatch(title, artist, expectedDurationSec, songName, songArtists, songDurSec)) {
+                    id
+                } else {
+                    null
+                }
+            }
         } catch (_: Exception) {
             return null
         }
         var best: OnlineFetchCandidate? = null
-        for (songId in songIds.take(3)) {
+        for (songId in matchingSongIds.take(3)) {
             val lyricBody = httpGet("https://music.163.com/api/song/lyric?id=$songId&lv=1&tv=1&yv=1") ?: continue
             try {
                 val root = RelaxedJson.parseToJsonElement(lyricBody).jsonObject

@@ -155,6 +155,7 @@ fun XmbNowPlayingScreen(
     onSetSmartTransitions: (Boolean) -> Unit = {},
     onLoadLrcFile: () -> Unit = {},
     onRefreshLyrics: () -> Unit = {},
+    onSearchLyricsWithMetadata: ((String, String, String) -> Unit)? = null,
     onToggleAutoRomanize: () -> Unit = {},
     onPlayFromUpNext: (Int) -> Unit = {},
     onRemoveFromUpNext: (Int) -> Unit = {},
@@ -380,25 +381,10 @@ fun XmbNowPlayingScreen(
                 ) { showingLyrics ->
                     if (!showingLyrics) {
                         Box(modifier = Modifier.fillMaxSize()) {
-                            val artworkSharedModifier = if (sharedCtx != null && sharedVisibilityScope != null) {
-                                with(sharedCtx.sharedTransitionScope) {
-                                    Modifier.sharedBounds(
-                                        sharedContentState = rememberSharedContentState(key = "player_artwork"),
-                                        animatedVisibilityScope = sharedVisibilityScope,
-                                        enter = fadeIn(motion.smoothSpringSpec()),
-                                        exit = fadeOut(motion.smoothSpringSpec()),
-                                        boundsTransform = { _, _ -> motion.smoothSpringSpec() },
-                                        resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(
-                                            contentScale = ContentScale.Crop,
-                                            alignment = Alignment.Center,
-                                        ),
-                                        clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(0.dp)),
-                                        zIndexInOverlay = 1f,
-                                    )
-                                }
-                            } else {
-                                Modifier
-                            }
+                            val artworkSharedModifier = app.dazzit.player.ui.components.rememberPlayerArtworkSharedModifier(
+                                sharedCtx = sharedCtx,
+                                animatedVisibilityScope = sharedVisibilityScope,
+                            )
 
                             // Full-bleed edge-to-edge gradient artwork (sharedBounds starts opaque at 1.0f scale matching
                             // the miniplayer tile, then blends cleanly into the translucent gradient and resting scale)
@@ -493,6 +479,8 @@ fun XmbNowPlayingScreen(
                             onSeekTo = onSeekTo,
                             onLoadLrcFile = onLoadLrcFile,
                             onRefreshLyrics = onRefreshLyrics,
+                            lyricsLookupFailedToken = uiState.lyricsLookupFailedPromptToken,
+                            onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
                             onCloseLyrics = onToggleLyrics,
                             onToggleAutoRomanize = onToggleAutoRomanize,
                             headerTrailing = {

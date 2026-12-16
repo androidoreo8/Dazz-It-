@@ -33,18 +33,26 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -193,6 +201,8 @@ fun CanvasLyricsStage(
     onSeekTo: (Long) -> Unit,
     onLoadLrcFile: () -> Unit,
     onRefreshLyrics: () -> Unit = {},
+    lyricsLookupFailedToken: Int = 0,
+    onSearchLyricsWithMetadata: ((title: String, artist: String, album: String) -> Unit)? = null,
     onCloseLyrics: (() -> Unit)? = null,
     autoRomanize: Boolean = true,
     onToggleAutoRomanize: (() -> Unit)? = null,
@@ -201,6 +211,22 @@ fun CanvasLyricsStage(
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalDazzitMotion.current
+    var showMetadataRetryDialog by remember { mutableStateOf(false) }
+    var lastHandledFailureToken by remember { mutableIntStateOf(lyricsLookupFailedToken) }
+    var editTitle by remember(track?.id) { mutableStateOf(track?.title.orEmpty()) }
+    var editArtist by remember(track?.id) { mutableStateOf(track?.artist.orEmpty()) }
+    var editAlbum by remember(track?.id) { mutableStateOf(track?.album.orEmpty()) }
+
+    LaunchedEffect(lyricsLookupFailedToken) {
+        if (lyricsLookupFailedToken > lastHandledFailureToken && track != null && !track.isReferenceTone) {
+            lastHandledFailureToken = lyricsLookupFailedToken
+            editTitle = track.title
+            editArtist = track.artist
+            editAlbum = track.album
+            showMetadataRetryDialog = true
+        }
+    }
+
     val activeLineIdx = remember(lyrics, positionMs) {
         lyrics?.let { LyricsResolver.activeLineIndex(it, positionMs) } ?: -1
     }
@@ -222,26 +248,35 @@ fun CanvasLyricsStage(
         }
     }
 
-    // Subtle Spotify Canvas-like breathing motion on blurred album art backdrop
-    val infinite = rememberInfiniteTransition(label = "canvasBackdropBreath")
-    val breathScale by infinite.animateFloat(
-        initialValue = 1.08f,
-        targetValue = 1.18f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "canvasScale",
-    )
-    val breathShiftY by infinite.animateFloat(
-        initialValue = -14f,
-        targetValue = 14f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 10500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "canvasShift",
-    )
+    // Subtle Spotify Canvas-like breathing motion on blurred album art backdrop (only active when playing & enabled)
+    val breathScale: Float
+    val breathShiftY: Float
+    if (canvasBackdropEnabled && motion.enabled && isPlaying) {
+        val infinite = rememberInfiniteTransition(label = "canvasBackdropBreath")
+        val animatedScale by infinite.animateFloat(
+            initialValue = 1.08f,
+            targetValue = 1.18f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 8500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "canvasScale",
+        )
+        val animatedShiftY by infinite.animateFloat(
+            initialValue = -14f,
+            targetValue = 14f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 10500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "canvasShift",
+        )
+        breathScale = animatedScale
+        breathShiftY = animatedShiftY
+    } else {
+        breathScale = 1.10f
+        breathShiftY = 0f
+    }
 
     val immersiveScale by animateFloatAsState(
         targetValue = if (!controlsVisible && isPlaying) 1.04f else 1.0f,
@@ -409,6 +444,36 @@ fun CanvasLyricsStage(
                                             color = MaterialTheme.colorScheme.onSurface,
                                         )
                                     }
+                                    if (onSearchLyricsWithMetadata != null) {
+                                        Row(
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f))
+                                                .clickable {
+                                                    editTitle = track.title
+                                                    editArtist = track.artist
+                                                    editAlbum = track.album
+                                                    showMetadataRetryDialog = true
+                                                }
+                                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                                .testTag("lyrics_empty_edit_tags"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Edit,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Text(
+                                                text = "Edit Tags",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
+                                    }
                                     Row(
                                         modifier = Modifier
                                             .defaultMinSize(minHeight = 48.dp)
@@ -563,10 +628,34 @@ fun CanvasLyricsStage(
                             )
                         }
                         if (track != null && !track.isReferenceTone) {
+                            if (onSearchLyricsWithMetadata != null) {
+                                IconButton(
+                                    onClick = {
+                                        editTitle = track.title
+                                        editArtist = track.artist
+                                        editAlbum = track.album
+                                        showMetadataRetryDialog = true
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .applePressScale(0.90f)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.74f))
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
+                                        .testTag("lyrics_edit_tags_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Edit,
+                                        contentDescription = "Edit tags and search lyrics",
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
                             IconButton(
                                 onClick = onRefreshLyrics,
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(48.dp)
                                     .applePressScale(0.90f)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.74f))
@@ -584,6 +673,75 @@ fun CanvasLyricsStage(
                     }
                 }
             }
+        }
+
+        if (showMetadataRetryDialog && track != null && onSearchLyricsWithMetadata != null) {
+            AlertDialog(
+                onDismissRequest = { showMetadataRetryDialog = false },
+                modifier = Modifier.testTag("lyrics_retry_metadata_dialog"),
+                title = {
+                    Text(
+                        text = "Edit Metadata & Search Lyrics",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "No verified lyrics matched this track's metadata. Adjust title, artist, or album to search enabled providers.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedTextField(
+                            value = editTitle,
+                            onValueChange = { editTitle = it },
+                            label = { Text("Track Title") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("lyrics_retry_title_input"),
+                        )
+                        OutlinedTextField(
+                            value = editArtist,
+                            onValueChange = { editArtist = it },
+                            label = { Text("Artist") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("lyrics_retry_artist_input"),
+                        )
+                        OutlinedTextField(
+                            value = editAlbum,
+                            onValueChange = { editAlbum = it },
+                            label = { Text("Album (Optional)") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("lyrics_retry_album_input"),
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showMetadataRetryDialog = false
+                            onSearchLyricsWithMetadata(editTitle, editArtist, editAlbum)
+                        },
+                        enabled = editTitle.isNotBlank(),
+                        modifier = Modifier.testTag("lyrics_retry_metadata_submit"),
+                    ) {
+                        Text("Search Lyrics")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showMetadataRetryDialog = false },
+                        modifier = Modifier.testTag("lyrics_retry_metadata_cancel"),
+                    ) {
+                        Text("Cancel")
+                    }
+                },
+            )
         }
     }
 }
