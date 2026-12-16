@@ -463,7 +463,10 @@ impl ReceiverRingBuffer {
         if hdr.audio_format() != self.format {
             return Err("BPA1 frame format does not match active track format");
         }
-        if self.expected_sequence.is_some_and(|expected| hdr.sequence != expected) {
+        if self
+            .expected_sequence
+            .is_some_and(|expected| hdr.sequence != expected)
+        {
             self.sequence_gaps = self.sequence_gaps.saturating_add(1);
         }
         self.expected_sequence = Some(hdr.sequence.wrapping_add(1));
