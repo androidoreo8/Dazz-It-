@@ -1,8 +1,8 @@
 # Status
 
-*Last reviewed: 2026-12-15. One page. Update the table and the "Next steps" list whenever something is verified; move old detail into the decisions log, not into new sections.*
+*Last reviewed: 2026-12-16. One page. Update the table and the "Next steps" list whenever something is verified; move old detail into the decisions log, not into new sections.*
 
-**Current phase:** **P5 — Streaming receiver (implemented & loopback-verified; ready for CI Rust check and P6 — Streaming sender)**. Core USB PCM, high-rate PCM/FLAC Bit-Perfect, UAC2 hardware volume, and native DSD64 paths remain verified on the Deveci Bench target, with all remaining on-device endurance/DoP/YouTube/UI/multi-device checks batched into **P8**.
+**Current phase:** **P5 — Streaming receiver (implemented, reviewed & loopback-verified; ready for CI Rust check -> P6 — Streaming sender)**. Core USB PCM, high-rate PCM/FLAC Bit-Perfect, UAC2 hardware volume, and native DSD64 paths remain verified on the Deveci Bench target, with all remaining on-device endurance/DoP/YouTube/UI/multi-device checks batched into **P8**.
 
 ## Test hardware (Confirmed Deveci Bench Targets)
 - Tablet: Lenovo TB321FU (Legion Y700 line), Android 15 (API 35)

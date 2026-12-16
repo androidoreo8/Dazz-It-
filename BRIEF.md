@@ -91,14 +91,15 @@ dazzit/
 ├── Cargo.toml                       workspace root
 ├── rust-core/src/
 │   ├── lib.rs                       UniFFI scaffolding
-│   ├── api.rs                       THE boundary, written first (`Player`, `LocalCheck`, `UsbPcmStream`, `DirectDsd`, `DsdFilter`)
+│   ├── api.rs                       THE boundary, written first (`Player`, `LocalCheck`, `UsbPcmStream`, `DirectDsd`, `DsdFilter`, `Bpa1StreamSession`)
 │   ├── fidelity.rs                  facts + source -> OutputStatus (only place that decides)
 │   ├── local.rs                     isolated Symphonia -> usbfs CRC32 integrity path
 │   ├── dsd.rs                       DSD packing & native/DoP helpers
 │   ├── usb/                         UAC2 descriptor parser, rate/volume controls, pacing, usbfs worker
 │   ├── dsp/                         biquad filters, parametric EQ, AutoEq/APO import
+│   ├── stream/                      BPA1 wire codec & receiver ring buffer (`bpa1.rs`)
 │   └── engine/state.rs              renegotiation state machine (pure, tested)
-│       (planned: stream/, unified decode/output/)
+│       (planned: unified decode/output/)
 ├── uniffi-bindgen/                  helper that generates Kotlin from api.rs
 ├── app/                             Gradle Android application module (Compose UI, hardware probes, MediaSession, streaming)
 ├── scripts/                         build-rust.sh, gen-bindings.sh, check.sh
@@ -169,8 +170,8 @@ Sorted sequentially by phase. Each phase produces something runnable; fidelity i
 - **P3 — Tier B production hardening (core verified on bench; remaining endurance checks batched into P8).** High-rate PCM (up to 768 kHz), FLAC Bit-Perfect, and UAC2 hardware volume verified on TB321FU + EPZ TP65; multi-rate change renegotiation, 10-minute drift endurance, hot-plug, and AudioTrack fallback checks move to the final P8 hardware pass.
 - **P3.5 — DSD output (Native DSD64 verified on bench; DoP check batched into P8).** Native raw DSD and DoP64/128 output (`DirectDsd`), plus Rust `DsdFilter` PCM decimation. Native DSD64 is verified on TB321FU + EPZ TP65; `DirectDsd` remains conservative (`Assumed`/`Processing`) until full DoP/hardware validation runs in P8.
 - **P4 / P4.1 — YouTube Music & Opus integration (implemented in code; live device check batched into P8).** Cookie-based InnerTube auth (`SAPISIDHASH`), `FEmusic_listening_overview` YouTube Rewind (page 1), `"Dazz wazz it!"` Home showcase (`Mixed`/`Online`/`Local`), NewPipeExtractor fallback, PKCE/OAuth Liked, range streaming, `SongCache` (`Auto`/`Ahead`/`Full`) synced to Library `Saved` tab, and Opus decode telemetry; live cookie/Opus/`Saved` verification runs in the final P8 check.
-- **P5 — Streaming receiver (current active phase).** **Exit:** a peer streams native-rate BPA1 PCM and this device plays it bit-perfect.
-- **P6 — Streaming sender.** **Exit:** two devices, bit-perfect end to end over USB and Wi-Fi.
+- **P5 — Streaming receiver (implemented & reviewed; Rust CI & hardware check batched).** Rust `stream/bpa1.rs` (`Bpa1StreamSession`), `Bpa1Protocol`, `Bpa1ReceiverServer` (TCP + mDNS + pairing token + USB AOA), `PcmReceiverOutput`, and `StreamReceiverScreen` implemented and unit/loopback-verified; Rust CI (`cargo test`/`clippy`/UniFFI codegen) and live peer-to-DAC verification await CI / P6–P8. **Exit:** a peer streams native-rate BPA1 PCM and this device plays it bit-perfect.
+- **P6 — Streaming sender (next active phase after CI Rust check).** **Exit:** two devices, bit-perfect end to end over USB and Wi-Fi.
 - **P7 — Extra UI themes (largely implemented ahead of schedule; DAP D-pad pending).** Library `Cluster`, `3D Wall`, `Cover Flow`, `Door Flip`, `Card Deck`, `Book Spread`, plus Now Playing `Cover Flow`, `Cassette Tape`, `Vinyl Turntable`, and `CD Player` implemented; DAP D-pad focus navigation remains pending.
 - **P8 — Polish, hardening & final device verification gate.** Cross-codec gapless verification, underrun counters, permission audit, multi-ABI CI, automated app-update feed & signed release verification (powering the Home update pill), package ID & license finalization, plus the batched end-of-roadmap hardware/visual checks (rate renegotiation, 10-min drift endurance, DoP, live YouTube/Opus/`Saved` cache, and 120+ Hz UI visual check).
 - **P9 — Future.** Remote receiver controls and optional PCM-to-DSD sigma-delta modulator.

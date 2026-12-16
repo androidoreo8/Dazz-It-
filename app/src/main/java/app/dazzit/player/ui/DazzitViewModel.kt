@@ -2344,6 +2344,31 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             state.queue.firstOrNull()?.let { selectTrackAndPlay(it) }
             return
         }
+        if (track.id.startsWith("peer:")) {
+            if (state.isPlaying) {
+                pcmReceiverOutput.pause()
+                val pausedState = PlaybackState.Paused(state.positionMs)
+                corePlayer.updatePlaybackState(pausedState)
+                _uiState.update {
+                    it.copy(
+                        isPlaying = false,
+                        playbackState = pausedState,
+                    )
+                }
+            } else {
+                pcmReceiverOutput.resume()
+                val resumedState = PlaybackState.Playing(state.positionMs, state.durationMs)
+                corePlayer.updatePlaybackState(resumedState)
+                _uiState.update {
+                    it.copy(
+                        isPlaying = true,
+                        playbackState = resumedState,
+                    )
+                }
+            }
+            syncMediaSession(force = true)
+            return
+        }
         if (state.isPlaying) {
             flushListeningBuffer()
             localEngine.pause()
