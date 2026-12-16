@@ -78,16 +78,21 @@ fun AmbientAlbumMeshBackdrop(
         label = "meshColorC",
     )
 
-    val driftTransition = rememberInfiniteTransition(label = "ambientMeshDrift")
-    val driftPhase by driftTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isPlaying) 14000 else 24000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "ambientMeshPhase",
-    )
+    val phase = if (motion.enabled) {
+        val driftTransition = rememberInfiniteTransition(label = "ambientMeshDrift")
+        val driftPhase by driftTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = if (isPlaying) 14000 else 24000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "ambientMeshPhase",
+        )
+        driftPhase
+    } else {
+        0.7f
+    }
 
     val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         modifier.blur(36.dp)
@@ -99,7 +104,6 @@ fun AmbientAlbumMeshBackdrop(
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
-        val phase = if (motion.enabled) driftPhase else 0.7f
         val orbAlpha = if (isPlaying) 0.42f else 0.24f
 
         val p1 = Offset(

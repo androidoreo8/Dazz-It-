@@ -90,6 +90,7 @@ import androidx.compose.ui.zIndex
 import app.dazzit.player.data.ModeSwipeAction
 import app.dazzit.player.data.PlaySwipeAction
 import app.dazzit.player.data.PlayerNavButtonTarget
+import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.PlaybackMode
@@ -102,6 +103,7 @@ import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.components.XmbAudioPipelineSheet
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
+import app.dazzit.player.ui.theme.LocalPlayerUiSfx
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import kotlinx.coroutines.delay
@@ -170,6 +172,8 @@ internal fun AnalogNowPlayingShell(
     onSheetDragDelta: ((Float) -> Unit)?,
     onSheetDragEnd: ((Float) -> Unit)?,
     onSheetDragCancel: (() -> Unit)?,
+    onSeekScrubStep: ((targetMs: Long, deltaX: Float) -> Unit)? = null,
+    onSeekScrubEnd: (() -> Unit)? = null,
     stageVisual: @Composable (
         track: LibraryTrack?,
         progress: Float,
@@ -189,6 +193,7 @@ internal fun AnalogNowPlayingShell(
     var textVisible by remember { mutableStateOf(true) }
 
     val motion = LocalDazzitMotion.current
+    val emitPlayerSfx = LocalPlayerUiSfx.current
     val adaptive = LocalDazzitAdaptive.current
     val hPad = adaptive.horizontalPadding
 
@@ -549,6 +554,8 @@ internal fun AnalogNowPlayingShell(
                             onSeekTo = onSeekTo,
                             onVolumeChange = onVolumeChange,
                             onVolumeHudVisibility = { showVolumeHud = it },
+                            onSeekScrubStep = onSeekScrubStep,
+                            onSeekScrubEnd = onSeekScrubEnd,
                         )
                     }
 
@@ -624,7 +631,12 @@ internal fun AnalogNowPlayingShell(
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                                    .pointerInput(Unit) { detectTapGestures(onTap = { latestOnCycleMode(1) }) }
+                                    .pointerInput(Unit) {
+                                        detectTapGestures(onTap = {
+                                            emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                                            latestOnCycleMode(1)
+                                        })
+                                    }
                                     .pointerInput(Unit) {
                                         detectDragGestures(
                                             onDragStart = { modeDragX = 0f; modeDragY = 0f },
@@ -636,6 +648,7 @@ internal fun AnalogNowPlayingShell(
                                             },
                                             onDragEnd = {
                                                 if (abs(modeDragY) >= abs(modeDragX) && abs(modeDragY) > 28f) {
+                                                    emitPlayerSfx(PlayerUiSfx.UI_TICK)
                                                     latestOnCycleMode(if (modeDragY < 0f) 1 else -1)
                                                 } else if (abs(modeDragX) > abs(modeDragY) && abs(modeDragX) > 36f) {
                                                     val action = if (modeDragX < 0f) latestModeSwipeLeft else latestModeSwipeRight

@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dazzit.player.R
+import app.dazzit.player.hardware.PlayerUiSfx
 
 // --- Stitch XMB Audio Design Tokens (PSP Go Inspired) ---
 val DarkPrimary = Color(0xFF69D6DF)
@@ -247,17 +248,20 @@ val DazzitShapes = Shapes(
 )
 
 val LocalUiSoundTick = androidx.compose.runtime.compositionLocalOf<() -> Unit> { {} }
+val LocalPlayerUiSfx = androidx.compose.runtime.compositionLocalOf<(PlayerUiSfx) -> Unit> { {} }
 
 @Composable
 fun DazzitTheme(
     darkTheme: Boolean = true,
     motionConfig: DazzitMotionConfig = DazzitMotionConfig(),
     onUiSoundTick: () -> Unit = {},
+    onPlayerUiSfx: (PlayerUiSfx) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     CompositionLocalProvider(
         LocalDazzitMotion provides motionConfig,
         LocalUiSoundTick provides onUiSoundTick,
+        LocalPlayerUiSfx provides onPlayerUiSfx,
     ) {
         MaterialTheme(
             colorScheme = if (darkTheme) DazzitDarkColors else DazzitLightColors,

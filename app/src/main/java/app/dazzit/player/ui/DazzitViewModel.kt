@@ -80,6 +80,7 @@ import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.data.SettingsCategory
 import app.dazzit.player.data.SettingsRepository
 import app.dazzit.player.data.StartupPageMode
+import app.dazzit.player.data.UiSoundOutputChannel
 import app.dazzit.player.data.UiSoundPreset
 import app.dazzit.player.data.UserSettings
 import app.dazzit.player.data.Wall3DConfig
@@ -103,6 +104,7 @@ import app.dazzit.player.hardware.OnlineMetadataCandidate
 import app.dazzit.player.hardware.PcmReceiverOutput
 import app.dazzit.player.hardware.PlaybackSessionBridge
 import app.dazzit.player.hardware.PlaybackSessionTransport
+import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.hardware.SmartDjVoice
 import app.dazzit.player.hardware.TrackLyrics
 import app.dazzit.player.hardware.UiSoundEngine
@@ -3230,16 +3232,83 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         val s = _uiState.value.settings
         UiSoundEngine.playScrollTick(
             context = getApplication(),
-            enabled = s.uiSoundsEnabled,
+            enabled = s.libraryUiSoundsEnabled,
             preset = s.uiSoundPreset,
             volume = s.uiSoundVolume,
             isMusicPlaying = _uiState.value.isPlaying,
             muteWhilePlaying = s.muteUiSoundsWhilePlaying,
+            channel = s.libraryUiSoundChannel,
+        )
+    }
+
+    fun playPlayerUiSfx(sfx: PlayerUiSfx) {
+        val s = _uiState.value.settings
+        UiSoundEngine.playPlayerSfx(
+            context = getApplication(),
+            sfx = sfx,
+            enabled = s.playerUiSoundsEnabled,
+            channel = s.playerUiSoundChannel,
+            volume = s.uiSoundVolume,
         )
     }
 
     fun setUiSoundsEnabled(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setUiSoundsEnabled(enabled) }
+        setLibraryUiSoundsEnabled(enabled)
+    }
+
+    fun setLibraryUiSoundsEnabled(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                settings = it.settings.copy(
+                    uiSoundsEnabled = enabled,
+                    libraryUiSoundsEnabled = enabled,
+                ),
+            )
+        }
+        viewModelScope.launch { settingsRepo.setLibraryUiSoundsEnabled(enabled) }
+    }
+
+    fun setLibraryUiSoundChannel(channel: UiSoundOutputChannel) {
+        _uiState.update {
+            it.copy(settings = it.settings.copy(libraryUiSoundChannel = channel))
+        }
+        viewModelScope.launch { settingsRepo.setLibraryUiSoundChannel(channel) }
+        UiSoundEngine.previewPreset(
+            context = getApplication(),
+            preset = _uiState.value.settings.uiSoundPreset,
+            volume = _uiState.value.settings.uiSoundVolume,
+            channel = channel,
+        )
+    }
+
+    fun setPlayerUiSoundsEnabled(enabled: Boolean) {
+        _uiState.update {
+            it.copy(settings = it.settings.copy(playerUiSoundsEnabled = enabled))
+        }
+        viewModelScope.launch { settingsRepo.setPlayerUiSoundsEnabled(enabled) }
+        if (enabled) {
+            UiSoundEngine.playPlayerSfx(
+                context = getApplication(),
+                sfx = PlayerUiSfx.UI_TICK,
+                enabled = true,
+                channel = _uiState.value.settings.playerUiSoundChannel,
+                volume = _uiState.value.settings.uiSoundVolume,
+            )
+        }
+    }
+
+    fun setPlayerUiSoundChannel(channel: UiSoundOutputChannel) {
+        _uiState.update {
+            it.copy(settings = it.settings.copy(playerUiSoundChannel = channel))
+        }
+        viewModelScope.launch { settingsRepo.setPlayerUiSoundChannel(channel) }
+        UiSoundEngine.playPlayerSfx(
+            context = getApplication(),
+            sfx = PlayerUiSfx.UI_TICK,
+            enabled = _uiState.value.settings.playerUiSoundsEnabled,
+            channel = channel,
+            volume = _uiState.value.settings.uiSoundVolume,
+        )
     }
 
     fun setUiSoundPreset(preset: UiSoundPreset) {
@@ -3248,6 +3317,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             context = getApplication(),
             preset = preset,
             volume = _uiState.value.settings.uiSoundVolume,
+            channel = _uiState.value.settings.libraryUiSoundChannel,
         )
     }
 
@@ -3266,11 +3336,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             if (label != null) {
                 settingsRepo.setCustomUiSoundName(label)
                 settingsRepo.setUiSoundPreset(UiSoundPreset.CUSTOM)
-                settingsRepo.setUiSoundsEnabled(true)
+                settingsRepo.setLibraryUiSoundsEnabled(true)
                 UiSoundEngine.previewPreset(
                     context = getApplication(),
                     preset = UiSoundPreset.CUSTOM,
                     volume = _uiState.value.settings.uiSoundVolume,
+                    channel = _uiState.value.settings.libraryUiSoundChannel,
                 )
                 _uiState.update { it.copy(transientStatus = "Loaded: $label") }
             } else {

@@ -413,6 +413,7 @@ class MainActivity : ComponentActivity() {
                 darkTheme = uiState.settings.darkTheme,
                 motionConfig = motion,
                 onUiSoundTick = vm::playUiNavigationTick,
+                onPlayerUiSfx = vm::playPlayerUiSfx,
             ) {
                 if (uiState.nativePrompt) {
                     androidx.compose.material3.AlertDialog(
@@ -938,7 +939,10 @@ class MainActivity : ComponentActivity() {
                                 onResetCoverFlowConfig = vm::resetCoverFlowConfig,
                                 onUpdateBookSpreadConfig = vm::setBookSpreadConfig,
                                 onResetBookSpreadConfig = vm::resetBookSpreadConfig,
-                                onSetUiSoundsEnabled = vm::setUiSoundsEnabled,
+                                onSetUiSoundsEnabled = vm::setLibraryUiSoundsEnabled,
+                                onSetLibraryUiSoundChannel = vm::setLibraryUiSoundChannel,
+                                onSetPlayerUiSoundsEnabled = vm::setPlayerUiSoundsEnabled,
+                                onSetPlayerUiSoundChannel = vm::setPlayerUiSoundChannel,
                                 onSetUiSoundPreset = vm::setUiSoundPreset,
                                 onSetUiSoundVolume = vm::setUiSoundVolume,
                                 onSetMuteUiSoundsWhilePlaying = vm::setMuteUiSoundsWhilePlaying,

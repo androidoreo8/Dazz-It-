@@ -102,6 +102,7 @@ import app.dazzit.player.data.ModeSwipeAction
 import app.dazzit.player.data.PlaySwipeAction
 import app.dazzit.player.data.PlayerNavButtonTarget
 import app.dazzit.player.hardware.LyricsResolver
+import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.PlaybackMode
@@ -118,6 +119,7 @@ import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.XmbAudioPipelineSheet
+import app.dazzit.player.ui.theme.LocalPlayerUiSfx
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -633,6 +635,7 @@ fun XmbNowPlayingScreen(
                 }
 
                 // Bottom Transport Row: Customizable Home/Library Nav + Mode & Play/Pause Flick
+                val emitPlayerSfx = LocalPlayerUiSfx.current
                 val navTarget = settings.playerNavButtonTarget
                 val latestSwipeUp by rememberUpdatedState(settings.playSwipeUpAction)
                 val latestSwipeDown by rememberUpdatedState(settings.playSwipeDownAction)
@@ -720,7 +723,10 @@ fun XmbNowPlayingScreen(
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                                 .pointerInput(Unit) {
-                                    detectTapGestures(onTap = { latestOnCycleMode(1) })
+                                    detectTapGestures(onTap = {
+                                        emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                                        latestOnCycleMode(1)
+                                    })
                                 }
                                 .pointerInput(Unit) {
                                     detectDragGestures(
@@ -739,6 +745,7 @@ fun XmbNowPlayingScreen(
                                         },
                                         onDragEnd = {
                                             if (abs(modeDragY) >= abs(modeDragX) && abs(modeDragY) > 28f) {
+                                                emitPlayerSfx(PlayerUiSfx.UI_TICK)
                                                 latestOnCycleMode(if (modeDragY < 0f) 1 else -1)
                                             } else if (abs(modeDragX) > abs(modeDragY) && abs(modeDragX) > 36f) {
                                                 val action = if (modeDragX < 0f) latestModeSwipeLeft else latestModeSwipeRight

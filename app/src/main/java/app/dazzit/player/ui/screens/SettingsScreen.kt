@@ -172,6 +172,7 @@ import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.data.SettingsCategory
 import app.dazzit.player.data.StartupPageMode
 import app.dazzit.player.data.TelemetrySnapshot
+import app.dazzit.player.data.UiSoundOutputChannel
 import app.dazzit.player.data.UiSoundPreset
 import app.dazzit.player.data.Wall3DConfig
 import app.dazzit.player.core.DsdOutputMode
@@ -260,6 +261,9 @@ fun SettingsScreen(
     onUpdateBookSpreadConfig: (BookSpreadConfig) -> Unit = {},
     onResetBookSpreadConfig: () -> Unit = {},
     onSetUiSoundsEnabled: (Boolean) -> Unit = {},
+    onSetLibraryUiSoundChannel: (UiSoundOutputChannel) -> Unit = {},
+    onSetPlayerUiSoundsEnabled: (Boolean) -> Unit = {},
+    onSetPlayerUiSoundChannel: (UiSoundOutputChannel) -> Unit = {},
     onSetUiSoundPreset: (UiSoundPreset) -> Unit = {},
     onSetUiSoundVolume: (Float) -> Unit = {},
     onSetMuteUiSoundsWhilePlaying: (Boolean) -> Unit = {},
@@ -676,17 +680,30 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                        if (matches("sound", "ui sound", "sfx", "click", "volume", "rescan", "indexing", "recently added", "local", "folder")) {
+                        if (matches("sound", "ui sound", "sfx", "click", "volume", "rescan", "indexing", "recently added", "local", "folder", "media", "notification", "system", "player sound", "vinyl", "cassette")) {
                             matchCount++
                             item(key = "srch_sounds_indexing") {
                                 val realCount = uiState.queue.count { !it.isReferenceTone }
-                                SectionHeader("Library Sounds & Indexing")
+                                SectionHeader("UI Sounds & Library Indexing")
                                 Spacer(Modifier.height(6.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (matches("sound", "ui sound", "sfx", "click", "volume")) {
-                                        SettingsSwitchRow(Icons.Outlined.VolumeUp, "Navigation Sounds", settings.uiSoundsEnabled, "settings_search_ui_sounds", onSetUiSoundsEnabled)
-                                        UiSoundVolumeSliderCard(settings.uiSoundsEnabled, settings.uiSoundVolume, onSetUiSoundVolume)
-                                        SettingsSwitchRow(Icons.Outlined.VolumeOff, "Mute Playback Sounds", settings.muteUiSoundsWhilePlaying, "settings_search_ui_sounds_mute", onSetMuteUiSoundsWhilePlaying)
+                                    if (matches("sound", "ui sound", "sfx", "click", "volume", "media", "notification", "system", "player sound", "vinyl", "cassette")) {
+                                        SettingsSwitchRow(Icons.Outlined.VolumeUp, "Library UI Sounds", settings.libraryUiSoundsEnabled, "settings_search_ui_sounds", onSetUiSoundsEnabled)
+                                        UiSoundOutputChannelRow(
+                                            title = "Library Sound Output",
+                                            selected = settings.libraryUiSoundChannel,
+                                            tagPrefix = "settings_search_library_ui_sound_channel",
+                                            onSelect = onSetLibraryUiSoundChannel,
+                                        )
+                                        SettingsSwitchRow(Icons.Outlined.VolumeUp, "Player UI Sounds", settings.playerUiSoundsEnabled, "settings_search_player_ui_sounds", onSetPlayerUiSoundsEnabled)
+                                        UiSoundOutputChannelRow(
+                                            title = "Player Sound Output",
+                                            selected = settings.playerUiSoundChannel,
+                                            tagPrefix = "settings_search_player_ui_sound_channel",
+                                            onSelect = onSetPlayerUiSoundChannel,
+                                        )
+                                        UiSoundVolumeSliderCard(settings.libraryUiSoundsEnabled || settings.playerUiSoundsEnabled, settings.uiSoundVolume, onSetUiSoundVolume)
+                                        SettingsSwitchRow(Icons.Outlined.VolumeOff, "Mute Library Sounds While Playing", settings.muteUiSoundsWhilePlaying, "settings_search_ui_sounds_mute", onSetMuteUiSoundsWhilePlaying)
                                     }
                                     if (matches("rescan", "indexing", "recently added", "local", "folder", "scan", "metadata", "cover", "art", "tag")) {
                                         SettingsSwitchRow(Icons.Outlined.AutoAwesome, "Auto Online Art & Tags", settings.onlineMetadataAndArtEnabled, "settings_search_online_metadata_art", onSetOnlineMetadataAndArtEnabled)
@@ -871,6 +888,37 @@ fun SettingsScreen(
                                             onClick = { onSelectSeekbarStyle(style) },
                                         )
                                     }
+                                }
+                            }
+
+                            item(key = "grp_player_ui_sounds") {
+                                SettingsSubmenuGroupCard(
+                                    title = "Player UI Sounds",
+                                    valueBadge = if (settings.playerUiSoundsEnabled) settings.playerUiSoundChannel.badge else "Off",
+                                    icon = Icons.Outlined.VolumeUp,
+                                    selected = selectedSubmenuId == "player_ui_sounds",
+                                    expanded = expandedSubmenuId == "player_ui_sounds",
+                                    tag = "settings_group_player_ui_sounds",
+                                    onClick = { handleSubmenuTap("player_ui_sounds") },
+                                ) {
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.VolumeUp,
+                                        title = "Player UI Sounds",
+                                        checked = settings.playerUiSoundsEnabled,
+                                        tag = "settings_player_ui_sounds_toggle",
+                                        onToggle = onSetPlayerUiSoundsEnabled,
+                                    )
+                                    UiSoundOutputChannelRow(
+                                        title = "Player Sound Output",
+                                        selected = settings.playerUiSoundChannel,
+                                        tagPrefix = "settings_player_ui_sound_channel",
+                                        onSelect = onSetPlayerUiSoundChannel,
+                                    )
+                                    UiSoundVolumeSliderCard(
+                                        enabled = settings.playerUiSoundsEnabled,
+                                        volume = settings.uiSoundVolume,
+                                        onVolumeChange = onSetUiSoundVolume,
+                                    )
                                 }
                             }
 
@@ -1447,8 +1495,12 @@ fun SettingsScreen(
                             }
                             item(key = "grp_ui_sounds") {
                                 SettingsSubmenuGroupCard(
-                                    title = "UI Sounds",
-                                    valueBadge = if (settings.uiSoundsEnabled) settings.uiSoundPreset.title else "Off",
+                                    title = "Library UI Sounds",
+                                    valueBadge = if (settings.libraryUiSoundsEnabled) {
+                                        "${settings.uiSoundPreset.title} · ${settings.libraryUiSoundChannel.badge}"
+                                    } else {
+                                        "Off"
+                                    },
                                     icon = Icons.Outlined.VolumeUp,
                                     selected = selectedSubmenuId == "ui_sounds",
                                     expanded = expandedSubmenuId == "ui_sounds",
@@ -1457,10 +1509,16 @@ fun SettingsScreen(
                                 ) {
                                     SettingsSwitchRow(
                                         icon = Icons.Outlined.VolumeUp,
-                                        title = "Navigation Sounds",
-                                        checked = settings.uiSoundsEnabled,
+                                        title = "Library UI Sounds",
+                                        checked = settings.libraryUiSoundsEnabled,
                                         tag = "settings_ui_sounds_toggle",
                                         onToggle = onSetUiSoundsEnabled,
+                                    )
+                                    UiSoundOutputChannelRow(
+                                        title = "Library Sound Output",
+                                        selected = settings.libraryUiSoundChannel,
+                                        tagPrefix = "settings_library_ui_sound_channel",
+                                        onSelect = onSetLibraryUiSoundChannel,
                                     )
                                     UiSoundPreset.entries.forEach { preset ->
                                         val badgeText = if (preset == UiSoundPreset.CUSTOM) {
@@ -1489,7 +1547,7 @@ fun SettingsScreen(
                                         tag = "settings_ui_sound_import",
                                     )
                                     UiSoundVolumeSliderCard(
-                                        enabled = settings.uiSoundsEnabled,
+                                        enabled = settings.libraryUiSoundsEnabled,
                                         volume = settings.uiSoundVolume,
                                         onVolumeChange = onSetUiSoundVolume,
                                     )
@@ -2766,6 +2824,95 @@ private fun PlayerNavTargetRow(
                         style = MaterialTheme.typography.labelLarge,
                         color = if (isSelected) MaterialTheme.colorScheme.onSurface
                         else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun UiSoundOutputChannelRow(
+    title: String,
+    selected: UiSoundOutputChannel,
+    tagPrefix: String,
+    onSelect: (UiSoundOutputChannel) -> Unit,
+) {
+    val motion = LocalDazzitMotion.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 52.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.VolumeUp,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = selected.badge,
+                style = MonoSmStyle,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            UiSoundOutputChannel.entries.forEach { channel ->
+                val isSelected = channel == selected
+                val bgColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    else MaterialTheme.colorScheme.surfaceContainer,
+                    animationSpec = motion.tweenSpec(180),
+                    label = "${tagPrefix}_bg_${channel.name}",
+                )
+                val borderColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    animationSpec = motion.tweenSpec(180),
+                    label = "${tagPrefix}_border_${channel.name}",
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .applePressScale(0.95f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(bgColor)
+                        .border(
+                            width = 1.dp,
+                            color = borderColor,
+                            shape = RoundedCornerShape(10.dp),
+                        )
+                        .clickable { onSelect(channel) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("${tagPrefix}_${channel.name.lowercase()}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = channel.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isSelected) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

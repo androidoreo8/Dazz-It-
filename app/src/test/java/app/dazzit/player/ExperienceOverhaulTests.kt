@@ -63,24 +63,46 @@ import app.dazzit.player.ui.components.resolveActiveScrollbarLetter
 import app.dazzit.player.ui.components.resolveBatteryTierColor
 import app.dazzit.player.ui.components.resolveCollapsedLeftNavTab
 import app.dazzit.player.ui.components.sampleAlphabetLetters
+import android.media.AudioAttributes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import app.dazzit.player.data.SettingsCategory
+import app.dazzit.player.data.SettingsRepository
+import app.dazzit.player.data.UiSoundOutputChannel
+import app.dazzit.player.hardware.PlayerUiSfx
+import app.dazzit.player.hardware.UiSoundEngine
+import app.dazzit.player.ui.screens.CassetteNowPlayingScreen
+import app.dazzit.player.ui.screens.CassetteSeekMode
 import app.dazzit.player.ui.screens.MusicHomeFeedState
+import app.dazzit.player.ui.screens.SettingsScreen
 import app.dazzit.player.ui.screens.VINYL_ARM_ANGLE_INNER
 import app.dazzit.player.ui.screens.VINYL_ARM_ANGLE_OUTER
 import app.dazzit.player.ui.screens.VINYL_ARM_ANGLE_PARKED
 import app.dazzit.player.ui.screens.VINYL_ARM_PAUSE_THRESHOLD
 import app.dazzit.player.ui.screens.VinylNowPlayingScreen
+import app.dazzit.player.ui.screens.cassetteSeekModeFor
+import app.dazzit.player.ui.screens.cassetteSpoolRadiiFraction
 import app.dazzit.player.ui.screens.computePaperCurveSlices
 import app.dazzit.player.ui.screens.isVinylTonearmParkedAngle
 import app.dazzit.player.ui.screens.vinylAngleFromPivotOffset
 import app.dazzit.player.ui.screens.vinylGrooveProgressFromAngle
 import app.dazzit.player.ui.screens.vinylStylusPositionOffset
 import app.dazzit.player.ui.screens.vinylTonearmTargetAngleDeg
+import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
 import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1270,4 +1292,369 @@ class ExperienceOverhaulTests {
         }
         controller.pause().stop().destroy()
     }
+
+    private fun allSemanticsNodes(composeView: ComposeView, advanceMs: Long = 32L): List<SemanticsNode> {
+        repeat(2) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(advanceMs / 2, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+        composeView.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
+            android.view.View.MeasureSpec.makeMeasureSpec(3200, android.view.View.MeasureSpec.EXACTLY),
+        )
+        composeView.layout(0, 0, 1080, 3200)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(16L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        val root = composeView.getChildAt(0) as? ViewRootForTest ?: return emptyList()
+        val out = mutableListOf<SemanticsNode>()
+        val queue = ArrayDeque<SemanticsNode>()
+        queue.add(root.semanticsOwner.unmergedRootSemanticsNode)
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            out.add(cur)
+            queue.addAll(cur.children)
+        }
+        return out
+    }
+
+    private fun findByTag(composeView: ComposeView, tag: String, advanceMs: Long = 32L): SemanticsNode? {
+        return allSemanticsNodes(composeView, advanceMs).firstOrNull {
+            it.config.getOrNull(SemanticsProperties.TestTag) == tag
+        }
+    }
+
+    private fun clickByTag(composeView: ComposeView, tag: String, afterAdvanceMs: Long = 32L): Boolean {
+        val node = findByTag(composeView, tag) ?: return false
+        val action = node.config.getOrNull(SemanticsActions.OnClick)?.action ?: return false
+        val invoked = action.invoke()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(afterAdvanceMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        return invoked
+    }
+
+    @Test
+    fun uiSoundChannelRoutingAndFourSettingsTogglesPersistAndUpdateViewModel() {
+        val defaults = UserSettings()
+        assertTrue(defaults.libraryUiSoundsEnabled)
+        assertEquals(UiSoundOutputChannel.NOTIFICATION_SYSTEM, defaults.libraryUiSoundChannel)
+        assertTrue(defaults.playerUiSoundsEnabled)
+        assertEquals(UiSoundOutputChannel.MEDIA, defaults.playerUiSoundChannel)
+
+        assertEquals(AudioAttributes.USAGE_MEDIA, UiSoundEngine.audioUsageForChannel(UiSoundOutputChannel.MEDIA))
+        assertEquals(
+            AudioAttributes.USAGE_NOTIFICATION,
+            UiSoundEngine.audioUsageForChannel(UiSoundOutputChannel.NOTIFICATION_SYSTEM),
+        )
+        assertEquals(UiSoundOutputChannel.MEDIA, UiSoundOutputChannel.fromStoredName("unknown_or_blank"))
+        assertEquals(
+            UiSoundOutputChannel.NOTIFICATION_SYSTEM,
+            UiSoundOutputChannel.fromLibraryStoredName("unknown_or_blank"),
+        )
+
+        // Library ticks obey both libraryUiSoundsEnabled and muteWhilePlaying
+        assertTrue(UiSoundEngine.shouldPlayLibraryUiSound(enabled = true, isMusicPlaying = false, muteWhilePlaying = true))
+        assertFalse(UiSoundEngine.shouldPlayLibraryUiSound(enabled = true, isMusicPlaying = true, muteWhilePlaying = true))
+        assertTrue(UiSoundEngine.shouldPlayLibraryUiSound(enabled = true, isMusicPlaying = true, muteWhilePlaying = false))
+        assertFalse(UiSoundEngine.shouldPlayLibraryUiSound(enabled = false, isMusicPlaying = false, muteWhilePlaying = false))
+
+        // Player UI sounds obey playerUiSoundsEnabled independently even during playback
+        assertTrue(UiSoundEngine.shouldPlayPlayerUiSound(enabled = true))
+        assertFalse(UiSoundEngine.shouldPlayPlayerUiSound(enabled = false))
+
+        // All 25 foley raw resources must resolve cleanly in the app resources
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        assertEquals(25, PlayerUiSfx.entries.size)
+        PlayerUiSfx.entries.forEach { sfx ->
+            val typeName = app.resources.getResourceTypeName(sfx.rawResId)
+            assertEquals("Expected raw resource for ${sfx.name}", "raw", typeName)
+        }
+
+        // ViewModel updates all four UI sound toggles independently and keeps legacy uiSoundsEnabled synced
+        val vm = DazzitViewModel(app)
+        vm.setLibraryUiSoundsEnabled(false)
+        vm.setLibraryUiSoundChannel(UiSoundOutputChannel.MEDIA)
+        vm.setPlayerUiSoundsEnabled(false)
+        vm.setPlayerUiSoundChannel(UiSoundOutputChannel.NOTIFICATION_SYSTEM)
+        val disabled = vm.uiState.value.settings
+        assertFalse(disabled.libraryUiSoundsEnabled)
+        assertFalse(disabled.uiSoundsEnabled)
+        assertEquals(UiSoundOutputChannel.MEDIA, disabled.libraryUiSoundChannel)
+        assertFalse(disabled.playerUiSoundsEnabled)
+        assertEquals(UiSoundOutputChannel.NOTIFICATION_SYSTEM, disabled.playerUiSoundChannel)
+
+        vm.setLibraryUiSoundsEnabled(true)
+        vm.setLibraryUiSoundChannel(UiSoundOutputChannel.NOTIFICATION_SYSTEM)
+        vm.setPlayerUiSoundsEnabled(true)
+        vm.setPlayerUiSoundChannel(UiSoundOutputChannel.MEDIA)
+        val restored = vm.uiState.value.settings
+        assertTrue(restored.libraryUiSoundsEnabled)
+        assertTrue(restored.uiSoundsEnabled)
+        assertEquals(UiSoundOutputChannel.NOTIFICATION_SYSTEM, restored.libraryUiSoundChannel)
+        assertTrue(restored.playerUiSoundsEnabled)
+        assertEquals(UiSoundOutputChannel.MEDIA, restored.playerUiSoundChannel)
+    }
+
+    @Test
+    fun settingsScreenRendersAndTogglesLibraryAndPlayerUiSoundControls() {
+        val controller = org.robolectric.Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup()
+        val activity = controller.get()
+
+        fun runSettingsPass(
+            initialCategory: SettingsCategory,
+            assertions: (ComposeView, () -> UserSettings) -> Unit,
+        ) {
+            var currentSettings by mutableStateOf(
+                UserSettings(
+                    lastSettingsCategory = initialCategory,
+                    animationsEnabled = false,
+                ),
+            )
+            val composeView = ComposeView(activity)
+            activity.setContentView(composeView)
+            composeView.setContent {
+                DazzitTheme(
+                    darkTheme = true,
+                    motionConfig = DazzitMotionConfig(enabled = false),
+                ) {
+                    ProvideDazzitAdaptive {
+                        SettingsScreen(
+                            uiState = DazzitUiState(settings = currentSettings),
+                            onNavigateTab = {},
+                            onOpenNowPlaying = {},
+                            onAddFiles = {},
+                            onSelectLibraryTheme = {},
+                            onSelectDefaultLibraryStyle = {},
+                            onSelectSeekbarStyle = {},
+                            onSelectPlaySwipeUp = {},
+                            onSelectPlaySwipeDown = {},
+                            onSelectModeSwipeLeft = {},
+                            onSelectModeSwipeRight = {},
+                            onSetControlsFadeSeconds = {},
+                            onSetFadeSeekbar = {},
+                            onSetFadeBottomButtons = {},
+                            onSetFadeTopButtons = {},
+                            onSetFadeActionDock = {},
+                            onSetTextFadeSeconds = {},
+                            onSetHudFadeSeconds = {},
+                            onSetFadeGhostOpacity = {},
+                            onSetShowRemainingTime = {},
+                            onSetShowArtworkWaveOverlay = {},
+                            onSetPlayerNavButtonTarget = {},
+                            onSelectSettingsCategory = { cat ->
+                                currentSettings = currentSettings.copy(lastSettingsCategory = cat)
+                            },
+                            onSetAnimationsEnabled = {},
+                            onSetAnimationSpeed = {},
+                            onSetHideStatusBar = {},
+                            onSetLibraryScrollMode = {},
+                            onSetAutoPlayOnLibrarySelect = {},
+                            onSetRescanInterval = { _, _ -> },
+                            onAddFolder = {},
+                            onScanLibrary = {},
+                            onScanAllStorage = {},
+                            onRemoveFolder = {},
+                            onSetSmartTransitions = {},
+                            onSetSmartDjVoice = {},
+                            onSetMergeListeningStats = {},
+                            onToggleDarkTheme = {},
+                            onSetUiSoundsEnabled = { enabled ->
+                                currentSettings = currentSettings.copy(
+                                    uiSoundsEnabled = enabled,
+                                    libraryUiSoundsEnabled = enabled,
+                                )
+                            },
+                            onSetLibraryUiSoundChannel = { ch ->
+                                currentSettings = currentSettings.copy(libraryUiSoundChannel = ch)
+                            },
+                            onSetPlayerUiSoundsEnabled = { enabled ->
+                                currentSettings = currentSettings.copy(playerUiSoundsEnabled = enabled)
+                            },
+                            onSetPlayerUiSoundChannel = { ch ->
+                                currentSettings = currentSettings.copy(playerUiSoundChannel = ch)
+                            },
+                            onToggleEq = {},
+                            onOpenEq = {},
+                            onOpenProbe = {},
+                            onTogglePlayPause = {},
+                            onSkipNext = {},
+                            onSkipPrevious = {},
+                            onShufflePlay = {},
+                        )
+                    }
+                }
+            }
+            assertions(composeView) { currentSettings }
+        }
+
+        // 1. Library UI category: expand Library UI Sounds & verify toggle + channel chips
+        runSettingsPass(SettingsCategory.LIBRARY_UI) { composeView, getSettings ->
+            assertTrue(clickByTag(composeView, "settings_group_ui_sounds"))
+            assertTrue(clickByTag(composeView, "settings_group_ui_sounds"))
+            assertNotNull(findByTag(composeView, "settings_ui_sounds_toggle"))
+            assertTrue(clickByTag(composeView, "settings_library_ui_sound_channel_media"))
+            assertEquals(UiSoundOutputChannel.MEDIA, getSettings().libraryUiSoundChannel)
+            assertTrue(clickByTag(composeView, "settings_ui_sounds_toggle"))
+            assertFalse(getSettings().libraryUiSoundsEnabled)
+        }
+
+        // 2. Player UI category: expand Player UI Sounds & verify toggle + channel chips
+        runSettingsPass(SettingsCategory.PLAYER_UI) { composeView, getSettings ->
+            assertTrue(clickByTag(composeView, "settings_group_player_ui_sounds"))
+            assertTrue(clickByTag(composeView, "settings_group_player_ui_sounds"))
+            assertNotNull(findByTag(composeView, "settings_player_ui_sounds_toggle"))
+            assertTrue(clickByTag(composeView, "settings_player_ui_sound_channel_notification_system"))
+            assertEquals(UiSoundOutputChannel.NOTIFICATION_SYSTEM, getSettings().playerUiSoundChannel)
+            assertTrue(clickByTag(composeView, "settings_player_ui_sounds_toggle"))
+            assertFalse(getSettings().playerUiSoundsEnabled)
+        }
+
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun cassetteMechanicalHelpersAndWalkmanUiEmitCorrectFoleySfx() {
+        // 1. Pure mechanical helpers
+        assertEquals(CassetteSeekMode.NONE, cassetteSeekModeFor(0, 10_000L, 100_000L))
+        assertEquals(CassetteSeekMode.FF, cassetteSeekModeFor(1, 10_000L, 100_000L))
+        assertEquals(CassetteSeekMode.REW, cassetteSeekModeFor(-1, 10_000L, 100_000L))
+        assertEquals(CassetteSeekMode.STRAIN_FF, cassetteSeekModeFor(1, 100_000L, 100_000L))
+        assertEquals(CassetteSeekMode.STRAIN_REW, cassetteSeekModeFor(-1, 0L, 100_000L))
+
+        val (startSupply, startTakeUp) = cassetteSpoolRadiiFraction(0f)
+        assertEquals(1f, startSupply, 0.001f)
+        assertEquals(0f, startTakeUp, 0.001f)
+        val (endSupply, endTakeUp) = cassetteSpoolRadiiFraction(1f)
+        assertEquals(0f, endSupply, 0.001f)
+        assertEquals(1f, endTakeUp, 0.001f)
+
+        // 2. Robolectric Compose test for Cassette Walkman UI + foley SFX cues
+        val controller = org.robolectric.Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        val sampleTrack = LibraryTrack(
+            id = "cassette-test-1",
+            title = "Chrome Bias",
+            artist = "Test Artist",
+            album = "Type IV Metal",
+            codec = LocalCodec.FLAC,
+            format = AudioFormat(sampleRate = 48_000, bitDepth = 24, channels = 2),
+            durationMs = 200_000L,
+            bitrateKbps = 2304,
+        )
+        val emittedCassetteSfx = mutableListOf<PlayerUiSfx>()
+        var toggleCount = 0
+
+        val composeView = ComposeView(activity)
+        activity.setContentView(composeView)
+        composeView.setContent {
+            DazzitTheme(
+                darkTheme = true,
+                motionConfig = DazzitMotionConfig(enabled = false),
+                onPlayerUiSfx = { emittedCassetteSfx += it },
+            ) {
+                ProvideDazzitAdaptive {
+                    CassetteNowPlayingScreen(
+                        uiState = DazzitUiState(
+                            activeTrack = sampleTrack,
+                            isPlaying = false,
+                            positionMs = 45_000L,
+                            durationMs = 200_000L,
+                            settings = UserSettings(animationsEnabled = false),
+                        ),
+                        onOpenAudioFile = {},
+                        onMinimize = {},
+                        onNavigateHome = {},
+                        onNavigateLibrary = {},
+                        onNavigateEq = {},
+                        onNavigateProbe = {},
+                        onNavigateSettings = {},
+                        onTogglePlayPause = { toggleCount++ },
+                        onSkipNext = {},
+                        onSkipPrevious = {},
+                        onStopAndReset = {},
+                        onRestartTrack = {},
+                        onCyclePlaybackMode = {},
+                        onSeekTo = {},
+                        onVolumeChange = {},
+                        onToggleLyrics = {},
+                        onDockIndexChange = {},
+                    )
+                }
+            }
+        }
+
+        assertNotNull(findByTag(composeView, "cassette_deck_stage"))
+        assertNotNull(findByTag(composeView, "cassette_key_rew"))
+        assertNotNull(findByTag(composeView, "cassette_key_play"))
+        assertNotNull(findByTag(composeView, "cassette_key_ff"))
+        assertNotNull(findByTag(composeView, "cassette_key_stop"))
+        assertNotNull(findByTag(composeView, "cassette_key_eject"))
+        assertNotNull(findByTag(composeView, "cassette_shell"))
+        assertNotNull(findByTag(composeView, "cassette_door_cover"))
+        assertNotNull(findByTag(composeView, "mode_flick_button"))
+
+        // Press PLAY key -> emits CASSETTE_KEY_PLAY and invokes playback toggle
+        assertTrue(clickByTag(composeView, "cassette_key_play"))
+        assertTrue(emittedCassetteSfx.contains(PlayerUiSfx.CASSETTE_KEY_PLAY))
+        assertEquals(1, toggleCount)
+
+        // Press STOP key when idle -> emits CASSETTE_KEY_STOP
+        emittedCassetteSfx.clear()
+        assertTrue(clickByTag(composeView, "cassette_key_stop"))
+        assertTrue(emittedCassetteSfx.contains(PlayerUiSfx.CASSETTE_KEY_STOP))
+
+        // Press EJECT key -> emits CASSETTE_KEY_EJECT and unlatches door, then EJECT again latches door after 200ms close delay
+        emittedCassetteSfx.clear()
+        assertTrue(clickByTag(composeView, "cassette_key_eject"))
+        assertTrue(emittedCassetteSfx.contains(PlayerUiSfx.CASSETTE_KEY_EJECT))
+        assertTrue(emittedCassetteSfx.contains(PlayerUiSfx.CASSETTE_DOOR_UNLATCH))
+
+        emittedCassetteSfx.clear()
+        assertTrue(clickByTag(composeView, "cassette_key_eject"))
+        assertTrue(emittedCassetteSfx.contains(PlayerUiSfx.CASSETTE_KEY_EJECT))
+        assertTrue(emittedCassetteSfx.contains(PlayerUiSfx.CASSETTE_DOOR_LATCH))
+
+        // 3. Also verify Vinyl turntable composes cleanly with LocalPlayerUiSfx wired
+        val emittedVinylSfx = mutableListOf<PlayerUiSfx>()
+        val vinylView = ComposeView(activity)
+        activity.setContentView(vinylView)
+        vinylView.setContent {
+            DazzitTheme(
+                darkTheme = true,
+                motionConfig = DazzitMotionConfig(enabled = false),
+                onPlayerUiSfx = { emittedVinylSfx += it },
+            ) {
+                ProvideDazzitAdaptive {
+                    VinylNowPlayingScreen(
+                        uiState = DazzitUiState(
+                            activeTrack = sampleTrack,
+                            isPlaying = false,
+                            positionMs = 45_000L,
+                            durationMs = 200_000L,
+                            settings = UserSettings(animationsEnabled = false),
+                        ),
+                        onOpenAudioFile = {},
+                        onMinimize = {},
+                        onNavigateHome = {},
+                        onNavigateLibrary = {},
+                        onNavigateEq = {},
+                        onNavigateProbe = {},
+                        onNavigateSettings = {},
+                        onTogglePlayPause = {},
+                        onSkipNext = {},
+                        onSkipPrevious = {},
+                        onStopAndReset = {},
+                        onRestartTrack = {},
+                        onCyclePlaybackMode = {},
+                        onSeekTo = {},
+                        onVolumeChange = {},
+                        onToggleLyrics = {},
+                        onDockIndexChange = {},
+                    )
+                }
+            }
+        }
+        assertNotNull(findByTag(vinylView, "vinyl_turntable_stage"))
+        assertNotNull(findByTag(vinylView, "vinyl_disc_surface"))
+        assertNotNull(findByTag(vinylView, "vinyl_tonearm_assembly"))
+
+        controller.pause().stop().destroy()
+    }
 }
+

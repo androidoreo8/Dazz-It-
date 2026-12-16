@@ -6,57 +6,121 @@ import android.media.SoundPool
 import android.net.Uri
 import android.provider.OpenableColumns
 import app.dazzit.player.R
+import app.dazzit.player.data.UiSoundOutputChannel
 import app.dazzit.player.data.UiSoundPreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Dedicated low-latency sonification engine for Library card scrolling & UI interactions.
- * Runs via [SoundPool] under [AudioAttributes.USAGE_ASSISTANCE_SONIFICATION] so it never steals
- * playback audio focus or interferes with bit-perfect USB DAC routing.
+ * Tactile and mechanical UI sound cues for Vinyl, Cassette, and shared Player UIs.
+ */
+enum class PlayerUiSfx(
+    val rawResId: Int,
+    val defaultGain: Float,
+) {
+    UI_TICK(R.raw.sfx_ui_tick, 0.45f),
+    MOTOR_PAUSE(R.raw.sfx_motor_pause, 0.48f),
+    MOTOR_RESUME(R.raw.sfx_motor_resume, 0.50f),
+
+    // Cassette / Walkman mechanical cues
+    CASSETTE_KEY_PLAY(R.raw.sfx_cassette_key_play, 0.82f),
+    CASSETTE_KEY_STOP(R.raw.sfx_cassette_key_stop, 0.85f),
+    CASSETTE_KEY_EJECT(R.raw.sfx_cassette_key_eject, 0.82f),
+    CASSETTE_DOOR_UNLATCH(R.raw.sfx_cassette_door_unlatch, 0.82f),
+    CASSETTE_DOOR_LATCH(R.raw.sfx_cassette_door_latch, 0.85f),
+    CASSETTE_DOOR_LOCKED_RESIST(R.raw.sfx_cassette_door_locked_resist, 0.78f),
+    CASSETTE_TAPE_LIFT(R.raw.sfx_cassette_tape_lift, 0.78f),
+    CASSETTE_TAPE_TUG(R.raw.sfx_cassette_tape_tug, 0.78f),
+    CASSETTE_TAPE_SLIDE(R.raw.sfx_cassette_tape_slide, 0.65f),
+    CASSETTE_TAPE_SEAT(R.raw.sfx_cassette_tape_seat, 0.85f),
+    CASSETTE_SEEK_CHATTER(R.raw.sfx_cassette_seek_chatter, 0.55f),
+    CASSETTE_STRAIN_PULSE(R.raw.sfx_cassette_strain_pulse, 0.68f),
+
+    // Vinyl turntable mechanical cues
+    VINYL_ARM_LIFT(R.raw.sfx_vinyl_arm_lift, 0.78f),
+    VINYL_ARM_DROP(R.raw.sfx_vinyl_arm_drop, 0.85f),
+    VINYL_ARM_CLIP_SNAP(R.raw.sfx_vinyl_arm_clip_snap, 0.75f),
+    VINYL_ARM_RETURN_SWING(R.raw.sfx_vinyl_arm_return_swing, 0.55f),
+    VINYL_DISC_LIFT(R.raw.sfx_vinyl_disc_lift, 0.72f),
+    VINYL_SPINDLE_TUG(R.raw.sfx_vinyl_spindle_tug, 0.72f),
+    VINYL_DISC_SLIDE(R.raw.sfx_vinyl_disc_slide, 0.60f),
+    VINYL_DISC_SEAT(R.raw.sfx_vinyl_disc_seat, 0.85f),
+    VINYL_LOCKED_RESIST(R.raw.sfx_vinyl_locked_resist, 0.75f),
+    VINYL_GROOVE_SEEK_TICK(R.raw.sfx_vinyl_groove_seek_tick, 0.45f),
+}
+
+/**
+ * Dedicated dual-stream low-latency sonification engine for Library and Player UI sounds.
+ * Routes through [AudioAttributes.USAGE_MEDIA] or [AudioAttributes.USAGE_NOTIFICATION] based on
+ * independent user toggles so UI sounds never steal playback focus or disrupt USB DAC output.
  */
 object UiSoundEngine {
 
     private const val MIN_TICK_INTERVAL_MS = 38L
+    private const val MIN_GROOVE_SEEK_MS = 85L
+    private const val MIN_CASSETTE_CHATTER_MS = 160L
     private const val CUSTOM_SOUND_FILENAME = "custom_ui_sound.bin"
-
-    @Volatile
-    private var pool: SoundPool? = null
 
     @Volatile
     private var appContext: Context? = null
 
-    private val loadedIds = ConcurrentHashMap<UiSoundPreset, Int>()
+    private val pools = ConcurrentHashMap<UiSoundOutputChannel, SoundPool>()
+    private val presetLoadedIds = ConcurrentHashMap<UiSoundOutputChannel, ConcurrentHashMap<UiSoundPreset, Int>>()
+    private val playerSfxLoadedIds = ConcurrentHashMap<UiSoundOutputChannel, ConcurrentHashMap<PlayerUiSfx, Int>>()
     private val lastPlayedMs = AtomicLong(0L)
+    private val lastGrooveSeekMs = AtomicLong(0L)
+    private val lastSeekChatterMs = AtomicLong(0L)
 
-    fun init(context: Context) {
+    fun audioUsageForChannel(channel: UiSoundOutputChannel): Int = when (channel) {
+        UiSoundOutputChannel.MEDIA -> AudioAttributes.USAGE_MEDIA
+        UiSoundOutputChannel.NOTIFICATION_SYSTEM -> AudioAttributes.USAGE_NOTIFICATION
+    }
+
+    fun shouldPlayLibraryUiSound(
+        enabled: Boolean,
+        isMusicPlaying: Boolean,
+        muteWhilePlaying: Boolean,
+    ): Boolean = enabled && !(muteWhilePlaying && isMusicPlaying)
+
+    fun shouldPlayPlayerUiSound(enabled: Boolean): Boolean = enabled
+
+    fun init(context: Context, channel: UiSoundOutputChannel = UiSoundOutputChannel.NOTIFICATION_SYSTEM) {
         val app = context.applicationContext
         appContext = app
-        if (pool != null) return
-        synchronized(this) {
-            if (pool != null) return
+        ensurePool(app, channel)
+    }
+
+    private fun ensurePool(context: Context, channel: UiSoundOutputChannel): SoundPool? {
+        pools[channel]?.let { return it }
+        return synchronized(this) {
+            pools[channel]?.let { return@synchronized it }
             try {
                 val attrs = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setUsage(audioUsageForChannel(channel))
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
                 val sp = SoundPool.Builder()
-                    .setMaxStreams(4)
+                    .setMaxStreams(6)
                     .setAudioAttributes(attrs)
                     .build()
-                pool = sp
-                loadPresetIfNeeded(app, sp, UiSoundPreset.DECK_CLICK)
-                loadPresetIfNeeded(app, sp, UiSoundPreset.ROTARY_CLICK)
-                loadPresetIfNeeded(app, sp, UiSoundPreset.TACTILE_SWITCH)
-                loadPresetIfNeeded(app, sp, UiSoundPreset.XMB_CRYSTAL)
-                loadPresetIfNeeded(app, sp, UiSoundPreset.SNAP_TOGGLE)
-                loadPresetIfNeeded(app, sp, UiSoundPreset.SOFT_PLUCK)
-                loadCustomFromDisk(app, sp)
+                pools[channel] = sp
+                val presetMap = presetLoadedIds.getOrPut(channel) { ConcurrentHashMap() }
+                UiSoundPreset.entries.forEach { preset ->
+                    loadPresetIfNeeded(context, sp, presetMap, preset)
+                }
+                loadCustomFromDisk(context, sp, presetMap)
+                val sfxMap = playerSfxLoadedIds.getOrPut(channel) { ConcurrentHashMap() }
+                PlayerUiSfx.entries.forEach { sfx ->
+                    loadPlayerSfxIfNeeded(context, sp, sfxMap, sfx)
+                }
+                sp
             } catch (_: Throwable) {
+                null
             }
         }
     }
@@ -71,25 +135,48 @@ object UiSoundEngine {
         UiSoundPreset.CUSTOM -> null
     }
 
-    private fun loadPresetIfNeeded(context: Context, sp: SoundPool, preset: UiSoundPreset) {
-        if (loadedIds.containsKey(preset)) return
+    private fun loadPresetIfNeeded(
+        context: Context,
+        sp: SoundPool,
+        map: ConcurrentHashMap<UiSoundPreset, Int>,
+        preset: UiSoundPreset,
+    ) {
+        if (map.containsKey(preset)) return
         val resId = rawResFor(preset) ?: return
         try {
             val soundId = sp.load(context, resId, 1)
-            if (soundId > 0) loadedIds[preset] = soundId
+            if (soundId > 0) map[preset] = soundId
         } catch (_: Throwable) {
         }
     }
 
-    private fun loadCustomFromDisk(context: Context, sp: SoundPool) {
+    private fun loadPlayerSfxIfNeeded(
+        context: Context,
+        sp: SoundPool,
+        map: ConcurrentHashMap<PlayerUiSfx, Int>,
+        sfx: PlayerUiSfx,
+    ) {
+        if (map.containsKey(sfx)) return
+        try {
+            val soundId = sp.load(context, sfx.rawResId, 1)
+            if (soundId > 0) map[sfx] = soundId
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun loadCustomFromDisk(
+        context: Context,
+        sp: SoundPool,
+        map: ConcurrentHashMap<UiSoundPreset, Int>,
+    ) {
         val customFile = File(context.filesDir, CUSTOM_SOUND_FILENAME)
         if (!customFile.exists() || customFile.length() <= 0L) return
         try {
             FileInputStream(customFile).use { fis ->
-                val oldId = loadedIds.remove(UiSoundPreset.CUSTOM)
+                val oldId = map.remove(UiSoundPreset.CUSTOM)
                 if (oldId != null && oldId > 0) sp.unload(oldId)
                 val newId = sp.load(fis.fd, 0L, customFile.length(), 1)
-                if (newId > 0) loadedIds[UiSoundPreset.CUSTOM] = newId
+                if (newId > 0) map[UiSoundPreset.CUSTOM] = newId
             }
         } catch (_: Throwable) {
         }
@@ -97,7 +184,7 @@ object UiSoundEngine {
 
     suspend fun importCustomSound(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
         val app = context.applicationContext
-        init(app)
+        init(app, UiSoundOutputChannel.NOTIFICATION_SYSTEM)
         val outFile = File(app.filesDir, CUSTOM_SOUND_FILENAME)
         try {
             val bytes = app.contentResolver.openInputStream(uri)?.use { input ->
@@ -116,12 +203,14 @@ object UiSoundEngine {
 
             if (bytes.isEmpty()) return@withContext null
             outFile.writeBytes(bytes)
-            pool?.let { loadCustomFromDisk(app, it) }
+            pools.forEach { (ch, sp) ->
+                val map = presetLoadedIds.getOrPut(ch) { ConcurrentHashMap() }
+                loadCustomFromDisk(app, sp, map)
+            }
 
-            val label = queryDisplayName(app, uri)
+            queryDisplayName(app, uri)
                 ?: uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null }
                 ?: "Custom Sound"
-            label
         } catch (_: Exception) {
             null
         }
@@ -148,40 +237,81 @@ object UiSoundEngine {
         isMusicPlaying: Boolean,
         muteWhilePlaying: Boolean,
         rate: Float = 1.0f,
+        channel: UiSoundOutputChannel = UiSoundOutputChannel.NOTIFICATION_SYSTEM,
     ) {
-        if (!enabled) return
-        if (muteWhilePlaying && isMusicPlaying) return
+        if (!shouldPlayLibraryUiSound(enabled, isMusicPlaying, muteWhilePlaying)) return
         val now = System.currentTimeMillis()
         val prev = lastPlayedMs.get()
         if (now - prev < MIN_TICK_INTERVAL_MS) return
         if (!lastPlayedMs.compareAndSet(prev, now)) return
 
-        playInternal(context, preset, volume, rate)
+        playPresetInternal(context, channel, preset, volume, rate)
     }
 
     fun previewPreset(
         context: Context,
         preset: UiSoundPreset,
         volume: Float,
+        channel: UiSoundOutputChannel = UiSoundOutputChannel.NOTIFICATION_SYSTEM,
     ) {
         lastPlayedMs.set(System.currentTimeMillis())
-        playInternal(context, preset, volume, rate = 1.0f)
+        playPresetInternal(context, channel, preset, volume, rate = 1.0f)
     }
 
-    private fun playInternal(
+    fun playPlayerSfx(
         context: Context,
+        sfx: PlayerUiSfx,
+        enabled: Boolean,
+        channel: UiSoundOutputChannel,
+        volume: Float,
+        rate: Float = 1.0f,
+    ) {
+        if (!shouldPlayPlayerUiSound(enabled)) return
+
+        val now = System.currentTimeMillis()
+        var effectiveRate = rate
+        when (sfx) {
+            PlayerUiSfx.VINYL_GROOVE_SEEK_TICK -> {
+                val prev = lastGrooveSeekMs.get()
+                if (now - prev < MIN_GROOVE_SEEK_MS) return
+                if (!lastGrooveSeekMs.compareAndSet(prev, now)) return
+                effectiveRate = 0.96f + ThreadLocalRandom.current().nextFloat() * 0.08f
+            }
+            PlayerUiSfx.CASSETTE_SEEK_CHATTER -> {
+                val prev = lastSeekChatterMs.get()
+                if (now - prev < MIN_CASSETTE_CHATTER_MS) return
+                if (!lastSeekChatterMs.compareAndSet(prev, now)) return
+                effectiveRate = 0.96f + ThreadLocalRandom.current().nextFloat() * 0.08f
+            }
+            else -> Unit
+        }
+
+        val sp = ensurePool(context.applicationContext, channel) ?: return
+        val map = playerSfxLoadedIds[channel] ?: return
+        val soundId = map[sfx] ?: return
+        val scaledVol = (volume.coerceIn(0.05f, 1.0f) * sfx.defaultGain).coerceIn(0.03f, 1.0f)
+        val safeRate = effectiveRate.coerceIn(0.85f, 1.25f)
+        try {
+            sp.play(soundId, scaledVol, scaledVol, 1, 0, safeRate)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun playPresetInternal(
+        context: Context,
+        channel: UiSoundOutputChannel,
         preset: UiSoundPreset,
         volume: Float,
         rate: Float,
     ) {
-        init(context)
-        val sp = pool ?: return
-        val effectivePreset = if (preset == UiSoundPreset.CUSTOM && !loadedIds.containsKey(UiSoundPreset.CUSTOM)) {
+        val sp = ensurePool(context.applicationContext, channel) ?: return
+        val map = presetLoadedIds[channel] ?: return
+        val effectivePreset = if (preset == UiSoundPreset.CUSTOM && !map.containsKey(UiSoundPreset.CUSTOM)) {
             UiSoundPreset.DECK_CLICK
         } else {
             preset
         }
-        val soundId = loadedIds[effectivePreset] ?: return
+        val soundId = map[effectivePreset] ?: return
         val safeVol = volume.coerceIn(0.05f, 1.0f)
         val safeRate = rate.coerceIn(0.85f, 1.25f)
         try {
@@ -192,12 +322,15 @@ object UiSoundEngine {
 
     fun release() {
         synchronized(this) {
-            try {
-                pool?.release()
-            } catch (_: Throwable) {
+            pools.values.forEach { sp ->
+                try {
+                    sp.release()
+                } catch (_: Throwable) {
+                }
             }
-            pool = null
-            loadedIds.clear()
+            pools.clear()
+            presetLoadedIds.clear()
+            playerSfxLoadedIds.clear()
         }
     }
 }

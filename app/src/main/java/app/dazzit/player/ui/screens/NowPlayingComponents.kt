@@ -96,12 +96,14 @@ import app.dazzit.player.core.AudioAnalysisEngine
 import app.dazzit.player.core.OutputFacts
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.SeekbarStyle
+import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.formatDurationMs
 import app.dazzit.player.ui.theme.LocalDazzitMotion
+import app.dazzit.player.ui.theme.LocalPlayerUiSfx
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
 import kotlinx.coroutines.launch
@@ -150,7 +152,10 @@ fun XmbSwipingDock(
     val density = LocalDensity.current
 
     val motion = LocalDazzitMotion.current
+    val emitPlayerSfx = LocalPlayerUiSfx.current
     val latestItemsSize by rememberUpdatedState(items.size)
+    val latestSelectedIndex by rememberUpdatedState(clampedSelected)
+    val latestEmitPlayerSfx by rememberUpdatedState(emitPlayerSfx)
     val latestOnIndexChange by rememberUpdatedState(onIndexChange)
     val latestOnActivateItem by rememberUpdatedState(onActivateItem)
 
@@ -202,6 +207,9 @@ fun XmbSwipingDock(
                         val speedSlotsPerSec = abs(vx) / slotPx
                         val throwSlots = -sign(vx) * (speedSlotsPerSec * 0.22f + speedSlotsPerSec.pow(1.45f) * 0.045f)
                         val targetIdx = (animIndex.value + throwSlots).roundToInt().coerceIn(0, lastIdx)
+                        if (targetIdx != latestSelectedIndex) {
+                            latestEmitPlayerSfx(PlayerUiSfx.UI_TICK)
+                        }
                         latestOnIndexChange(targetIdx)
                         scope.launch {
                             if (motion.enabled) {
@@ -266,7 +274,10 @@ fun XmbSwipingDock(
                             alpha = itemAlpha
                         }
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { latestOnActivateItem(idx) }
+                        .clickable {
+                            latestEmitPlayerSfx(PlayerUiSfx.UI_TICK)
+                            latestOnActivateItem(idx)
+                        }
                         .padding(vertical = 6.dp)
                         .testTag("xmb_dock_${item.id}"),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -303,8 +314,11 @@ fun SeekbarWithVolumeHud(
     onSeekTo: (Long) -> Unit,
     onVolumeChange: (Float) -> Unit,
     onVolumeHudVisibility: (Boolean) -> Unit,
+    onSeekScrubStep: ((targetMs: Long, deltaX: Float) -> Unit)? = null,
+    onSeekScrubEnd: (() -> Unit)? = null,
 ) {
     val motion = LocalDazzitMotion.current
+    val emitPlayerSfx = LocalPlayerUiSfx.current
     val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
     Box(modifier = Modifier.fillMaxWidth()) {
@@ -368,6 +382,10 @@ fun SeekbarWithVolumeHud(
                     onSeekTo = onSeekTo,
                     onVolumeChange = onVolumeChange,
                     onVolumeHudVisibility = onVolumeHudVisibility,
+                    onSeekScrubStep = { targetMs, dx ->
+                        onSeekScrubStep?.invoke(targetMs, dx) ?: emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                    },
+                    onSeekScrubEnd = onSeekScrubEnd,
                 )
             } else {
                 ClassicLinearSeekbar(
@@ -377,6 +395,10 @@ fun SeekbarWithVolumeHud(
                     onSeekTo = onSeekTo,
                     onVolumeChange = onVolumeChange,
                     onVolumeHudVisibility = onVolumeHudVisibility,
+                    onSeekScrubStep = { targetMs, dx ->
+                        onSeekScrubStep?.invoke(targetMs, dx) ?: emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                    },
+                    onSeekScrubEnd = onSeekScrubEnd,
                 )
             }
 
@@ -412,6 +434,8 @@ private fun CenteredPlayheadSeekbar(
     onSeekTo: (Long) -> Unit,
     onVolumeChange: (Float) -> Unit,
     onVolumeHudVisibility: (Boolean) -> Unit,
+    onSeekScrubStep: (Long, Float) -> Unit,
+    onSeekScrubEnd: (() -> Unit)?,
 ) {
     val motion = LocalDazzitMotion.current
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -441,6 +465,8 @@ private fun CenteredPlayheadSeekbar(
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
     val latestOnVolumeChange by rememberUpdatedState(onVolumeChange)
     val latestOnVolumeHudVisibility by rememberUpdatedState(onVolumeHudVisibility)
+    val latestOnSeekScrubStep by rememberUpdatedState(onSeekScrubStep)
+    val latestOnSeekScrubEnd by rememberUpdatedState(onSeekScrubEnd)
 
     BoxWithConstraints(
         modifier = Modifier
@@ -455,7 +481,10 @@ private fun CenteredPlayheadSeekbar(
                         val trackSpan = size.width * 1.1f
                         val startX = centerX - latestProgress * trackSpan
                         val rawRatio = ((offset.x - startX) / trackSpan).coerceIn(0f, 1f)
-                        latestOnSeekTo((magneticSnapProgress(rawRatio) * dur).toLong())
+                        val target = (magneticSnapProgress(rawRatio) * dur).toLong()
+                        latestOnSeekTo(target)
+                        latestOnSeekScrubStep(target, 0f)
+                        latestOnSeekScrubEnd?.invoke()
                     }
                 }
             }
@@ -471,10 +500,12 @@ private fun CenteredPlayheadSeekbar(
                     onDragEnd = {
                         isScrubbing = false
                         latestOnVolumeHudVisibility(false)
+                        latestOnSeekScrubEnd?.invoke()
                     },
                     onDragCancel = {
                         isScrubbing = false
                         latestOnVolumeHudVisibility(false)
+                        latestOnSeekScrubEnd?.invoke()
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
@@ -486,7 +517,9 @@ private fun CenteredPlayheadSeekbar(
                         } else if (size.width > 0 && dur > 0L) {
                             val trackSpan = size.width * 1.1f
                             dragProgress = (dragProgress - dragAmount.x / trackSpan).coerceIn(0f, 1f)
-                            latestOnSeekTo((magneticSnapProgress(dragProgress) * dur).toLong())
+                            val target = (magneticSnapProgress(dragProgress) * dur).toLong()
+                            latestOnSeekTo(target)
+                            latestOnSeekScrubStep(target, -dragAmount.x)
                         }
                     },
                 )
@@ -551,6 +584,8 @@ private fun ClassicLinearSeekbar(
     onSeekTo: (Long) -> Unit,
     onVolumeChange: (Float) -> Unit,
     onVolumeHudVisibility: (Boolean) -> Unit,
+    onSeekScrubStep: (Long, Float) -> Unit,
+    onSeekScrubEnd: (() -> Unit)?,
 ) {
     val motion = LocalDazzitMotion.current
     var isScrubbing by remember { mutableStateOf(false) }
@@ -570,6 +605,8 @@ private fun ClassicLinearSeekbar(
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
     val latestOnVolumeChange by rememberUpdatedState(onVolumeChange)
     val latestOnVolumeHudVisibility by rememberUpdatedState(onVolumeHudVisibility)
+    val latestOnSeekScrubStep by rememberUpdatedState(onSeekScrubStep)
+    val latestOnSeekScrubEnd by rememberUpdatedState(onSeekScrubEnd)
 
     BoxWithConstraints(
         modifier = Modifier
@@ -580,7 +617,10 @@ private fun ClassicLinearSeekbar(
                     val dur = latestDurationMs
                     if (size.width > 0 && dur > 0L) {
                         val ratio = magneticSnapProgress((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
-                        latestOnSeekTo((ratio * dur).toLong())
+                        val target = (ratio * dur).toLong()
+                        latestOnSeekTo(target)
+                        latestOnSeekScrubStep(target, 0f)
+                        latestOnSeekScrubEnd?.invoke()
                     }
                 }
             }
@@ -594,10 +634,12 @@ private fun ClassicLinearSeekbar(
                     onDragEnd = {
                         isScrubbing = false
                         latestOnVolumeHudVisibility(false)
+                        latestOnSeekScrubEnd?.invoke()
                     },
                     onDragCancel = {
                         isScrubbing = false
                         latestOnVolumeHudVisibility(false)
+                        latestOnSeekScrubEnd?.invoke()
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
@@ -608,7 +650,9 @@ private fun ClassicLinearSeekbar(
                             latestOnVolumeChange(currentVol)
                         } else if (size.width > 0 && dur > 0L) {
                             val ratio = magneticSnapProgress((change.position.x / size.width.toFloat()).coerceIn(0f, 1f))
-                            latestOnSeekTo((ratio * dur).toLong())
+                            val target = (ratio * dur).toLong()
+                            latestOnSeekTo(target)
+                            latestOnSeekScrubStep(target, dragAmount.x)
                         }
                     },
                 )

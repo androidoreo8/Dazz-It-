@@ -179,6 +179,28 @@ enum class UiSoundPreset(
 }
 
 /**
+ * Output audio stream routing for Library and Player UI sound effects.
+ */
+enum class UiSoundOutputChannel(
+    val title: String,
+    val badge: String,
+) {
+    MEDIA("Media", "Media"),
+    NOTIFICATION_SYSTEM("Notification / System", "System"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): UiSoundOutputChannel {
+            return entries.firstOrNull { it.name == raw } ?: MEDIA
+        }
+
+        fun fromLibraryStoredName(raw: String?): UiSoundOutputChannel {
+            return entries.firstOrNull { it.name == raw } ?: NOTIFICATION_SYSTEM
+        }
+    }
+}
+
+/**
  * Selectable lyrics animation presets for the Now Playing Canvas & synced lyrics stage.
  */
 enum class LyricsAnimationStyle(

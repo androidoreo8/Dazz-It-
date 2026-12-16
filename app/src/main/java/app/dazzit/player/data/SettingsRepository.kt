@@ -405,6 +405,10 @@ data class UserSettings(
     val coverFlowConfig: CoverFlowConfig = CoverFlowConfig(),
     val bookSpreadConfig: BookSpreadConfig = BookSpreadConfig(),
     val uiSoundsEnabled: Boolean = true,
+    val libraryUiSoundsEnabled: Boolean = uiSoundsEnabled,
+    val libraryUiSoundChannel: UiSoundOutputChannel = UiSoundOutputChannel.NOTIFICATION_SYSTEM,
+    val playerUiSoundsEnabled: Boolean = true,
+    val playerUiSoundChannel: UiSoundOutputChannel = UiSoundOutputChannel.MEDIA,
     val uiSoundPreset: UiSoundPreset = UiSoundPreset.DECK_CLICK,
     val uiSoundVolume: Float = 0.65f,
     val muteUiSoundsWhilePlaying: Boolean = false,
@@ -499,6 +503,10 @@ class SettingsRepository(private val context: Context) {
         val COVER_FLOW_CONFIG_JSON = stringPreferencesKey("cover_flow_config_json")
         val BOOK_SPREAD_CONFIG_JSON = stringPreferencesKey("book_spread_config_json")
         val UI_SOUNDS_ENABLED = booleanPreferencesKey("ui_sounds_enabled")
+        val LIBRARY_UI_SOUNDS_ENABLED = booleanPreferencesKey("library_ui_sounds_enabled")
+        val LIBRARY_UI_SOUND_CHANNEL = stringPreferencesKey("library_ui_sound_channel")
+        val PLAYER_UI_SOUNDS_ENABLED = booleanPreferencesKey("player_ui_sounds_enabled")
+        val PLAYER_UI_SOUND_CHANNEL = stringPreferencesKey("player_ui_sound_channel")
         val UI_SOUND_PRESET = stringPreferencesKey("ui_sound_preset")
         val UI_SOUND_VOLUME = floatPreferencesKey("ui_sound_volume")
         val MUTE_UI_SOUNDS_WHILE_PLAYING = booleanPreferencesKey("mute_ui_sounds_while_playing")
@@ -598,7 +606,11 @@ class SettingsRepository(private val context: Context) {
             wall3DConfig = decodeOrDefault(prefs[Keys.WALL_3D_CONFIG_JSON]) { Wall3DConfig() }.clamped(),
             coverFlowConfig = decodeOrDefault(prefs[Keys.COVER_FLOW_CONFIG_JSON]) { CoverFlowConfig() }.clamped(),
             bookSpreadConfig = decodeOrDefault(prefs[Keys.BOOK_SPREAD_CONFIG_JSON]) { BookSpreadConfig() }.clamped(),
-            uiSoundsEnabled = prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
+            uiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
+            libraryUiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
+            libraryUiSoundChannel = UiSoundOutputChannel.fromLibraryStoredName(prefs[Keys.LIBRARY_UI_SOUND_CHANNEL]),
+            playerUiSoundsEnabled = prefs[Keys.PLAYER_UI_SOUNDS_ENABLED] ?: true,
+            playerUiSoundChannel = UiSoundOutputChannel.fromStoredName(prefs[Keys.PLAYER_UI_SOUND_CHANNEL]),
             uiSoundPreset = UiSoundPreset.fromStoredName(prefs[Keys.UI_SOUND_PRESET]),
             uiSoundVolume = (prefs[Keys.UI_SOUND_VOLUME] ?: 0.65f).coerceIn(0.05f, 1.0f),
             muteUiSoundsWhilePlaying = prefs[Keys.MUTE_UI_SOUNDS_WHILE_PLAYING] ?: false,
@@ -862,7 +874,26 @@ class SettingsRepository(private val context: Context) {
     suspend fun resetBookSpreadConfig() = setBookSpreadConfig(BookSpreadConfig())
 
     suspend fun setUiSoundsEnabled(enabled: Boolean) {
-        context.dazzitDataStore.edit { prefs -> prefs[Keys.UI_SOUNDS_ENABLED] = enabled }
+        setLibraryUiSoundsEnabled(enabled)
+    }
+
+    suspend fun setLibraryUiSoundsEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] = enabled
+            prefs[Keys.UI_SOUNDS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setLibraryUiSoundChannel(channel: UiSoundOutputChannel) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.LIBRARY_UI_SOUND_CHANNEL] = channel.name }
+    }
+
+    suspend fun setPlayerUiSoundsEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAYER_UI_SOUNDS_ENABLED] = enabled }
+    }
+
+    suspend fun setPlayerUiSoundChannel(channel: UiSoundOutputChannel) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAYER_UI_SOUND_CHANNEL] = channel.name }
     }
 
     suspend fun setUiSoundPreset(preset: UiSoundPreset) {
