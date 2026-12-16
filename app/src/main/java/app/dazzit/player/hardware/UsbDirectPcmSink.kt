@@ -83,7 +83,13 @@ internal class UsbDirectPcmSink private constructor(
             }
         }
         if (ints.isEmpty()) return true
-        val sampleList = ints.toList()
+        return writeMsbI32(ints)
+    }
+
+    fun writeMsbI32(samples: IntArray): Boolean {
+        if (!isNativeTransportActive) return false
+        if (samples.isEmpty()) return true
+        val sampleList = samples.toList()
         var offset = 0
         var emptyPushes = 0
         while (offset < sampleList.size && !closed.get()) {

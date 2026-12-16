@@ -205,3 +205,39 @@ class LocalCheck() : AutoCloseable {
     fun playFile(inputFd: Int, fd: Int, descriptors: ByteArray): String = missingNativeCore()
     override fun close() = Unit
 }
+
+data class Bpa1FrameHeader(
+    val sampleRate: UInt,
+    val bitDepth: UByte,
+    val channels: UByte,
+    val payloadBytes: UShort,
+    val sequence: UInt,
+)
+
+data class Bpa1DecodedFrame(
+    val header: Bpa1FrameHeader,
+    val samplesMsbI32: List<Int>,
+)
+
+fun bpa1DecodeAudioFrame(frameBytes: ByteArray): Bpa1DecodedFrame = missingNativeCore()
+
+class Bpa1StreamSession(
+    format: AudioFormat,
+    targetMs: UInt,
+    capacityMs: UInt,
+) : AutoCloseable {
+    init {
+        missingNativeCore()
+    }
+
+    fun pushFrameBytes(frameBytes: ByteArray): UInt = missingNativeCore()
+    fun drainSamples(maxSamples: UInt): List<Int> = emptyList()
+    fun bufferedMs(): UInt = 0u
+    fun targetMs(): UInt = 0u
+    fun freeBytes(): UInt = 0u
+    fun underruns(): UInt = 0u
+    fun sequenceGaps(): UInt = 0u
+    fun isPrimed(): Boolean = false
+    fun reset(startingSequence: UInt?) = Unit
+    override fun close() = Unit
+}

@@ -1,0 +1,485 @@
+package app.dazzit.player.hardware
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat as AndroidFormat
+import android.media.AudioManager
+import android.media.AudioTrack
+import android.os.Build
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.MixerBehavior
+import app.dazzit.player.core.OutputDeviceType
+import app.dazzit.player.core.OutputFacts
+import app.dazzit.player.core.PeqPreset
+import app.dazzit.player.core.Verification
+import app.dazzit.player.core.VolumeMode
+import app.dazzit.player.core.dsp.DitherMode
+import app.dazzit.player.core.dsp.PcmDither
+import app.dazzit.player.core.dsp.PeqEngine
+import app.dazzit.player.core.dsp.PeqProcessor
+import app.dazzit.player.stream.Bpa1IncomingTrack
+import app.dazzit.player.stream.Bpa1Protocol
+import app.dazzit.player.stream.Bpa1RingSession
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Receiver output sink for incoming BPA1 native-rate PCM streams.
+ *
+ * Uses clock-mastered [Bpa1RingSession] backpressure (no receiver-side resampling or
+ * receiver volume scaling in bit-perfect mode) and routes to Tier B ([UsbDirectPcmSink]),
+ * Tier A (API 34+ bit-perfect mixer attributes), or Tier C (`AudioTrack`), reporting
+ * strictly observed [OutputFacts] so `rust-core/src/fidelity.rs` determines `OutputStatus`.
+ */
+class PcmReceiverOutput(
+    private val context: Context,
+    private val audioManager: AudioManager,
+    private val audioProbe: AudioProbe,
+    private val usbProbe: UsbProbe,
+) {
+    interface Callbacks {
+        fun onOutputFactsObserved(
+            facts: OutputFacts,
+            usbLockedRateHz: Int?,
+            usbAltSummary: String?,
+        )
+
+        fun onStreamTelemetry(
+            bufferedMs: Int,
+            targetMs: Int,
+            underruns: Int,
+            sequenceGaps: Int,
+        )
+
+        fun onPlaybackPosition(positionMs: Long, durationMs: Long)
+        fun onPrimedStateChanged(primed: Boolean)
+        fun onError(message: String)
+    }
+
+    private val lock = Any()
+    private var ringSession: Bpa1RingSession? = null
+    private var activeFormat: AudioFormat? = null
+    private var callbacks: Callbacks? = null
+
+    private val running = AtomicBoolean(false)
+    private val paused = AtomicBoolean(false)
+    private val eofSignaled = AtomicBoolean(false)
+    private val eqPresetRef = AtomicReference<PeqPreset?>(null)
+    private val ditherModeRef = AtomicReference(DitherMode.AUTO)
+
+    private var consumerThread: Thread? = null
+    private var tierABitPerfectEnabled = true
+    private var tierBUsbExclusiveEnabled = true
+    private var usbTakeoverEnabled = false
+
+    fun updateSettings(
+        tierABitPerfectEnabled: Boolean,
+        tierBUsbExclusiveEnabled: Boolean,
+        usbTakeoverEnabled: Boolean,
+        eqPreset: PeqPreset?,
+        ditherMode: DitherMode,
+    ) {
+        this.tierABitPerfectEnabled = tierABitPerfectEnabled
+        this.tierBUsbExclusiveEnabled = tierBUsbExclusiveEnabled
+        this.usbTakeoverEnabled = usbTakeoverEnabled
+        eqPresetRef.set(eqPreset)
+        ditherModeRef.set(ditherMode)
+    }
+
+    fun startTrack(
+        track: Bpa1IncomingTrack,
+        callbacks: Callbacks,
+    ) {
+        stop()
+        val format = track.format
+        val session = Bpa1RingSession(format = format, targetMs = 240, capacityMs = 960)
+        session.reset(track.startingSequence)
+        synchronized(lock) {
+            this.ringSession = session
+            this.activeFormat = format
+            this.callbacks = callbacks
+        }
+        paused.set(false)
+        eofSignaled.set(false)
+        running.set(true)
+
+        val dspActive = (eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } == true) ||
+            PcmDither.isAudiblyChanging(ditherModeRef.get())
+
+        val thread = Thread({
+            runOutputLoop(track = track, session = session, allowDirectPaths = !dspActive, cb = callbacks)
+        }, "Bpa1ReceiverOutput").apply {
+            isDaemon = true
+            start()
+        }
+        consumerThread = thread
+    }
+
+    fun pushFrame(rawFrameBytes: ByteArray): Int? {
+        val session = synchronized(lock) { ringSession } ?: return null
+        return runCatching {
+            session.pushFrameBytes(rawFrameBytes)
+        }.onFailure { err ->
+            synchronized(lock) { callbacks }?.onError(err.message ?: "Invalid BPA1 frame")
+        }.getOrNull()
+    }
+
+    fun pause() {
+        paused.set(true)
+    }
+
+    fun resume() {
+        paused.set(false)
+    }
+
+    fun flush() {
+        val session = synchronized(lock) { ringSession } ?: return
+        session.reset(null)
+        synchronized(lock) { callbacks }?.onPrimedStateChanged(false)
+    }
+
+    fun markTrackEnd() {
+        eofSignaled.set(true)
+    }
+
+    fun queryBufferReport(): Bpa1Protocol.ControlMessage.BufferReport? {
+        val session = synchronized(lock) { ringSession } ?: return null
+        return session.bufferReport()
+    }
+
+    fun stop() {
+        running.set(false)
+        paused.set(false)
+        consumerThread?.join(500)
+        consumerThread = null
+        synchronized(lock) {
+            ringSession?.close()
+            ringSession = null
+            activeFormat = null
+            callbacks = null
+        }
+    }
+
+    private fun runOutputLoop(
+        track: Bpa1IncomingTrack,
+        session: Bpa1RingSession,
+        allowDirectPaths: Boolean,
+        cb: Callbacks,
+    ) {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+        val format = track.format
+        var usbSink: UsbDirectPcmSink? = null
+        var audioTrack: AudioTrack? = null
+        var audioTrackEncoding = AndroidFormat.ENCODING_PCM_16BIT
+
+        try {
+            if (allowDirectPaths && tierBUsbExclusiveEnabled) {
+                usbProbe.prepareConnectedDacForFormat(
+                    wantFormat = format,
+                    lockClockWithTakeover = usbTakeoverEnabled,
+                    isDsd = false,
+                    dsdMode = app.dazzit.player.core.DsdOutputMode.AUTO_DOP,
+                )
+                when (
+                    val res = UsbDirectPcmSink.open(
+                        context = context,
+                        sampleRateHz = format.sampleRate,
+                        bitDepth = format.bitDepth,
+                        channels = format.channels,
+                        useFeedback = true,
+                    )
+                ) {
+                    is UsbDirectPcmSink.OpenResult.Ready -> {
+                        usbSink = res.sink
+                        val altText = res.sink.activeAltSetting?.let { alt ->
+                            "alt ${alt.altSetting} · ${alt.bitResolution}b/${alt.subslotBytes}B"
+                        }
+                        val facts = OutputFacts(
+                            deviceId = res.sink.deviceId,
+                            deviceType = OutputDeviceType.USB_DAC,
+                            mixerBehaviorGranted = MixerBehavior.EXCLUSIVE_DIRECT,
+                            actualFormat = format,
+                            effectsActive = false,
+                            volumeMode = VolumeMode.HARDWARE,
+                            verification = Verification.VERIFIED,
+                        )
+                        cb.onOutputFactsObserved(facts, format.sampleRate, altText)
+                    }
+                    is UsbDirectPcmSink.OpenResult.Unavailable -> {
+                        usbSink = null
+                    }
+                }
+            }
+
+            if (usbSink == null) {
+                val tierA = if (allowDirectPaths && tierABitPerfectEnabled) {
+                    audioProbe.negotiateTierABitPerfect(format, allowBitPerfect = true)
+                } else {
+                    null
+                }
+                audioTrackEncoding = tierA?.androidEncoding ?: resolveAudioTrackEncoding(format)
+                val outTrack = createAudioTrack(
+                    sampleRate = format.sampleRate,
+                    channels = format.channels,
+                    encoding = audioTrackEncoding,
+                )
+                audioTrack = outTrack
+                val observedFacts = tierA?.facts ?: audioProbe.observeActiveOutputFacts(
+                    activeFormat = format,
+                    hardwareVolumeBypassed = false,
+                    tierAActiveEncoding = null,
+                )
+                cb.onOutputFactsObserved(observedFacts, null, null)
+            }
+
+            val ch = format.channels.coerceAtLeast(1)
+            val blockFrames = (format.sampleRate / 50).coerceIn(256, 4096)
+            val blockSamples = blockFrames * ch
+            var lastPrimed = false
+            var lastTelemetryMs = 0L
+            var framesPlayed = 0L
+            var peqRefSnapshot: PeqPreset? = eqPresetRef.get()
+            var peqProc: PeqProcessor? = peqRefSnapshot?.takeIf { PeqEngine.changesAudio(it) }
+                ?.let { PeqProcessor(it, format.sampleRate, ch) }
+            var ditherStates = PcmDither.buildChannelStates(ch)
+            var outByteBuf = ByteArray(0)
+
+            while (running.get()) {
+                if (paused.get()) {
+                    audioTrack?.let {
+                        if (it.playState == AudioTrack.PLAYSTATE_PLAYING) it.pause()
+                    }
+                    Thread.sleep(20)
+                    continue
+                }
+                audioTrack?.let {
+                    if (it.playState != AudioTrack.PLAYSTATE_PLAYING) it.play()
+                }
+
+                val primed = session.isPrimed() || (eofSignaled.get() && session.bufferedMs() > 0)
+                if (primed != lastPrimed) {
+                    lastPrimed = primed
+                    cb.onPrimedStateChanged(primed)
+                }
+
+                if (!primed) {
+                    if (eofSignaled.get() && session.bufferedMs() == 0) {
+                        break
+                    }
+                    Thread.sleep(10)
+                    continue
+                }
+
+                val samples = session.drainSamples(blockSamples)
+                if (samples.isEmpty()) {
+                    if (eofSignaled.get()) {
+                        break
+                    }
+                    cb.onPrimedStateChanged(false)
+                    lastPrimed = false
+                    Thread.sleep(10)
+                    continue
+                }
+
+                val activeUsb = usbSink?.takeIf { it.isNativeTransportActive }
+                if (activeUsb != null) {
+                    val ok = activeUsb.writeMsbI32(samples)
+                    if (!ok && running.get()) {
+                        usbSink?.closeQuietly()
+                        usbSink = null
+                        audioTrackEncoding = resolveAudioTrackEncoding(format)
+                        audioTrack = createAudioTrack(format.sampleRate, ch, audioTrackEncoding)
+                        cb.onOutputFactsObserved(
+                            audioProbe.observeActiveOutputFacts(format),
+                            null,
+                            null,
+                        )
+                    }
+                } else {
+                    val outTrack = audioTrack ?: createAudioTrack(format.sampleRate, ch, audioTrackEncoding)
+                        .also { audioTrack = it }
+                    val curEq = eqPresetRef.get()
+                    if (curEq !== peqRefSnapshot) {
+                        peqRefSnapshot = curEq
+                        peqProc = curEq?.takeIf { PeqEngine.changesAudio(it) }
+                            ?.let { PeqProcessor(it, format.sampleRate, ch) }
+                    }
+                    val dspUsed = (peqProc != null) || PcmDither.isAudiblyChanging(ditherModeRef.get())
+                    if (dspUsed) {
+                        val floats = FloatArray(samples.size) { i -> samples[i].toFloat() / 2147483648f }
+                        peqProc?.processInterleaved(floats)
+                        when (audioTrackEncoding) {
+                            AndroidFormat.ENCODING_PCM_16BIT -> {
+                                val need = floats.size * 2
+                                if (outByteBuf.size < need) outByteBuf = ByteArray(need)
+                                val written = PcmDither.floatToPcm16LeWithTpdf(
+                                    samples = floats,
+                                    sampleCount = floats.size,
+                                    channels = ch,
+                                    channelStates = ditherStates,
+                                    outBytes = outByteBuf,
+                                )
+                                outTrack.write(outByteBuf, 0, written, AudioTrack.WRITE_BLOCKING)
+                            }
+                            AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
+                                val need = floats.size * 3
+                                if (outByteBuf.size < need) outByteBuf = ByteArray(need)
+                                val written = PcmDither.floatToPcm24PackedLeWithTpdf(
+                                    samples = floats,
+                                    sampleCount = floats.size,
+                                    channels = ch,
+                                    channelStates = ditherStates,
+                                    outBytes = outByteBuf,
+                                )
+                                outTrack.write(outByteBuf, 0, written, AudioTrack.WRITE_BLOCKING)
+                            }
+                            else -> {
+                                val need = floats.size * 4
+                                if (outByteBuf.size < need) outByteBuf = ByteArray(need)
+                                packMsbI32ToLeBytes(
+                                    IntArray(floats.size) { idx ->
+                                        (floats[idx].coerceIn(-1f, 0.99999994f) * 2147483647f).toInt()
+                                    },
+                                    4,
+                                    outByteBuf,
+                                )
+                                outTrack.write(outByteBuf, 0, need, AudioTrack.WRITE_BLOCKING)
+                            }
+                        }
+                    } else {
+                        val slot = when (audioTrackEncoding) {
+                            AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 3
+                            AndroidFormat.ENCODING_PCM_32BIT -> 4
+                            else -> 2
+                        }
+                        val need = samples.size * slot
+                        if (outByteBuf.size < need) outByteBuf = ByteArray(need)
+                        packMsbI32ToLeBytes(samples, slot, outByteBuf)
+                        outTrack.write(outByteBuf, 0, need, AudioTrack.WRITE_BLOCKING)
+                    }
+                }
+
+                framesPlayed += (samples.size / ch).toLong()
+                val nowMs = System.currentTimeMillis()
+                if (nowMs - lastTelemetryMs >= 160L) {
+                    lastTelemetryMs = nowMs
+                    val usbUnderruns = usbSink?.health()?.underruns ?: 0
+                    val trackUnderruns = audioTrack?.underrunCount ?: 0
+                    val ringBufferedMs = session.bufferedMs()
+                    val posMs = (framesPlayed * 1000L) / format.sampleRate.coerceAtLeast(1)
+                    cb.onPlaybackPosition(posMs, track.durationMs)
+                    cb.onStreamTelemetry(
+                        bufferedMs = ringBufferedMs,
+                        targetMs = session.targetMs(),
+                        underruns = session.underruns() + usbUnderruns + trackUnderruns,
+                        sequenceGaps = session.sequenceGaps(),
+                    )
+                }
+            }
+            usbSink?.markEndOfStream()
+        } catch (e: Exception) {
+            if (running.get()) {
+                cb.onError(e.message ?: "Receiver playback failure")
+            }
+        } finally {
+            usbSink?.closeQuietly()
+            runCatching {
+                audioTrack?.stop()
+                audioTrack?.release()
+            }
+        }
+    }
+
+    private fun resolveAudioTrackEncoding(format: AudioFormat): Int {
+        val chMask = channelMaskFor(format.channels)
+        return when (format.bitDepth) {
+            24 -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    AudioTrack.getMinBufferSize(format.sampleRate, chMask, AndroidFormat.ENCODING_PCM_24BIT_PACKED) > 0
+                ) {
+                    AndroidFormat.ENCODING_PCM_24BIT_PACKED
+                } else {
+                    AndroidFormat.ENCODING_PCM_FLOAT
+                }
+            }
+            32 -> AndroidFormat.ENCODING_PCM_32BIT
+            else -> AndroidFormat.ENCODING_PCM_16BIT
+        }
+    }
+
+    private fun createAudioTrack(sampleRate: Int, channels: Int, encoding: Int): AudioTrack {
+        val chMask = channelMaskFor(channels)
+        val minBuf = AudioTrack.getMinBufferSize(sampleRate, chMask, encoding).coerceAtLeast(8192)
+        val created = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build(),
+            )
+            .setAudioFormat(
+                AndroidFormat.Builder()
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(chMask)
+                    .setEncoding(encoding)
+                    .build(),
+            )
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .setBufferSizeInBytes(minBuf * 2)
+            .build()
+        val usbOut = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+            }
+        if (usbOut != null) {
+            created.preferredDevice = usbOut
+        }
+        created.play()
+        return created
+    }
+
+    companion object {
+        fun channelMaskFor(channels: Int): Int = when (channels) {
+            1 -> AndroidFormat.CHANNEL_OUT_MONO
+            2 -> AndroidFormat.CHANNEL_OUT_STEREO
+            4 -> AndroidFormat.CHANNEL_OUT_QUAD
+            6 -> AndroidFormat.CHANNEL_OUT_5POINT1
+            8 -> AndroidFormat.CHANNEL_OUT_7POINT1_SURROUND
+            else -> AndroidFormat.CHANNEL_OUT_STEREO
+        }
+
+        fun packMsbI32ToLeBytes(samples: IntArray, slotBytes: Int, out: ByteArray) {
+            when (slotBytes) {
+                2 -> {
+                    for (i in samples.indices) {
+                        val s16 = samples[i] shr 16
+                        val base = i * 2
+                        out[base] = (s16 and 0xFF).toByte()
+                        out[base + 1] = ((s16 ushr 8) and 0xFF).toByte()
+                    }
+                }
+                3 -> {
+                    for (i in samples.indices) {
+                        val s24 = samples[i] shr 8
+                        val base = i * 3
+                        out[base] = (s24 and 0xFF).toByte()
+                        out[base + 1] = ((s24 ushr 8) and 0xFF).toByte()
+                        out[base + 2] = ((s24 ushr 16) and 0xFF).toByte()
+                    }
+                }
+                else -> {
+                    for (i in samples.indices) {
+                        val s32 = samples[i]
+                        val base = i * 4
+                        out[base] = (s32 and 0xFF).toByte()
+                        out[base + 1] = ((s32 ushr 8) and 0xFF).toByte()
+                        out[base + 2] = ((s32 ushr 16) and 0xFF).toByte()
+                        out[base + 3] = ((s32 ushr 24) and 0xFF).toByte()
+                    }
+                }
+            }
+        }
+    }
+}

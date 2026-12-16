@@ -104,6 +104,7 @@ import app.dazzit.player.ui.screens.LibraryScreen
 import app.dazzit.player.ui.screens.PeqScreen
 import app.dazzit.player.ui.screens.ProbeScreen
 import app.dazzit.player.ui.screens.SettingsScreen
+import app.dazzit.player.ui.screens.StreamReceiverScreen
 import app.dazzit.player.ui.screens.VinylNowPlayingScreen
 import app.dazzit.player.ui.screens.XmbNowPlayingScreen
 import app.dazzit.player.ui.theme.DazzitMotionConfig
@@ -138,6 +139,9 @@ object DazzWazzItRoute
 
 @Serializable
 object InnerTubeLoginRoute
+
+@Serializable
+object StreamReceiverRoute
 
 class MainActivity : ComponentActivity() {
 
@@ -475,6 +479,7 @@ class MainActivity : ComponentActivity() {
                         dest?.hasRoute<SettingsRoute>() == true -> "Screen: Settings"
                         dest?.hasRoute<EqRoute>() == true -> "Screen: Equalizer"
                         dest?.hasRoute<ProbeRoute>() == true -> "Screen: USB Probe"
+                        dest?.hasRoute<StreamReceiverRoute>() == true -> "Screen: Stream Receiver"
                         dest?.hasRoute<DazzWazzItRoute>() == true -> "Screen: Dazz Wazz It!"
                         else -> "Screen: Home"
                     }
@@ -980,6 +985,7 @@ class MainActivity : ComponentActivity() {
                                     navController.navigate(EqRoute)
                                 },
                                 onOpenProbe = { navController.navigate(ProbeRoute) },
+                                onOpenStreamReceiver = { navController.navigate(StreamReceiverRoute) },
                                 onTogglePlayPause = vm::togglePlayPause,
                                 onSkipNext = vm::skipNext,
                                 onSkipPrevious = vm::skipPrevious,
@@ -1088,6 +1094,28 @@ class MainActivity : ComponentActivity() {
                                 onCycleVerificationCheck = vm::cycleVerificationCheck,
                                 onResetVerificationChecklist = vm::resetVerificationChecklist,
                                 buildVerificationReport = vm::buildVerificationReport,
+                                onShowTransientStatus = vm::setTransientStatus,
+                            )
+                        }
+
+                        composable<StreamReceiverRoute>(
+                            enterTransition = { motion.pushEnter(fromRight = true) },
+                            exitTransition = { motion.pushExit(toLeft = true) },
+                            popEnterTransition = { motion.pushEnter(fromRight = false) },
+                            popExitTransition = { motion.pushExit(toLeft = false) },
+                        ) {
+                            LaunchedEffect(Unit) {
+                                vm.refreshStreamNetworkAndUsb()
+                            }
+                            StreamReceiverScreen(
+                                uiState = uiState,
+                                onBack = { navController.popBackStack() },
+                                onStartReceiver = { vm.startStreamReceiver() },
+                                onStopReceiver = vm::stopStreamReceiver,
+                                onRotatePairingToken = vm::rotateStreamPairingToken,
+                                onDisconnectPeer = vm::disconnectStreamPeer,
+                                onRefreshNetworkAndUsb = vm::refreshStreamNetworkAndUsb,
+                                onAttachUsbAccessory = vm::attachUsbAccessoryForStream,
                                 onShowTransientStatus = vm::setTransientStatus,
                             )
                         }

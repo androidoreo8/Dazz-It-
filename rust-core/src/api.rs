@@ -923,6 +923,139 @@ mod tests {
         p.set_dither_active(false);
         assert_eq!(p.current_status(), OutputStatus::BitPerfect);
     }
+
+    #[test]
+    fn bpa1_session_decodes_and_buffers_exact_pcm() {
+        let fmt = AudioFormat {
+            sample_rate: 48_000,
+            bit_depth: 16,
+            channels: 2,
+        };
+        let session = Bpa1StreamSession::new(fmt, 100, 300);
+        let samples: Vec<i32> = (0..5760)
+            .map(|i| crate::usb::pcm::justify((i % 200) - 100, 16))
+            .collect();
+        let mut payload = Vec::new();
+        assert!(crate::usb::pcm::pack(&samples, 2, &mut payload));
+        let hdr = crate::stream::bpa1::Bpa1Header {
+            sample_rate: 48_000,
+            bit_depth: 16,
+            channels: 2,
+            payload_bytes: payload.len() as u16,
+            sequence: 1,
+        };
+        let mut frame = Vec::from(hdr.encode().unwrap());
+        frame.extend_from_slice(&payload);
+
+        let decoded = bpa1_decode_audio_frame(frame.clone()).unwrap();
+        assert_eq!(decoded.header.sequence, 1);
+        assert_eq!(decoded.samples_msb_i32, samples);
+
+        let accepted = session.push_frame_bytes(frame).unwrap();
+        assert_eq!(accepted as usize, samples.len());
+        assert!(session.is_primed());
+        let out = session.drain_samples(5760);
+        assert_eq!(out, samples);
+    }
+}
+
+/// Decoded 16-byte locked BPA1 v1 frame header exposed over UniFFI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct Bpa1FrameHeader {
+    pub sample_rate: u32,
+    pub bit_depth: u8,
+    pub channels: u8,
+    pub payload_bytes: u16,
+    pub sequence: u32,
+}
+
+/// Validated BPA1 audio frame unpacked to MSB-justified `i32` interleaved PCM samples.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Bpa1DecodedFrame {
+    pub header: Bpa1FrameHeader,
+    pub samples_msb_i32: Vec<i32>,
+}
+
+/// Decode and validate one complete BPA1 v1 frame (`[16B header][LE PCM payload]`).
+#[uniffi::export]
+pub fn bpa1_decode_audio_frame(frame_bytes: Vec<u8>) -> Result<Bpa1DecodedFrame, PlayerError> {
+    let (hdr, samples) = crate::stream::bpa1::decode_audio_frame(&frame_bytes)
+        .map_err(|msg| PlayerError::Decode { msg: msg.into() })?;
+    Ok(Bpa1DecodedFrame {
+        header: Bpa1FrameHeader {
+            sample_rate: hdr.sample_rate,
+            bit_depth: hdr.bit_depth,
+            channels: hdr.channels,
+            payload_bytes: hdr.payload_bytes,
+            sequence: hdr.sequence,
+        },
+        samples_msb_i32: samples,
+    })
+}
+
+/// Receiver-clock-mastered BPA1 ring buffer session backed by `stream::bpa1::ReceiverRingBuffer`.
+#[derive(uniffi::Object)]
+pub struct Bpa1StreamSession {
+    inner: Mutex<crate::stream::bpa1::ReceiverRingBuffer>,
+}
+
+#[uniffi::export]
+impl Bpa1StreamSession {
+    #[uniffi::constructor]
+    pub fn new(format: AudioFormat, target_ms: u32, capacity_ms: u32) -> Self {
+        Self {
+            inner: Mutex::new(crate::stream::bpa1::ReceiverRingBuffer::new(
+                format,
+                target_ms,
+                capacity_ms,
+            )),
+        }
+    }
+
+    pub fn push_frame_bytes(&self, frame_bytes: Vec<u8>) -> Result<u32, PlayerError> {
+        let (hdr, samples) = crate::stream::bpa1::decode_audio_frame(&frame_bytes)
+            .map_err(|msg| PlayerError::Decode { msg: msg.into() })?;
+        let mut ring = self.inner.lock().unwrap();
+        let accepted = ring
+            .push_frame(&hdr, &samples)
+            .map_err(|msg| PlayerError::Decode { msg: msg.into() })?;
+        Ok(accepted as u32)
+    }
+
+    pub fn drain_samples(&self, max_samples: u32) -> Vec<i32> {
+        self.inner
+            .lock()
+            .unwrap()
+            .drain_samples(max_samples as usize)
+    }
+
+    pub fn buffered_ms(&self) -> u32 {
+        self.inner.lock().unwrap().buffered_ms()
+    }
+
+    pub fn target_ms(&self) -> u32 {
+        self.inner.lock().unwrap().target_ms()
+    }
+
+    pub fn free_bytes(&self) -> u32 {
+        self.inner.lock().unwrap().free_bytes()
+    }
+
+    pub fn underruns(&self) -> u32 {
+        self.inner.lock().unwrap().underruns()
+    }
+
+    pub fn sequence_gaps(&self) -> u32 {
+        self.inner.lock().unwrap().sequence_gaps()
+    }
+
+    pub fn is_primed(&self) -> bool {
+        self.inner.lock().unwrap().is_primed()
+    }
+
+    pub fn reset(&self, starting_sequence: Option<u32>) {
+        self.inner.lock().unwrap().reset(starting_sequence);
+    }
 }
 
 /// One cancellable playback session owned by the hardware probe.
