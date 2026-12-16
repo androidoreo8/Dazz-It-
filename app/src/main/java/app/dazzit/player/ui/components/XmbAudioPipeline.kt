@@ -86,6 +86,7 @@ data class AudioPipelineNodeUi(
 object XmbAudioPipelineTelemetry {
     fun buildNodes(uiState: DazzitUiState): List<AudioPipelineNodeUi> {
         val track = uiState.activeTrack
+        val isPeer = track?.id?.startsWith("peer:") == true
         val srcDetail = if (track == null) {
             "Idle"
         } else {
@@ -94,12 +95,14 @@ object XmbAudioPipelineTelemetry {
             } else {
                 String.format(Locale.US, "%.1fk", track.format.sampleRate / 1000f)
             }
-            "${track.codec.name} ${track.format.bitDepth}/$khz"
+            val codecLabel = if (isPeer) "PCM" else track.codec.name
+            "$codecLabel ${track.format.bitDepth}/$khz"
         }
         val srcSecondary = if (track == null) {
             "No active source loaded"
         } else {
             val decoder = when {
+                isPeer -> "BPA1 Native PCM"
                 track.videoId != null -> "InnerTube / NewPipe (${track.codec.name})"
                 track.codec.isDsd() -> "Direct DSD / DsdFilter"
                 uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled -> "Rust Symphonia / Native"

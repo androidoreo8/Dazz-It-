@@ -1,0 +1,819 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vinyl Player — XMB Audio</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#00666C',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#008189',
+        'light-on-primary-container': '#F4FEFF',
+        'light-secondary': '#575C82',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CDD1FE',
+        'light-on-secondary-container': '#54597F',
+        'light-tertiary': '#7B5500',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#9B6C00',
+        'light-on-tertiary-container': '#FFFBFF',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F6FAFA',
+        'light-on-background': '#171C1D',
+        'light-surface': '#F6FAFA',
+        'light-surface-dim': '#D6DBDB',
+        'light-surface-bright': '#F6FAFA',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F0F4F4',
+        'light-surface-container': '#EAEFEF',
+        'light-surface-container-high': '#E4E9E9',
+        'light-surface-container-highest': '#DFE3E3',
+        'light-on-surface': '#171C1D',
+        'light-surface-variant': '#D8E5E6',
+        'light-on-surface-variant': '#3D494A',
+        'light-outline': '#6D797A',
+        'light-outline-variant': '#BCC9CA',
+        'light-inverse-surface': '#2C3132',
+        'light-inverse-on-surface': '#EDF2F2',
+        'light-inverse-primary': '#69D6DF',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#69D6DF',
+        'dark-on-primary': '#00363A',
+        'dark-primary-container': '#239FA8',
+        'dark-on-primary-container': '#002123',
+        'dark-secondary': '#BFC4F0',
+        'dark-on-secondary': '#292E51',
+        'dark-secondary-container': '#3F4469',
+        'dark-on-secondary-container': '#AEB2DE',
+        'dark-tertiary': '#FFBA36',
+        'dark-on-tertiary': '#432C00',
+        'dark-tertiary-container': '#BF8600',
+        'dark-on-tertiary-container': '#2A1A00',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#0F1415',
+        'dark-on-background': '#DFE3E3',
+        'dark-surface': '#0F1415',
+        'dark-surface-dim': '#0F1415',
+        'dark-surface-bright': '#353A3A',
+        'dark-surface-container-lowest': '#0A0F10',
+        'dark-surface-container-low': '#171C1D',
+        'dark-surface-container': '#1B2121',
+        'dark-surface-container-high': '#262B2B',
+        'dark-surface-container-highest': '#303636',
+        'dark-on-surface': '#DFE3E3',
+        'dark-surface-variant': '#3D494A',
+        'dark-on-surface-variant': '#BCC9CA',
+        'dark-outline': '#879394',
+        'dark-outline-variant': '#3D494A',
+        'dark-inverse-surface': '#DFE3E3',
+        'dark-inverse-on-surface': '#2C3132',
+        'dark-inverse-primary': '#00696F',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '20px',
+      },
+      fontFamily: {
+        'display': ['"SUSE"', 'sans-serif'],
+        'headline': ['"SUSE"', 'sans-serif'],
+        'title': ['"Ubuntu Sans"', 'sans-serif'],
+        'body': ['"Ubuntu Sans"', 'sans-serif'],
+        'label': ['"Ubuntu Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg-mobile': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-md': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-sm': ['10px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'xmb-glide': '220ms',
+        'surface-enter': '250ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'xmb-glide': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'xmb-glide': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=SUSE:wght@400;600;700&amp;family=Ubuntu+Sans:wght@400;500;700&amp;family=Source+Code+Pro:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    .xmb-slot-center {
+      opacity: 1;
+      filter: blur(0px);
+      transform: scale(1.06);
+    }
+    .xmb-slot-near {
+      opacity: 0.5;
+      filter: blur(1px);
+      transform: scale(0.88);
+    }
+    .xmb-slot-far {
+      opacity: 0.16;
+      filter: blur(2.5px);
+      transform: scale(0.74);
+    }
+    .xmb-dock-mask {
+      -webkit-mask-image: linear-gradient(to right, transparent 0%, black 18%, black 82%, transparent 100%);
+      mask-image: linear-gradient(to right, transparent 0%, black 18%, black 82%, transparent 100%);
+    }
+
+    @keyframes vinyl-spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .vinyl-disc-spin {
+      animation: vinyl-spin 5.4s linear infinite;
+    }
+    .vinyl-disc-paused {
+      animation-play-state: paused;
+    }
+    .vinyl-grooves {
+      background:
+        radial-gradient(circle at center, transparent 0 64px, rgba(16, 22, 23, 0.92) 64px 86px, transparent 86px),
+        repeating-radial-gradient(
+          circle at center,
+          rgba(255, 255, 255, 0.045) 0px,
+          rgba(255, 255, 255, 0.045) 1px,
+          rgba(9, 13, 14, 0.97) 2px,
+          rgba(21, 26, 27, 0.94) 4px
+        );
+    }
+    .vinyl-sheen {
+      background: conic-gradient(
+        from 35deg,
+        transparent 0deg,
+        rgba(105, 214, 223, 0.11) 35deg,
+        transparent 75deg,
+        transparent 180deg,
+        rgba(191, 196, 240, 0.08) 215deg,
+        transparent 255deg
+      );
+    }
+    .platter-strobe {
+      background: repeating-conic-gradient(
+        from 0deg,
+        rgba(222, 227, 229, 0.22) 0deg 1.5deg,
+        transparent 1.5deg 5deg
+      );
+    }
+    #tonearm-assembly {
+      transform-origin: 36px 54px;
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #tonearm-assembly.is-dragging {
+      transition: none;
+    }
+  </style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div class="relative min-h-[884px] w-full max-w-md mx-auto flex flex-col justify-between bg-dark-surface overflow-hidden" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Subtle Sony XMB Silk-Wave Atmospheric Backdrop -->
+    <svg class="pointer-events-none absolute inset-x-0 top-0 w-full h-96 opacity-20" viewBox="0 0 390 384" fill="none" aria-hidden="true">
+      <path d="M-20 180C60 110 150 250 240 165C310 98 360 140 410 120" stroke="currentColor" class="text-dark-primary" stroke-width="1.5"></path>
+      <path d="M-20 215C75 150 165 275 260 195C330 135 370 175 410 155" stroke="currentColor" class="text-dark-secondary" stroke-width="1"></path>
+      <path d="M-20 250C90 195 180 300 280 225C345 175 380 205 410 190" stroke="currentColor" class="text-dark-outline-variant" stroke-width="0.75"></path>
+    </svg>
+
+    <!-- UPPER/MIDDLE: Right-Thumb Ergonomic Vinyl Platter & Tonearm Stage or Synced Lyrics -->
+    <main class="relative z-10 flex-1 flex flex-col justify-end overflow-hidden">
+
+      <!-- Panel 1: Vinyl Turntable Stage -->
+      <section role="tabpanel" id="panel-artwork" tabindex="0" class="w-full flex-1 flex flex-col justify-end">
+        <!-- Vinyl Platter + Bottom-Right Thumb Tonearm Stage (stops cleanly above XMB swipe bar) -->
+        <div id="turntable-stage" class="absolute inset-0 select-none touch-none">
+
+          <!-- Large Machined Aluminum Platter & Strobe Rim centered on screen for Wally Malewicz overhang & tangency -->
+          <div class="absolute top-24 left-1/2 -translate-x-1/2 w-[400px] h-[400px] rounded-full bg-dark-surface-container-lowest border border-dark-outline-variant/80 shadow-2xl flex items-center justify-center">
+            <!-- Subtle Turntable Platter Strobe Dots -->
+            <div class="pointer-events-none absolute inset-[2px] rounded-full platter-strobe opacity-60"></div>
+            <div class="pointer-events-none absolute inset-[6px] rounded-full bg-dark-surface-container-lowest border border-dark-outline-variant/50"></div>
+
+            <!-- Spinning 12-inch Vinyl Disc -->
+            <div id="vinyl-disc" class="vinyl-disc-spin relative w-[380px] h-[380px] rounded-full vinyl-grooves border border-dark-outline/50 flex items-center justify-center overflow-hidden shadow-inner">
+              <!-- Outer Raised Vinyl Lip -->
+              <div class="pointer-events-none absolute inset-1 rounded-full border border-dark-on-surface/10"></div>
+              <!-- Mid-Track Band Divider -->
+              <div class="pointer-events-none absolute inset-[54px] rounded-full border border-dark-on-surface/10"></div>
+              <!-- Run-out / Deadwax Groove Ring -->
+              <div class="pointer-events-none absolute w-40 h-40 rounded-full border border-dark-on-surface/10"></div>
+
+              <!-- Anisotropic XMB Sheen -->
+              <div class="pointer-events-none absolute inset-0 rounded-full vinyl-sheen"></div>
+
+              <!-- Center Album Label -->
+              <div class="relative w-32 h-32 rounded-full overflow-hidden border-2 border-dark-outline-variant shadow-lg flex items-center justify-center">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrBcZrfjAOZVCPHPd4sANMG6iqwbCfDaAiIedkZkt20sWqj1rY3IDD5L7i2YILUBk8m7J_SSED7sbyrIDhvJWKCplwu1ddEo_zHGO9mCAF3f93CitmPQ_beG0i9ryRbrv4GqZuYfVDv-BWVeshGo0Dhdlj89MsIY7v_xOF3WIl1R5O0OTD8BW69gZxVX_u_mAUXGF9SY13XRdy58shxheNtFeW-c0TKg9QhEHxVkpg6d-cc7VnFUPZ0IG4X3uxke" alt="Resonant Signals vinyl center label" class="w-full h-full object-cover">
+                <!-- Center Chrome Spindle Pin -->
+                <div class="absolute w-4 h-4 rounded-full bg-dark-surface-container-highest border border-dark-outline shadow"></div>
+                <div class="absolute w-1.5 h-1.5 rounded-full bg-dark-on-surface-variant"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Left-Side Tonearm Groove Seekbar Arc Guide (anchored identically to bottom-left pivot) -->
+          <svg class="pointer-events-none absolute left-16 bottom-[104px] w-[290px] h-[280px] z-20" viewBox="0 0 290 280" fill="none" aria-hidden="true">
+            <!-- Active Seekbar Groove Arc (from outer groove -100deg to inner groove -134deg) -->
+            <path d="M 240 233 A 215 215 0 0 0 192 117" stroke="currentColor" class="text-dark-primary" stroke-width="1.5" stroke-dasharray="3 4" opacity="0.65"></path>
+          </svg>
+
+          <!-- Left-Side Ergonomic Tonearm Pivot (Anchored Bottom-Left above XMB Swipe Bar) -->
+          <div id="tonearm-zone" class="absolute left-16 bottom-[104px] w-[52px] h-[52px] z-30">
+            <!-- Machined Gimbal Base & Anti-Skate Dial -->
+            <div class="w-[52px] h-[52px] rounded-full bg-dark-surface-container-highest border border-dark-outline shadow-xl flex items-center justify-center relative">
+              <div class="w-[40px] h-[40px] rounded-full border border-dashed border-dark-outline-variant flex items-center justify-center bg-dark-surface-container-high">
+                <div class="w-6 h-6 rounded-full bg-dark-surface-container-low border border-dark-primary/70 flex items-center justify-center">
+                  <div class="w-2 h-2 rounded-full bg-dark-secondary"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Realistic Full-Length S-Shaped Metallic Tonearm extending Up-Right into the Vinyl Grooves -->
+            <div id="tonearm-assembly" class="absolute -left-[10px] -top-[28px] w-[72px] h-[285px] pointer-events-auto cursor-grab active:cursor-grabbing" style="transform: rotate(-121deg);" role="slider" tabindex="0" aria-label="Vinyl tonearm seekbar. Swing right off the vinyl to pause, pull onto record to resume" aria-valuemin="0" aria-valuemax="258" aria-valuenow="161">
+              <svg class="w-full h-full overflow-visible drop-shadow-[0_6px_10px_rgba(0,0,0,0.65)]" viewBox="0 0 72 285" fill="none">
+                <defs>
+                  <linearGradient id="arm-metal" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stop-color="#4A5255"></stop>
+                    <stop offset="35%" stop-color="#D4DCE0"></stop>
+                    <stop offset="65%" stop-color="#8C979B"></stop>
+                    <stop offset="100%" stop-color="#2E3436"></stop>
+                  </linearGradient>
+                  <linearGradient id="counterweight-grad" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stop-color="#1E2325"></stop>
+                    <stop offset="40%" stop-color="#5B6569"></stop>
+                    <stop offset="75%" stop-color="#353B3E"></stop>
+                    <stop offset="100%" stop-color="#15191A"></stop>
+                  </linearGradient>
+                </defs>
+
+                <!-- Rear Stub Shaft -->
+                <rect x="33.5" y="4" width="5" height="44" rx="2" fill="url(#arm-metal)"></rect>
+
+                <!-- Knurled Counterweight & Tracking-Force Scale Ring -->
+                <rect x="24" y="9" width="24" height="24" rx="3" fill="url(#counterweight-grad)" stroke="#6B7578" stroke-width="0.9"></rect>
+                <line x1="25" y1="15" x2="47" y2="15" stroke="#8C979B" stroke-width="0.8" stroke-dasharray="2 2"></line>
+                <line x1="25" y1="19" x2="47" y2="19" stroke="#8C979B" stroke-width="0.8" stroke-dasharray="2 2"></line>
+                <rect x="23" y="29" width="26" height="4.5" rx="1.5" fill="#171C1D" stroke="#69D6DF" stroke-width="0.7" opacity="0.9"></rect>
+
+                <!-- Gimbal Yoke & Bearing Housing at Pivot (36, 54) -->
+                <rect x="26" y="44" width="20" height="20" rx="4" fill="#23292B" stroke="#7A8589" stroke-width="1"></rect>
+                <circle cx="36" cy="54" r="6" fill="#121617" stroke="#BFC4F0" stroke-width="1.1"></circle>
+                <circle cx="36" cy="54" r="2.2" fill="#69D6DF"></circle>
+
+                <!-- Mirrored S-Shaped Brushed-Aluminum Tonearm Tube -->
+                <path d="M 36 64 L 36 128 C 36 160 23 182 28 208 C 32 225 42 234 46 244" stroke="url(#arm-metal)" stroke-width="5.5" stroke-linecap="round"></path>
+                <!-- Specular Spine Highlight -->
+                <path d="M 37 66 L 37 128 C 37 160 24 182 29 208 C 33 225 43 234 47 244" stroke="#EEF4F6" stroke-width="1.1" stroke-linecap="round" opacity="0.65"></path>
+
+                <!-- SME-Style Headshell Locking Collar -->
+                <g transform="translate(46 244) rotate(-22)">
+                  <rect x="-4" y="-3" width="8" height="6" rx="1.5" fill="url(#arm-metal)" stroke="#171C1D" stroke-width="0.8"></rect>
+
+                  <!-- Angled Matte-Graphite Headshell & Finger Lift -->
+                  <g id="tonearm-headshell" class="border-dark-primary">
+                    <!-- Curved Metallic Finger Lift (Left-Thumb Grab Target) -->
+                    <path d="M -6 12 C -16 12 -18 22 -14 28" stroke="#D4DCE0" stroke-width="2.2" stroke-linecap="round" fill="none"></path>
+                    <!-- Headshell Body -->
+                    <rect x="-7" y="3" width="14" height="26" rx="3" fill="#1E2426" stroke="#69D6DF" stroke-width="1.2"></rect>
+                    <!-- Weight-Reduction Slots -->
+                    <line x1="-2.5" y1="8" x2="-2.5" y2="18" stroke="#0B0F10" stroke-width="1.8" stroke-linecap="round"></line>
+                    <line x1="2.5" y1="8" x2="2.5" y2="18" stroke="#0B0F10" stroke-width="1.8" stroke-linecap="round"></line>
+                    <!-- Phono Cartridge & Stylus Indicator -->
+                    <rect x="-4.5" y="23" width="9" height="8" rx="1.5" fill="#2E3538" stroke="#8C979B" stroke-width="0.8"></rect>
+                    <circle id="stylus-led" cx="0" cy="29" r="2.2" fill="#69D6DF"></circle>
+                  </g>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Subtle seamless vertical fade at bottom of turntable stage -->
+          <div class="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-dark-surface via-dark-surface/80 to-transparent z-10"></div>
+        </div>
+
+        <!-- Subtle 2-line Synced Lyric Preview (identical to Now Playing) -->
+        <div class="relative z-20 pointer-events-none px-page-margin pb-gutter-sm text-center flex flex-col gap-gutter-xs">
+          <p data-design-text-token="body-md" class="font-body text-body-md text-dark-primary text-pretty">
+            Signals drift across the quiet glass
+          </p>
+          <p data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant text-pretty">
+            Every harmonic settles into midnight
+          </p>
+        </div>
+      </section>
+
+      <!-- Panel 2: Full Synced Lyrics View (shown when Lyrics is tapped in center of XMB dock) -->
+      <section role="tabpanel" id="panel-lyrics" tabindex="0" hidden class="relative z-20 mx-page-margin my-auto flex flex-col justify-center gap-gutter-md rounded-lg bg-dark-surface-container-low p-gutter-xl min-h-72">
+        <p data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface-variant">
+          Static hum fades behind the brushed aluminum
+        </p>
+        <p data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-primary text-balance">
+          Signals drift across the quiet glass
+        </p>
+        <p data-design-text-token="body-lg" class="font-body text-body-lg text-dark-on-surface">
+          Every harmonic settles into midnight
+        </p>
+        <p data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface-variant">
+          Tracing silver waves along the dark horizon
+        </p>
+        <p data-design-text-token="body-md" class="font-body text-body-md text-dark-outline">
+          Hold the frequency until the morning comes
+        </p>
+      </section>
+
+      <!-- Track Identity (identical to Now Playing) -->
+      <section class="relative z-20 pointer-events-none px-page-margin pb-gutter-xs flex flex-col items-center text-center gap-gutter-xs">
+        <h1 data-component-id="typography-display" data-component-type="typography" data-component-variant="display" data-design-text-token="headline-lg-mobile" class="font-headline text-headline-lg-mobile text-dark-on-surface text-balance">Midnight Frequency</h1>
+        <p data-component-id="typography-body" data-component-type="typography" data-component-variant="body" data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface-variant">Kensuke Ushio — Resonant Signals</p>
+      </section>
+    </main>
+
+    <!-- LOWER STACK: Swiping XMB Dock -> Seekbar (X-scrub + Y-volume) -> Equal-Size Hintless Flick Controls -->
+    <footer class="relative z-20 px-page-margin pb-section pt-gutter-xs flex flex-col gap-gutter-sm">
+
+      <!-- PSP Go-style Swiping XMB Action Dock (directly above seekbar) -->
+      <nav aria-label="XrossMediaBar Swiping Dock" class="relative w-full">
+        <div id="xmb-dock" class="xmb-dock-mask relative w-full select-none touch-pan-y cursor-grab active:cursor-grabbing">
+          <div id="xmb-slots" class="grid grid-cols-5 items-center gap-gutter-xs py-gutter-xs">
+            <!-- Populated & updated dynamically by script; 5 slots always in view -->
+          </div>
+        </div>
+
+        <!-- Subtle center X-axis tap target indicator & transient action feedback -->
+        <div class="flex flex-col items-center gap-gutter-xs">
+          <div class="w-8 h-0.5 rounded-full bg-dark-primary"></div>
+          <span id="xmb-status-pill" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant opacity-0 transition-opacity duration-state-change ease-state-change">
+            HR · FLAC 24/96
+          </span>
+        </div>
+      </nav>
+
+      <!-- Seekbar Zone (tap/drag ANYWHERE on X-axis to seek; drag Y-axis anywhere for volume) -->
+      <section id="seek-zone" class="relative flex flex-col gap-gutter-xs select-none touch-none">
+
+        <!-- Invisible Volume Bar (appears only when interacting on Y-axis from any point on seekbar) -->
+        <div id="volume-hud" aria-live="polite" class="pointer-events-none opacity-0 transition-opacity duration-state-change ease-state-change absolute -top-10 inset-x-0 flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container-highest border border-dark-primary">
+          <span class="material-symbols-outlined text-dark-primary" aria-hidden="true">volume_up</span>
+          <div class="flex-1 h-1.5 rounded-full bg-dark-surface-container overflow-hidden">
+            <div id="volume-fill" class="h-full rounded-full bg-dark-primary" style="width: 68%;"></div>
+          </div>
+          <span id="volume-label" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-primary tabular-nums">68%</span>
+        </div>
+
+        <!-- Full-width interactive seekbar hit target -->
+        <div id="seek-track-hit" role="slider" tabindex="0" aria-label="Track progress and vertical volume" aria-valuemin="0" aria-valuemax="258" aria-valuenow="161" class="relative w-full py-gutter-sm cursor-pointer flex items-center">
+          <div class="relative w-full h-1.5 rounded-full bg-dark-surface-container-highest">
+            <div id="seek-fill" class="h-full rounded-full bg-dark-primary" style="width: 62.4%;"></div>
+            <div id="seek-thumb" class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-dark-primary" style="left: 62.4%;"></div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between">
+          <span id="time-elapsed" data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-primary tabular-nums">02:41</span>
+          <span id="time-total" data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface-variant tabular-nums">04:18</span>
+        </div>
+      </section>
+
+      <!-- Bottom Transport Row: Centered Sony XMB Home Icon + Right-Aligned Shuffle & Play/Pause -->
+      <section class="relative flex items-center justify-end pt-gutter-xs pb-gutter-lg pr-gutter-sm">
+
+        <!-- Center: Sony XMB Home Icon -->
+        <button id="home-nav-btn" type="button" aria-label="Home" onclick="window.location.href=&#39;../library/Library.html&#39;" class="absolute left-1/2 -translate-x-1/2 inline-flex items-center justify-center w-14 h-14 rounded-full text-dark-on-surface-variant hover:text-dark-primary transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary">
+          <svg class="w-10 h-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5"></path>
+            <path d="M5.5 8.5V20h13V8.5"></path>
+            <path d="M10 20v-5.5h4V20"></path>
+          </svg>
+        </button>
+
+        <!-- Right: Shuffle & Play/Pause together -->
+        <div class="flex items-center gap-gutter-lg">
+          <button id="mode-flick-btn" data-component-id="button-icon-transport" data-component-type="button" data-component-variant="icon" type="button" aria-label="Playback mode: Shuffle. Flick up or down to change" class="inline-flex items-center justify-center w-14 h-14 rounded-full bg-dark-surface-container-high text-dark-secondary border border-dark-outline-variant transition-transform duration-state-change ease-state-change active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary select-none touch-none">
+            <span class="material-symbols-outlined">shuffle</span>
+          </button>
+
+          <button id="play-flick-btn" data-component-id="button-icon-transport" data-component-type="button" data-component-variant="icon" type="button" aria-label="Pause playback. Flick left for previous, right for next" class="inline-flex items-center justify-center w-14 h-14 rounded-full bg-dark-primary text-dark-on-primary transition-transform duration-state-change ease-state-change active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary select-none touch-none">
+            <span class="material-symbols-outlined" style="font-variation-settings: &#39;FILL&#39; 1;">pause</span>
+          </button>
+        </div>
+
+      </section>
+    </footer>
+  </div>
+
+  <script>
+    // --- 1. PSP Go-style 5-item Swiping XMB Action Dock (verbatim from Now Playing) ---
+    const dockItems = [
+      {
+        id: 'minimize',
+        label: 'Minimize',
+        status: 'Player docked',
+        svg: `<svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8l6 6 6-6"/><path d="M5 18h14"/></svg>`
+      },
+      {
+        id: 'source',
+        label: 'Local FLAC',
+        status: 'Local FLAC · 24-bit / 96kHz',
+        svg: `<svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 6.5a5.5 5.5 0 0 1 4 1.7"/></svg>`
+      },
+      {
+        id: 'info',
+        label: 'Info',
+        status: 'FLAC 24-bit / 96kHz · 3352kbps',
+        svg: `<svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r="0.8" fill="currentColor" stroke="none"/></svg>`
+      },
+      {
+        id: 'lyrics',
+        label: 'Lyrics',
+        status: 'Synced Lyrics',
+        svg: `<svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h8M4 12h6M4 17h8"/><path d="M16.5 15.5V6.5l4-1.2v3l-4 1.2"/><circle cx="14.7" cy="16.2" r="1.8"/></svg>`
+      },
+      {
+        id: 'sound',
+        label: 'Equalizer',
+        status: 'DSEE Ultimate · ClearAudio+',
+        svg: `<svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16M12 4v16M18 4v16"/><circle cx="6" cy="9" r="2" fill="currentColor" stroke="none"/><circle cx="12" cy="15" r="2" fill="currentColor" stroke="none"/><circle cx="18" cy="10" r="2" fill="currentColor" stroke="none"/></svg>`
+      }
+    ];
+    let centerIdx = 2;
+    let stageMode = 'artwork';
+
+    const slotsEl = document.getElementById('xmb-slots');
+    const dockEl = document.getElementById('xmb-dock');
+    const statusPill = document.getElementById('xmb-status-pill');
+    let statusTimer = null;
+
+    function showDockStatus(text) {
+      statusPill.textContent = text;
+      statusPill.classList.remove('opacity-0');
+      statusPill.classList.add('opacity-100');
+      clearTimeout(statusTimer);
+      statusTimer = setTimeout(() => {
+        statusPill.classList.remove('opacity-100');
+        statusPill.classList.add('opacity-0');
+      }, 1800);
+    }
+
+    function activateDockItem(item) {
+      if (item.id === 'lyrics') {
+        stageMode = stageMode === 'lyrics' ? 'artwork' : 'lyrics';
+        document.getElementById('panel-artwork').hidden = stageMode !== 'artwork';
+        document.getElementById('panel-lyrics').hidden = stageMode !== 'lyrics';
+        showDockStatus(stageMode === 'lyrics' ? 'Synced Lyrics active' : 'Vinyl stage active');
+        return;
+      }
+      showDockStatus(item.status);
+    }
+
+    function renderDock() {
+      slotsEl.innerHTML = '';
+      const offsets = [-2, -1, 0, 1, 2];
+      offsets.forEach((offset) => {
+        const idx = (centerIdx + offset + dockItems.length) % dockItems.length;
+        const item = dockItems[idx];
+        const abs = Math.abs(offset);
+        const stateClass = abs === 0 ? 'xmb-slot-center text-dark-primary' : abs === 1 ? 'xmb-slot-near text-dark-on-surface-variant' : 'xmb-slot-far text-dark-outline';
+
+        const slot = document.createElement('button');
+        slot.type = 'button';
+        slot.setAttribute('aria-label', offset === 0 ? `Select ${item.label}` : `Swipe to ${item.label}`);
+        slot.className = `flex items-center justify-center py-gutter-sm transition-all duration-xmb-glide ease-xmb-glide ${stateClass}`;
+        slot.innerHTML = item.svg;
+        slot.addEventListener('click', () => {
+          if (offset === 0) {
+            activateDockItem(item);
+          } else {
+            centerIdx = idx;
+            renderDock();
+          }
+        });
+        slotsEl.appendChild(slot);
+      });
+    }
+    renderDock();
+
+    let dockStartX = null;
+    dockEl.addEventListener('pointerdown', (e) => { dockStartX = e.clientX; });
+    dockEl.addEventListener('pointerup', (e) => {
+      if (dockStartX === null) return;
+      const dx = e.clientX - dockStartX;
+      dockStartX = null;
+      if (Math.abs(dx) > 24) {
+        centerIdx = (centerIdx + (dx < 0 ? 1 : -1) + dockItems.length) % dockItems.length;
+        renderDock();
+      }
+    });
+
+    // --- 2. Vinyl Tonearm Seekbar + Push-Up-to-Pause / Pull-In-to-Resume + Bottom Seekbar Sync ---
+    const totalSeconds = 258;
+    let currentSeconds = 161;
+    let isPlaying = true;
+    let volume = 68;
+
+    // Tonearm angles (pivoted at bottom-left; tube extends +Y down in CSS before rotation):
+    // -86deg = parked/swung to the right off vinyl (PAUSE)
+    // -100deg = outer groove (0:00) -> -134deg = inner groove (04:18)
+    const ANGLE_PARKED = -86;
+    const ANGLE_OUTER = -100;
+    const ANGLE_INNER = -134;
+    const ANGLE_PAUSE_THRESHOLD = -94;
+
+    const vinylDisc = document.getElementById('vinyl-disc');
+    const tonearmEl = document.getElementById('tonearm-assembly');
+    const tonearmHeadshell = document.getElementById('tonearm-headshell');
+    const stylusLed = document.getElementById('stylus-led');
+    const tonearmZone = document.getElementById('tonearm-zone');
+    const seekHit = document.getElementById('seek-track-hit');
+    const seekFill = document.getElementById('seek-fill');
+    const seekThumb = document.getElementById('seek-thumb');
+    const timeElapsed = document.getElementById('time-elapsed');
+    const volumeHud = document.getElementById('volume-hud');
+    const volumeFill = document.getElementById('volume-fill');
+    const volumeLabel = document.getElementById('volume-label');
+    const playBtn = document.getElementById('play-flick-btn');
+
+    function formatTime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
+
+    function syncUI() {
+      const ratio = Math.max(0, Math.min(1, currentSeconds / totalSeconds));
+      const pct = (ratio * 100).toFixed(2) + '%';
+      seekFill.style.width = pct;
+      seekThumb.style.left = pct;
+      seekHit.setAttribute('aria-valuenow', String(currentSeconds));
+      tonearmEl.setAttribute('aria-valuenow', String(currentSeconds));
+      timeElapsed.textContent = formatTime(currentSeconds);
+
+      const activeAngle = ANGLE_OUTER + ratio * (ANGLE_INNER - ANGLE_OUTER);
+      tonearmEl.style.transform = `rotate(${isPlaying ? activeAngle : ANGLE_PARKED}deg)`;
+
+      vinylDisc.classList.toggle('vinyl-disc-paused', !isPlaying);
+      tonearmHeadshell.classList.toggle('border-dark-primary', isPlaying);
+      tonearmHeadshell.classList.toggle('border-dark-tertiary', !isPlaying);
+      if (stylusLed) stylusLed.setAttribute('fill', isPlaying ? '#69D6DF' : '#E7A94E');
+
+      const icon = playBtn.querySelector('.material-symbols-outlined');
+      icon.textContent = isPlaying ? 'pause' : 'play_arrow';
+      playBtn.setAttribute('aria-label', isPlaying ? 'Pause playback. Flick left for previous, right for next' : 'Resume playback. Flick left for previous, right for next');
+    }
+
+    function setPlayingState(nextPlaying, reason) {
+      if (isPlaying === nextPlaying) return;
+      isPlaying = nextPlaying;
+      syncUI();
+      if (reason) showDockStatus(reason);
+    }
+
+    // Tonearm Dragging (Bottom-Left Pivot):
+    // - Dragging within groove arc (-100deg..-134deg) scrubs track & resumes if pulled onto seekbar range
+    // - Swinging right past -94deg parks the tonearm off the vinyl (-86deg) and pauses music
+    let armDragging = false;
+    let armStartX = 0;
+
+    function angleFromPointer(clientX, clientY) {
+      const rect = tonearmZone.getBoundingClientRect();
+      const px = rect.left + 26;
+      const py = rect.top + 26;
+      const dx = clientX - px;
+      const dy = clientY - py;
+      // Since unrotated tube points +Y (down), clockwise CSS angle from +Y axis:
+      return (Math.atan2(-dx, dy) * 180) / Math.PI;
+    }
+
+    tonearmEl.addEventListener('pointerdown', (e) => {
+      armDragging = true;
+      armStartX = e.clientX;
+      tonearmEl.classList.add('is-dragging');
+      tonearmEl.setPointerCapture(e.pointerId);
+    });
+
+    tonearmEl.addEventListener('pointermove', (e) => {
+      if (!armDragging) return;
+      const deg = angleFromPointer(e.clientX, e.clientY);
+      const clamped = Math.max(ANGLE_INNER, Math.min(-78, deg));
+      tonearmEl.style.transform = `rotate(${clamped}deg)`;
+
+      if (clamped > ANGLE_PAUSE_THRESHOLD) {
+        // Swung right off the vinyl into park/pause zone
+        if (isPlaying) {
+          isPlaying = false;
+          vinylDisc.classList.add('vinyl-disc-paused');
+          playBtn.querySelector('.material-symbols-outlined').textContent = 'play_arrow';
+          showDockStatus('Tonearm parked right · Paused');
+        }
+      } else {
+        // Pulled onto seekbar groove range -> resume & scrub!
+        const ratio = Math.max(0, Math.min(1, (clamped - ANGLE_OUTER) / (ANGLE_INNER - ANGLE_OUTER)));
+        currentSeconds = Math.round(ratio * totalSeconds);
+        const pct = (ratio * 100).toFixed(2) + '%';
+        seekFill.style.width = pct;
+        seekThumb.style.left = pct;
+        timeElapsed.textContent = formatTime(currentSeconds);
+
+        if (!isPlaying) {
+          isPlaying = true;
+          vinylDisc.classList.remove('vinyl-disc-paused');
+          playBtn.querySelector('.material-symbols-outlined').textContent = 'pause';
+          showDockStatus('Pulled onto groove · Playing');
+        }
+      }
+    });
+
+    tonearmEl.addEventListener('pointerup', (e) => {
+      if (!armDragging) return;
+      armDragging = false;
+      tonearmEl.classList.remove('is-dragging');
+      const dx = e.clientX - armStartX;
+      // Quick rightward swing off vinyl pauses cleanly; leftward pull resumes
+      if (dx > 28 && isPlaying) {
+        setPlayingState(false, 'Tonearm parked right · Paused');
+      } else if (dx < -28 && !isPlaying) {
+        setPlayingState(true, 'Pulled onto groove · Playing');
+      } else {
+        syncUI();
+      }
+    });
+
+    // Bottom Seekbar (X-scrub + Y-volume)
+    let seekActive = false;
+    let seekStartY = null;
+    let seekStartVol = 68;
+    let adjustingVolume = false;
+
+    function updateSeekAtX(clientX) {
+      const rect = seekHit.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      currentSeconds = Math.round(ratio * totalSeconds);
+      syncUI();
+    }
+
+    seekHit.addEventListener('pointerdown', (e) => {
+      seekActive = true;
+      seekStartY = e.clientY;
+      seekStartVol = volume;
+      adjustingVolume = false;
+      updateSeekAtX(e.clientX);
+      seekHit.setPointerCapture(e.pointerId);
+    });
+
+    seekHit.addEventListener('pointermove', (e) => {
+      if (!seekActive) return;
+      const dy = seekStartY - e.clientY;
+      if (Math.abs(dy) > 10) {
+        adjustingVolume = true;
+        volumeHud.classList.remove('opacity-0');
+        volumeHud.classList.add('opacity-100');
+        volume = Math.max(0, Math.min(100, Math.round(seekStartVol + dy * 0.6)));
+        volumeFill.style.width = volume + '%';
+        volumeLabel.textContent = volume + '%';
+      } else if (!adjustingVolume) {
+        updateSeekAtX(e.clientX);
+      }
+    });
+
+    seekHit.addEventListener('pointerup', () => {
+      if (!seekActive) return;
+      seekActive = false;
+      seekStartY = null;
+      if (adjustingVolume) {
+        setTimeout(() => {
+          volumeHud.classList.remove('opacity-100');
+          volumeHud.classList.add('opacity-0');
+        }, 500);
+      }
+    });
+
+    // --- 3. Left Control: Vertical-Flick Shuffle / Repeat ---
+    const playModes = [
+      { id: 'shuffle', icon: 'shuffle', label: 'Shuffle' },
+      { id: 'repeat_all', icon: 'repeat', label: 'Repeat All' },
+      { id: 'repeat_one', icon: 'repeat_one', label: 'Repeat 1' }
+    ];
+    let modeIdx = 0;
+    const modeBtn = document.getElementById('mode-flick-btn');
+    let modeStartY = null;
+
+    function stepMode(dir) {
+      modeIdx = (modeIdx + dir + playModes.length) % playModes.length;
+      const m = playModes[modeIdx];
+      modeBtn.querySelector('.material-symbols-outlined').textContent = m.icon;
+      modeBtn.setAttribute('aria-label', `Playback mode: ${m.label}. Flick up or down to change`);
+      showDockStatus(m.label);
+    }
+
+    modeBtn.addEventListener('pointerdown', (e) => {
+      modeStartY = e.clientY;
+      modeBtn.setPointerCapture(e.pointerId);
+    });
+    modeBtn.addEventListener('pointerup', (e) => {
+      if (modeStartY === null) return;
+      const dy = e.clientY - modeStartY;
+      modeStartY = null;
+      if (Math.abs(dy) > 16) stepMode(dy < 0 ? 1 : -1);
+      else stepMode(1);
+    });
+
+    // --- 4. Right Control: Horizontal-Flick Play/Pause ---
+    let playStartX = null;
+    playBtn.addEventListener('pointerdown', (e) => {
+      playStartX = e.clientX;
+      playBtn.setPointerCapture(e.pointerId);
+    });
+    playBtn.addEventListener('pointermove', (e) => {
+      if (playStartX === null) return;
+      const dx = Math.max(-22, Math.min(22, e.clientX - playStartX));
+      playBtn.style.transform = `translateX(${dx}px)`;
+    });
+    playBtn.addEventListener('pointerup', (e) => {
+      if (playStartX === null) return;
+      const dx = e.clientX - playStartX;
+      playStartX = null;
+      playBtn.style.transform = '';
+      if (dx > 20) {
+        currentSeconds = 0;
+        setPlayingState(true, 'Skipped to next track');
+        syncUI();
+      } else if (dx < -20) {
+        currentSeconds = 0;
+        setPlayingState(true, 'Previous track');
+        syncUI();
+      } else {
+        setPlayingState(!isPlaying, isPlaying ? 'Paused' : 'Playing');
+      }
+    });
+
+    // Live playback ticker
+    setInterval(() => {
+      if (!isPlaying || armDragging || seekActive) return;
+      currentSeconds = (currentSeconds + 1) % totalSeconds;
+      syncUI();
+    }, 1000);
+
+    syncUI();
+  </script>
+
+
+</body></html>

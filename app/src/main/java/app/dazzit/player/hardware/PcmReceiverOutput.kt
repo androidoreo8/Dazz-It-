@@ -212,12 +212,14 @@ class PcmReceiverOutput(
                 }
             }
 
+            var reportingDirectTierA = false
             if (usbSink == null) {
                 val tierA = if (allowDirectPaths && tierABitPerfectEnabled) {
                     audioProbe.negotiateTierABitPerfect(format, allowBitPerfect = true)
                 } else {
                     null
                 }
+                reportingDirectTierA = tierA != null
                 audioTrackEncoding = tierA?.androidEncoding ?: resolveAudioTrackEncoding(format)
                 val outTrack = createAudioTrack(
                     sampleRate = format.sampleRate,
@@ -282,34 +284,68 @@ class PcmReceiverOutput(
                     continue
                 }
 
+                val curEq = eqPresetRef.get()
+                if (curEq !== peqRefSnapshot) {
+                    peqRefSnapshot = curEq
+                    peqProc = curEq?.takeIf { PeqEngine.changesAudio(it) }
+                        ?.let { PeqProcessor(it, format.sampleRate, ch) }
+                }
+                val dspNowActive = (peqProc != null) || PcmDither.isAudiblyChanging(ditherModeRef.get())
+
+                var wroteViaUsb = false
                 val activeUsb = usbSink?.takeIf { it.isNativeTransportActive }
                 if (activeUsb != null) {
-                    val ok = activeUsb.writeMsbI32(samples)
-                    if (!ok && running.get()) {
+                    if (dspNowActive) {
                         usbSink?.closeQuietly()
                         usbSink = null
                         audioTrackEncoding = resolveAudioTrackEncoding(format)
-                        audioTrack = createAudioTrack(format.sampleRate, ch, audioTrackEncoding)
+                        if (audioTrack == null) {
+                            audioTrack = createAudioTrack(format.sampleRate, ch, audioTrackEncoding)
+                        }
+                        cb.onOutputFactsObserved(
+                            audioProbe.observeActiveOutputFacts(format),
+                            null,
+                            null,
+                        )
+                    } else if (activeUsb.writeMsbI32(samples)) {
+                        wroteViaUsb = true
+                    } else if (running.get()) {
+                        usbSink?.closeQuietly()
+                        usbSink = null
+                        audioTrackEncoding = resolveAudioTrackEncoding(format)
+                        if (audioTrack == null) {
+                            audioTrack = createAudioTrack(format.sampleRate, ch, audioTrackEncoding)
+                        }
                         cb.onOutputFactsObserved(
                             audioProbe.observeActiveOutputFacts(format),
                             null,
                             null,
                         )
                     }
-                } else {
+                }
+
+                if (!wroteViaUsb && running.get()) {
+                    if (reportingDirectTierA && dspNowActive) {
+                        reportingDirectTierA = false
+                        cb.onOutputFactsObserved(
+                            audioProbe.observeActiveOutputFacts(
+                                activeFormat = format,
+                                hardwareVolumeBypassed = false,
+                                tierAActiveEncoding = null,
+                            ),
+                            null,
+                            null,
+                        )
+                    }
                     val outTrack = audioTrack ?: createAudioTrack(format.sampleRate, ch, audioTrackEncoding)
                         .also { audioTrack = it }
-                    val curEq = eqPresetRef.get()
-                    if (curEq !== peqRefSnapshot) {
-                        peqRefSnapshot = curEq
-                        peqProc = curEq?.takeIf { PeqEngine.changesAudio(it) }
-                            ?.let { PeqProcessor(it, format.sampleRate, ch) }
-                    }
-                    val dspUsed = (peqProc != null) || PcmDither.isAudiblyChanging(ditherModeRef.get())
-                    if (dspUsed) {
+                    if (dspNowActive) {
                         val floats = FloatArray(samples.size) { i -> samples[i].toFloat() / 2147483648f }
                         peqProc?.processInterleaved(floats)
                         when (audioTrackEncoding) {
+                            AndroidFormat.ENCODING_PCM_FLOAT -> {
+                                outTrack.write(floats, 0, floats.size, AudioTrack.WRITE_BLOCKING)
+                            }
                             AndroidFormat.ENCODING_PCM_16BIT -> {
                                 val need = floats.size * 2
                                 if (outByteBuf.size < need) outByteBuf = ByteArray(need)
@@ -347,6 +383,9 @@ class PcmReceiverOutput(
                                 outTrack.write(outByteBuf, 0, need, AudioTrack.WRITE_BLOCKING)
                             }
                         }
+                    } else if (audioTrackEncoding == AndroidFormat.ENCODING_PCM_FLOAT) {
+                        val floats = FloatArray(samples.size) { i -> samples[i].toFloat() / 2147483648f }
+                        outTrack.write(floats, 0, floats.size, AudioTrack.WRITE_BLOCKING)
                     } else {
                         val slot = when (audioTrackEncoding) {
                             AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 3

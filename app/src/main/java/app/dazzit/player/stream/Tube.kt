@@ -262,12 +262,12 @@ private object Pipe : Downloader() {
     }
 }
 
-fun resolveStream(id: String, resolver: Resolver): Stream {
+internal fun resolveStream(id: String, resolver: Resolver, session: InnerTubeSession? = null): Stream {
     require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
     val formats = if (resolver == Resolver.NewPipeExtractor) {
         Pipe.formats(id)
     } else {
-        val response = request("player", JSONObject().put("videoId", id))
+        val response = request("player", JSONObject().put("videoId", id), session)
         val list = response.getJSONObject("streamingData").getJSONArray("adaptiveFormats")
         (0 until list.length()).mapNotNull {
             val f = list.getJSONObject(it)

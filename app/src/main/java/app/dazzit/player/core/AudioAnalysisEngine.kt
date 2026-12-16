@@ -229,6 +229,25 @@ object AudioAnalysisEngine {
                 details = listOf("Load a local FLAC file to run fLaC STREAMINFO header inspection."),
             )
         }
+        if (track.id.startsWith("peer:")) {
+            val rawKbps = (track.format.sampleRate.toLong() * track.format.bitDepth * track.format.channels / 1000L)
+                .toInt()
+                .takeIf { it > 0 }
+            return FlacGenuinenessReport(
+                verdict = "Native PCM Peer Stream (BPA1)",
+                isGenuineFlac = false,
+                md5Verified = null,
+                headerSampleRateHz = track.format.sampleRate,
+                headerBitsPerSample = track.format.bitDepth,
+                headerChannels = track.format.channels,
+                rawPcmKbps = rawKbps,
+                compressionPercent = null,
+                details = listOf(
+                    "Active source is a live BPA1 peer PCM stream (${track.format.formatted()}).",
+                    "Container header inspection does not apply because audio arrives as decoded PCM frames.",
+                ),
+            )
+        }
         if (track.codec != LocalCodec.FLAC) {
             val containerType = if (track.videoId != null) "Network Stream (${track.codec.name})" else "${track.codec.name} Container"
             return FlacGenuinenessReport(

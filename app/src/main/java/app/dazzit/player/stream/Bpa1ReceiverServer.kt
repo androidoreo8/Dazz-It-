@@ -113,6 +113,7 @@ class Bpa1ReceiverServer(
     private val peerAuthenticated = AtomicBoolean(false)
     private val activePeerAddress = AtomicReference<InetAddress?>(null)
     private val controlWriteLock = Any()
+    private val sessionLock = Any()
 
     @Volatile private var controlServer: ServerSocket? = null
     @Volatile private var audioServer: ServerSocket? = null
@@ -337,13 +338,17 @@ class Bpa1ReceiverServer(
             } catch (_: IOException) {
                 break
             }
-            handleControlConnection(socket)
+            Thread({ handleControlConnection(socket) }, "Bpa1ControlConn").apply {
+                isDaemon = true
+                start()
+            }
         }
     }
 
     private fun handleControlConnection(socket: Socket) {
         try {
             socket.tcpNoDelay = true
+            socket.soTimeout = HANDSHAKE_TIMEOUT_MS
             val input = BufferedInputStream(socket.getInputStream())
             val output = socket.getOutputStream()
 
@@ -391,11 +396,16 @@ class Bpa1ReceiverServer(
                 return
             }
 
-            disconnectActivePeerInternal(notifyListener = false, reason = null)
-            activeControlSocket = socket
-            activeControlOut = output
-            activePeerAddress.set(socket.inetAddress)
-            peerAuthenticated.set(true)
+            socket.soTimeout = 0
+            val peerName = first.peerName.ifBlank { socket.inetAddress?.hostAddress ?: "LAN Peer" }
+            synchronized(sessionLock) {
+                detachUsbAccessory()
+                disconnectActivePeerInternal(notifyListener = false, reason = null, detachAoa = false)
+                activeControlSocket = socket
+                activeControlOut = output
+                activePeerAddress.set(socket.inetAddress)
+                peerAuthenticated.set(true)
+            }
 
             val audioPortNow = audioServer?.localPort ?: 0
             writeControlMessage(
@@ -410,7 +420,6 @@ class Bpa1ReceiverServer(
                 ),
             )
 
-            val peerName = first.peerName.ifBlank { socket.inetAddress?.hostAddress ?: "LAN Peer" }
             _snapshot.update {
                 it.copy(
                     connectedPeerName = peerName,
@@ -439,10 +448,12 @@ class Bpa1ReceiverServer(
                 _snapshot.update { it.copy(lastError = e.message ?: "Control link closed") }
             }
         } finally {
-            if (activeControlSocket === socket) {
-                disconnectActivePeerInternal(notifyListener = true, reason = "Peer control closed")
-            } else {
-                runCatching { socket.close() }
+            synchronized(sessionLock) {
+                if (activeControlSocket === socket) {
+                    disconnectActivePeerInternal(notifyListener = true, reason = "Peer control closed", detachAoa = false)
+                } else {
+                    runCatching { socket.close() }
+                }
             }
         }
     }
@@ -454,7 +465,7 @@ class Bpa1ReceiverServer(
             } catch (_: IOException) {
                 break
             }
-            if (!peerAuthenticated.get()) {
+            if (!peerAuthenticated.get() || _snapshot.value.transportMode != Bpa1TransportMode.LAN_TCP) {
                 runCatching { socket.close() }
                 continue
             }
@@ -519,38 +530,87 @@ class Bpa1ReceiverServer(
         try {
             val input = BufferedInputStream(FileInputStream(pfd.fileDescriptor), 32 * 1024)
             val output = FileOutputStream(pfd.fileDescriptor)
-            activeControlOut = output
-            peerAuthenticated.set(true)
-            var peerName = accessoryLabel
-            _snapshot.update {
-                it.copy(
-                    connectedPeerName = peerName,
-                    transportMode = Bpa1TransportMode.USB_AOA,
-                    connectionState = Bpa1ConnectionState.CONNECTED,
-                    lastError = null,
-                )
+            processMultiplexedStream(
+                input = input,
+                output = output,
+                accessoryLabel = accessoryLabel,
+                isActive = { aoaPfd === pfd },
+                cleanupOnExit = false,
+            )
+        } catch (e: Exception) {
+            if (aoaPfd === pfd) {
+                _snapshot.update { it.copy(lastError = e.message ?: "USB AOA disconnected") }
             }
-            val dataIn = DataInputStream(input)
-            val prefix = ByteArray(2)
-            while (running.get() || aoaPfd === pfd) {
-                val b0 = input.read()
+        } finally {
+            synchronized(sessionLock) {
+                if (aoaPfd === pfd) {
+                    disconnectActivePeerInternal(notifyListener = true, reason = "USB AOA closed", detachAoa = true)
+                }
+            }
+            runCatching { pfd.close() }
+        }
+    }
+
+    internal fun processMultiplexedStream(
+        input: InputStream,
+        output: OutputStream,
+        accessoryLabel: String,
+        isActive: () -> Boolean = { true },
+        cleanupOnExit: Boolean = true,
+    ) {
+        synchronized(sessionLock) {
+            disconnectActivePeerInternal(notifyListener = false, reason = null, detachAoa = false)
+            peerAuthenticated.set(false)
+        }
+        var aoaAuthenticated = false
+        var peerName = accessoryLabel
+        _snapshot.update {
+            it.copy(
+                connectedPeerName = peerName,
+                transportMode = Bpa1TransportMode.USB_AOA,
+                connectionState = Bpa1ConnectionState.AUTHENTICATING,
+                lastError = null,
+            )
+        }
+        val buffered = if (input is BufferedInputStream) input else BufferedInputStream(input, 32 * 1024)
+        val dataIn = DataInputStream(buffered)
+        try {
+            while (isActive()) {
+                val b0 = buffered.read()
                 if (b0 < 0) break
-                val b1 = input.read()
-                if (b1 < 0) break
-                prefix[0] = b0.toByte()
-                prefix[1] = b1.toByte()
-                if (b0 == 'B'.code && b1 == 'P'.code) {
-                    val hdrRest = ByteArray(Bpa1Protocol.HEADER_BYTES - 2)
+                val b1 = buffered.read()
+                if (b1 < 0) throw EOFException("Truncated AOA frame header")
+                val b2 = buffered.read()
+                if (b2 < 0) throw EOFException("Truncated AOA frame header")
+
+                // Audio frames start with 4-byte "BPA1" (`0x42 0x50 0x41 0x31`), whereas valid
+                // control frames start with [lenLo, lenHi, typeId in 0x01..0x0A] (never 0x41 'A').
+                if (b0 == 'B'.code && b1 == 'P'.code && b2 == 'A'.code) {
+                    val b3 = buffered.read()
+                    if (b3 < 0) throw EOFException("Truncated AOA BPA1 magic")
+                    if (b3 != '1'.code) {
+                        throw IOException("Invalid AOA BPA1 magic byte: $b3")
+                    }
+                    val hdrRest = ByteArray(Bpa1Protocol.HEADER_BYTES - 4)
                     dataIn.readFully(hdrRest)
                     val hdrBuf = ByteArray(Bpa1Protocol.HEADER_BYTES)
-                    hdrBuf[0] = prefix[0]
-                    hdrBuf[1] = prefix[1]
-                    System.arraycopy(hdrRest, 0, hdrBuf, 2, hdrRest.size)
+                    hdrBuf[0] = b0.toByte()
+                    hdrBuf[1] = b1.toByte()
+                    hdrBuf[2] = b2.toByte()
+                    hdrBuf[3] = b3.toByte()
+                    System.arraycopy(hdrRest, 0, hdrBuf, 4, hdrRest.size)
                     val hdr = Bpa1Protocol.Bpa1Header.decode(hdrBuf, 0)
                     val fullFrame = ByteArray(Bpa1Protocol.HEADER_BYTES + hdr.payloadBytes)
                     System.arraycopy(hdrBuf, 0, fullFrame, 0, Bpa1Protocol.HEADER_BYTES)
                     if (hdr.payloadBytes > 0) {
                         dataIn.readFully(fullFrame, Bpa1Protocol.HEADER_BYTES, hdr.payloadBytes)
+                    }
+                    if (!aoaAuthenticated) {
+                        writeControlMessage(
+                            output,
+                            Bpa1Protocol.ControlMessage.Error("Expected Hello handshake before audio"),
+                        )
+                        break
                     }
                     val decoded = Bpa1Protocol.decodeAudioFrame(fullFrame)
                     listener.onAudioFrame(fullFrame, decoded)
@@ -558,7 +618,11 @@ class Bpa1ReceiverServer(
                         it.copy(
                             framesReceived = it.framesReceived + 1L,
                             bytesReceived = it.bytesReceived + fullFrame.size.toLong(),
-                            connectionState = Bpa1ConnectionState.RECEIVING,
+                            connectionState = if (it.connectionState == Bpa1ConnectionState.PAUSED) {
+                                Bpa1ConnectionState.PAUSED
+                            } else {
+                                Bpa1ConnectionState.RECEIVING
+                            },
                         )
                     }
                 } else {
@@ -567,22 +631,54 @@ class Bpa1ReceiverServer(
                         throw IOException("Invalid AOA control frame size: $declared")
                     }
                     val body = ByteArray(declared)
-                    dataIn.readFully(body)
+                    body[0] = b2.toByte()
+                    if (declared > 1) {
+                        dataIn.readFully(body, 1, declared - 1)
+                    }
                     val msg = Bpa1Protocol.ControlMessage.decodePayload(body, 0, body.size)
                     if (msg is Bpa1Protocol.ControlMessage.Hello) {
                         peerName = msg.peerName.ifBlank { accessoryLabel }
-                        val ok = msg.pairingToken == _snapshot.value.pairingToken || msg.pairingToken.isEmpty()
+                        val versionOk = msg.version == Bpa1Protocol.PROTOCOL_VERSION
+                        val tokenOk = msg.pairingToken == _snapshot.value.pairingToken || msg.pairingToken.isEmpty()
+                        val ok = versionOk && tokenOk
+                        val reason = when {
+                            !versionOk -> "Unsupported BPA1 version ${msg.version}"
+                            !tokenOk -> "Invalid pairing token"
+                            else -> ""
+                        }
+                        if (ok) {
+                            synchronized(sessionLock) {
+                                activeControlOut = output
+                                peerAuthenticated.set(true)
+                            }
+                            aoaAuthenticated = true
+                            _snapshot.update {
+                                it.copy(
+                                    connectedPeerName = peerName,
+                                    transportMode = Bpa1TransportMode.USB_AOA,
+                                    connectionState = Bpa1ConnectionState.CONNECTED,
+                                    lastError = null,
+                                )
+                            }
+                        } else {
+                            _snapshot.update { it.copy(lastError = "Rejected AOA peer $peerName: $reason") }
+                        }
                         writeControlMessage(
                             output,
                             Bpa1Protocol.ControlMessage.HelloAck(
                                 accepted = ok,
                                 deviceName = deviceDisplayName,
                                 audioPort = 0,
-                                reason = if (ok) "" else "Invalid pairing token",
+                                reason = reason,
                             ),
                         )
                         if (!ok) break
-                        _snapshot.update { it.copy(connectedPeerName = peerName) }
+                    } else if (!aoaAuthenticated) {
+                        writeControlMessage(
+                            output,
+                            Bpa1Protocol.ControlMessage.Error("Expected Hello handshake"),
+                        )
+                        break
                     } else {
                         dispatchControlMessage(
                             msg = msg,
@@ -593,15 +689,14 @@ class Bpa1ReceiverServer(
                     }
                 }
             }
-        } catch (e: Exception) {
-            if (aoaPfd === pfd) {
-                _snapshot.update { it.copy(lastError = e.message ?: "USB AOA disconnected") }
-            }
         } finally {
-            if (aoaPfd === pfd) {
-                disconnectActivePeerInternal(notifyListener = true, reason = "USB AOA closed")
+            if (cleanupOnExit) {
+                synchronized(sessionLock) {
+                    if (activeControlOut === output) {
+                        disconnectActivePeerInternal(notifyListener = true, reason = "USB AOA closed", detachAoa = false)
+                    }
+                }
             }
-            runCatching { pfd.close() }
         }
     }
 
@@ -697,14 +792,24 @@ class Bpa1ReceiverServer(
         }
     }
 
-    private fun disconnectActivePeerInternal(notifyListener: Boolean, reason: String?) {
-        peerAuthenticated.set(false)
-        activePeerAddress.set(null)
-        runCatching { activeAudioSocket?.close() }
-        runCatching { activeControlSocket?.close() }
-        activeAudioSocket = null
-        activeControlSocket = null
-        activeControlOut = null
+    private fun disconnectActivePeerInternal(
+        notifyListener: Boolean,
+        reason: String?,
+        detachAoa: Boolean = true,
+    ) {
+        synchronized(sessionLock) {
+            peerAuthenticated.set(false)
+            activePeerAddress.set(null)
+            runCatching { activeAudioSocket?.close() }
+            runCatching { activeControlSocket?.close() }
+            activeAudioSocket = null
+            activeControlSocket = null
+            activeControlOut = null
+            if (detachAoa) {
+                runCatching { aoaPfd?.close() }
+                aoaPfd = null
+            }
+        }
         if (notifyListener) {
             listener.onPeerDisconnected(reason)
         }
@@ -777,6 +882,8 @@ class Bpa1ReceiverServer(
     }
 
     companion object {
+        private const val HANDSHAKE_TIMEOUT_MS = 5_000
+
         fun defaultDeviceName(): String {
             val model = runCatching { Build.MODEL }.getOrNull().orEmpty().trim()
             return model.ifBlank { "DazzitReceiver" }

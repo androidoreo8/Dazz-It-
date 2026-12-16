@@ -416,4 +416,50 @@ class Bpa1ReceiverTests {
         fallbackPlayer.reportOutputFacts(usbDirectVerified)
         assertEquals(OutputStatus.PROCESSING, fallbackPlayer.currentStatus())
     }
+
+    @Test
+    fun slowUnauthenticatedControlSocketDoesNotBlockValidClient() {
+        val server = Bpa1ReceiverServer(
+            context = null,
+            deviceDisplayName = "TestReceiver",
+            bindAddress = InetAddress.getByName("127.0.0.1"),
+            listener = object : Bpa1ReceiverServer.Listener {
+                override fun onTrackStart(track: Bpa1IncomingTrack, peerName: String, transport: Bpa1TransportMode) = Unit
+                override fun onAudioFrame(rawFrameBytes: ByteArray, decoded: Bpa1Protocol.DecodedAudioFrame) = Unit
+                override fun onTrackEnd() = Unit
+                override fun onPause() = Unit
+                override fun onResume() = Unit
+                override fun onFlush() = Unit
+                override fun onStop() = Unit
+                override fun onPeerDisconnected(reason: String?) = Unit
+                override fun queryBufferReport(): Bpa1Protocol.ControlMessage.BufferReport? = null
+            },
+        )
+        server.setPairingTokenForTesting("112233")
+        assertTrue(server.start(0, 0))
+        val snap = server.snapshot.value
+        try {
+            // Connect a stalled client that never sends Hello
+            Socket("127.0.0.1", snap.controlPort).use { stalled ->
+                stalled.soTimeout = 1000
+                // While stalled socket sits open, a valid client must authenticate immediately without blocking
+                Socket("127.0.0.1", snap.controlPort).use { valid ->
+                    valid.soTimeout = 2000
+                    valid.getOutputStream().write(
+                        Bpa1Protocol.ControlMessage.encode(
+                            Bpa1Protocol.ControlMessage.Hello(
+                                pairingToken = "112233",
+                                peerName = "FastClient",
+                            ),
+                        ),
+                    )
+                    valid.getOutputStream().flush()
+                    val ack = Bpa1Protocol.ControlMessage.readFramed(valid.getInputStream()) as Bpa1Protocol.ControlMessage.HelloAck
+                    assertTrue(ack.accepted)
+                }
+            }
+        } finally {
+            server.stop()
+        }
+    }
 }

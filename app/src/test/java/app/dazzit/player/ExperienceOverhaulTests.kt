@@ -3,6 +3,7 @@ package app.dazzit.player
 import android.app.Application
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import app.dazzit.player.core.AudioAnalysisEngine
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.MixerBehavior
@@ -22,7 +23,15 @@ import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.PlaylistCodec
 import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.data.UserSettings
+import app.dazzit.player.core.usb.PcmPacker
+import app.dazzit.player.hardware.AudioTagWriter
+import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.hardware.LyricsRomanizer
+import app.dazzit.player.hardware.MetadataAndArtResolver
+import app.dazzit.player.stream.Bpa1IncomingTrack
+import app.dazzit.player.stream.Bpa1Protocol
+import app.dazzit.player.stream.Bpa1ReceiverServer
+import app.dazzit.player.stream.Bpa1TransportMode
 import app.dazzit.player.stream.CookieValidationResult
 import app.dazzit.player.stream.HomeRecommendationPage
 import app.dazzit.player.stream.InnerTubeAccountProfile
@@ -55,7 +64,19 @@ import app.dazzit.player.ui.components.resolveBatteryTierColor
 import app.dazzit.player.ui.components.resolveCollapsedLeftNavTab
 import app.dazzit.player.ui.components.sampleAlphabetLetters
 import app.dazzit.player.ui.screens.MusicHomeFeedState
+import app.dazzit.player.ui.screens.VINYL_ARM_ANGLE_INNER
+import app.dazzit.player.ui.screens.VINYL_ARM_ANGLE_OUTER
+import app.dazzit.player.ui.screens.VINYL_ARM_ANGLE_PARKED
+import app.dazzit.player.ui.screens.VINYL_ARM_PAUSE_THRESHOLD
+import app.dazzit.player.ui.screens.VinylNowPlayingScreen
 import app.dazzit.player.ui.screens.computePaperCurveSlices
+import app.dazzit.player.ui.screens.isVinylTonearmParkedAngle
+import app.dazzit.player.ui.screens.vinylAngleFromPivotOffset
+import app.dazzit.player.ui.screens.vinylGrooveProgressFromAngle
+import app.dazzit.player.ui.screens.vinylStylusPositionOffset
+import app.dazzit.player.ui.screens.vinylTonearmTargetAngleDeg
+import app.dazzit.player.ui.theme.DazzitTheme
+import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -318,7 +339,7 @@ class ExperienceOverhaulTests {
         val (hl, gl) = InnerTubeLocaleContext.resolve(Locale.JAPAN)
         assertEquals("ja", hl)
         assertEquals("JP", gl)
-        val (fallbackHl, fallbackGl) = InnerTubeLocaleContext.resolve(Locale("", ""))
+        val (fallbackHl, fallbackGl) = InnerTubeLocaleContext.resolve(Locale.ROOT)
         assertEquals("en", fallbackHl)
         assertEquals("US", fallbackGl)
     }
@@ -872,5 +893,381 @@ class ExperienceOverhaulTests {
         // Active trailing non-English character highlights the last scrollbar character instead of null
         val activeIdx = mixedLetters.lastIndex // 'Ω' (not in visible)
         assertEquals('Z', resolveActiveScrollbarLetter(mixedLetters, activeIdx, visible))
+    }
+
+    @Test
+    fun peerTrackAnalysisXmbTelemetrySha256AndInsecureStorageNoticeWorkAccurately() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val peerTrack = LibraryTrack(
+            id = "peer:SenderPhone:1",
+            title = "Direct Peer PCM",
+            artist = "Miles Davis",
+            album = "Kind of Blue · Wi-Fi LAN",
+            codec = LocalCodec.FLAC,
+            format = AudioFormat(sampleRate = 96_000, bitDepth = 24, channels = 2),
+            durationMs = 180_000L,
+            bitrateKbps = 4608,
+        )
+
+        val report = AudioAnalysisEngine.analyzeFlacGenuineness(ctx, peerTrack)
+        assertFalse(report.isGenuineFlac)
+        assertEquals("Native PCM Peer Stream (BPA1)", report.verdict)
+        assertEquals(4608, report.rawPcmKbps)
+
+        val nodes = XmbAudioPipelineTelemetry.buildNodes(DazzitUiState(activeTrack = peerTrack))
+        assertEquals("PCM 24/96k", nodes.first().stageDetail)
+        assertTrue(nodes.first().secondaryDetail.contains("BPA1 Native PCM"))
+
+        assertEquals(
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+            MetadataAndArtResolver.sha256Hex("hello"),
+        )
+
+        val insecureStore = object : InnerTubeSessionStore {
+            override val isSecureStorageAvailable: Boolean = false
+            override fun loadSession(): InnerTubeSession? = null
+            override fun saveSession(session: InnerTubeSession): Boolean = false
+            override fun clearSession() = Unit
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val login = MusicLogin(
+                scope = scope,
+                store = insecureStore,
+                profileFetcher = {
+                    InnerTubeAccountProfile(accountName = "Test")
+                },
+            )
+            assertTrue(login.completeCookieSignIn("SAPISID=abc123; SID=xyz987"))
+            assertNotNull(login.error)
+            assertTrue(login.error!!.contains("session only", ignoreCase = true))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun audioTagWriterStreamsFilePatchesAcrossFlacMp3AndWavCleanly() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val dir = java.io.File(ctx.cacheDir, "tag_stream_test_${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val lrc1 = "[00:01.00]Old lyric"
+            val lrc2 = "[00:02.00]Updated lyric line"
+
+            // 1. FLAC with existing SYNCEDLYRICS comment must cleanly replace synced lyrics without keeping stale tag
+            val streamInfoPayload = ByteArray(34)
+            val rawFlac = "fLaC".toByteArray(Charsets.ISO_8859_1) +
+                byteArrayOf(0x80.toByte(), 0x00, 0x00, 34) +
+                streamInfoPayload +
+                byteArrayOf(0xFF.toByte(), 0xF8.toByte(), 0x01, 0x02)
+            val prePatchedFlac = AudioTagWriter.patchAudioBytesByHeader(
+                original = rawFlac,
+                title = "Initial",
+                artist = "Artist",
+                album = "Album",
+                coverBytes = null,
+                lyricsText = lrc1,
+            )!!
+            val flacFile = java.io.File(dir, "track.flac").apply { writeBytes(prePatchedFlac) }
+
+            val flacRes = kotlinx.coroutines.runBlocking {
+                AudioTagWriter.writeEmbeddedAttributes(
+                    context = ctx,
+                    audioUri = Uri.fromFile(flacFile),
+                    title = "Updated",
+                    lyricsText = lrc2,
+                )
+            }
+            assertTrue(flacRes.succeeded)
+            assertTrue(flacRes.writtenEmbedded)
+            val flacLyrics = flacFile.inputStream().use {
+                LyricsResolver.extractEmbeddedLyricsFromStream(it)
+            }
+            assertNotNull(flacLyrics)
+            assertTrue(flacLyrics!!.isSynced)
+            assertEquals("Updated lyric line", flacLyrics.lines.single().text)
+
+            // 2. MP3 with ID3v2.4 header + Data Length Indicator flag + UTF-8 (0x03) TIT2 frame
+            val tit2Utf8 = byteArrayOf(0x03) + "Old Title v2.4".toByteArray(Charsets.UTF_8)
+            val dliAndPayload = byteArrayOf(0, 0, 0, tit2Utf8.size.toByte()) + tit2Utf8
+            val frameHdr = "TIT2".toByteArray(Charsets.ISO_8859_1) +
+                byteArrayOf(0, 0, 0, dliAndPayload.size.toByte(), 0x00, 0x01) // flags bit 0 = DLI
+            val v24Size = frameHdr.size + dliAndPayload.size
+            val id3v24Stub = "ID3".toByteArray(Charsets.ISO_8859_1) +
+                byteArrayOf(4, 0, 0, ((v24Size ushr 21) and 0x7F).toByte(), ((v24Size ushr 14) and 0x7F).toByte(), ((v24Size ushr 7) and 0x7F).toByte(), (v24Size and 0x7F).toByte()) +
+                frameHdr + dliAndPayload +
+                byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x90.toByte(), 0x00) + ByteArray(24)
+            val mp3File = java.io.File(dir, "track.mp3").apply { writeBytes(id3v24Stub) }
+            val mp3Res = kotlinx.coroutines.runBlocking {
+                AudioTagWriter.writeEmbeddedAttributes(
+                    context = ctx,
+                    audioUri = Uri.fromFile(mp3File),
+                    lyricsText = lrc2,
+                )
+            }
+            assertTrue(mp3Res.succeeded)
+            val mp3Bytes = mp3File.readBytes()
+            val expectedUtf16 = "Old Title v2.4".toByteArray(Charsets.UTF_16LE)
+            val hasUtf16Title = (0..(mp3Bytes.size - expectedUtf16.size)).any { off ->
+                mp3Bytes.copyOfRange(off, off + expectedUtf16.size).contentEquals(expectedUtf16)
+            }
+            assertTrue("Normalized ID3v2.3 UTF-16LE TIT2 title should be preserved", hasUtf16Title)
+            val mp3Lyrics = mp3File.inputStream().use {
+                LyricsResolver.extractEmbeddedLyricsFromStream(it)
+            }
+            assertNotNull(mp3Lyrics)
+            assertEquals("Updated lyric line", mp3Lyrics!!.lines.single().text)
+
+            // 3. WAV streaming patch updates RIFF payload size accurately
+            val fmtChunk = "fmt ".toByteArray(Charsets.ISO_8859_1) + byteArrayOf(16, 0, 0, 0) + ByteArray(16)
+            val waveBody = "WAVE".toByteArray(Charsets.ISO_8859_1) + fmtChunk
+            val rawWav = "RIFF".toByteArray(Charsets.ISO_8859_1) + byteArrayOf(waveBody.size.toByte(), 0, 0, 0) + waveBody
+            val wavFile = java.io.File(dir, "track.wav").apply { writeBytes(rawWav) }
+            val wavRes = kotlinx.coroutines.runBlocking {
+                AudioTagWriter.writeEmbeddedAttributes(
+                    context = ctx,
+                    audioUri = Uri.fromFile(wavFile),
+                    title = "Wav Title",
+                    lyricsText = lrc2,
+                )
+            }
+            assertTrue(wavRes.succeeded)
+            val wavBytes = wavFile.readBytes()
+            val declaredRiffPayload = java.nio.ByteBuffer.wrap(wavBytes, 4, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+            assertEquals((wavBytes.size - 8).toLong(), declaredRiffPayload)
+            val wavLyrics = wavFile.inputStream().use {
+                LyricsResolver.extractEmbeddedLyricsFromStream(it)
+            }
+            assertNotNull(wavLyrics)
+            assertEquals("Updated lyric line", wavLyrics!!.lines.single().text)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun usbAoaMultiplexedStreamHandlesBpSizedControlMessageAndTracksPcm() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val tracks = java.util.concurrent.CopyOnWriteArrayList<Bpa1IncomingTrack>()
+        val disconnected = java.util.concurrent.CountDownLatch(1)
+        val receivedTrackLatch = java.util.concurrent.CountDownLatch(1)
+        val framesLatch = java.util.concurrent.CountDownLatch(1)
+
+        val server = Bpa1ReceiverServer(
+            context = ctx,
+            deviceDisplayName = "AoaReceiver",
+            listener = object : Bpa1ReceiverServer.Listener {
+                override fun onTrackStart(
+                    track: Bpa1IncomingTrack,
+                    peerName: String,
+                    transport: Bpa1TransportMode,
+                ) {
+                    tracks += track
+                    receivedTrackLatch.countDown()
+                }
+                override fun onAudioFrame(
+                    rawFrameBytes: ByteArray,
+                    decoded: Bpa1Protocol.DecodedAudioFrame,
+                ) {
+                    framesLatch.countDown()
+                }
+                override fun onTrackEnd() = Unit
+                override fun onPause() = Unit
+                override fun onResume() = Unit
+                override fun onFlush() = Unit
+                override fun onStop() = Unit
+                override fun onPeerDisconnected(reason: String?) {
+                    disconnected.countDown()
+                }
+                override fun queryBufferReport(): Bpa1Protocol.ControlMessage.BufferReport? = null
+            },
+        )
+        server.setPairingTokenForTesting("556677")
+        java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { ss ->
+            val client = java.net.Socket("127.0.0.1", ss.localPort)
+            val peerSide = ss.accept()
+            val worker = Thread {
+                server.processMultiplexedStream(
+                    input = peerSide.getInputStream(),
+                    output = peerSide.getOutputStream(),
+                    accessoryLabel = "Test USB Peer",
+                    isActive = { !peerSide.isClosed },
+                )
+            }.apply {
+                isDaemon = true
+                start()
+            }
+            try {
+                client.use { sock ->
+                    sock.soTimeout = 3000
+                    val out = sock.getOutputStream()
+                    val inn = sock.getInputStream()
+                    // Send Hello first
+                    out.write(
+                        Bpa1Protocol.ControlMessage.encode(
+                            Bpa1Protocol.ControlMessage.Hello(
+                                pairingToken = "556677",
+                                peerName = "UsbSender",
+                            ),
+                        ),
+                    )
+                    out.flush()
+                    val ack = Bpa1Protocol.ControlMessage.readFramed(inn) as Bpa1Protocol.ControlMessage.HelloAck
+                    assertTrue(ack.accepted)
+
+                    // Send a ControlMessage whose 2-byte big-endian bytes equal 'B','P' (len LE = 0x5042 = 20546 bytes).
+                    // Payload starts with Error(typeId=0x0A), so bytes 2..3 are [0x0A, ...], NOT "A1".
+                    val padLen = 0x5042 - 3 // typeId(1) + strLen(2) = 3
+                    val errMsg = "E".repeat(padLen)
+                    out.write(
+                        Bpa1Protocol.ControlMessage.encode(
+                            Bpa1Protocol.ControlMessage.Error(errMsg),
+                        ),
+                    )
+                    // Immediately follow with TrackStart + BPA1 audio frame on the same multiplexed stream
+                    out.write(
+                        Bpa1Protocol.ControlMessage.encode(
+                            Bpa1Protocol.ControlMessage.TrackStart(
+                                format = AudioFormat(48_000, 16, 2),
+                                durationMs = 10_000L,
+                                startingSequence = 1u,
+                                title = "AOA Track",
+                                artist = "Sender",
+                                album = "USB",
+                            ),
+                        ),
+                    )
+                    val samples = IntArray(8) { PcmPacker.justify(it * 100, 16) }
+                    val payload = PcmPacker.pack(samples, 2)!!
+                    out.write(Bpa1Protocol.Bpa1Header(48_000, 16, 2, payload.size, 1u).encode())
+                    out.write(payload)
+                    out.flush()
+
+                    assertTrue(receivedTrackLatch.await(3, java.util.concurrent.TimeUnit.SECONDS))
+                    assertTrue(framesLatch.await(3, java.util.concurrent.TimeUnit.SECONDS))
+                }
+                assertEquals("AOA Track", tracks.single().title)
+                assertTrue(disconnected.await(3, java.util.concurrent.TimeUnit.SECONDS))
+                worker.join(2000)
+            } finally {
+                runCatching { peerSide.close() }
+                server.stop()
+            }
+        }
+    }
+
+    @Test
+    fun dazzitViewModelInitializesOnMainThreadSafely() {
+        val application = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val vm = app.dazzit.player.ui.DazzitViewModel(application)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertNotNull(vm.uiState.value)
+        assertNotNull(vm.musicLogin)
+        assertNotNull(vm.muzoConnect)
+    }
+
+    @Test
+    fun mainActivityLaunchesAndComposesWithoutCrash() {
+        val controller = org.robolectric.Robolectric.buildActivity(MainActivity::class.java)
+            .create()
+            .start()
+            .resume()
+        val activity = controller.get()
+        assertNotNull(activity)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun vinylTonearmGeometryAndRobolectricCompositionWorkAcrossPlayAndPause() {
+        // 1. Target angles: parked right when paused, -100deg outer groove -> -134deg inner groove when playing
+        assertEquals(VINYL_ARM_ANGLE_PARKED, vinylTonearmTargetAngleDeg(isPlaying = false, progress = 0.6f), 0.01f)
+        assertEquals(VINYL_ARM_ANGLE_OUTER, vinylTonearmTargetAngleDeg(isPlaying = true, progress = 0f), 0.01f)
+        assertEquals(-117f, vinylTonearmTargetAngleDeg(isPlaying = true, progress = 0.5f), 0.01f)
+        assertEquals(VINYL_ARM_ANGLE_INNER, vinylTonearmTargetAngleDeg(isPlaying = true, progress = 1f), 0.01f)
+
+        // 2. Progress mapping & park zone threshold (-94deg)
+        assertEquals(0f, vinylGrooveProgressFromAngle(VINYL_ARM_ANGLE_OUTER), 0.001f)
+        assertEquals(0.5f, vinylGrooveProgressFromAngle(-117f), 0.001f)
+        assertEquals(1f, vinylGrooveProgressFromAngle(VINYL_ARM_ANGLE_INNER), 0.001f)
+        assertTrue(isVinylTonearmParkedAngle(VINYL_ARM_ANGLE_PARKED))
+        assertFalse(isVinylTonearmParkedAngle(VINYL_ARM_PAUSE_THRESHOLD))
+        assertFalse(isVinylTonearmParkedAngle(VINYL_ARM_ANGLE_OUTER))
+
+        // 3. Pivot-to-stylus roundtrip: angle computed from stylus position matches original angle
+        val pivot = androidx.compose.ui.geometry.Offset(90f, 524f)
+        val platterRadius = 200f
+        listOf(VINYL_ARM_ANGLE_PARKED, VINYL_ARM_ANGLE_OUTER, -121f, VINYL_ARM_ANGLE_INNER).forEach { expectedDeg ->
+            val tip = vinylStylusPositionOffset(pivot, platterRadius, expectedDeg)
+            val measuredDeg = vinylAngleFromPivotOffset(tip.x - pivot.x, tip.y - pivot.y)
+            assertEquals("Round-trip angle mismatch at $expectedDeg", expectedDeg, measuredDeg, 0.25f)
+        }
+
+        // 4. Stylus lands inside vinyl disc at -100..-134deg and parks outside vinyl when at -86deg
+        val platterCenter = androidx.compose.ui.geometry.Offset(
+            x = pivot.x + 0.54f * platterRadius,
+            y = pivot.y - 1.12f * platterRadius,
+        )
+        val outerTip = vinylStylusPositionOffset(pivot, platterRadius, VINYL_ARM_ANGLE_OUTER)
+        val innerTip = vinylStylusPositionOffset(pivot, platterRadius, VINYL_ARM_ANGLE_INNER)
+        val parkedTip = vinylStylusPositionOffset(pivot, platterRadius, VINYL_ARM_ANGLE_PARKED)
+        val outerR = kotlin.math.hypot(outerTip.x - platterCenter.x, outerTip.y - platterCenter.y)
+        val innerR = kotlin.math.hypot(innerTip.x - platterCenter.x, innerTip.y - platterCenter.y)
+        val parkedR = kotlin.math.hypot(parkedTip.x - platterCenter.x, parkedTip.y - platterCenter.y)
+        assertTrue("Outer stylus ($outerR) must sit near outer vinyl groove", outerR in 175f..205f)
+        assertTrue("Inner stylus ($innerR) must sit near deadwax outside label", innerR in 66f..95f)
+        assertTrue("Parked stylus ($parkedR) must sit clear off the platter", parkedR > 215f)
+
+        // 5. Robolectric Compose composition test across both playing (dark) and paused (light) states
+        val controller = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
+        val activity = controller.get()
+        val sampleTrack = LibraryTrack(
+            id = "vinyl-test-1",
+            title = "Midnight Frequency",
+            artist = "Kensuke Ushio",
+            album = "Resonant Signals",
+            codec = LocalCodec.FLAC,
+            format = AudioFormat(sampleRate = 96_000, bitDepth = 24, channels = 2),
+            durationMs = 258_000L,
+            bitrateKbps = 3352,
+        )
+        listOf(true to true, false to false).forEach { (dark, playing) ->
+            val composeView = androidx.compose.ui.platform.ComposeView(activity)
+            activity.setContentView(composeView)
+            composeView.setContent {
+                DazzitTheme(darkTheme = dark) {
+                    ProvideDazzitAdaptive {
+                        VinylNowPlayingScreen(
+                            uiState = DazzitUiState(
+                                activeTrack = sampleTrack,
+                                isPlaying = playing,
+                                positionMs = 161_000L,
+                                durationMs = 258_000L,
+                            ),
+                            onOpenAudioFile = {},
+                            onMinimize = {},
+                            onNavigateHome = {},
+                            onNavigateLibrary = {},
+                            onNavigateEq = {},
+                            onNavigateProbe = {},
+                            onNavigateSettings = {},
+                            onTogglePlayPause = {},
+                            onSkipNext = {},
+                            onSkipPrevious = {},
+                            onStopAndReset = {},
+                            onRestartTrack = {},
+                            onCyclePlaybackMode = {},
+                            onSeekTo = {},
+                            onVolumeChange = {},
+                            onToggleLyrics = {},
+                            onDockIndexChange = {},
+                        )
+                    }
+                }
+            }
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            assertNotNull(composeView.parent)
+        }
+        controller.pause().stop().destroy()
     }
 }

@@ -88,9 +88,13 @@ internal class MusicLogin(
                     authUser = 0,
                 )
                 generation++
-                error = null
                 session = baseSession
-                store.saveSession(baseSession)
+                val persisted = store.saveSession(baseSession)
+                error = if (!persisted && !store.isSecureStorageAvailable) {
+                    "Signed in for this session only (secure credential storage unavailable)."
+                } else {
+                    null
+                }
                 refreshAccountProfile()
                 true
             }

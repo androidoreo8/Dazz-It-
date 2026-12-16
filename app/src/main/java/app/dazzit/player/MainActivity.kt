@@ -167,12 +167,14 @@ class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalSharedTransitionApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         if (Build.VERSION.SDK_INT >= 31) {
-            splashScreen.setOnExitAnimationListener { splashScreenView ->
-                splashScreenView.animate()
-                    .alpha(0f)
-                    .setDuration(220L)
-                    .withEndAction { splashScreenView.remove() }
-                    .start()
+            runCatching {
+                splashScreen.setOnExitAnimationListener { splashScreenView ->
+                    splashScreenView.animate()
+                        .alpha(0f)
+                        .setDuration(220L)
+                        .withEndAction { runCatching { splashScreenView.remove() } }
+                        .start()
+                }
             }
         }
         super.onCreate(savedInstanceState)

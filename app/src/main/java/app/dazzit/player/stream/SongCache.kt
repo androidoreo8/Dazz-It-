@@ -85,6 +85,7 @@ class SongCache(
     }
 
     internal fun prepare(track: LibraryTrack, options: StreamSettings, job: CoroutineContext,
+                         session: InnerTubeSession? = null,
                          attach: (ReadAhead) -> Unit): LibraryTrack {
         val id = requireNotNull(track.videoId)
         require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
@@ -97,7 +98,7 @@ class SongCache(
         val generation = epoch
         return options.resolve { resolver ->
             job.ensureActive()
-            val stream = resolveStream(id, resolver)
+            val stream = resolveStream(id, resolver, session)
             val temp = java.nio.file.Files.createTempDirectory(root.toPath(), ".part-$id.").toFile()
             var reader: ReadAhead? = null
             var handedOff = false

@@ -123,17 +123,6 @@ fun rememberBatteryAndPinState(): BatteryAndPinState {
     LaunchedEffect(context) {
         while (true) {
             isScreenPinned = queryIsScreenPinned(context)
-            val sticky = runCatching {
-                ContextCompat.registerReceiver(
-                    context,
-                    null,
-                    IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-                    ContextCompat.RECEIVER_EXPORTED,
-                )
-            }.getOrNull()
-            val (pct, chg) = readBatterySnapshot(context, sticky)
-            percent = pct
-            isCharging = chg
             delay(3_000L)
         }
     }

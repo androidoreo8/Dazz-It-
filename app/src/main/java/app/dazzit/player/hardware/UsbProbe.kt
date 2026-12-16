@@ -75,7 +75,7 @@ class UsbProbe(
         ) : PendingUsbAction
     }
 
-    private val usb = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
+    private val usb: UsbManager? = ctx.getSystemService(Context.USB_SERVICE) as? UsbManager
     private val action = "${ctx.packageName}.USB_PERMISSION"
     private var registered = false
     private var takeover = false
@@ -148,7 +148,8 @@ class UsbProbe(
 
     fun startHotPlugMonitor() {
         ensureReceiverRegistered()
-        val dev = usb.deviceList.values.firstOrNull { isAudio(it) }
+        val mgr = usb ?: return
+        val dev = mgr.deviceList.values.firstOrNull { isAudio(it) }
         if (dev != null) {
             val info = tryReadInfoIfPermitted(dev)
             onHotPlugChange?.invoke(true, dev.productName ?: dev.deviceName, info)
@@ -156,8 +157,9 @@ class UsbProbe(
     }
 
     private fun tryReadInfoIfPermitted(dev: UsbDevice): UsbDacInfo? {
-        if (!usb.hasPermission(dev)) return null
-        val conn = usb.openDevice(dev) ?: return null
+        val mgr = usb ?: return null
+        if (!mgr.hasPermission(dev)) return null
+        val conn = mgr.openDevice(dev) ?: return null
         return try {
             UsbDescriptors.parse(conn.rawDescriptors)
         } catch (_: Exception) {
@@ -173,16 +175,22 @@ class UsbProbe(
     ) {
         ensureReceiverRegistered()
         pendingAction = pending
+        val mgr = usb
+        if (mgr == null) {
+            val msg = "USB host service unavailable."
+            onNoDevice?.invoke(msg) ?: onReport(msg)
+            return
+        }
         val dev = if (pending is PendingUsbAction.PlaybackPermission) {
             val id = playbackDeviceId()
-            usb.deviceList.values.firstOrNull { it.deviceId == id }
-        } else usb.deviceList.values.firstOrNull { isAudio(it) }
+            mgr.deviceList.values.firstOrNull { it.deviceId == id }
+        } else mgr.deviceList.values.firstOrNull { isAudio(it) }
         if (dev == null) {
             val msg = "Connect a USB DAC."
             onNoDevice?.invoke(msg) ?: onReport(msg)
             return
         }
-        if (usb.hasPermission(dev)) {
+        if (mgr.hasPermission(dev)) {
             executePendingAction(dev)
         } else {
             val pi = PendingIntent.getBroadcast(
@@ -192,7 +200,7 @@ class UsbProbe(
                 PendingIntent.FLAG_MUTABLE,
             )
             try {
-                usb.requestPermission(dev, pi)
+                mgr.requestPermission(dev, pi)
             } catch (e: SecurityException) {
                 pendingAction = PendingUsbAction.ProbeOrTone
                 if (pending is PendingUsbAction.PlaybackPermission) pending.complete(null)
@@ -203,15 +211,17 @@ class UsbProbe(
         }
     }
 
-    fun playbackDeviceId(): Int? = usb.deviceList.values.singleOrNull { device ->
+    fun playbackDeviceId(): Int? = usb?.deviceList?.values?.singleOrNull { device ->
         (0 until device.interfaceCount).any {
             val iface = device.getInterface(it)
             iface.interfaceClass == UsbConstants.USB_CLASS_AUDIO && iface.interfaceSubclass == 2
         }
     }?.deviceId
 
-    fun hasPlaybackPermission(id: Int): Boolean =
-        usb.deviceList.values.any { it.deviceId == id && usb.hasPermission(it) }
+    fun hasPlaybackPermission(id: Int): Boolean {
+        val mgr = usb ?: return false
+        return mgr.deviceList.values.any { it.deviceId == id && mgr.hasPermission(it) }
+    }
 
     fun requestPlaybackPermission(complete: (Int?) -> Unit) {
         requestAudioDeviceOrRun(PendingUsbAction.PlaybackPermission(complete)) { complete(null) }
@@ -221,7 +231,7 @@ class UsbProbe(
         when (val p = pendingAction) {
             is PendingUsbAction.PlaybackPermission -> {
                 pendingAction = PendingUsbAction.ProbeOrTone
-                p.complete(dev.deviceId.takeIf { usb.hasPermission(dev) })
+                p.complete(dev.deviceId.takeIf { usb?.hasPermission(dev) == true })
             }
             is PendingUsbAction.ProbeOrTone -> act(dev)
             is PendingUsbAction.ReadHwVolume -> performReadHardwareVolume(dev, p.takeover, p.onComplete)
@@ -254,9 +264,10 @@ class UsbProbe(
         isDsd: Boolean = false,
         dsdMode: app.dazzit.player.core.DsdOutputMode = app.dazzit.player.core.DsdOutputMode.PCM_DECIMATE,
     ): UsbRateLockResult? {
-        val dev = usb.deviceList.values.firstOrNull { isAudio(it) } ?: return null
-        if (!usb.hasPermission(dev)) return null
-        val conn = usb.openDevice(dev) ?: return null
+        val mgr = usb ?: return null
+        val dev = mgr.deviceList.values.firstOrNull { isAudio(it) } ?: return null
+        if (!mgr.hasPermission(dev)) return null
+        val conn = mgr.openDevice(dev) ?: return null
         val name = dev.productName ?: dev.deviceName
         var claimed: UsbInterface? = null
         return try {
@@ -382,7 +393,7 @@ class UsbProbe(
     }
 
     private fun runTone(d: UsbDevice, rate: Int, bits: Int, useFeedback: Boolean) {
-        val conn = usb.openDevice(d)
+        val conn = usb?.openDevice(d)
         if (conn == null) {
             onReport("Could not open the DAC.")
             return
@@ -545,7 +556,7 @@ class UsbProbe(
                 )
             }
         }
-        val conn = usb.openDevice(d)
+        val conn = usb?.openDevice(d)
         if (conn == null) {
             sb.appendLine("\nCould not open the device to read raw descriptors.")
         } else {
@@ -614,7 +625,7 @@ class UsbProbe(
         takeover: Boolean,
         block: (conn: UsbDeviceConnection, claimed: Boolean, note: String?) -> T,
     ): T {
-        val conn = usb.openDevice(d) ?: throw IllegalStateException("Could not open USB device")
+        val conn = usb?.openDevice(d) ?: throw IllegalStateException("Could not open USB device")
         var claimedIface: UsbInterface? = null
         var note: String? = null
         try {
@@ -641,7 +652,7 @@ class UsbProbe(
         takeover: Boolean,
         onComplete: (UsbHardwareVolumeSnapshot?, String) -> Unit,
     ) {
-        val conn = usb.openDevice(d)
+        val conn = usb?.openDevice(d)
         if (conn == null) {
             onComplete(null, "Could not open ${d.productName ?: d.deviceName}.")
             return
@@ -743,7 +754,7 @@ class UsbProbe(
         takeover: Boolean,
         onComplete: (Float?, String) -> Unit,
     ) {
-        val conn = usb.openDevice(d)
+        val conn = usb?.openDevice(d)
         if (conn == null) {
             onComplete(null, "Could not open ${d.productName ?: d.deviceName}.")
             return
@@ -788,7 +799,7 @@ class UsbProbe(
         takeover: Boolean,
         onComplete: (Boolean?, String) -> Unit,
     ) {
-        val conn = usb.openDevice(d)
+        val conn = usb?.openDevice(d)
         if (conn == null) {
             onComplete(null, "Could not open ${d.productName ?: d.deviceName}.")
             return
