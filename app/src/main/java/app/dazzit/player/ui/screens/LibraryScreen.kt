@@ -231,6 +231,7 @@ fun LibraryScreen(
     val (headerTitle, items) = remember(
         uiState.queue,
         uiState.customPlaylists,
+        uiState.spotifyPlaylists,
         uiState.savedTracks,
         mergedLikedTracks,
         uiState.settings.localRecentlyAddedLimit,
@@ -249,6 +250,7 @@ fun LibraryScreen(
             localRecentlyAddedLimit = uiState.settings.localRecentlyAddedLimit,
             streamingRecentlyAddedLimit = uiState.settings.streamingRecentlyAddedLimit,
             likedTracks = mergedLikedTracks,
+            spotifyPlaylists = uiState.spotifyPlaylists,
         )
     }
 
@@ -602,6 +604,7 @@ fun LibraryScreen(
                             val (catItems) = remember(
                                 uiState.queue,
                                 uiState.customPlaylists,
+                                uiState.spotifyPlaylists,
                                 uiState.savedTracks,
                                 mergedLikedTracks,
                                 uiState.settings.localRecentlyAddedLimit,
@@ -620,6 +623,7 @@ fun LibraryScreen(
                                     localRecentlyAddedLimit = uiState.settings.localRecentlyAddedLimit,
                                     streamingRecentlyAddedLimit = uiState.settings.streamingRecentlyAddedLimit,
                                     likedTracks = mergedLikedTracks,
+                                    spotifyPlaylists = uiState.spotifyPlaylists,
                                 ).let { (_, list) -> list to Unit }
                             }
                             if (catItems.isEmpty()) {

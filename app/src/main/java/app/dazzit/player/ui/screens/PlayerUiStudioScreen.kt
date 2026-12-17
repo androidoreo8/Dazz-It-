@@ -346,10 +346,26 @@ fun PlayerUiStudioScreen(
                                     onValueChange = { onUpdateDefaultPlayerConfig(cfg.copy(artworkCornerDp = it)) },
                                 )
                                 StudioSliderCard(
+                                    title = "UI Size",
+                                    valueText = "${(cfg.uiSize * 100f).roundToInt()}%",
+                                    value = cfg.uiSize,
+                                    range = 0.65f..1.0f,
+                                    tag = "default_player_ui_size_slider",
+                                    onValueChange = { onUpdateDefaultPlayerConfig(cfg.copy(uiSize = it)) },
+                                )
+                                StudioSliderCard(
+                                    title = "UI Scale",
+                                    valueText = "${(cfg.uiScale * 100f).roundToInt()}%",
+                                    value = cfg.uiScale,
+                                    range = 0.70f..1.15f,
+                                    tag = "default_player_ui_scale_slider",
+                                    onValueChange = { onUpdateDefaultPlayerConfig(cfg.copy(uiScale = it)) },
+                                )
+                                StudioSliderCard(
                                     title = "Artwork Scale",
                                     valueText = "${(cfg.artworkScale * 100f).roundToInt()}%",
                                     value = cfg.artworkScale,
-                                    range = 0.82f..1.12f,
+                                    range = 0.65f..1.25f,
                                     tag = "default_player_scale_slider",
                                     onValueChange = { onUpdateDefaultPlayerConfig(cfg.copy(artworkScale = it)) },
                                 )
@@ -380,10 +396,26 @@ fun PlayerUiStudioScreen(
                                     onToggle = { onUpdateCoverFlowPlayerConfig(cfg.copy(showReflection = it)) },
                                 )
                                 StudioSliderCard(
+                                    title = "UI Size",
+                                    valueText = "${(cfg.uiSize * 100f).roundToInt()}%",
+                                    value = cfg.uiSize,
+                                    range = 0.65f..1.0f,
+                                    tag = "coverflow_player_ui_size_slider",
+                                    onValueChange = { onUpdateCoverFlowPlayerConfig(cfg.copy(uiSize = it)) },
+                                )
+                                StudioSliderCard(
+                                    title = "UI Scale",
+                                    valueText = "${(cfg.uiScale * 100f).roundToInt()}%",
+                                    value = cfg.uiScale,
+                                    range = 0.70f..1.15f,
+                                    tag = "coverflow_player_ui_scale_slider",
+                                    onValueChange = { onUpdateCoverFlowPlayerConfig(cfg.copy(uiScale = it)) },
+                                )
+                                StudioSliderCard(
                                     title = "Cover Size",
                                     valueText = "${cfg.coverSizeDp.roundToInt()} dp",
                                     value = cfg.coverSizeDp,
-                                    range = 160f..320f,
+                                    range = 160f..360f,
                                     tag = "coverflow_player_size_slider",
                                     onValueChange = { onUpdateCoverFlowPlayerConfig(cfg.copy(coverSizeDp = it)) },
                                 )
@@ -500,6 +532,22 @@ fun PlayerUiStudioScreen(
                                     onValueChange = { onUpdateCassettePlayerConfig(cfg.copy(windowArtOpacity = it)) },
                                 )
                                 StudioSliderCard(
+                                    title = "UI Size",
+                                    valueText = "${(cfg.uiSize * 100f).roundToInt()}%",
+                                    value = cfg.uiSize,
+                                    range = 0.65f..1.0f,
+                                    tag = "cassette_player_ui_size_slider",
+                                    onValueChange = { onUpdateCassettePlayerConfig(cfg.copy(uiSize = it)) },
+                                )
+                                StudioSliderCard(
+                                    title = "UI Scale",
+                                    valueText = "${(cfg.uiScale * 100f).roundToInt()}%",
+                                    value = cfg.uiScale,
+                                    range = 0.70f..1.15f,
+                                    tag = "cassette_player_ui_scale_slider",
+                                    onValueChange = { onUpdateCassettePlayerConfig(cfg.copy(uiScale = it)) },
+                                )
+                                StudioSliderCard(
                                     title = "Reel Spin Speed",
                                     valueText = String.format(Locale.US, "%.2fx", cfg.reelSpinSpeed),
                                     value = cfg.reelSpinSpeed,
@@ -553,6 +601,22 @@ fun PlayerUiStudioScreen(
                                     range = 33.3f..45.0f,
                                     tag = "vinyl_rpm_slider",
                                     onValueChange = { onUpdateVinylPlayerConfig(cfg.copy(platterRpm = it)) },
+                                )
+                                StudioSliderCard(
+                                    title = "UI Size",
+                                    valueText = "${(cfg.uiSize * 100f).roundToInt()}%",
+                                    value = cfg.uiSize,
+                                    range = 0.65f..1.0f,
+                                    tag = "vinyl_player_ui_size_slider",
+                                    onValueChange = { onUpdateVinylPlayerConfig(cfg.copy(uiSize = it)) },
+                                )
+                                StudioSliderCard(
+                                    title = "UI Scale",
+                                    valueText = "${(cfg.uiScale * 100f).roundToInt()}%",
+                                    value = cfg.uiScale,
+                                    range = 0.70f..1.15f,
+                                    tag = "vinyl_player_ui_scale_slider",
+                                    onValueChange = { onUpdateVinylPlayerConfig(cfg.copy(uiScale = it)) },
                                 )
                                 StudioSliderCard(
                                     title = "Groove Sheen Intensity",
@@ -610,6 +674,22 @@ fun PlayerUiStudioScreen(
                                     onValueChange = { onUpdateCdPlayerConfig(cfg.copy(rainbowSheenIntensity = it)) },
                                 )
                                 StudioSliderCard(
+                                    title = "UI Size",
+                                    valueText = "${(cfg.uiSize * 100f).roundToInt()}%",
+                                    value = cfg.uiSize,
+                                    range = 0.65f..1.0f,
+                                    tag = "cd_player_ui_size_slider",
+                                    onValueChange = { onUpdateCdPlayerConfig(cfg.copy(uiSize = it)) },
+                                )
+                                StudioSliderCard(
+                                    title = "UI Scale",
+                                    valueText = "${(cfg.uiScale * 100f).roundToInt()}%",
+                                    value = cfg.uiScale,
+                                    range = 0.70f..1.15f,
+                                    tag = "cd_player_ui_scale_slider",
+                                    onValueChange = { onUpdateCdPlayerConfig(cfg.copy(uiScale = it)) },
+                                )
+                                StudioSliderCard(
                                     title = "Smoked Lid Tint",
                                     valueText = "${(cfg.lidTintAlpha * 100f).roundToInt()}%",
                                     value = cfg.lidTintAlpha,
@@ -663,6 +743,22 @@ fun PlayerUiStudioScreen(
                                     range = 0f..1.6f,
                                     tag = "cd_tray_rainbow_sheen_slider",
                                     onValueChange = { onUpdateCdTrayPlayerConfig(cfg.copy(rainbowSheenIntensity = it)) },
+                                )
+                                StudioSliderCard(
+                                    title = "UI Size",
+                                    valueText = "${(cfg.uiSize * 100f).roundToInt()}%",
+                                    value = cfg.uiSize,
+                                    range = 0.65f..1.0f,
+                                    tag = "cd_tray_ui_size_slider",
+                                    onValueChange = { onUpdateCdTrayPlayerConfig(cfg.copy(uiSize = it)) },
+                                )
+                                StudioSliderCard(
+                                    title = "UI Scale",
+                                    valueText = "${(cfg.uiScale * 100f).roundToInt()}%",
+                                    value = cfg.uiScale,
+                                    range = 0.70f..1.15f,
+                                    tag = "cd_tray_ui_scale_slider",
+                                    onValueChange = { onUpdateCdTrayPlayerConfig(cfg.copy(uiScale = it)) },
                                 )
                                 StudioSliderCard(
                                     title = "Smoked Glass Tint",
@@ -793,6 +889,23 @@ private fun PlayerUiLivePreviewCard(
                     .border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
                 contentAlignment = Alignment.Center,
             ) {
+                val previewStageScale = when (style) {
+                    PlayerUiStyle.DEFAULT -> settings.defaultPlayerConfig.uiSize * settings.defaultPlayerConfig.uiScale
+                    PlayerUiStyle.COVERFLOW -> settings.coverFlowPlayerConfig.uiSize * settings.coverFlowPlayerConfig.uiScale
+                    PlayerUiStyle.CASSETTE -> settings.cassettePlayerConfig.uiSize * settings.cassettePlayerConfig.uiScale
+                    PlayerUiStyle.VINYL -> settings.vinylPlayerConfig.uiSize * settings.vinylPlayerConfig.uiScale
+                    PlayerUiStyle.CD_PLAYER -> settings.cdPlayerConfig.uiSize * settings.cdPlayerConfig.uiScale
+                    PlayerUiStyle.CD_TRAY -> settings.cdTrayPlayerConfig.uiSize * settings.cdTrayPlayerConfig.uiScale
+                }.coerceIn(0.55f, 1.15f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = previewStageScale
+                            scaleY = previewStageScale
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
                 when (style) {
                     PlayerUiStyle.DEFAULT -> {
                         val cfg = settings.defaultPlayerConfig
@@ -804,7 +917,7 @@ private fun PlayerUiLivePreviewCard(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size((134f * cfg.artworkScale).dp)
+                                    .size((134f * cfg.artworkScale).coerceIn(84f, 172f).dp)
                                     .clip(RoundedCornerShape(cfg.artworkCornerDp.dp))
                                     .border(1.5.dp, colorScheme.primary.copy(alpha = 0.55f), RoundedCornerShape(cfg.artworkCornerDp.dp)),
                                 contentAlignment = Alignment.Center,
@@ -1438,6 +1551,7 @@ private fun PlayerUiLivePreviewCard(
                             }
                         }
                     }
+                }
                 }
             }
 

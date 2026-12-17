@@ -1,0 +1,293 @@
+package app.dazzit.player.stream
+
+import android.content.Context
+import android.webkit.CookieManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.util.Collections
+import java.util.Locale
+
+/**
+ * Manages Spotify account sign-in (`sp_dc` + `client-token`), playlist synchronization,
+ * and Spotify Canvas (`canvaz-cache`) resolution with bounded LRU caching.
+ */
+internal class SpotifyManager(
+    private val scope: CoroutineScope,
+    private val store: SpotifySessionStore,
+    private val cacheFile: File? = null,
+) {
+    constructor(context: Context, scope: CoroutineScope) : this(
+        scope = scope,
+        store = EncryptedSpotifySessionStore(context),
+        cacheFile = File(context.filesDir, "spotify_synced_playlists.json"),
+    )
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val tokenMutex = Mutex()
+    private val canvasCache: MutableMap<String, String> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, String>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+                size > MAX_CANVAS_CACHE_ENTRIES
+        },
+    )
+
+    var session by mutableStateOf<SpotifySession?>(store.loadSession())
+        private set
+
+    var playlists by mutableStateOf<List<SpotifySyncedPlaylist>>(loadCachedPlaylists())
+        private set
+
+    var isSyncing by mutableStateOf(false)
+        private set
+
+    var lastSyncEpochMs by mutableLongStateOf(0L)
+        private set
+
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    var canvasCacheCount by mutableIntStateOf(0)
+        private set
+
+    val isSignedIn: Boolean
+        get() = session?.hasValidSpDc == true
+
+    val displayName: String?
+        get() = session?.displayName
+
+    val product: String?
+        get() = session?.product
+
+    val hasClientToken: Boolean
+        get() = session?.hasFreshClientToken() == true
+
+    private var generation = 0
+
+    fun completeCookieSignIn(
+        rawCookieOrSpDc: String,
+        capturedAccessToken: String? = null,
+        capturedClientId: String? = null,
+        capturedExpiresAtMs: Long = 0L,
+    ): Boolean {
+        return when (val result = SpotifyCookieParser.extractSpDc(rawCookieOrSpDc)) {
+            is SpotifyCookieValidationResult.MissingSpDc -> {
+                error = "No sp_dc cookie found. Sign into open.spotify.com or paste your sp_dc cookie."
+                false
+            }
+            is SpotifyCookieValidationResult.InvalidFormat -> {
+                error = "Invalid sp_dc cookie format."
+                false
+            }
+            is SpotifyCookieValidationResult.Valid -> {
+                val base = SpotifySession(
+                    spDc = result.spDc,
+                    accessToken = capturedAccessToken?.takeIf { it.isNotBlank() },
+                    accessTokenExpiresAtMs = if (!capturedAccessToken.isNullOrBlank() && capturedExpiresAtMs > 0L) {
+                        capturedExpiresAtMs
+                    } else {
+                        0L
+                    },
+                    clientId = capturedClientId?.takeIf { it.isNotBlank() },
+                    updatedAtEpochMs = System.currentTimeMillis(),
+                )
+                generation++
+                session = base
+                val persisted = store.saveSession(base)
+                error = if (!persisted && !store.isSecureStorageAvailable) {
+                    "Signed in for this session only (secure credential storage unavailable)."
+                } else {
+                    null
+                }
+                true
+            }
+        }
+    }
+
+    /**
+     * Ensures both the Bearer `accessToken` and `client-token` are present and fresh,
+     * persisting refreshed tokens back into encrypted storage.
+     */
+    suspend fun ensureValidTokens(): SpotifySession? = tokenMutex.withLock {
+        val current = session ?: return@withLock null
+        if (!current.hasValidSpDc) return@withLock null
+        val now = System.currentTimeMillis()
+        var updated = current
+
+        if (!updated.hasFreshAccessToken(now)) {
+            val tokenRes = SpotifyClient.exchangeSpDcForAccessToken(updated.spDc)
+            updated = updated.copy(
+                accessToken = tokenRes.accessToken,
+                accessTokenExpiresAtMs = tokenRes.expiresAtMs,
+                clientId = tokenRes.clientId.ifBlank { updated.clientId },
+                updatedAtEpochMs = System.currentTimeMillis(),
+            )
+        }
+        if (!updated.hasFreshClientToken(now)) {
+            val clientRes = SpotifyClient.fetchClientToken(updated.clientId.orEmpty())
+            updated = updated.copy(
+                clientToken = clientRes.clientToken,
+                clientTokenExpiresAtMs = clientRes.expiresAtMs,
+                updatedAtEpochMs = System.currentTimeMillis(),
+            )
+        }
+        if (updated != current) {
+            session = updated
+            store.saveSession(updated)
+        }
+        updated
+    }
+
+    fun syncAccountAndPlaylists(onSynced: ((List<SpotifySyncedPlaylist>) -> Unit)? = null) {
+        if (!isSignedIn || isSyncing) return
+        val attempt = generation
+        isSyncing = true
+        error = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val authed = ensureValidTokens()
+                        ?: throw IllegalStateException("Spotify session unavailable")
+                    val access = authed.accessToken
+                        ?: throw IllegalStateException("Spotify access token unavailable")
+                    val profile = runCatching {
+                        SpotifyClient.fetchUserProfile(access, authed.clientToken)
+                    }.getOrNull()
+                    val synced = SpotifyClient.fetchUserPlaylistsAndTracks(access, authed.clientToken)
+                    Pair(profile, synced)
+                }
+            }
+            if (generation != attempt) return@launch
+            isSyncing = false
+            result.onSuccess { (profile, synced) ->
+                if (profile != null) {
+                    session = session?.copy(
+                        userId = profile.userId ?: session?.userId,
+                        displayName = profile.displayName ?: session?.displayName,
+                        avatarUrl = profile.avatarUrl ?: session?.avatarUrl,
+                        product = profile.product ?: session?.product,
+                        updatedAtEpochMs = System.currentTimeMillis(),
+                    )?.also { store.saveSession(it) }
+                }
+                playlists = synced
+                lastSyncEpochMs = System.currentTimeMillis()
+                error = null
+                persistPlaylists(synced)
+                onSynced?.invoke(synced)
+            }.onFailure { err ->
+                if (err is SpotifySessionExpiredException) {
+                    error = "Spotify session expired — please sign in again."
+                } else {
+                    error = err.message?.take(120) ?: "Spotify sync failed."
+                }
+            }
+        }
+    }
+
+    /**
+     * Resolves a validated Spotify Canvas MP4 URL for either a Spotify track ID or a
+     * local/YouTube track matched by title & artist.
+     */
+    suspend fun resolveCanvasUrlForTrack(
+        title: String,
+        artist: String,
+        spotifyTrackId: String? = null,
+    ): String? {
+        if (!isSignedIn) return null
+        val cacheKey = spotifyTrackId?.takeIf { it.isNotBlank() }?.let { "id:$it" }
+            ?: "q:${title.lowercase(Locale.US).trim()}|${artist.lowercase(Locale.US).trim()}"
+
+        canvasCache[cacheKey]?.let { cached ->
+            return cached.takeIf { it.isNotEmpty() && SpotifyClient.isAllowedSpotifyCanvasUrl(it) }
+        }
+
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val authed = ensureValidTokens() ?: return@runCatching null
+                val access = authed.accessToken ?: return@runCatching null
+                val trackId = spotifyTrackId?.substringAfterLast(':')?.takeIf { it.isNotBlank() }
+                    ?: SpotifyClient.searchTrackId(access, authed.clientToken, title, artist)
+                    ?: run {
+                        canvasCache[cacheKey] = ""
+                        canvasCacheCount = canvasCache.size
+                        return@runCatching null
+                    }
+                val canvas = SpotifyClient.fetchCanvasForTrackId(access, authed.clientToken, trackId)
+                val validUrl = canvas?.canvasUrl?.takeIf { SpotifyClient.isAllowedSpotifyCanvasUrl(it) }.orEmpty()
+                canvasCache[cacheKey] = validUrl
+                canvasCacheCount = canvasCache.size
+                validUrl.takeIf { it.isNotEmpty() }
+            }.getOrNull()
+        }
+    }
+
+    fun clearCanvasCache() {
+        canvasCache.clear()
+        canvasCacheCount = 0
+    }
+
+    fun clearError() {
+        error = null
+    }
+
+    fun signOut(clearWebViewCookies: Boolean = true) {
+        generation++
+        isSyncing = false
+        session = null
+        playlists = emptyList()
+        lastSyncEpochMs = 0L
+        error = null
+        clearCanvasCache()
+        store.clearSession()
+        runCatching { cacheFile?.delete() }
+        if (clearWebViewCookies) {
+            runCatching {
+                CookieManager.getInstance().setCookie("https://open.spotify.com", "sp_dc=; Max-Age=0")
+                CookieManager.getInstance().setCookie("https://accounts.spotify.com", "sp_dc=; Max-Age=0")
+                CookieManager.getInstance().flush()
+            }
+        }
+    }
+
+    private fun loadCachedPlaylists(): List<SpotifySyncedPlaylist> {
+        val file = cacheFile ?: return emptyList()
+        if (!file.exists()) return emptyList()
+        return runCatching {
+            json.decodeFromString<List<SpotifySyncedPlaylist>>(file.readText())
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistPlaylists(list: List<SpotifySyncedPlaylist>) {
+        val file = cacheFile ?: return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val encoded = json.encodeToString(list)
+                val tmp = File(file.parentFile, "${file.name}.tmp")
+                tmp.writeText(encoded)
+                if (!tmp.renameTo(file)) {
+                    file.writeText(encoded)
+                    tmp.delete()
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val MAX_CANVAS_CACHE_ENTRIES = 256
+    }
+}

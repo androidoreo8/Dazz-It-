@@ -317,6 +317,7 @@ fun SettingsScreen(
     onOpenStreamReceiver: () -> Unit = {},
     onOpenPlayerUiStudio: () -> Unit = {},
     onOpenLibraryUiStudio: () -> Unit = {},
+    onOpenSpotifyLogin: () -> Unit = {},
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -477,40 +478,18 @@ fun SettingsScreen(
                         var matchCount = 0
 
                         // PLAYER UI
-                        if (matches("style", "player ui", "player studio", "studio", "preview", "customize", "cassette", "vinyl", "cd player", "cd tray", "discman", "tray", "full-disc", "full disc", "tonearm", "cover flow", "seekbar", "wave")) {
+                        if (matches("style", "player ui", "player studio", "studio", "preview", "customize", "cassette", "vinyl", "cd player", "cd tray", "discman", "tray", "full-disc", "full disc", "tonearm", "cover flow", "seekbar", "wave", "size", "scale")) {
                             matchCount++
                             item(key = "srch_style_seekbar") {
                                 SectionHeader("Player Interface")
                                 Spacer(Modifier.height(6.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.Tune,
-                                        title = "Player UI Studio",
-                                        value = "${settings.playerUiStyle.title} · Preview & Customize",
-                                        onClick = onOpenPlayerUiStudio,
-                                        tag = "settings_search_open_player_ui_studio",
-                                    )
-                                    PlayerUiStyle.entries.forEach { playerStyle ->
-                                        SelectableOptionCard(
-                                            icon = if (playerStyle == PlayerUiStyle.COVERFLOW) Icons.Outlined.ViewCarousel else Icons.Outlined.Album,
-                                            title = "Player Style · ${playerStyle.title}",
-                                            badge = null,
-                                            selected = settings.playerUiStyle == playerStyle,
-                                            tag = "settings_search_player_style_${playerStyle.name.lowercase()}",
-                                            onClick = { onSelectPlayerUiStyle(playerStyle) },
-                                        )
-                                    }
-                                    SeekbarStyle.entries.forEach { style ->
-                                        SelectableOptionCard(
-                                            icon = if (style == SeekbarStyle.CENTERED_WAVE) Icons.Outlined.GraphicEq else Icons.Outlined.LinearScale,
-                                            title = "Seekbar · ${style.title}",
-                                            badge = null,
-                                            selected = settings.seekbarStyle == style,
-                                            tag = "settings_search_seekbar_${style.name.lowercase()}",
-                                            onClick = { onSelectSeekbarStyle(style) },
-                                        )
-                                    }
-                                }
+                                SettingsNavRow(
+                                    icon = Icons.Outlined.Tune,
+                                    title = "Player UI Studio",
+                                    value = "${settings.playerUiStyle.title} · Preview & Customize",
+                                    onClick = onOpenPlayerUiStudio,
+                                    tag = "settings_search_open_player_ui_studio",
+                                )
                             }
                         }
                         if (matches("gesture", "swipe", "play up", "play down", "mode left", "mode right", "transport")) {
@@ -617,14 +596,14 @@ fun SettingsScreen(
                         }
 
                         // STREAMING
-                        if (matches("stream", "youtube", "opus", "stats", "merge", "recently added", "limit")) {
+                        if (matches("stream", "youtube", "opus", "stats", "merge", "recently added", "limit", "spotify", "canvas", "sp_dc", "playlist", "sync", "client-token", "pathfinder", "canvaz")) {
                             matchCount++
                             item(key = "srch_streaming") {
                                 SectionHeader("Streaming")
                                 Spacer(Modifier.height(6.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (matches("stream", "youtube", "opus")) {
-                                        StreamingSettings(uiState.streaming, uiState.opusReport)
+                                    if (matches("stream", "youtube", "opus", "spotify", "canvas", "sp_dc", "playlist", "sync", "client-token", "pathfinder", "canvaz")) {
+                                        StreamingSettings(uiState.streaming, uiState.opusReport, onOpenSpotifyLogin)
                                     }
                                     SettingsSwitchRow(Icons.AutoMirrored.Outlined.CompareArrows, "Merge Stats", settings.mergeListeningStats, "settings_search_merge_stats", onSetMergeListeningStats)
                                     SettingsNavRow(Icons.Outlined.Schedule, "Streaming Recently Added Limit", "${settings.streamingRecentlyAddedLimit} tracks", { editingRecentLimitKind = RecentLimitKind.STREAMING }, "settings_search_streaming_limit")
@@ -852,48 +831,6 @@ fun SettingsScreen(
                                         tag = "settings_open_player_ui_studio",
                                     )
                                 }
-                                item(key = "grp_style_seekbar") {
-                                SettingsSubmenuGroupCard(
-                                    title = "Style & Seekbar",
-                                    valueBadge = settings.playerUiStyle.title,
-                                    icon = Icons.Outlined.Album,
-                                    selected = selectedSubmenuId == "style_seekbar",
-                                    expanded = expandedSubmenuId == "style_seekbar",
-                                    tag = "settings_group_style_seekbar",
-                                    onClick = { handleSubmenuTap("style_seekbar") },
-                                ) {
-                                    SectionHeader("Player Style")
-                                    PlayerUiStyle.entries.forEach { playerStyle ->
-                                        SelectableOptionCard(
-                                            icon = if (playerStyle == PlayerUiStyle.COVERFLOW) {
-                                                Icons.Outlined.ViewCarousel
-                                            } else {
-                                                Icons.Outlined.Album
-                                            },
-                                            title = playerStyle.title,
-                                            badge = null,
-                                            selected = settings.playerUiStyle == playerStyle,
-                                            tag = "settings_player_ui_style_${playerStyle.name.lowercase()}",
-                                            onClick = { onSelectPlayerUiStyle(playerStyle) },
-                                        )
-                                    }
-                                    SectionHeader("Seekbar", modifier = Modifier.padding(top = 4.dp))
-                                    SeekbarStyle.entries.forEach { style ->
-                                        SelectableOptionCard(
-                                            icon = if (style == SeekbarStyle.CENTERED_WAVE) {
-                                                Icons.Outlined.GraphicEq
-                                            } else {
-                                                Icons.Outlined.LinearScale
-                                            },
-                                            title = style.title,
-                                            badge = null,
-                                            selected = settings.seekbarStyle == style,
-                                            tag = "settings_seekbar_style_${style.name.lowercase()}",
-                                            onClick = { onSelectSeekbarStyle(style) },
-                                        )
-                                    }
-                                }
-                            }
 
                             item(key = "grp_player_ui_sounds") {
                                 SettingsSubmenuGroupCard(
@@ -1277,7 +1214,7 @@ fun SettingsScreen(
                         }
 
                         SettingsCategory.STREAMING -> {
-                            item { StreamingSettings(uiState.streaming, uiState.opusReport) }
+                            item { StreamingSettings(uiState.streaming, uiState.opusReport, onOpenSpotifyLogin) }
                             item(key = "grp_stream_stats") {
                                 SettingsSubmenuGroupCard(
                                     title = "Listening Stats",

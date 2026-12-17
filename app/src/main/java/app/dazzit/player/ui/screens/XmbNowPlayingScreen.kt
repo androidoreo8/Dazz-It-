@@ -82,6 +82,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -116,6 +117,7 @@ import app.dazzit.player.ui.components.EmbeddedArtCache
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.LocalSharedPlayerTransition
 import app.dazzit.player.ui.components.PrimaryNavTab
+import app.dazzit.player.ui.components.SpotifyCanvasBackdrop
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.XmbAudioPipelineSheet
@@ -309,6 +311,13 @@ fun XmbNowPlayingScreen(
                 .fillMaxSize()
                 .graphicsLayer { alpha = defaultCfg.ambientBackdropAlpha },
         )
+        SpotifyCanvasBackdrop(
+            canvasUrl = uiState.activeSpotifyCanvasUrl,
+            isPlaying = uiState.isPlaying,
+            opacity = settings.spotifyCanvasOpacity,
+            enabled = settings.spotifyCanvasEnabled && !uiState.showLyrics,
+            modifier = Modifier.fillMaxSize(),
+        )
         if (settings.showArtworkWaveOverlay && defaultCfg.showArtworkWaveOverlay) {
             XmbSilkWaveBackdrop(
                 modifier = Modifier
@@ -388,19 +397,22 @@ fun XmbNowPlayingScreen(
 
                             // Full-bleed edge-to-edge gradient artwork (sharedBounds starts opaque at 1.0f scale matching
                             // the miniplayer tile, then blends cleanly into the translucent gradient and resting scale)
-                            Box(
+                            BoxWithConstraints(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .clipToBounds()
                                     .then(artworkSharedModifier)
                                     .clickable { showInfoSheet = true }
                                     .testTag("now_playing_hero_artwork"),
                                 contentAlignment = Alignment.Center,
                             ) {
+                                val stageW = maxWidth * defaultCfg.uiSize
+                                val stageH = maxHeight * defaultCfg.uiSize
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxSize()
+                                        .size(width = stageW, height = stageH)
                                         .graphicsLayer {
-                                            val effectiveScale = artworkScale * defaultCfg.artworkScale
+                                            val effectiveScale = artworkScale * defaultCfg.artworkScale * defaultCfg.uiScale
                                             scaleX = effectiveScale
                                             scaleY = effectiveScale
                                         }

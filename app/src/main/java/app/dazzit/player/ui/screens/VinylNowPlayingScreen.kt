@@ -77,6 +77,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -85,19 +86,48 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
 
-internal const val VINYL_ARM_ANGLE_PARKED = -86f
-internal const val VINYL_ARM_ANGLE_CLIP_RESIST = -89f
-internal const val VINYL_ARM_ANGLE_OUTER = -100f
-internal const val VINYL_ARM_ANGLE_INNER = -134f
-internal const val VINYL_ARM_PAUSE_THRESHOLD = -94f
-internal const val VINYL_ARM_DRAG_MIN = -134f
-internal const val VINYL_ARM_DRAG_MAX = -78f
-internal const val VINYL_STYLUS_ANGULAR_OFFSET_DEG = 5.49f
+// Exact turntable reference geometry in platterRadius = 200 units:
+// - Platter rim radius: 200
+// - Pressed vinyl disc outer edge: 190
+// - Outer playable lead-in groove edge (just inside beveled rim 185..190): 183.5
+// - Inner run-out groove edge (just outside glossy deadwax 86 and paper label 64): 90.0
+// - Tonearm gimbal pivot relative to platterCenter: (-0.54 * 200, +1.12 * 200) = (-108, +224)
+// - Local stylus diamond tip from pivot at 0deg (SME collar +10,+190 + headshell -22deg to 0,+29): (+20.8636, +216.8883)
+internal const val VINYL_PIVOT_REL_X_REF = -108f
+internal const val VINYL_PIVOT_REL_Y_REF = 224f
+internal const val VINYL_DISC_RADIUS_REF = 190f
+internal const val VINYL_OUTER_GROOVE_RADIUS_REF = 183.5f
+internal const val VINYL_INNER_GROOVE_RADIUS_REF = 90.0f
+internal const val VINYL_PARKED_RADIUS_REF = 220.0f
 
-// Local stylus offset in HTML 200px platter-radius reference units:
-// SME collar (+10, +190) + headshell rotated -22deg to stylus (0, +29) = (+20.86, +216.89).
-private const val STYLUS_LOCAL_REF_X = 20.86f
-private const val STYLUS_LOCAL_REF_Y = 216.89f
+private const val STYLUS_LOCAL_REF_X = 20.8636f
+private const val STYLUS_LOCAL_REF_Y = 216.8883f
+internal val VINYL_STYLUS_ANGULAR_OFFSET_DEG: Float =
+    (atan2(STYLUS_LOCAL_REF_X.toDouble(), STYLUS_LOCAL_REF_Y.toDouble()) * 180.0 / PI).toFloat()
+
+/**
+ * Analytically solves the exact tonearm rotation angle (degrees, Compose clockwise convention)
+ * that places the rendered stylus diamond tip at radial distance [grooveRadiusRef] (in 200-unit
+ * platter-radius coordinates) from the platter center on the lower-right playable sweep arc.
+ */
+internal fun vinylArmAngleForGrooveRadius(grooveRadiusRef: Float): Float {
+    val d = hypot(VINYL_PIVOT_REL_X_REF.toDouble(), VINYL_PIVOT_REL_Y_REF.toDouble())
+    val l = hypot(STYLUS_LOCAL_REF_X.toDouble(), STYLUS_LOCAL_REF_Y.toDouble())
+    val r = grooveRadiusRef.toDouble()
+    val cosPsi = ((d * d + l * l - r * r) / (2.0 * d * l)).coerceIn(-1.0, 1.0)
+    val psiDeg = acos(cosPsi) * 180.0 / PI
+    val thetaPivotToCenterDeg = atan2(-VINYL_PIVOT_REL_Y_REF.toDouble(), -VINYL_PIVOT_REL_X_REF.toDouble()) * 180.0 / PI
+    val alphaLocalStylusDeg = atan2(STYLUS_LOCAL_REF_Y.toDouble(), STYLUS_LOCAL_REF_X.toDouble()) * 180.0 / PI
+    return (thetaPivotToCenterDeg + psiDeg - alphaLocalStylusDeg).toFloat()
+}
+
+internal val VINYL_ARM_ANGLE_OUTER: Float = vinylArmAngleForGrooveRadius(VINYL_OUTER_GROOVE_RADIUS_REF)
+internal val VINYL_ARM_ANGLE_INNER: Float = vinylArmAngleForGrooveRadius(VINYL_INNER_GROOVE_RADIUS_REF)
+internal val VINYL_ARM_ANGLE_PARKED: Float = vinylArmAngleForGrooveRadius(VINYL_PARKED_RADIUS_REF)
+internal val VINYL_ARM_ANGLE_CLIP_RESIST: Float = VINYL_ARM_ANGLE_PARKED - 2.8f
+internal val VINYL_ARM_PAUSE_THRESHOLD: Float = (VINYL_ARM_ANGLE_PARKED + VINYL_ARM_ANGLE_OUTER) * 0.5f
+internal val VINYL_ARM_DRAG_MIN: Float = VINYL_ARM_ANGLE_INNER
+internal val VINYL_ARM_DRAG_MAX: Float = VINYL_ARM_ANGLE_PARKED + 6f
 
 internal fun vinylTonearmTargetAngleDeg(isPlaying: Boolean, progress: Float): Float {
     if (!isPlaying) return VINYL_ARM_ANGLE_PARKED
@@ -683,26 +713,30 @@ fun VinylNowPlayingScreen(
         ) {
             val stageW = constraints.maxWidth.toFloat()
             val stageH = constraints.maxHeight.toFloat()
-            // Maximize platter radius dynamically while reserving exact clearance for the bottom-left
-            // counterweight/gimbal (y = center.y + 1.36R) and top/bottom safe padding.
-            val horizMarginPx = with(density) { 8.dp.toPx() }
-            val vertMarginPx = with(density) { 18.dp.toPx() }
-            val platterRadiusPx = min(
+            // Maximize platter radius dynamically while guaranteeing exact clearance for both
+            // the platter rim (-1.0R..+1.0R) and the bottom-left counterweight/gimbal + open parked tonearm (+1.34R).
+            val horizMarginPx = with(density) { 4.dp.toPx() }
+            val vertMarginPx = with(density) { 8.dp.toPx() }
+            val maxSafeRadiusPx = min(
                 (stageW - horizMarginPx) * 0.50f,
-                (stageH - vertMarginPx) / 2.38f,
+                (stageH - vertMarginPx) / 2.34f,
             ).coerceIn(
                 with(density) { 92.dp.toPx() },
-                with(density) { 290.dp.toPx() },
+                with(density) { 360.dp.toPx() },
             )
+            val sizedRadiusPx = (maxSafeRadiusPx * vinylCfg.uiSize.coerceIn(0.65f, 1.0f))
+                .coerceAtLeast(with(density) { 78.dp.toPx() })
+            val effectiveScale = vinylCfg.uiScale.coerceIn(0.70f, (maxSafeRadiusPx / sizedRadiusPx).coerceIn(1.0f, 1.15f))
+            val platterRadiusPx = (sizedRadiusPx * effectiveScale).coerceAtMost(maxSafeRadiusPx)
             val platterDiameterDp = with(density) { (platterRadiusPx * 2f).toDp() }
             val discDiameterDp = platterDiameterDp * (380f / 400f)
             val labelDiameterDp = discDiameterDp * (128f / 380f)
 
-            val topMarginPx = ((stageH - platterRadiusPx * 2.36f) * 0.34f).coerceAtLeast(with(density) { 6.dp.toPx() })
+            val topMarginPx = ((stageH - platterRadiusPx * 2.34f) * 0.42f).coerceAtLeast(with(density) { 4.dp.toPx() })
             val platterCenter = Offset(x = stageW * 0.5f, y = topMarginPx + platterRadiusPx)
             val pivot = Offset(
-                x = platterCenter.x - 0.54f * platterRadiusPx,
-                y = platterCenter.y + 1.12f * platterRadiusPx,
+                x = platterCenter.x + (VINYL_PIVOT_REL_X_REF / 200f) * platterRadiusPx,
+                y = platterCenter.y + (VINYL_PIVOT_REL_Y_REF / 200f) * platterRadiusPx,
             )
             val scale = platterRadiusPx / 200f
             val stylusTip = vinylStylusPositionOffset(

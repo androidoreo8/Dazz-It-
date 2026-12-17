@@ -46,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -158,24 +159,69 @@ fun CdTrayNowPlayingScreen(
     val swapScale = remember { Animatable(1f) }
     val swapTiltDeg = remember { Animatable(0f) }
 
-    // Motor coast & spin-up kick
+    // Motor coast & spin-up kick + seek-boundary resistance state
     val motorKickDeg = remember { Animatable(0f) }
     var prevIsPlaying by remember { mutableStateOf(uiState.isPlaying) }
     var suppressNextSpinSfx by remember { mutableStateOf(false) }
+    var scrubSeekDir by remember { mutableIntStateOf(0) }
+    var lastScrubMs by remember { mutableLongStateOf(-1L) }
 
-    // 1.45s/rev (~248.3 deg/sec) matching CSS cd-spin
+    val effectiveSeekDir = if (heldSeekKeyDir != 0) heldSeekKeyDir else scrubSeekDir
+    val cdSeekMode = cdSeekModeFor(effectiveSeekDir, uiState.positionMs, uiState.durationMs)
+    val isSeekStraining = cdSeekMode == CdSeekMode.STRAIN_FF || cdSeekMode == CdSeekMode.STRAIN_REW
+
+    LaunchedEffect(isSeekStraining) {
+        if (isSeekStraining) {
+            while (true) {
+                emitPlayerSfx(PlayerUiSfx.CD_SEEK_RESIST)
+                delay(220L)
+            }
+        }
+    }
+
+    var strainShakeTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(isSeekStraining, motion.enabled) {
+        if (isSeekStraining && motion.enabled) {
+            while (true) {
+                strainShakeTick = (strainShakeTick + 1) % 4
+                delay(42L)
+            }
+        } else {
+            strainShakeTick = 0
+        }
+    }
+
+    val discStrainDeg = when (cdSeekMode) {
+        CdSeekMode.STRAIN_FF -> when (strainShakeTick) {
+            1 -> 1.9f
+            2 -> -0.7f
+            3 -> 1.4f
+            else -> 0f
+        }
+        CdSeekMode.STRAIN_REW -> when (strainShakeTick) {
+            1 -> -1.9f
+            2 -> 0.7f
+            3 -> -1.4f
+            else -> 0f
+        }
+        else -> 0f
+    }
+
+    // 1.45s/rev (~248.3 deg/sec) matching CSS cd-spin.
+    // When resisting at seek boundary (0:00 or track end), disc HALTS spinning and shudders subtly.
     val spinDegPerSec = when {
-        heldSeekKeyDir > 0 -> 1000f
-        heldSeekKeyDir < 0 -> -1000f
+        isSeekStraining -> 0f
+        cdSeekMode == CdSeekMode.FF -> 1000f
+        cdSeekMode == CdSeekMode.REW -> -1000f
         else -> 248.3f
     }
     val baseDiscAngle = rememberContinuousSpinAngle(
-        isPlaying = (uiState.isPlaying || heldSeekKeyDir != 0) && !isTrayOpen && !isTrayMoving && !isSwapping,
+        isPlaying = !isSeekStraining && (uiState.isPlaying || cdSeekMode == CdSeekMode.FF || cdSeekMode == CdSeekMode.REW) && !isTrayOpen && !isTrayMoving && !isSwapping,
         degreesPerSecond = spinDegPerSec,
         motionEnabled = motion.enabled,
         motionSpeed = motion.speed,
     )
-    val discAngle = baseDiscAngle + motorKickDeg.value
+    val discAngle = baseDiscAngle + motorKickDeg.value + discStrainDeg
 
     LaunchedEffect(uiState.isPlaying) {
         if (uiState.isPlaying != prevIsPlaying) {
@@ -522,9 +568,15 @@ fun CdTrayNowPlayingScreen(
         emitPlayerSfx(PlayerUiSfx.CD_KEY_PLAY)
         while (true) {
             val dur = latestDurationMs
-            val nextMs = if (dur > 0L) (latestPositionMs + dir * 3000L).coerceIn(0L, dur) else 0L
-            latestOnSeekTo(nextMs)
-            emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
+            val cur = latestPositionMs
+            val nextMs = if (dur > 0L) (cur + dir * 3000L).coerceIn(0L, dur) else 0L
+            val stepMode = cdSeekModeFor(dir, cur, dur)
+            if (stepMode == CdSeekMode.FF || stepMode == CdSeekMode.REW) {
+                if (nextMs != cur) {
+                    latestOnSeekTo(nextMs)
+                }
+                emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
+            }
             delay(95L)
         }
     }
@@ -566,8 +618,26 @@ fun CdTrayNowPlayingScreen(
         onSheetDragDelta = onSheetDragDelta,
         onSheetDragEnd = onSheetDragEnd,
         onSheetDragCancel = onSheetDragCancel,
-        onSeekScrubStep = { _, _ ->
-            emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
+        onSeekScrubStep = { targetMs, dx ->
+            val prevMs = if (lastScrubMs >= 0L) lastScrubMs else latestPositionMs
+            val deltaMs = targetMs - prevMs
+            lastScrubMs = targetMs
+            val dir = when {
+                dx > 0.5f || deltaMs > 10L -> 1
+                dx < -0.5f || deltaMs < -10L -> -1
+                targetMs >= latestDurationMs && latestDurationMs > 0L -> 1
+                targetMs <= 0L -> -1
+                else -> scrubSeekDir
+            }
+            scrubSeekDir = dir
+            val mode = cdSeekModeFor(dir, targetMs, latestDurationMs)
+            if (mode == CdSeekMode.FF || mode == CdSeekMode.REW) {
+                emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
+            }
+        },
+        onSeekScrubEnd = {
+            scrubSeekDir = 0
+            lastScrubMs = -1L
         },
     ) { track, progress, onTapStage ->
         val artSharedMod = app.dazzit.player.ui.components.rememberPlayerArtworkSharedModifier(
@@ -622,17 +692,46 @@ fun CdTrayNowPlayingScreen(
             label = "cdTrayLaserSled",
         )
 
+        val strainJitterXPx = with(density) {
+            when (strainShakeTick) {
+                1 -> (-0.85).dp.toPx()
+                2 -> 0.85.dp.toPx()
+                3 -> (-0.6).dp.toPx()
+                else -> 0f
+            }
+        }
+        val strainJitterYPx = with(density) {
+            when (strainShakeTick) {
+                1, 3 -> 0.45.dp.toPx()
+                2 -> (-0.4).dp.toPx()
+                else -> 0f
+            }
+        }
+        val strainJitterRotDeg = when (strainShakeTick) {
+            1 -> 0.20f
+            2 -> -0.17f
+            3 -> 0.14f
+            else -> 0f
+        }
+
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 6.dp)
                 .testTag("cd_tray_deck_stage"),
             contentAlignment = Alignment.Center,
         ) {
             val stageW = constraints.maxWidth.toFloat()
             val stageH = constraints.maxHeight.toFloat()
-            val deckWidthPx = min(stageW * 0.88f, stageH * 0.78f)
-            val deckWidthDp = with(density) { deckWidthPx.toDp() }.coerceIn(220.dp, 308.dp)
+            val deckKeyReservePx = with(density) { if (trayCfg.showDeckKeys) 24.dp.toPx() else 8.dp.toPx() }
+            val maxSafeDeckWPx = min(
+                (stageW - with(density) { 8.dp.toPx() }).coerceAtLeast(160f),
+                ((stageH - deckKeyReservePx).coerceAtLeast(160f)) * (308f / 296f),
+            )
+            val maxSafeDeckWDp = with(density) { maxSafeDeckWPx.toDp() }.coerceAtLeast(160.dp)
+            val deckWidthDp = (maxSafeDeckWDp * trayCfg.uiSize.coerceIn(0.65f, 1.0f)).coerceAtLeast(140.dp)
+            val maxSafeScale = (maxSafeDeckWDp / deckWidthDp).coerceIn(1.0f, 1.15f)
+            val stageVisualScale = trayCfg.uiScale.coerceIn(0.70f, maxSafeScale)
             val deckHeightDp = deckWidthDp * (296f / 308f)
             val deckHeightPx = with(density) { deckHeightDp.toPx() }
             val trayExtendPx = deckHeightPx * (245f / 296f)
@@ -647,7 +746,13 @@ fun CdTrayNowPlayingScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { translationY = chassisPanY },
+                    .graphicsLayer {
+                        scaleX = stageVisualScale
+                        scaleY = stageVisualScale
+                        translationX = strainJitterXPx
+                        translationY = chassisPanY + strainJitterYPx
+                        rotationZ = strainJitterRotDeg
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 // Base Hi-Fi Optical Chassis & Recessed Bay

@@ -184,6 +184,7 @@ fun buildCategoryItems(
     localRecentlyAddedLimit: Int = 50,
     streamingRecentlyAddedLimit: Int = 50,
     likedTracks: List<LibraryTrack> = emptyList(),
+    spotifyPlaylists: List<app.dazzit.player.stream.SpotifySyncedPlaylist> = emptyList(),
 ): Pair<String, List<LibraryBrowserItem>> {
     val cleanQuery = query.trim().lowercase(Locale.US)
     val trackMatchesQuery: (LibraryTrack) -> Boolean = { t ->
@@ -195,7 +196,7 @@ fun buildCategoryItems(
     }
 
     val hasAnyItemsForCategory = when (category) {
-        LibraryCategory.PLAYLISTS -> queue.isNotEmpty() || customPlaylists.isNotEmpty()
+        LibraryCategory.PLAYLISTS -> queue.isNotEmpty() || customPlaylists.isNotEmpty() || spotifyPlaylists.isNotEmpty()
         LibraryCategory.SAVED -> savedTracks.isNotEmpty()
         LibraryCategory.LIKED -> likedTracks.isNotEmpty()
         else -> queue.isNotEmpty()
@@ -357,7 +358,31 @@ fun buildCategoryItems(
                     )
                 }
             }
-            customItems + smartBuckets
+            val spotifyItems = spotifyPlaylists.mapNotNull { spPl ->
+                val plTracks = spPl.tracks.map { it.toLibraryTrack() }
+                if (cleanQuery.isNotEmpty() &&
+                    !spPl.name.lowercase(Locale.US).contains(cleanQuery) &&
+                    plTracks.none(trackMatchesQuery)
+                ) {
+                    return@mapNotNull null
+                }
+                val lead = plTracks.firstOrNull()
+                    ?: EmptyPlaylistPlaceholderTrack.copy(title = spPl.name, coverUrl = spPl.coverUrl)
+                val count = maxOf(spPl.totalTracks, plTracks.size)
+                LibraryBrowserItem(
+                    id = "spotify_playlist_${spPl.id}",
+                    title = spPl.name,
+                    subtitle = "Spotify · $count ${if (count == 1) "Track" else "Tracks"}",
+                    codecLabel = "SPOTIFY",
+                    isHiRes = false,
+                    durationLabel = formatDurationMs(plTracks.sumOf { it.durationMs }),
+                    bitrateLabel = spPl.ownerName.ifBlank { "Synced" },
+                    letter = spPl.name.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: 'S',
+                    primaryTrack = lead,
+                    tracks = plTracks,
+                )
+            }
+            customItems + spotifyItems + smartBuckets
         }
 
         LibraryCategory.SAVED -> {

@@ -43,16 +43,21 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Logout
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SwitchAccount
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +66,7 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -125,6 +131,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToInt
 
 @Composable
 internal fun playerModel(): DazzitViewModel = viewModel(viewModelStoreOwner = LocalActivity.current as ComponentActivity)
@@ -1145,9 +1152,17 @@ internal fun MusicHomeBottomThumbDock(
 }
 
 @Composable
-internal fun StreamingSettings(options: StreamSettings, report: String) {
+internal fun StreamingSettings(
+    options: StreamSettings,
+    report: String,
+    onOpenSpotifyLogin: () -> Unit = {},
+) {
     val vm = playerModel()
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SpotifyConnectCard(
+            vm = vm,
+            onOpenSpotifyLogin = onOpenSpotifyLogin,
+        )
         MuzoConnectCard(vm.muzoConnect)
         Text("Playback Buffer", style = MaterialTheme.typography.titleMedium)
         CacheMode.entries.forEach { mode ->
@@ -1306,5 +1321,342 @@ private fun MuzoConnectCard(muzo: MuzoConnect) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SpotifyConnectCard(
+    vm: DazzitViewModel,
+    onOpenSpotifyLogin: () -> Unit,
+) {
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
+    val settings = uiState.settings
+    val spotify = vm.spotify
+    val isSignedIn = spotify.isSignedIn
+    val isSyncing = spotify.isSyncing
+    val error = spotify.error
+    val playlistsCount = uiState.spotifyPlaylists.size
+    val trackCount = remember(uiState.spotifyPlaylists) {
+        uiState.spotifyPlaylists.sumOf { it.tracks.size }
+    }
+    var showPasteSpDcDialog by remember { mutableStateOf(false) }
+    var spDcDraft by remember { mutableStateOf("") }
+    var spDcValidationError by remember { mutableStateOf<String?>(null) }
+
+    OutlinedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("spotify_streaming_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.MusicNote,
+                    contentDescription = "Spotify",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Spotify Integration",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = if (isSignedIn) {
+                            val name = spotify.displayName?.takeIf { it.isNotBlank() } ?: "Spotify Account"
+                            val plan = spotify.product?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }
+                            if (plan != null) "Connected · $name ($plan)" else "Connected · $name"
+                        } else {
+                            "sp_dc + client-token · Pathfinder GraphQL & canvaz-cache"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (isSignedIn) {
+                    AssistChip(
+                        onClick = {},
+                        label = {
+                            Text(
+                                text = if (spotify.hasClientToken) "Token OK" else "sp_dc",
+                                style = MonoSmStyle,
+                            )
+                        },
+                    )
+                }
+            }
+
+            if (isSignedIn) {
+                Text(
+                    text = if (playlistsCount > 0) {
+                        "$playlistsCount synced playlists · $trackCount tracks in Library · ${spotify.canvasCacheCount} cached Canvases"
+                    } else {
+                        "Signed in · Tap Sync Playlists to import your Spotify playlists into Library"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text(
+                    text = "Sync playlists, Liked Songs, and looping Spotify Canvas backdrops. Direct Spotify audio streams are DRM-protected, so synced playlist tracks automatically match your lossless local library first or fall back to YouTube Music.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (!error.isNullOrBlank()) {
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("spotify_error_text"),
+                )
+            }
+
+            if (isSyncing) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    QuestLoadingIndicator(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .testTag("spotify_sync_loading_indicator"),
+                        contentDescription = "Syncing Spotify playlists",
+                    )
+                    Text(
+                        text = "Syncing playlists via Pathfinder GraphQL…",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!isSignedIn) {
+                    Button(
+                        onClick = onOpenSpotifyLogin,
+                        modifier = Modifier.testTag("spotify_webview_login_button"),
+                    ) {
+                        Text("Sign in")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            spDcDraft = ""
+                            spDcValidationError = null
+                            showPasteSpDcDialog = true
+                        },
+                        modifier = Modifier.testTag("spotify_paste_cookie_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Key,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Paste sp_dc")
+                    }
+                } else {
+                    Button(
+                        onClick = { vm.syncSpotifyAccount(silent = false) },
+                        enabled = !isSyncing,
+                        modifier = Modifier.testTag("spotify_sync_playlists_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isSyncing) "Syncing…" else "Sync Playlists")
+                    }
+                    OutlinedButton(
+                        onClick = { vm.signOutSpotify() },
+                        modifier = Modifier.testTag("spotify_disconnect_button"),
+                    ) {
+                        Text("Disconnect")
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Auto-Sync Playlists on Launch", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Refresh Spotify playlists & Liked Songs when Dazz It! starts",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = settings.spotifyAutoSyncPlaylists,
+                    onCheckedChange = vm::setSpotifyAutoSyncPlaylists,
+                    modifier = Modifier.testTag("spotify_auto_sync_toggle"),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Spotify Canvas", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Loop vertical Canvas videos via canvaz-cache in Player UIs",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = settings.spotifyCanvasEnabled,
+                    onCheckedChange = vm::setSpotifyCanvasEnabled,
+                    modifier = Modifier.testTag("spotify_canvas_toggle"),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Match Canvas for All Tracks", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Look up Spotify Canvas for local & YouTube tracks by title and artist",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = settings.spotifyCanvasMatchAllTracks,
+                    onCheckedChange = vm::setSpotifyCanvasMatchAllTracks,
+                    enabled = settings.spotifyCanvasEnabled,
+                    modifier = Modifier.testTag("spotify_canvas_match_all_toggle"),
+                )
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Canvas Backdrop Opacity", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = "${(settings.spotifyCanvasOpacity * 100f).roundToInt()}%",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Slider(
+                    value = settings.spotifyCanvasOpacity.coerceIn(0.10f, 0.90f),
+                    onValueChange = vm::setSpotifyCanvasOpacity,
+                    valueRange = 0.10f..0.90f,
+                    enabled = settings.spotifyCanvasEnabled,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("spotify_canvas_opacity_slider"),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Synced playlists appear under Library → Playlists",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = vm::clearSpotifyCanvasCache,
+                    modifier = Modifier.testTag("spotify_clear_canvas_cache_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Clear Canvas Cache")
+                }
+            }
+        }
+    }
+
+    if (showPasteSpDcDialog) {
+        AlertDialog(
+            onDismissRequest = { showPasteSpDcDialog = false },
+            title = { Text("Connect Spotify with sp_dc") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Paste your Spotify sp_dc cookie value (or full Cookie header from open.spotify.com). It is stored locally with AES-256 encryption.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = spDcDraft,
+                        onValueChange = {
+                            spDcDraft = it
+                            spDcValidationError = null
+                        },
+                        label = { Text("sp_dc cookie") },
+                        placeholder = { Text("sp_dc=AQ...") },
+                        singleLine = true,
+                        isError = spDcValidationError != null,
+                        supportingText = spDcValidationError?.let { msg ->
+                            { Text(msg, color = MaterialTheme.colorScheme.error) }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("spotify_sp_dc_input"),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val ok = vm.completeSpotifySignIn(spDcDraft)
+                        if (ok) {
+                            showPasteSpDcDialog = false
+                        } else {
+                            spDcValidationError = spotify.error ?: "Invalid sp_dc cookie"
+                        }
+                    },
+                    modifier = Modifier.testTag("spotify_sp_dc_confirm_button"),
+                ) {
+                    Text("Connect")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showPasteSpDcDialog = false },
+                    modifier = Modifier.testTag("spotify_sp_dc_cancel_button"),
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }

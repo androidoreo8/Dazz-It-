@@ -73,6 +73,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -99,6 +100,7 @@ import app.dazzit.player.ui.components.BottomLyricsCaptionStrip
 import app.dazzit.player.ui.components.CanvasLyricsStage
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.PrimaryNavTab
+import app.dazzit.player.ui.components.SpotifyCanvasBackdrop
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.components.XmbAudioPipelineSheet
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
@@ -306,6 +308,13 @@ internal fun AnalogNowPlayingShell(
             isPlaying = uiState.isPlaying,
             modifier = Modifier.fillMaxSize(),
         )
+        SpotifyCanvasBackdrop(
+            canvasUrl = uiState.activeSpotifyCanvasUrl,
+            isPlaying = uiState.isPlaying,
+            opacity = settings.spotifyCanvasOpacity,
+            enabled = settings.spotifyCanvasEnabled && !uiState.showLyrics,
+            modifier = Modifier.fillMaxSize(),
+        )
 
         val stageContent: @Composable (Modifier) -> Unit = { stageMod ->
             Box(
@@ -402,7 +411,8 @@ internal fun AnalogNowPlayingShell(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(top = 48.dp, bottom = if (settings.showBottomLyricsCaption) 44.dp else 10.dp),
+                                    .padding(top = 48.dp, bottom = if (settings.showBottomLyricsCaption) 44.dp else 10.dp)
+                                    .clipToBounds(),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 stageVisual(activeTrack, progress) { showInfoSheet = true }

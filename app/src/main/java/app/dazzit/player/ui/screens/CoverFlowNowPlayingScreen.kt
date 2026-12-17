@@ -23,6 +23,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -73,6 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -107,6 +109,7 @@ import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.components.LocalSharedPlayerTransition
 import app.dazzit.player.ui.components.PrimaryNavTab
+import app.dazzit.player.ui.components.SpotifyCanvasBackdrop
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.components.XmbAudioPipelineSheet
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
@@ -318,6 +321,13 @@ fun CoverFlowNowPlayingScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = cfPlayerCfg.ambientBackdropAlpha },
+        )
+        SpotifyCanvasBackdrop(
+            canvasUrl = uiState.activeSpotifyCanvasUrl,
+            isPlaying = uiState.isPlaying,
+            opacity = settings.spotifyCanvasOpacity,
+            enabled = settings.spotifyCanvasEnabled && !uiState.showLyrics,
+            modifier = Modifier.fillMaxSize(),
         )
         Box(
             modifier = Modifier
@@ -842,30 +852,53 @@ private fun CoverFlowStageBody(
                 }
             } else {
                 val cfPlayerCfg = settings.coverFlowPlayerConfig
-                CoverFlowCarousel(
-                    items = carouselItems,
-                    activeIndex = activeIdx,
-                    config = settings.coverFlowConfig.copy(
-                        coverSizeDp = cfPlayerCfg.coverSizeDp,
-                        sideTiltDeg = cfPlayerCfg.sideTiltDeg,
-                        reflectionAlpha = cfPlayerCfg.reflectionAlpha,
-                        showReflection = cfPlayerCfg.showReflection,
-                    ),
-                    scrollMode = settings.libraryScrollMode,
-                    onActiveIndexChange = { nextIdx ->
-                        carouselItems.getOrNull(nextIdx)?.primaryTrack?.let { onSelectTrack(it) }
-                    },
-                    onItemClick = { clickedIdx, item ->
-                        if (clickedIdx == activeIdx) {
-                            onTogglePlayPause()
-                        } else {
-                            onSelectTrack(item.primaryTrack)
-                        }
-                    },
-                    itemTagPrefix = "cf_player_cover",
-                    enableUiSoundTick = false,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clipToBounds(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val reflectionFactor = if (cfPlayerCfg.showReflection) 1.24f else 1.04f
+                    val maxSafeCoverDp = minOf(
+                        (maxWidth - 16.dp).value,
+                        (maxHeight - 12.dp).value / reflectionFactor,
+                    ).coerceIn(136f, 380f)
+                    val baseCoverDp = if (cfPlayerCfg.coverSizeDp >= 300f) {
+                        maxSafeCoverDp
+                    } else {
+                        minOf(cfPlayerCfg.coverSizeDp, maxSafeCoverDp)
+                    }
+                    val effectiveCoverDp = (baseCoverDp * cfPlayerCfg.uiSize).coerceIn(110f, maxSafeCoverDp)
+                    CoverFlowCarousel(
+                        items = carouselItems,
+                        activeIndex = activeIdx,
+                        config = settings.coverFlowConfig.copy(
+                            coverSizeDp = effectiveCoverDp,
+                            sideTiltDeg = cfPlayerCfg.sideTiltDeg,
+                            reflectionAlpha = cfPlayerCfg.reflectionAlpha,
+                            showReflection = cfPlayerCfg.showReflection,
+                        ),
+                        scrollMode = settings.libraryScrollMode,
+                        onActiveIndexChange = { nextIdx ->
+                            carouselItems.getOrNull(nextIdx)?.primaryTrack?.let { onSelectTrack(it) }
+                        },
+                        onItemClick = { clickedIdx, item ->
+                            if (clickedIdx == activeIdx) {
+                                onTogglePlayPause()
+                            } else {
+                                onSelectTrack(item.primaryTrack)
+                            }
+                        },
+                        itemTagPrefix = "cf_player_cover",
+                        enableUiSoundTick = false,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = cfPlayerCfg.uiScale
+                                scaleY = cfPlayerCfg.uiScale
+                            },
+                    )
+                }
             }
         } else {
             CanvasLyricsStage(

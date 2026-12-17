@@ -1214,15 +1214,16 @@ class ExperienceOverhaulTests {
 
     @Test
     fun vinylTonearmGeometryAndRobolectricCompositionWorkAcrossPlayAndPause() {
-        // 1. Target angles: parked right when paused, -100deg outer groove -> -134deg inner groove when playing
+        // 1. Target angles: parked right when paused, exact outer lead-in groove -> inner run-out groove when playing
+        val midAngle = (VINYL_ARM_ANGLE_OUTER + VINYL_ARM_ANGLE_INNER) * 0.5f
         assertEquals(VINYL_ARM_ANGLE_PARKED, vinylTonearmTargetAngleDeg(isPlaying = false, progress = 0.6f), 0.01f)
         assertEquals(VINYL_ARM_ANGLE_OUTER, vinylTonearmTargetAngleDeg(isPlaying = true, progress = 0f), 0.01f)
-        assertEquals(-117f, vinylTonearmTargetAngleDeg(isPlaying = true, progress = 0.5f), 0.01f)
+        assertEquals(midAngle, vinylTonearmTargetAngleDeg(isPlaying = true, progress = 0.5f), 0.01f)
         assertEquals(VINYL_ARM_ANGLE_INNER, vinylTonearmTargetAngleDeg(isPlaying = true, progress = 1f), 0.01f)
 
-        // 2. Progress mapping & park zone threshold (-94deg)
+        // 2. Progress mapping & park zone threshold
         assertEquals(0f, vinylGrooveProgressFromAngle(VINYL_ARM_ANGLE_OUTER), 0.001f)
-        assertEquals(0.5f, vinylGrooveProgressFromAngle(-117f), 0.001f)
+        assertEquals(0.5f, vinylGrooveProgressFromAngle(midAngle), 0.001f)
         assertEquals(1f, vinylGrooveProgressFromAngle(VINYL_ARM_ANGLE_INNER), 0.001f)
         assertTrue(isVinylTonearmParkedAngle(VINYL_ARM_ANGLE_PARKED))
         assertFalse(isVinylTonearmParkedAngle(VINYL_ARM_PAUSE_THRESHOLD))
@@ -1231,13 +1232,13 @@ class ExperienceOverhaulTests {
         // 3. Pivot-to-stylus roundtrip: angle computed from stylus position matches original angle
         val pivot = androidx.compose.ui.geometry.Offset(90f, 524f)
         val platterRadius = 200f
-        listOf(VINYL_ARM_ANGLE_PARKED, VINYL_ARM_ANGLE_OUTER, -121f, VINYL_ARM_ANGLE_INNER).forEach { expectedDeg ->
+        listOf(VINYL_ARM_ANGLE_PARKED, VINYL_ARM_ANGLE_OUTER, midAngle, VINYL_ARM_ANGLE_INNER).forEach { expectedDeg ->
             val tip = vinylStylusPositionOffset(pivot, platterRadius, expectedDeg)
             val measuredDeg = vinylAngleFromPivotOffset(tip.x - pivot.x, tip.y - pivot.y)
             assertEquals("Round-trip angle mismatch at $expectedDeg", expectedDeg, measuredDeg, 0.25f)
         }
 
-        // 4. Stylus lands inside vinyl disc at -100..-134deg and parks outside vinyl when at -86deg
+        // 4. Stylus lands precisely on outer lead-in groove (183.5), inner run-out groove (90.0), and parks clear off platter (220.0)
         val platterCenter = androidx.compose.ui.geometry.Offset(
             x = pivot.x + 0.54f * platterRadius,
             y = pivot.y - 1.12f * platterRadius,
@@ -1248,9 +1249,9 @@ class ExperienceOverhaulTests {
         val outerR = kotlin.math.hypot(outerTip.x - platterCenter.x, outerTip.y - platterCenter.y)
         val innerR = kotlin.math.hypot(innerTip.x - platterCenter.x, innerTip.y - platterCenter.y)
         val parkedR = kotlin.math.hypot(parkedTip.x - platterCenter.x, parkedTip.y - platterCenter.y)
-        assertTrue("Outer stylus ($outerR) must sit near outer vinyl groove", outerR in 175f..205f)
-        assertTrue("Inner stylus ($innerR) must sit near deadwax outside label", innerR in 66f..95f)
-        assertTrue("Parked stylus ($parkedR) must sit clear off the platter", parkedR > 215f)
+        assertEquals("Outer stylus must land precisely on outer lead-in groove edge", 183.5f, outerR, 0.5f)
+        assertEquals("Inner stylus must land precisely on inner run-out groove", 90.0f, innerR, 0.5f)
+        assertEquals("Parked stylus must sit clear off the platter at 220", 220.0f, parkedR, 0.5f)
 
         // 5. Robolectric Compose composition test across both playing (dark) and paused (light) states
         val controller = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
@@ -1385,9 +1386,9 @@ class ExperienceOverhaulTests {
         assertTrue(UiSoundEngine.shouldPlayPlayerUiSound(enabled = true))
         assertFalse(UiSoundEngine.shouldPlayPlayerUiSound(enabled = false))
 
-        // All 40 foley raw resources (Vinyl + Cassette + CD / CD Tray) must resolve cleanly
+        // All 42 foley raw resources (Vinyl + Cassette + CD / CD Tray + seek-resist foley) must resolve cleanly
         val app = ApplicationProvider.getApplicationContext<Application>()
-        assertEquals(40, PlayerUiSfx.entries.size)
+        assertEquals(42, PlayerUiSfx.entries.size)
         PlayerUiSfx.entries.forEach { sfx ->
             val typeName = app.resources.getResourceTypeName(sfx.rawResId)
             assertEquals("Expected raw resource for ${sfx.name}", "raw", typeName)
@@ -1699,7 +1700,7 @@ class ExperienceOverhaulTests {
         assertEquals(1.6f, CdPlayerConfig(rainbowSheenIntensity = 9f).clamped().rainbowSheenIntensity, 0.001f)
         assertEquals(0.06f, CdTrayPlayerConfig(glassTintAlpha = 0.01f).clamped().glassTintAlpha, 0.001f)
         assertEquals(44f, DefaultPlayerConfig(artworkCornerDp = 99f).clamped().artworkCornerDp, 0.001f)
-        assertEquals(320f, CoverFlowPlayerConfig(coverSizeDp = 999f).clamped().coverSizeDp, 0.001f)
+        assertEquals(360f, CoverFlowPlayerConfig(coverSizeDp = 999f).clamped().coverSizeDp, 0.001f)
 
         // Per-Player UI sound gating
         val base = UserSettings(playerUiSoundsEnabled = true, playerUiStyle = PlayerUiStyle.CD_TRAY)

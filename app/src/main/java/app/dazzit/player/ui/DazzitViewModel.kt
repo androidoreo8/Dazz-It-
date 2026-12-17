@@ -260,6 +260,8 @@ data class DazzitUiState(
     val mechanicalGateToken: Long = 0L,
     val mechanicalGateKind: MechanicalGateKind = MechanicalGateKind.NONE,
     val isMechanicalGatePending: Boolean = false,
+    val activeSpotifyCanvasUrl: String? = null,
+    val spotifyPlaylists: List<SpotifySyncedPlaylist> = emptyList(),
 ) {
     fun dspExtras(): DspToneAndGraphicState = DspToneAndGraphicState(
         graphicEqEnabled = settings.graphicEqEnabled,
@@ -293,6 +295,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private val scanMutex = Mutex()
     private var scanJob: Job? = null
     private var lyricsJob: Job? = null
+    private var spotifyCanvasJob: Job? = null
     private var renegotiationJob: Job? = null
     private var conflictScanJob: Job? = null
     private var duplicateScanJob: Job? = null
@@ -484,6 +487,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     internal val musicLogin = app.dazzit.player.stream.MusicLogin(application, viewModelScope)
     internal val muzoConnect = app.dazzit.player.stream.MuzoConnect(application, viewModelScope)
+    internal val spotify = app.dazzit.player.stream.SpotifyManager(application, viewModelScope)
     val songs = SongCache(application) { refreshSavedSongCount() }
     private val _uiState = MutableStateFlow(
         DazzitUiState(
@@ -491,6 +495,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             probeLog = corePlayer.helloFromCore() + "\nReady. Open a local audio file or run a hardware probe.",
             rustFidelityActive = corePlayer.isRustFidelityActive,
             rustCoreHello = corePlayer.helloFromCore(),
+            spotifyPlaylists = spotify.playlists,
         )
     )
     val uiState: StateFlow<DazzitUiState> = _uiState.asStateFlow()
@@ -786,6 +791,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     configureUsbLaunch(settings.usbPolicy.autoOpen)
                     maybePromptForUsb()
                     markStartupComponentReady()
+                    if (spotify.isSignedIn && settings.spotifyAutoSyncPlaylists) {
+                        syncSpotifyAccount(silent = true)
+                    }
                 }
                 syncDspChain(settings = settings)
                 val devType = _uiState.value.activeOutputDeviceType
@@ -961,6 +969,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
         appendProbeLog("Gapless transition -> ${nextTrack.title} (${nextTrack.format.formatted()})")
         resolveLyricsForTrack(nextTrack)
+        resolveSpotifyCanvasForTrack(nextTrack)
         syncMediaSession(force = true)
     }
 
@@ -1257,6 +1266,57 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             }
             playPrepared(chosen, history, reader, bypassMechanicalGate)
         }
+        if (track.id.startsWith("spotify:") && track.uri == null && track.videoId == null) {
+            val spotifyTrackId = track.id.removePrefix("spotify:")
+            _uiState.update { it.copy(transientStatus = "Matching Spotify track…", smartDjActive = false) }
+            streamJob = viewModelScope.launch {
+                var reader: ReadAhead? = null
+                val matched = try {
+                    withContext(Dispatchers.IO) {
+                        val local = localMatch(track)
+                        if (local != null) {
+                            local
+                        } else {
+                            val query = "${track.title} ${track.artist}".trim()
+                            val candidates = catalogue(query, musicLogin.session)
+                            val picked = candidates.firstOrNull { cand ->
+                                cand.videoId != null &&
+                                    cand.title.equals(track.title, ignoreCase = true)
+                            } ?: candidates.firstOrNull { it.videoId != null }
+                            picked?.let { ytTrack ->
+                                songs.prepare(
+                                    ytTrack.copy(coverUrl = ytTrack.coverUrl.ifBlank { track.coverUrl }),
+                                    options,
+                                    coroutineContext,
+                                    musicLogin.session,
+                                ) { reader = it }
+                            }
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    reader?.close()
+                    throw e
+                } catch (_: Exception) {
+                    reader?.close()
+                    null
+                }
+                if (matched == null) {
+                    reader?.close()
+                    _uiState.update { it.copy(transientStatus = "No local or stream match for ${track.title}") }
+                    return@launch
+                }
+                _uiState.update {
+                    it.copy(
+                        transientStatus = if (matched.videoId == null) "Playing local match" else "Streaming match",
+                    )
+                }
+                if (matched.videoId == null) reader?.close()
+                if (matched.videoId != null) refreshSavedSongCount()
+                play(matched, reader.takeIf { matched.videoId != null })
+                resolveSpotifyCanvasForTrack(matched, explicitSpotifyTrackId = spotifyTrackId)
+            }
+            return
+        }
         if (track.videoId == null) return play(track)
         _uiState.update { it.copy(transientStatus = "Loading song…", smartDjActive = false) }
         streamJob = viewModelScope.launch {
@@ -1368,6 +1428,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
             resolveLyricsForTrack(track)
+            resolveSpotifyCanvasForTrack(track)
             syncMediaSession(force = true)
 
             renegotiationJob = viewModelScope.launch {
@@ -1456,6 +1517,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         val observedFacts = tierA?.facts ?: audioProbe.observeActiveOutputFacts(hardwareTargetFormat)
         corePlayer.reportOutputFacts(observedFacts)
         resolveLyricsForTrack(track)
+        resolveSpotifyCanvasForTrack(track)
         startPreparedTrack(
             track = track,
             tierA = tierA,
@@ -4683,5 +4745,128 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { manager.requestPermission(accessory, pi) }
             _uiState.update { it.copy(transientStatus = "Approve USB Accessory prompt, then tap Attach again") }
         }
+    }
+
+    // ---- Spotify Integration (sp_dc + client-token, Pathfinder GraphQL, canvaz-cache) ----
+
+    private fun resolveSpotifyCanvasForTrack(
+        track: LibraryTrack?,
+        explicitSpotifyTrackId: String? = null,
+    ) {
+        spotifyCanvasJob?.cancel()
+        val settings = _uiState.value.settings
+        if (track == null || track.isReferenceTone || !spotify.isSignedIn || !settings.spotifyCanvasEnabled) {
+            if (_uiState.value.activeSpotifyCanvasUrl != null) {
+                _uiState.update { it.copy(activeSpotifyCanvasUrl = null) }
+            }
+            return
+        }
+        val derivedSpotifyId = explicitSpotifyTrackId
+            ?: track.id.takeIf { it.startsWith("spotify:") }?.removePrefix("spotify:")
+        if (derivedSpotifyId == null && !settings.spotifyCanvasMatchAllTracks) {
+            if (_uiState.value.activeSpotifyCanvasUrl != null) {
+                _uiState.update { it.copy(activeSpotifyCanvasUrl = null) }
+            }
+            return
+        }
+        _uiState.update { it.copy(activeSpotifyCanvasUrl = null) }
+        val trackIdSnapshot = track.id
+        spotifyCanvasJob = viewModelScope.launch {
+            val url = spotify.resolveCanvasUrlForTrack(
+                title = track.title,
+                artist = track.artist,
+                spotifyTrackId = derivedSpotifyId,
+            )
+            if (_uiState.value.activeTrack?.id == trackIdSnapshot) {
+                _uiState.update { it.copy(activeSpotifyCanvasUrl = url) }
+            }
+        }
+    }
+
+    fun completeSpotifySignIn(
+        rawCookieOrSpDc: String,
+        accessToken: String? = null,
+        clientId: String? = null,
+        expiresAtMs: Long = 0L,
+    ): Boolean {
+        val ok = spotify.completeCookieSignIn(
+            rawCookieOrSpDc = rawCookieOrSpDc,
+            capturedAccessToken = accessToken,
+            capturedClientId = clientId,
+            capturedExpiresAtMs = expiresAtMs,
+        )
+        if (ok) {
+            setTransientStatus("Spotify connected · syncing playlists…")
+            syncSpotifyAccount(silent = false)
+            resolveSpotifyCanvasForTrack(_uiState.value.activeTrack)
+        }
+        return ok
+    }
+
+    fun syncSpotifyAccount(silent: Boolean = false) {
+        if (!spotify.isSignedIn) {
+            if (!silent) setTransientStatus("Connect Spotify first")
+            return
+        }
+        spotify.syncAccountAndPlaylists { synced ->
+            _uiState.update { it.copy(spotifyPlaylists = synced) }
+            if (!silent) {
+                val trackCount = synced.sumOf { it.tracks.size }
+                setTransientStatus("Synced ${synced.size} Spotify playlists ($trackCount tracks)")
+            }
+            if (_uiState.value.activeSpotifyCanvasUrl == null) {
+                resolveSpotifyCanvasForTrack(_uiState.value.activeTrack)
+            }
+        }
+    }
+
+    fun signOutSpotify() {
+        spotifyCanvasJob?.cancel()
+        spotify.signOut(clearWebViewCookies = true)
+        _uiState.update {
+            it.copy(
+                spotifyPlaylists = emptyList(),
+                activeSpotifyCanvasUrl = null,
+                transientStatus = "Spotify disconnected",
+            )
+        }
+    }
+
+    fun clearSpotifyCanvasCache() {
+        spotify.clearCanvasCache()
+        _uiState.update {
+            it.copy(
+                activeSpotifyCanvasUrl = null,
+                transientStatus = "Spotify Canvas cache cleared",
+            )
+        }
+    }
+
+    fun setSpotifyCanvasEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(spotifyCanvasEnabled = enabled)) }
+        viewModelScope.launch { settingsRepo.setSpotifyCanvasEnabled(enabled) }
+        if (enabled) {
+            resolveSpotifyCanvasForTrack(_uiState.value.activeTrack)
+        } else {
+            spotifyCanvasJob?.cancel()
+            _uiState.update { it.copy(activeSpotifyCanvasUrl = null) }
+        }
+    }
+
+    fun setSpotifyCanvasMatchAllTracks(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(spotifyCanvasMatchAllTracks = enabled)) }
+        viewModelScope.launch { settingsRepo.setSpotifyCanvasMatchAllTracks(enabled) }
+        resolveSpotifyCanvasForTrack(_uiState.value.activeTrack)
+    }
+
+    fun setSpotifyCanvasOpacity(opacity: Float) {
+        val clamped = opacity.coerceIn(0.10f, 0.90f)
+        _uiState.update { it.copy(settings = it.settings.copy(spotifyCanvasOpacity = clamped)) }
+        viewModelScope.launch { settingsRepo.setSpotifyCanvasOpacity(clamped) }
+    }
+
+    fun setSpotifyAutoSyncPlaylists(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(spotifyAutoSyncPlaylists = enabled)) }
+        viewModelScope.launch { settingsRepo.setSpotifyAutoSyncPlaylists(enabled) }
     }
 }

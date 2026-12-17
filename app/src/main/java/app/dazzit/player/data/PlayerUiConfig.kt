@@ -10,6 +10,8 @@ import kotlinx.serialization.Serializable
 data class DefaultPlayerConfig(
     val artworkCornerDp: Float = 24f,
     val artworkScale: Float = 1.0f,
+    val uiSize: Float = 1.0f,
+    val uiScale: Float = 1.0f,
     val ambientBackdropAlpha: Float = 0.72f,
     val showArtworkWaveOverlay: Boolean = true,
     val showCodecBadge: Boolean = true,
@@ -17,14 +19,18 @@ data class DefaultPlayerConfig(
 ) {
     fun clamped(): DefaultPlayerConfig = copy(
         artworkCornerDp = artworkCornerDp.coerceIn(0f, 44f),
-        artworkScale = artworkScale.coerceIn(0.82f, 1.12f),
+        artworkScale = artworkScale.coerceIn(0.65f, 1.25f),
+        uiSize = uiSize.coerceIn(0.65f, 1.0f),
+        uiScale = uiScale.coerceIn(0.70f, 1.15f),
         ambientBackdropAlpha = ambientBackdropAlpha.coerceIn(0f, 1.0f),
     )
 }
 
 @Serializable
 data class CoverFlowPlayerConfig(
-    val coverSizeDp: Float = 244f,
+    val coverSizeDp: Float = 304f,
+    val uiSize: Float = 1.0f,
+    val uiScale: Float = 1.0f,
     val sideTiltDeg: Float = 54f,
     val reflectionAlpha: Float = 0.34f,
     val showReflection: Boolean = true,
@@ -32,7 +38,9 @@ data class CoverFlowPlayerConfig(
     val uiSoundsEnabled: Boolean = true,
 ) {
     fun clamped(): CoverFlowPlayerConfig = copy(
-        coverSizeDp = coverSizeDp.coerceIn(160f, 320f),
+        coverSizeDp = coverSizeDp.coerceIn(160f, 360f),
+        uiSize = uiSize.coerceIn(0.65f, 1.0f),
+        uiScale = uiScale.coerceIn(0.70f, 1.15f),
         sideTiltDeg = sideTiltDeg.coerceIn(24f, 74f),
         reflectionAlpha = reflectionAlpha.coerceIn(0f, 0.70f),
         ambientBackdropAlpha = ambientBackdropAlpha.coerceIn(0f, 1.0f),
@@ -41,6 +49,8 @@ data class CoverFlowPlayerConfig(
 
 @Serializable
 data class CassettePlayerConfig(
+    val uiSize: Float = 1.0f,
+    val uiScale: Float = 1.0f,
     val windowArtOpacity: Float = 0.15f,
     val showMicroScrews: Boolean = true,
     val showWalkmanKeys: Boolean = true,
@@ -54,6 +64,8 @@ data class CassettePlayerConfig(
     val uiSoundsEnabled: Boolean = true,
 ) {
     fun clamped(): CassettePlayerConfig = copy(
+        uiSize = uiSize.coerceIn(0.65f, 1.0f),
+        uiScale = uiScale.coerceIn(0.70f, 1.15f),
         windowArtOpacity = windowArtOpacity.coerceIn(0f, 0.65f),
         reelSpinSpeed = reelSpinSpeed.coerceIn(0.55f, 1.75f),
         simulationHistoryLimit = simulationHistoryLimit.coerceIn(1, 50),
@@ -87,6 +99,8 @@ fun updateCassetteSimulationHistory(
 
 @Serializable
 data class VinylPlayerConfig(
+    val uiSize: Float = 1.0f,
+    val uiScale: Float = 1.0f,
     val fullDiscArtwork: Boolean = false,
     val disableTonearmSeekbar: Boolean = false,
     val showStrobeTicks: Boolean = false,
@@ -96,6 +110,8 @@ data class VinylPlayerConfig(
     val uiSoundsEnabled: Boolean = true,
 ) {
     fun clamped(): VinylPlayerConfig = copy(
+        uiSize = uiSize.coerceIn(0.65f, 1.0f),
+        uiScale = uiScale.coerceIn(0.70f, 1.15f),
         platterRpm = platterRpm.coerceIn(33.3f, 45.0f),
         grooveSheenIntensity = grooveSheenIntensity.coerceIn(0f, 1.6f),
     )
@@ -103,6 +119,8 @@ data class VinylPlayerConfig(
 
 @Serializable
 data class CdPlayerConfig(
+    val uiSize: Float = 1.0f,
+    val uiScale: Float = 1.0f,
     val fullDiscArtwork: Boolean = false,
     val showLaserBeam: Boolean = true,
     val rainbowSheenIntensity: Float = 1.0f,
@@ -112,6 +130,8 @@ data class CdPlayerConfig(
     val uiSoundsEnabled: Boolean = true,
 ) {
     fun clamped(): CdPlayerConfig = copy(
+        uiSize = uiSize.coerceIn(0.65f, 1.0f),
+        uiScale = uiScale.coerceIn(0.70f, 1.15f),
         rainbowSheenIntensity = rainbowSheenIntensity.coerceIn(0f, 1.6f),
         lidTintAlpha = lidTintAlpha.coerceIn(0.06f, 0.55f),
     )
@@ -119,6 +139,8 @@ data class CdPlayerConfig(
 
 @Serializable
 data class CdTrayPlayerConfig(
+    val uiSize: Float = 1.0f,
+    val uiScale: Float = 1.0f,
     val fullDiscArtwork: Boolean = false,
     val showLaserBeam: Boolean = true,
     val rainbowSheenIntensity: Float = 1.0f,
@@ -128,6 +150,8 @@ data class CdTrayPlayerConfig(
     val uiSoundsEnabled: Boolean = true,
 ) {
     fun clamped(): CdTrayPlayerConfig = copy(
+        uiSize = uiSize.coerceIn(0.65f, 1.0f),
+        uiScale = uiScale.coerceIn(0.70f, 1.15f),
         rainbowSheenIntensity = rainbowSheenIntensity.coerceIn(0f, 1.6f),
         glassTintAlpha = glassTintAlpha.coerceIn(0.06f, 0.50f),
     )

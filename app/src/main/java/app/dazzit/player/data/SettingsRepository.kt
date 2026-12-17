@@ -462,6 +462,10 @@ data class UserSettings(
     val onlineMetadataAndArtEnabled: Boolean = true,
     val lyricsSaveDestination: LyricsSaveDestination = LyricsSaveDestination.SEPARATE_LRC,
     val lyricsProviders: LyricsProvidersConfig = LyricsProvidersConfig(),
+    val spotifyCanvasEnabled: Boolean = true,
+    val spotifyCanvasMatchAllTracks: Boolean = true,
+    val spotifyCanvasOpacity: Float = 0.45f,
+    val spotifyAutoSyncPlaylists: Boolean = true,
 )
 
 private val ConfigJson = Json {
@@ -571,6 +575,10 @@ class SettingsRepository(private val context: Context) {
         val ONLINE_METADATA_AND_ART_ENABLED = booleanPreferencesKey("online_metadata_and_art_enabled")
         val LYRICS_SAVE_DESTINATION = stringPreferencesKey("lyrics_save_destination")
         val LYRICS_PROVIDERS_JSON = stringPreferencesKey("lyrics_providers_json")
+        val SPOTIFY_CANVAS_ENABLED = booleanPreferencesKey("spotify_canvas_enabled")
+        val SPOTIFY_CANVAS_MATCH_ALL_TRACKS = booleanPreferencesKey("spotify_canvas_match_all_tracks")
+        val SPOTIFY_CANVAS_OPACITY = floatPreferencesKey("spotify_canvas_opacity")
+        val SPOTIFY_AUTO_SYNC_PLAYLISTS = booleanPreferencesKey("spotify_auto_sync_playlists")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data.map { prefs ->
@@ -690,6 +698,10 @@ class SettingsRepository(private val context: Context) {
             onlineMetadataAndArtEnabled = prefs[Keys.ONLINE_METADATA_AND_ART_ENABLED] ?: true,
             lyricsSaveDestination = LyricsSaveDestination.fromStoredName(prefs[Keys.LYRICS_SAVE_DESTINATION]),
             lyricsProviders = decodeOrDefault(prefs[Keys.LYRICS_PROVIDERS_JSON]) { LyricsProvidersConfig() },
+            spotifyCanvasEnabled = prefs[Keys.SPOTIFY_CANVAS_ENABLED] ?: true,
+            spotifyCanvasMatchAllTracks = prefs[Keys.SPOTIFY_CANVAS_MATCH_ALL_TRACKS] ?: true,
+            spotifyCanvasOpacity = (prefs[Keys.SPOTIFY_CANVAS_OPACITY] ?: 0.45f).coerceIn(0.10f, 0.90f),
+            spotifyAutoSyncPlaylists = prefs[Keys.SPOTIFY_AUTO_SYNC_PLAYLISTS] ?: true,
         )
     }
 
@@ -1166,6 +1178,30 @@ class SettingsRepository(private val context: Context) {
     suspend fun setLyricsProviders(config: LyricsProvidersConfig) {
         context.dazzitDataStore.edit { prefs ->
             prefs[Keys.LYRICS_PROVIDERS_JSON] = ConfigJson.encodeToString(config)
+        }
+    }
+
+    suspend fun setSpotifyCanvasEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.SPOTIFY_CANVAS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setSpotifyCanvasMatchAllTracks(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.SPOTIFY_CANVAS_MATCH_ALL_TRACKS] = enabled
+        }
+    }
+
+    suspend fun setSpotifyCanvasOpacity(opacity: Float) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.SPOTIFY_CANVAS_OPACITY] = opacity.coerceIn(0.10f, 0.90f)
+        }
+    }
+
+    suspend fun setSpotifyAutoSyncPlaylists(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.SPOTIFY_AUTO_SYNC_PLAYLISTS] = enabled
         }
     }
 }

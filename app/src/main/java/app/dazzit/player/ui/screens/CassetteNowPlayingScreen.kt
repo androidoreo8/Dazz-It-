@@ -113,8 +113,9 @@ internal enum class CassetteSeekMode {
 
 internal fun cassetteSeekModeFor(dir: Int, positionMs: Long, durationMs: Long): CassetteSeekMode {
     if (dir == 0) return CassetteSeekMode.NONE
-    val atEnd = dir > 0 && durationMs > 0L && positionMs >= durationMs
-    val atStart = dir < 0 && positionMs <= 0L
+    val boundaryToleranceMs = 50L
+    val atEnd = dir > 0 && durationMs > 0L && positionMs >= (durationMs - boundaryToleranceMs).coerceAtLeast(0L)
+    val atStart = dir < 0 && positionMs <= boundaryToleranceMs
     return when {
         atEnd -> CassetteSeekMode.STRAIN_FF
         atStart -> CassetteSeekMode.STRAIN_REW
@@ -391,12 +392,12 @@ fun CassetteNowPlayingScreen(
     val seekMode = cassetteSeekModeFor(effectiveSeekDir, uiState.positionMs, uiState.durationMs)
     val isStraining = seekMode == CassetteSeekMode.STRAIN_FF || seekMode == CassetteSeekMode.STRAIN_REW
 
-    // Continuous motor strain pulse audio & subtle chassis vibration while straining at tape bounds
+    // Continuous authentic CC0 cassette seek-resist foley while straining at tape bounds (0:00 or end)
     LaunchedEffect(isStraining) {
         if (isStraining) {
             while (true) {
-                emitPlayerSfx(PlayerUiSfx.CASSETTE_STRAIN_PULSE)
-                delay(210L)
+                emitPlayerSfx(PlayerUiSfx.CASSETTE_SEEK_RESIST)
+                delay(220L)
             }
         }
     }
@@ -406,14 +407,16 @@ fun CassetteNowPlayingScreen(
         if (isStraining && motion.enabled) {
             while (true) {
                 strainShakeTick = (strainShakeTick + 1) % 4
-                delay(45L)
+                delay(42L)
             }
         } else {
             strainShakeTick = 0
         }
     }
 
-    // Reel rotation accumulator supporting normal play (3.2s/rev) + fast FF/REW (0.38s/rev) + manual scrub + strain slip
+    // Reel rotation accumulator supporting normal play (3.2s/rev) + fast FF/REW (0.38s/rev).
+    // When straining at tape start/end (STRAIN_FF / STRAIN_REW), reels RESIST and DO NOT SPIN —
+    // instead they shudder with subtle motor torque tremor matching CSS @keyframes reel-strain-ff/rew.
     var leftReelAccumDeg by remember { mutableFloatStateOf(0f) }
     var rightReelAccumDeg by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(
@@ -428,11 +431,10 @@ fun CassetteNowPlayingScreen(
     ) {
         if (!motion.enabled) return@LaunchedEffect
         val speedFactor = when {
-            isManualScrubbing && !isStraining -> 0f
+            isStraining -> 0f
+            isManualScrubbing -> 0f
             seekMode == CassetteSeekMode.FF -> 8.4f
             seekMode == CassetteSeekMode.REW -> -8.4f
-            seekMode == CassetteSeekMode.STRAIN_FF -> 0.55f
-            seekMode == CassetteSeekMode.STRAIN_REW -> -0.55f
             uiState.isPlaying && !isDoorOpen && !isSwapping -> cassetteCfg.reelSpinSpeed
             else -> 0f
         }
@@ -451,8 +453,24 @@ fun CassetteNowPlayingScreen(
         }
     }
 
-    val leftReelAngle = leftReelAccumDeg + motorKickDeg.value
-    val rightReelAngle = rightReelAccumDeg + motorKickDeg.value
+    val reelStrainDeg = when (seekMode) {
+        CassetteSeekMode.STRAIN_FF -> when (strainShakeTick) {
+            1 -> 4.0f
+            2 -> -1.1f
+            3 -> 2.9f
+            else -> 0f
+        }
+        CassetteSeekMode.STRAIN_REW -> when (strainShakeTick) {
+            1 -> -4.0f
+            2 -> 1.1f
+            3 -> -2.9f
+            else -> 0f
+        }
+        else -> 0f
+    }
+
+    val leftReelAngle = leftReelAccumDeg + motorKickDeg.value + reelStrainDeg
+    val rightReelAngle = rightReelAccumDeg + motorKickDeg.value + reelStrainDeg
 
     // Smooth shell lift/drag/swap animations
     val shellFollowTxPx by animateFloatAsState(
@@ -830,10 +848,14 @@ fun CassetteNowPlayingScreen(
         emitPlayerSfx(PlayerUiSfx.CASSETTE_KEY_PLAY)
         while (true) {
             val dur = latestDurationMs
-            val nextMs = if (dur > 0L) (latestPositionMs + dir * 3000L).coerceIn(0L, dur) else 0L
-            latestOnSeekTo(nextMs)
+            val cur = latestPositionMs
+            val nextMs = if (dur > 0L) (cur + dir * 3000L).coerceIn(0L, dur) else 0L
             seekSpinDir = dir
-            if (cassetteSeekModeFor(dir, nextMs, dur) in setOf(CassetteSeekMode.FF, CassetteSeekMode.REW)) {
+            val stepMode = cassetteSeekModeFor(dir, cur, dur)
+            if (stepMode == CassetteSeekMode.FF || stepMode == CassetteSeekMode.REW) {
+                if (nextMs != cur) {
+                    latestOnSeekTo(nextMs)
+                }
                 emitPlayerSfx(PlayerUiSfx.CASSETTE_SEEK_CHATTER)
             }
             delay(80L)
@@ -886,21 +908,21 @@ fun CassetteNowPlayingScreen(
             val prevMs = if (lastManualScrubMs >= 0L) lastManualScrubMs else latestPositionMs
             val deltaSec = (targetMs - prevMs) / 1000f
             lastManualScrubMs = targetMs
-            if (abs(deltaSec) > 0.001f) {
-                val degDelta = (deltaSec * 14f).coerceIn(-48f, 48f)
-                leftReelAccumDeg = (leftReelAccumDeg + degDelta) % 360f
-                rightReelAccumDeg = (rightReelAccumDeg + degDelta) % 360f
-            }
             val dir = when {
                 dx > 0.5f || deltaSec > 0.01f -> 1
                 dx < -0.5f || deltaSec < -0.01f -> -1
-                targetMs >= latestDurationMs -> 1
+                targetMs >= latestDurationMs && latestDurationMs > 0L -> 1
                 targetMs <= 0L -> -1
                 else -> seekSpinDir
             }
             seekSpinDir = dir
             val mode = cassetteSeekModeFor(dir, targetMs, latestDurationMs)
             if (mode == CassetteSeekMode.FF || mode == CassetteSeekMode.REW) {
+                if (abs(deltaSec) > 0.001f) {
+                    val degDelta = (deltaSec * 14f).coerceIn(-48f, 48f)
+                    leftReelAccumDeg = (leftReelAccumDeg + degDelta) % 360f
+                    rightReelAccumDeg = (rightReelAccumDeg + degDelta) % 360f
+                }
                 emitPlayerSfx(PlayerUiSfx.CASSETTE_SEEK_CHATTER)
             }
         },
@@ -927,27 +949,45 @@ fun CassetteNowPlayingScreen(
         val density = LocalDensity.current
 
         val strainJitterXDp = when (strainShakeTick) {
-            1 -> (-0.75).dp
-            2 -> 0.75.dp
-            3 -> (-0.55).dp
+            1 -> (-0.85).dp
+            2 -> 0.85.dp
+            3 -> (-0.6).dp
             else -> 0.dp
         }
         val strainJitterYDp = when (strainShakeTick) {
-            1, 3 -> 0.4.dp
-            2 -> (-0.35).dp
+            1, 3 -> 0.45.dp
+            2 -> (-0.4).dp
             else -> 0.dp
+        }
+        val strainJitterRotDeg = when (strainShakeTick) {
+            1 -> 0.20f
+            2 -> -0.17f
+            3 -> 0.14f
+            else -> 0f
         }
 
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
+            val keysHeightDp = if (cassetteCfg.showWalkmanKeys) 26.dp else 0.dp
+            val maxSafeDeckW = minOf(
+                maxWidth - 4.dp,
+                ((maxHeight - keysHeightDp - 14.dp).coerceAtLeast(120.dp)) * (358f / 238f),
+            ).coerceAtLeast(180.dp)
+            val sizedDeckW = (maxSafeDeckW * cassetteCfg.uiSize.coerceIn(0.65f, 1.0f)).coerceAtLeast(150.dp)
+            val maxSafeScale = (maxSafeDeckW / sizedDeckW).coerceIn(1.0f, 1.15f)
+            val stageVisualScale = cassetteCfg.uiScale.coerceIn(0.70f, maxSafeScale)
             Column(
                 modifier = Modifier
-                    .widthIn(max = 358.dp)
-                    .fillMaxWidth()
+                    .width(sizedDeckW)
+                    .graphicsLayer {
+                        scaleX = stageVisualScale
+                        scaleY = stageVisualScale
+                        rotationZ = strainJitterRotDeg
+                    }
                     .offset(x = strainJitterXDp, y = strainJitterYDp)
                     .testTag("cassette_deck_stage"),
                 horizontalAlignment = Alignment.CenterHorizontally,

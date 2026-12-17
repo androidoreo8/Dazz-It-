@@ -42,6 +42,7 @@ enum class PlayerUiSfx(
     CASSETTE_TAPE_SEAT(R.raw.sfx_cassette_tape_seat, 0.85f),
     CASSETTE_SEEK_CHATTER(R.raw.sfx_cassette_seek_chatter, 0.55f),
     CASSETTE_STRAIN_PULSE(R.raw.sfx_cassette_strain_pulse, 0.68f),
+    CASSETTE_SEEK_RESIST(R.raw.sfx_cassette_seek_resist, 0.78f),
 
     // Vinyl turntable mechanical cues
     VINYL_ARM_LIFT(R.raw.sfx_vinyl_arm_lift, 0.78f),
@@ -69,6 +70,7 @@ enum class PlayerUiSfx(
     CD_SPIN_UP(R.raw.sfx_cd_spin_up, 0.56f),
     CD_SPIN_DOWN(R.raw.sfx_cd_spin_down, 0.54f),
     CD_LASER_SEEK(R.raw.sfx_cd_laser_seek, 0.48f),
+    CD_SEEK_RESIST(R.raw.sfx_cd_seek_resist, 0.78f),
     CD_TRAY_OUT(R.raw.sfx_cd_tray_out, 0.76f),
     CD_TRAY_IN(R.raw.sfx_cd_tray_in, 0.80f),
 }
@@ -84,6 +86,7 @@ object UiSoundEngine {
     private const val MIN_GROOVE_SEEK_MS = 85L
     private const val MIN_CASSETTE_CHATTER_MS = 160L
     private const val MIN_CD_LASER_SEEK_MS = 140L
+    private const val MIN_SEEK_RESIST_MS = 180L
     private const val CUSTOM_SOUND_FILENAME = "custom_ui_sound.bin"
 
     @Volatile
@@ -96,6 +99,7 @@ object UiSoundEngine {
     private val lastGrooveSeekMs = AtomicLong(0L)
     private val lastSeekChatterMs = AtomicLong(0L)
     private val lastLaserSeekMs = AtomicLong(0L)
+    private val lastSeekResistMs = AtomicLong(0L)
 
     fun audioUsageForChannel(channel: UiSoundOutputChannel): Int = when (channel) {
         UiSoundOutputChannel.MEDIA -> AudioAttributes.USAGE_MEDIA
@@ -337,6 +341,13 @@ object UiSoundEngine {
                 if (now - prev < MIN_CD_LASER_SEEK_MS) return
                 if (!lastLaserSeekMs.compareAndSet(prev, now)) return
                 effectiveRate = 0.96f + ThreadLocalRandom.current().nextFloat() * 0.08f
+            }
+            PlayerUiSfx.CASSETTE_SEEK_RESIST,
+            PlayerUiSfx.CD_SEEK_RESIST -> {
+                val prev = lastSeekResistMs.get()
+                if (now - prev < MIN_SEEK_RESIST_MS) return
+                if (!lastSeekResistMs.compareAndSet(prev, now)) return
+                effectiveRate = 0.97f + ThreadLocalRandom.current().nextFloat() * 0.06f
             }
             else -> Unit
         }

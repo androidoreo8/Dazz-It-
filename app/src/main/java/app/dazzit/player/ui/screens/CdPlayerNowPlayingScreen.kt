@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -94,6 +95,27 @@ import kotlin.math.roundToInt
 /**
  * Interactive Portable Discman CD Player UI strictly aligned to CD_Player_a9b339e8.html.
  */
+internal enum class CdSeekMode {
+    NONE,
+    FF,
+    REW,
+    STRAIN_FF,
+    STRAIN_REW,
+}
+
+internal fun cdSeekModeFor(dir: Int, positionMs: Long, durationMs: Long): CdSeekMode {
+    if (dir == 0) return CdSeekMode.NONE
+    val boundaryToleranceMs = 50L
+    val atEnd = dir > 0 && durationMs > 0L && positionMs >= (durationMs - boundaryToleranceMs).coerceAtLeast(0L)
+    val atStart = dir < 0 && positionMs <= boundaryToleranceMs
+    return when {
+        atEnd -> CdSeekMode.STRAIN_FF
+        atStart -> CdSeekMode.STRAIN_REW
+        dir > 0 -> CdSeekMode.FF
+        else -> CdSeekMode.REW
+    }
+}
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun CdPlayerNowPlayingScreen(
@@ -166,24 +188,69 @@ fun CdPlayerNowPlayingScreen(
     val swapScale = remember { Animatable(1f) }
     val swapTiltDeg = remember { Animatable(0f) }
 
-    // Motor spin-up / spin-down coast kick
+    // Motor spin-up / spin-down coast kick & seek-boundary resistance state
     val motorKickDeg = remember { Animatable(0f) }
     var prevIsPlaying by remember { mutableStateOf(uiState.isPlaying) }
     var suppressNextSpinSfx by remember { mutableStateOf(false) }
+    var scrubSeekDir by remember { mutableIntStateOf(0) }
+    var lastScrubMs by remember { mutableLongStateOf(-1L) }
 
-    // 1.45s per revolution (~248.3 deg/sec) matching CSS cd-spin
+    val effectiveSeekDir = if (heldSeekKeyDir != 0) heldSeekKeyDir else scrubSeekDir
+    val cdSeekMode = cdSeekModeFor(effectiveSeekDir, uiState.positionMs, uiState.durationMs)
+    val isSeekStraining = cdSeekMode == CdSeekMode.STRAIN_FF || cdSeekMode == CdSeekMode.STRAIN_REW
+
+    LaunchedEffect(isSeekStraining) {
+        if (isSeekStraining) {
+            while (true) {
+                emitPlayerSfx(PlayerUiSfx.CD_SEEK_RESIST)
+                delay(220L)
+            }
+        }
+    }
+
+    var strainShakeTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(isSeekStraining, motion.enabled) {
+        if (isSeekStraining && motion.enabled) {
+            while (true) {
+                strainShakeTick = (strainShakeTick + 1) % 4
+                delay(42L)
+            }
+        } else {
+            strainShakeTick = 0
+        }
+    }
+
+    val discStrainDeg = when (cdSeekMode) {
+        CdSeekMode.STRAIN_FF -> when (strainShakeTick) {
+            1 -> 1.9f
+            2 -> -0.7f
+            3 -> 1.4f
+            else -> 0f
+        }
+        CdSeekMode.STRAIN_REW -> when (strainShakeTick) {
+            1 -> -1.9f
+            2 -> 0.7f
+            3 -> -1.4f
+            else -> 0f
+        }
+        else -> 0f
+    }
+
+    // 1.45s per revolution (~248.3 deg/sec) matching CSS cd-spin.
+    // When resisting at seek boundary (0:00 or track end), disc HALTS spinning and shudders subtly.
     val spinDegPerSec = when {
-        heldSeekKeyDir > 0 -> 1000f
-        heldSeekKeyDir < 0 -> -1000f
+        isSeekStraining -> 0f
+        cdSeekMode == CdSeekMode.FF -> 1000f
+        cdSeekMode == CdSeekMode.REW -> -1000f
         else -> 248.3f
     }
     val baseDiscAngle = rememberContinuousSpinAngle(
-        isPlaying = (uiState.isPlaying || heldSeekKeyDir != 0) && !isLidOpen && !isSwapping,
+        isPlaying = !isSeekStraining && (uiState.isPlaying || cdSeekMode == CdSeekMode.FF || cdSeekMode == CdSeekMode.REW) && !isLidOpen && !isSwapping,
         degreesPerSecond = spinDegPerSec,
         motionEnabled = motion.enabled,
         motionSpeed = motion.speed,
     )
-    val discAngle = baseDiscAngle + motorKickDeg.value
+    val discAngle = baseDiscAngle + motorKickDeg.value + discStrainDeg
 
     // Play optical motor spin-up / spin-down backlash on play state transitions
     LaunchedEffect(uiState.isPlaying) {
@@ -517,9 +584,15 @@ fun CdPlayerNowPlayingScreen(
         emitPlayerSfx(PlayerUiSfx.CD_KEY_PLAY)
         while (true) {
             val dur = latestDurationMs
-            val nextMs = if (dur > 0L) (latestPositionMs + dir * 3000L).coerceIn(0L, dur) else 0L
-            latestOnSeekTo(nextMs)
-            emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
+            val cur = latestPositionMs
+            val nextMs = if (dur > 0L) (cur + dir * 3000L).coerceIn(0L, dur) else 0L
+            val stepMode = cdSeekModeFor(dir, cur, dur)
+            if (stepMode == CdSeekMode.FF || stepMode == CdSeekMode.REW) {
+                if (nextMs != cur) {
+                    latestOnSeekTo(nextMs)
+                }
+                emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
+            }
             delay(95L)
         }
     }
@@ -561,8 +634,26 @@ fun CdPlayerNowPlayingScreen(
         onSheetDragDelta = onSheetDragDelta,
         onSheetDragEnd = onSheetDragEnd,
         onSheetDragCancel = onSheetDragCancel,
-        onSeekScrubStep = { _, _ ->
-            emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
+        onSeekScrubStep = { targetMs, dx ->
+            val prevMs = if (lastScrubMs >= 0L) lastScrubMs else latestPositionMs
+            val deltaMs = targetMs - prevMs
+            lastScrubMs = targetMs
+            val dir = when {
+                dx > 0.5f || deltaMs > 10L -> 1
+                dx < -0.5f || deltaMs < -10L -> -1
+                targetMs >= latestDurationMs && latestDurationMs > 0L -> 1
+                targetMs <= 0L -> -1
+                else -> scrubSeekDir
+            }
+            scrubSeekDir = dir
+            val mode = cdSeekModeFor(dir, targetMs, latestDurationMs)
+            if (mode == CdSeekMode.FF || mode == CdSeekMode.REW) {
+                emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
+            }
+        },
+        onSeekScrubEnd = {
+            scrubSeekDir = 0
+            lastScrubMs = -1L
         },
     ) { track, progress, onTapStage ->
         val artSharedMod = app.dazzit.player.ui.components.rememberPlayerArtworkSharedModifier(
@@ -623,27 +714,62 @@ fun CdPlayerNowPlayingScreen(
             label = "cdLaserSledPos",
         )
 
+        val strainJitterXPx = with(density) {
+            when (strainShakeTick) {
+                1 -> (-0.85).dp.toPx()
+                2 -> 0.85.dp.toPx()
+                3 -> (-0.6).dp.toPx()
+                else -> 0f
+            }
+        }
+        val strainJitterYPx = with(density) {
+            when (strainShakeTick) {
+                1, 3 -> 0.45.dp.toPx()
+                2 -> (-0.4).dp.toPx()
+                else -> 0f
+            }
+        }
+        val strainJitterRotDeg = when (strainShakeTick) {
+            1 -> 0.20f
+            2 -> -0.17f
+            3 -> 0.14f
+            else -> 0f
+        }
+
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 6.dp)
                 .testTag("cd_discman_stage"),
             contentAlignment = Alignment.Center,
         ) {
-            val stageMinPx = min(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
-            val chassisDiameterDp = with(density) { (stageMinPx * 0.84f).toDp() }.coerceIn(220.dp, 296.dp)
+            val bottomKeyReservePx = with(density) { if (cdCfg.showDiscmanKeys) 24.dp.toPx() else 8.dp.toPx() }
+            val maxSafeDiameterPx = min(
+                (constraints.maxWidth.toFloat() - with(density) { 8.dp.toPx() }).coerceAtLeast(160f),
+                (constraints.maxHeight.toFloat() - bottomKeyReservePx).coerceAtLeast(160f),
+            )
+            val maxSafeDiameterDp = with(density) { maxSafeDiameterPx.toDp() }.coerceAtLeast(160.dp)
+            val chassisDiameterDp = (maxSafeDiameterDp * cdCfg.uiSize.coerceIn(0.65f, 1.0f)).coerceAtLeast(140.dp)
+            val maxSafeScale = (maxSafeDiameterDp / chassisDiameterDp).coerceIn(1.0f, 1.15f)
+            val stageVisualScale = cdCfg.uiScale.coerceIn(0.70f, maxSafeScale)
             val discDiameterDp = chassisDiameterDp * (236f / 296f)
             val discDiameterPx = with(density) { discDiameterDp.toPx() }.coerceAtLeast(1f)
             val swipeSwapThresholdPx = with(density) { 45.dp.toPx() }
             val spindleClearancePx = with(density) { 20.dp.toPx() }
             val lidDragSlopPx = with(density) { 5.dp.toPx() }
 
-            // Circular Sony Discman Chassis (296x296 proportions, overflow-visible for keys & lifting CD)
+            // Circular Sony Discman Chassis (296x296 proportions, enlarged to max safe stage bounds)
             Box(
                 modifier = Modifier
-                    .padding(bottom = 18.dp)
+                    .padding(bottom = if (cdCfg.showDiscmanKeys) 16.dp else 4.dp)
                     .size(chassisDiameterDp)
-                    .graphicsLayer { translationX = lidResistShake.value },
+                    .graphicsLayer {
+                        scaleX = stageVisualScale
+                        scaleY = stageVisualScale
+                        translationX = lidResistShake.value + strainJitterXPx
+                        translationY = strainJitterYPx
+                        rotationZ = strainJitterRotDeg
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 // Circular Metallic Chassis + Recessed Optical Laser Well

@@ -108,6 +108,7 @@ import app.dazzit.player.ui.screens.PeqScreen
 import app.dazzit.player.ui.screens.PlayerUiStudioScreen
 import app.dazzit.player.ui.screens.ProbeScreen
 import app.dazzit.player.ui.screens.SettingsScreen
+import app.dazzit.player.ui.screens.SpotifyLoginScreen
 import app.dazzit.player.ui.screens.StreamReceiverScreen
 import app.dazzit.player.ui.screens.VinylNowPlayingScreen
 import app.dazzit.player.ui.screens.XmbNowPlayingScreen
@@ -144,6 +145,9 @@ object DazzWazzItRoute
 
 @Serializable
 object InnerTubeLoginRoute
+
+@Serializable
+object SpotifyLoginRoute
 
 @Serializable
 object StreamReceiverRoute
@@ -1083,6 +1087,11 @@ class MainActivity : ComponentActivity() {
                                 onOpenStreamReceiver = { navController.navigate(StreamReceiverRoute) },
                                 onOpenPlayerUiStudio = { navController.navigate(PlayerUiStudioRoute) },
                                 onOpenLibraryUiStudio = { navController.navigate(LibraryUiStudioRoute) },
+                                onOpenSpotifyLogin = {
+                                    if (navController.currentBackStackEntry?.destination?.hasRoute<SpotifyLoginRoute>() != true) {
+                                        navController.navigate(SpotifyLoginRoute)
+                                    }
+                                },
                                 onTogglePlayPause = { vm.togglePlayPause() },
                                 onSkipNext = { vm.skipNext() },
                                 onSkipPrevious = { vm.skipPrevious() },
@@ -1159,6 +1168,37 @@ class MainActivity : ComponentActivity() {
                                         }
                                     } else if (navController.currentBackStackEntry == null) {
                                         navigateTopLevel(PrimaryNavTab.HOME)
+                                    }
+                                },
+                            )
+                        }
+
+                        composable<SpotifyLoginRoute>(
+                            enterTransition = { motion.sheetUpEnter() },
+                            exitTransition = { motion.sheetDownExit() },
+                            popEnterTransition = { motion.sheetUpEnter() },
+                            popExitTransition = { motion.sheetDownExit() },
+                        ) {
+                            SpotifyLoginScreen(
+                                onCompleteSignIn = { spDcCookie, accessToken, clientId, expiresAtMs ->
+                                    vm.completeSpotifySignIn(
+                                        rawCookieOrSpDc = spDcCookie,
+                                        accessToken = accessToken,
+                                        clientId = clientId,
+                                        expiresAtMs = expiresAtMs,
+                                    )
+                                },
+                                onClose = {
+                                    val onSpotifyRoute = navController.currentBackStackEntry
+                                        ?.destination
+                                        ?.hasRoute<SpotifyLoginRoute>() == true
+                                    if (onSpotifyRoute) {
+                                        val popped = navController.popBackStack<SpotifyLoginRoute>(inclusive = true)
+                                        if (!popped || navController.currentBackStackEntry == null) {
+                                            navigateTopLevel(PrimaryNavTab.SETTINGS)
+                                        }
+                                    } else if (navController.currentBackStackEntry == null) {
+                                        navigateTopLevel(PrimaryNavTab.SETTINGS)
                                     }
                                 },
                             )
