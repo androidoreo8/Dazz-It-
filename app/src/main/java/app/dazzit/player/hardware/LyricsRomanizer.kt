@@ -9,17 +9,53 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
+ * Song-level CJK language context used to disambiguate full-Kanji Japanese lyric lines
+ * from Mandarin Chinese lines before per-line romanization.
+ */
+enum class CjkLanguageContext {
+    AUTO,
+    JAPANESE,
+    CHINESE,
+}
+
+/**
  * Offline lyrics romanizer powered by established JVM/Android libraries:
  * - Japanese: Kuromoji IPADIC morphological tokenizer (`token.reading` -> Hepburn Romaji)
  * - Korean: `net.crizin:korean-romanizer`
  * - Chinese: `com.github.promeg:tinypinyin`
+ *
+ * Includes a whole-song + track-metadata context scanner ([detectSongLanguageContext]) so
+ * full-Kanji Japanese lines inside Japanese songs are accurately romanized with Kuromoji
+ * rather than being mistaken for Chinese Pinyin.
  *
  * Heavy tokenizer initialization is lazily executed on [Dispatchers.Default] so startup and the
  * main UI thread are never blocked. Results are cached in memory for smooth lyrics scrolling.
  */
 object LyricsRomanizer {
 
-    private const val MAX_CACHE_SIZE = 2048
+    private const val MAX_CACHE_SIZE = 3072
+
+    // Japanese-specific Shinjitai / Kokuji / iteration characters absent from standard Simplified Chinese
+    private val JAPANESE_EXCLUSIVE_CHARS: Set<Char> = setOf(
+        '々', '込', '駅', '桜', '涙', '恋', '咲', '戻', '届', '誰', '俺', '僕',
+        '瞳', '繋', '騙', '囁', '輝', '揺', '頬', '辿', '滲', '儚', '煌', '眩',
+        '癒', '溢', '濡', '紡', '響', '纏', '翳', '夢', '愛', '聴', '風', '飛',
+        '傷', '様', '還', '対', '過', '時', '開', '関', '門', '間', '辺', '遠',
+        '見', '記', '覚', '歓', '給', '譲', '請', '謝', '話', '語', '為', '個',
+        '発', '現', '無', '難', '願', '黒', '龍', '櫻', '唄', '凪', '雫', '儚',
+    )
+
+    // Simplified Chinese characters that do not appear in standard Japanese Joyo Kanji
+    private val CHINESE_SIMPLIFIED_EXCLUSIVE_CHARS: Set<Char> = setOf(
+        '你', '们', '这', '没', '吗', '呢', '吧', '给', '让', '说', '话', '请',
+        '谢', '爱', '为', '个', '么', '欢', '觉', '听', '见', '记', '认', '语',
+        '经', '过', '还', '谁', '难', '伤', '泪', '梦', '蓝', '风', '飞', '远',
+        '边', '间', '门', '问', '开', '关', '时', '样', '对', '头', '电', '车',
+        '东', '长', '书', '写', '画', '买', '卖', '热', '乐', '华', '发', '现',
+        '际', '应', '该', '进', '运', '无', '尽', '忆', '拥', '牵', '懂', '错',
+        '丽', '虽', '虽', '总', '别', '离', '从', '她', '它', '里', '着', '啊',
+        '哦', '呀', '啦', '呗', '哪', '啥', '咱', '俩', '块', '边', '错', '响',
+    )
 
     @Volatile
     private var tokenizerInstance: Tokenizer? = null
@@ -31,6 +67,64 @@ object LyricsRomanizer {
         tokenizerInstance?.let { return it }
         return synchronized(tokenizerLock) {
             tokenizerInstance ?: Tokenizer().also { tokenizerInstance = it }
+        }
+    }
+
+    /**
+     * Scans all lyric lines plus optional track metadata ([title], [artist], [album]) to determine
+     * whether CJK-only (all-Kanji / all-Hanzi) lines in this track belong to a Japanese or Chinese
+     * song context.
+     */
+    fun detectSongLanguageContext(
+        lines: List<String>,
+        title: String = "",
+        artist: String = "",
+        album: String = "",
+    ): CjkLanguageContext {
+        var kanaCount = 0
+        var jpKanjiScore = 0
+        var zhCharScore = 0
+        var cjkCount = 0
+
+        fun scanSample(sample: String, weight: Int) {
+            for (ch in sample) {
+                when {
+                    isHiragana(ch) || isKatakana(ch) || isHalfWidthKatakana(ch) -> {
+                        kanaCount += weight
+                    }
+                    isCjkIdeograph(ch) -> {
+                        cjkCount++
+                        if (ch in CHINESE_SIMPLIFIED_EXCLUSIVE_CHARS) {
+                            zhCharScore += 3 * weight
+                        } else if (ch in JAPANESE_EXCLUSIVE_CHARS) {
+                            jpKanjiScore += 2 * weight
+                        }
+                    }
+                    ch == '々' -> {
+                        jpKanjiScore += 4 * weight
+                    }
+                }
+            }
+        }
+
+        lines.forEach { scanSample(it, weight = 1) }
+        // Metadata carries helpful context (e.g., Japanese artist name with Hiragana/Katakana)
+        scanSample(title, weight = 2)
+        scanSample(artist, weight = 2)
+        scanSample(album, weight = 1)
+
+        val jpTotal = kanaCount * 6 + jpKanjiScore
+        val zhTotal = zhCharScore
+
+        // Even a couple of Hiragana/Katakana characters across a song strongly identify Japanese
+        // unless overwhelmed by Simplified Chinese text.
+        return when {
+            kanaCount >= 2 && jpTotal >= zhTotal -> CjkLanguageContext.JAPANESE
+            kanaCount >= 1 && zhTotal == 0 -> CjkLanguageContext.JAPANESE
+            jpTotal > zhTotal && jpTotal >= 4 -> CjkLanguageContext.JAPANESE
+            zhTotal > jpTotal && zhTotal >= 3 -> CjkLanguageContext.CHINESE
+            cjkCount > 0 && zhTotal > 0 && kanaCount == 0 -> CjkLanguageContext.CHINESE
+            else -> CjkLanguageContext.AUTO
         }
     }
 
@@ -51,7 +145,11 @@ object LyricsRomanizer {
      * Non-blocking in-memory cache lookup for UI composition / smooth LazyColumn scrolling.
      * Returns `null` if the line has not been romanized yet.
      */
-    fun getCached(text: String): String? = lineCache[text]
+    fun getCached(
+        text: String,
+        languageContext: CjkLanguageContext = CjkLanguageContext.AUTO,
+    ): String? = lineCache[cacheKey(text, languageContext)]
+        ?: if (languageContext == CjkLanguageContext.AUTO) lineCache[text] else null
 
     /**
      * Clears the in-memory romanization cache (primarily useful for tests or memory pressure).
@@ -60,23 +158,38 @@ object LyricsRomanizer {
         lineCache.clear()
     }
 
+    private fun cacheKey(text: String, context: CjkLanguageContext): String =
+        "${context.name}|$text"
+
     /**
      * Asynchronously romanizes a single lyric line on [Dispatchers.Default] and caches the result.
      *
      * Rules:
-     * - If the line contains any Hiragana (`\u3040-\u309F`) or Katakana (`\u30A0-\u30FF`), the
-     *   entire line is treated as Japanese using Kuromoji (`token.reading` -> Hepburn Romaji).
-     * - Otherwise, Hangul (`\uAC00-\uD7AF`) segments are converted via [KoreanRomanizer.romanize],
-     *   and CJK Unified Ideograph (`\u4E00-\u9FFF`) segments are converted via [Pinyin.toPinyin].
+     * - Japanese: If the line contains Hiragana/Katakana, OR if [languageContext] is
+     *   [CjkLanguageContext.JAPANESE] and the line contains CJK Kanji (without Hangul),
+     *   treat the line as Japanese using Kuromoji (`token.reading` -> Hepburn Romaji).
+     * - Korean: Hangul (`\uAC00-\uD7AF`) segments are converted via [KoreanRomanizer.romanize].
+     * - Chinese: CJK Unified Ideographs (`\u4E00-\u9FFF`) in non-Japanese context are converted
+     *   via [Pinyin.toPinyin].
      * - Existing Latin characters, digits, and punctuation are left untouched.
      */
-    suspend fun romanizeLine(text: String): String {
+    suspend fun romanizeLine(
+        text: String,
+        languageContext: CjkLanguageContext = CjkLanguageContext.AUTO,
+    ): String {
         if (text.isBlank() || !needsRomanization(text)) return text
-        lineCache[text]?.let { return it }
+        val key = cacheKey(text, languageContext)
+        lineCache[key]?.let { return it }
 
         return withContext(Dispatchers.Default) {
-            lineCache[text]?.let { return@withContext it }
-            val result = if (containsJapaneseKana(text)) {
+            lineCache[key]?.let { return@withContext it }
+            val hasKana = containsJapaneseKana(text)
+            val hasHangul = containsHangul(text)
+            val hasCjk = containsCjkIdeograph(text)
+            val treatAsJapanese = hasKana ||
+                (languageContext == CjkLanguageContext.JAPANESE && hasCjk && !hasHangul)
+
+            val result = if (treatAsJapanese) {
                 romanizeJapaneseLine(text)
             } else {
                 romanizeKoreanAndChineseSegments(text)
@@ -84,22 +197,36 @@ object LyricsRomanizer {
             if (lineCache.size >= MAX_CACHE_SIZE) {
                 lineCache.clear()
             }
-            lineCache[text] = result
+            lineCache[key] = result
+            if (languageContext == CjkLanguageContext.AUTO) {
+                lineCache[text] = result
+            }
             result
         }
     }
 
     /**
-     * Batch-romanizes all distinct non-blank lyric lines off the main thread and returns a map
-     * from original line text to romanized subtitle (only including lines whose romanization
-     * differs from the original text).
+     * Batch-romanizes all distinct non-blank lyric lines off the main thread using whole-song
+     * language context detection ([detectSongLanguageContext]) and returns a map from original
+     * line text to romanized subtitle (only including lines whose romanization differs from original).
      */
-    suspend fun romanizeLines(lines: List<String>): Map<String, String> = withContext(Dispatchers.Default) {
+    suspend fun romanizeLines(
+        lines: List<String>,
+        title: String = "",
+        artist: String = "",
+        album: String = "",
+        languageContext: CjkLanguageContext = CjkLanguageContext.AUTO,
+    ): Map<String, String> = withContext(Dispatchers.Default) {
+        val effectiveContext = if (languageContext != CjkLanguageContext.AUTO) {
+            languageContext
+        } else {
+            detectSongLanguageContext(lines = lines, title = title, artist = artist, album = album)
+        }
         val result = LinkedHashMap<String, String>(lines.size)
         for (line in lines) {
             if (line.isBlank() || result.containsKey(line)) continue
             if (!needsRomanization(line)) continue
-            val romanized = romanizeLine(line)
+            val romanized = romanizeLine(line, effectiveContext)
             if (romanized.isNotBlank() && romanized != line) {
                 result[line] = romanized
             }
@@ -209,13 +336,28 @@ object LyricsRomanizer {
 
     private fun containsJapaneseKana(text: String): Boolean {
         for (ch in text) {
-            if (isHiragana(ch) || isKatakana(ch)) return true
+            if (isHiragana(ch) || isKatakana(ch) || isHalfWidthKatakana(ch)) return true
+        }
+        return false
+    }
+
+    private fun containsHangul(text: String): Boolean {
+        for (ch in text) {
+            if (isHangul(ch)) return true
+        }
+        return false
+    }
+
+    private fun containsCjkIdeograph(text: String): Boolean {
+        for (ch in text) {
+            if (isCjkIdeograph(ch)) return true
         }
         return false
     }
 
     private fun isHiragana(ch: Char): Boolean = ch in '\u3040'..'\u309F'
     private fun isKatakana(ch: Char): Boolean = ch in '\u30A0'..'\u30FF'
+    private fun isHalfWidthKatakana(ch: Char): Boolean = ch in '\uFF66'..'\uFF9F'
     private fun isHangul(ch: Char): Boolean = ch in '\uAC00'..'\uD7AF'
     private fun isCjkIdeograph(ch: Char): Boolean = ch in '\u4E00'..'\u9FFF'
 

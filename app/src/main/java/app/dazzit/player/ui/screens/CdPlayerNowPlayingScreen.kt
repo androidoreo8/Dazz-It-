@@ -761,7 +761,7 @@ fun CdPlayerNowPlayingScreen(
                 (constraints.maxHeight.toFloat() - bottomKeyReservePx).coerceAtLeast(160f),
             )
             val maxSafeDiameterDp = with(density) { maxSafeDiameterPx.toDp() }.coerceAtLeast(160.dp)
-            val chassisDiameterDp = (maxSafeDiameterDp * cdCfg.uiSize.coerceIn(0.65f, 1.0f)).coerceAtLeast(140.dp)
+            val chassisDiameterDp = (maxSafeDiameterDp * cdCfg.uiSize.coerceIn(0.50f, 1.0f)).coerceAtLeast(140.dp)
             val maxSafeScale = (maxSafeDiameterDp / chassisDiameterDp).coerceIn(1.0f, 1.15f)
             val stageVisualScale = cdCfg.uiScale.coerceIn(0.70f, maxSafeScale)
             val discDiameterDp = chassisDiameterDp * (236f / 296f)

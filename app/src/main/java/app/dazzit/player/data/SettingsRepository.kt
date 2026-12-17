@@ -13,7 +13,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import app.dazzit.player.core.DsdOutputMode
 import app.dazzit.player.core.dsp.DitherMode
+import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.DspToneAndGraphicState
+import app.dazzit.player.core.dsp.TubeAmpSettings
+import app.dazzit.player.core.dsp.Tuning432Settings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -33,13 +36,106 @@ data class LyricsProvidersConfig(
     val lrclibEnabled: Boolean = true,
     val karalyrEnabled: Boolean = true,
     val neteaseEnabled: Boolean = true,
+    val kugouEnabled: Boolean = true,
+    val qqMusicEnabled: Boolean = true,
     val lyricsOvhEnabled: Boolean = true,
+    val providerOrder: List<String> = BuiltInLyricProviders.DEFAULT_ORDER,
+    val customProviders: List<CustomLyricProvider> = emptyList(),
 ) {
-    fun anyEnabled(): Boolean =
-        lrclibEnabled || karalyrEnabled || neteaseEnabled || lyricsOvhEnabled
+    fun normalized(): LyricsProvidersConfig {
+        val validCustomIds = customProviders
+            .filter { it.id.isNotBlank() && it.baseUrl.isNotBlank() }
+            .map { it.id }
+            .toSet()
+        val allKnownIds = BuiltInLyricProviders.DEFAULT_ORDER + validCustomIds
+        val mergedOrder = mutableListOf<String>()
+        val seen = mutableSetOf<String>()
+        providerOrder.forEach { id ->
+            if (id in allKnownIds && seen.add(id)) mergedOrder += id
+        }
+        allKnownIds.forEach { id ->
+            if (seen.add(id)) mergedOrder += id
+        }
+        return copy(
+            providerOrder = mergedOrder,
+            customProviders = customProviders.filter { it.id.isNotBlank() && it.baseUrl.isNotBlank() },
+        )
+    }
 
-    fun enabledCount(): Int =
-        listOf(lrclibEnabled, karalyrEnabled, neteaseEnabled, lyricsOvhEnabled).count { it }
+    fun isProviderEnabled(id: String): Boolean = when (id) {
+        BuiltInLyricProviders.LRCLIB -> lrclibEnabled
+        BuiltInLyricProviders.KARALYR -> karalyrEnabled
+        BuiltInLyricProviders.NETEASE -> neteaseEnabled
+        BuiltInLyricProviders.KUGOU -> kugouEnabled
+        BuiltInLyricProviders.QQ_MUSIC -> qqMusicEnabled
+        BuiltInLyricProviders.LYRICS_OVH -> lyricsOvhEnabled
+        else -> customProviders.firstOrNull { it.id == id }?.enabled ?: false
+    }
+
+    fun withProviderEnabled(id: String, enabled: Boolean): LyricsProvidersConfig {
+        val norm = normalized()
+        return when (id) {
+            BuiltInLyricProviders.LRCLIB -> norm.copy(lrclibEnabled = enabled)
+            BuiltInLyricProviders.KARALYR -> norm.copy(karalyrEnabled = enabled)
+            BuiltInLyricProviders.NETEASE -> norm.copy(neteaseEnabled = enabled)
+            BuiltInLyricProviders.KUGOU -> norm.copy(kugouEnabled = enabled)
+            BuiltInLyricProviders.QQ_MUSIC -> norm.copy(qqMusicEnabled = enabled)
+            BuiltInLyricProviders.LYRICS_OVH -> norm.copy(lyricsOvhEnabled = enabled)
+            else -> norm.copy(
+                customProviders = norm.customProviders.map {
+                    if (it.id == id) it.copy(enabled = enabled) else it
+                },
+            )
+        }
+    }
+
+    fun moveProvider(id: String, delta: Int): LyricsProvidersConfig {
+        val norm = normalized()
+        val list = norm.providerOrder.toMutableList()
+        val idx = list.indexOf(id)
+        if (idx < 0) return norm
+        val target = (idx + delta).coerceIn(0, list.lastIndex)
+        if (target == idx) return norm
+        list.removeAt(idx)
+        list.add(target, id)
+        return norm.copy(providerOrder = list)
+    }
+
+    fun addCustomProvider(name: String, rawUrl: String): LyricsProvidersConfig {
+        val norm = normalized()
+        val trimmedUrl = rawUrl.trim().trimEnd('/')
+        if (trimmedUrl.isBlank()) return norm
+        val existing = norm.customProviders.firstOrNull { it.baseUrl.equals(trimmedUrl, ignoreCase = true) }
+        if (existing != null) {
+            return norm.withProviderEnabled(existing.id, true)
+        }
+        val cleanName = name.trim().ifBlank {
+            trimmedUrl.removePrefix("https://").removePrefix("http://").substringBefore('/')
+        }
+        val id = "custom_${cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')}_${trimmedUrl.hashCode().toUInt().toString(16)}"
+        val entry = CustomLyricProvider(id = id, name = cleanName, baseUrl = trimmedUrl, enabled = true)
+        return norm.copy(
+            customProviders = norm.customProviders + entry,
+            providerOrder = norm.providerOrder + id,
+        ).normalized()
+    }
+
+    fun removeCustomProvider(id: String): LyricsProvidersConfig {
+        val norm = normalized()
+        return norm.copy(
+            customProviders = norm.customProviders.filterNot { it.id == id },
+            providerOrder = norm.providerOrder.filterNot { it == id },
+        ).normalized()
+    }
+
+    fun orderedEnabledIds(): List<String> {
+        val norm = normalized()
+        return norm.providerOrder.filter { norm.isProviderEnabled(it) }
+    }
+
+    fun anyEnabled(): Boolean = orderedEnabledIds().isNotEmpty()
+
+    fun enabledCount(): Int = orderedEnabledIds().size
 }
 
 private val dazzitSettingsDataStores = WeakHashMap<Context, DataStore<Preferences>>()
@@ -453,6 +549,9 @@ data class UserSettings(
     val onlineLyricsEnabled: Boolean = true,
     val autoRomanizeLyrics: Boolean = true,
     val lyricsAnimationStyle: LyricsAnimationStyle = LyricsAnimationStyle.APPLE_WORD_GLOW,
+    val lyricsWindowStyle: LyricsWindowStyle = LyricsWindowStyle.APPLE_MUSIC,
+    val lyricsBehavior: LyricsBehaviorConfig = LyricsBehaviorConfig(),
+    val lyricsOffsetMs: Int = 0,
     val lyricsFontScale: Float = 1.0f,
     val lyricsCenterAligned: Boolean = true,
     val customLrcUris: Map<String, String> = emptyMap(),
@@ -467,7 +566,11 @@ data class UserSettings(
     val toneEnabled: Boolean = false,
     val bassDb: Float = 0.0f,
     val trebleDb: Float = 0.0f,
-    val ditherMode: DitherMode = DitherMode.AUTO,
+    val ditherMode: DitherMode = DitherMode.OFF,
+    val ditherSettings: DitherSettings = DitherSettings(),
+    val tuning432: Tuning432Settings = Tuning432Settings(),
+    val tubeAmp: TubeAmpSettings = TubeAmpSettings(),
+    val appThemeStyle: AppThemeStyle = AppThemeStyle.STANDARD,
     val verificationChecklist: Map<String, String> = emptyMap(),
     val homeFeedMode: HomeFeedMode = HomeFeedMode.MIXED,
     val localRecentlyAddedLimit: Int = 50,
@@ -477,6 +580,7 @@ data class UserSettings(
     val onlineMetadataAndArtEnabled: Boolean = true,
     val lyricsSaveDestination: LyricsSaveDestination = LyricsSaveDestination.SEPARATE_LRC,
     val lyricsProviders: LyricsProvidersConfig = LyricsProvidersConfig(),
+    val addonSources: AddonSourcesConfig = AddonSourcesConfig(),
     val spotifyCanvasEnabled: Boolean = true,
     val spotifyCanvasMatchAllTracks: Boolean = true,
     val spotifyCanvasOpacity: Float = 0.45f,
@@ -595,6 +699,14 @@ class SettingsRepository(private val context: Context) {
         val SPOTIFY_CANVAS_MATCH_ALL_TRACKS = booleanPreferencesKey("spotify_canvas_match_all_tracks")
         val SPOTIFY_CANVAS_OPACITY = floatPreferencesKey("spotify_canvas_opacity")
         val SPOTIFY_AUTO_SYNC_PLAYLISTS = booleanPreferencesKey("spotify_auto_sync_playlists")
+        val LYRICS_WINDOW_STYLE = stringPreferencesKey("lyrics_window_style")
+        val LYRICS_BEHAVIOR_JSON = stringPreferencesKey("lyrics_behavior_json")
+        val LYRICS_OFFSET_MS = intPreferencesKey("lyrics_offset_ms")
+        val ADDON_SOURCES_JSON = stringPreferencesKey("addon_sources_json")
+        val DITHER_SETTINGS_JSON = stringPreferencesKey("dither_settings_json")
+        val TUNING_432_JSON = stringPreferencesKey("tuning_432_json")
+        val TUBE_AMP_JSON = stringPreferencesKey("tube_amp_json")
+        val APP_THEME_STYLE = stringPreferencesKey("app_theme_style")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data.map { prefs ->
@@ -679,6 +791,9 @@ class SettingsRepository(private val context: Context) {
             onlineLyricsEnabled = prefs[Keys.ONLINE_LYRICS_ENABLED] ?: true,
             autoRomanizeLyrics = prefs[Keys.AUTO_ROMANIZE_LYRICS] ?: true,
             lyricsAnimationStyle = LyricsAnimationStyle.fromStoredName(prefs[Keys.LYRICS_ANIMATION_STYLE]),
+            lyricsWindowStyle = LyricsWindowStyle.fromStoredName(prefs[Keys.LYRICS_WINDOW_STYLE]),
+            lyricsBehavior = decodeOrDefault(prefs[Keys.LYRICS_BEHAVIOR_JSON]) { LyricsBehaviorConfig() },
+            lyricsOffsetMs = (prefs[Keys.LYRICS_OFFSET_MS] ?: 0).coerceIn(-5_000, 5_000),
             lyricsFontScale = (prefs[Keys.LYRICS_FONT_SCALE] ?: 1.0f).coerceIn(0.80f, 1.50f),
             lyricsCenterAligned = prefs[Keys.LYRICS_CENTER_ALIGNED] ?: true,
             customLrcUris = decodeOrDefault(prefs[Keys.CUSTOM_LRC_URIS_JSON]) { emptyMap<String, String>() },
@@ -703,7 +818,30 @@ class SettingsRepository(private val context: Context) {
             toneEnabled = prefs[Keys.TONE_ENABLED] ?: false,
             bassDb = (prefs[Keys.BASS_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
             trebleDb = (prefs[Keys.TREBLE_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
-            ditherMode = DitherMode.fromStoredName(prefs[Keys.DITHER_MODE]),
+            ditherSettings = run {
+                val rawJson = prefs[Keys.DITHER_SETTINGS_JSON]
+                if (!rawJson.isNullOrBlank()) {
+                    decodeOrDefault(rawJson) { DitherSettings() }
+                } else {
+                    val legacyRaw = prefs[Keys.DITHER_MODE]
+                    if (legacyRaw != null) {
+                        DitherSettings.fromLegacyMode(DitherMode.fromStoredName(legacyRaw))
+                    } else {
+                        DitherSettings()
+                    }
+                }
+            },
+            ditherMode = run {
+                val rawJson = prefs[Keys.DITHER_SETTINGS_JSON]
+                if (!rawJson.isNullOrBlank()) {
+                    decodeOrDefault(rawJson) { DitherSettings() }.toLegacyMode()
+                } else {
+                    DitherMode.fromStoredName(prefs[Keys.DITHER_MODE])
+                }
+            },
+            tuning432 = decodeOrDefault(prefs[Keys.TUNING_432_JSON]) { Tuning432Settings() },
+            tubeAmp = decodeOrDefault(prefs[Keys.TUBE_AMP_JSON]) { TubeAmpSettings() }.clamped(),
+            appThemeStyle = AppThemeStyle.fromStoredName(prefs[Keys.APP_THEME_STYLE]),
             verificationChecklist = decodeOrDefault(prefs[Keys.VERIFICATION_CHECKLIST_JSON]) {
                 emptyMap<String, String>()
             },
@@ -714,7 +852,8 @@ class SettingsRepository(private val context: Context) {
             likedTrackIds = decodeOrDefault(prefs[Keys.LIKED_TRACK_IDS_JSON]) { emptyList<String>() }.toSet(),
             onlineMetadataAndArtEnabled = prefs[Keys.ONLINE_METADATA_AND_ART_ENABLED] ?: true,
             lyricsSaveDestination = LyricsSaveDestination.fromStoredName(prefs[Keys.LYRICS_SAVE_DESTINATION]),
-            lyricsProviders = decodeOrDefault(prefs[Keys.LYRICS_PROVIDERS_JSON]) { LyricsProvidersConfig() },
+            lyricsProviders = decodeOrDefault(prefs[Keys.LYRICS_PROVIDERS_JSON]) { LyricsProvidersConfig() }.normalized(),
+            addonSources = decodeOrDefault(prefs[Keys.ADDON_SOURCES_JSON]) { AddonSourcesConfig() }.normalized(),
             spotifyCanvasEnabled = prefs[Keys.SPOTIFY_CANVAS_ENABLED] ?: true,
             spotifyCanvasMatchAllTracks = prefs[Keys.SPOTIFY_CANVAS_MATCH_ALL_TRACKS] ?: true,
             spotifyCanvasOpacity = (prefs[Keys.SPOTIFY_CANVAS_OPACITY] ?: 0.45f).coerceIn(0.10f, 0.90f),
@@ -1223,6 +1362,55 @@ class SettingsRepository(private val context: Context) {
     suspend fun setSpotifyAutoSyncPlaylists(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs ->
             prefs[Keys.SPOTIFY_AUTO_SYNC_PLAYLISTS] = enabled
+        }
+    }
+
+    suspend fun setLyricsWindowStyle(style: LyricsWindowStyle) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.LYRICS_WINDOW_STYLE] = style.name
+        }
+    }
+
+    suspend fun setLyricsBehavior(behavior: LyricsBehaviorConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.LYRICS_BEHAVIOR_JSON] = ConfigJson.encodeToString(behavior)
+        }
+    }
+
+    suspend fun setLyricsOffsetMs(offsetMs: Int) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.LYRICS_OFFSET_MS] = offsetMs.coerceIn(-5_000, 5_000)
+        }
+    }
+
+    suspend fun setAddonSources(config: AddonSourcesConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.ADDON_SOURCES_JSON] = ConfigJson.encodeToString(config.normalized())
+        }
+    }
+
+    suspend fun setDitherSettings(settings: DitherSettings) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.DITHER_SETTINGS_JSON] = ConfigJson.encodeToString(settings)
+            prefs[Keys.DITHER_MODE] = settings.toLegacyMode().name
+        }
+    }
+
+    suspend fun setTuning432(settings: Tuning432Settings) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.TUNING_432_JSON] = ConfigJson.encodeToString(settings)
+        }
+    }
+
+    suspend fun setTubeAmp(settings: TubeAmpSettings) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.TUBE_AMP_JSON] = ConfigJson.encodeToString(settings.clamped())
+        }
+    }
+
+    suspend fun setAppThemeStyle(style: AppThemeStyle) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.APP_THEME_STYLE] = style.name
         }
     }
 }

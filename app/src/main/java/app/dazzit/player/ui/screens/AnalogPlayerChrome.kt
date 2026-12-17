@@ -165,6 +165,7 @@ internal fun AnalogNowPlayingShell(
     onRefreshLyrics: () -> Unit,
     onSearchLyricsWithMetadata: ((String, String, String) -> Unit)? = null,
     onToggleAutoRomanize: () -> Unit,
+    onAdjustLyricsOffsetMs: (Long) -> Unit = {},
     onPlayFromUpNext: (Int) -> Unit,
     onRemoveFromUpNext: (Int) -> Unit,
     onMoveUpNext: (Int, Int) -> Unit,
@@ -424,6 +425,10 @@ internal fun AnalogNowPlayingShell(
                                 isLoading = uiState.isLoadingLyrics,
                                 visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
                                 autoRomanize = settings.autoRomanizeLyrics,
+                                lyricsOffsetMs = settings.lyricsOffsetMs,
+                                trackTitle = activeTrack?.title,
+                                trackArtist = activeTrack?.artist,
+                                trackAlbum = activeTrack?.album,
                                 onOpenFullLyrics = onToggleLyrics,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -440,6 +445,9 @@ internal fun AnalogNowPlayingShell(
                             controlsVisible = controlsVisible,
                             canvasBackdropEnabled = settings.lyricsCanvasBackdrop,
                             animationStyle = settings.lyricsAnimationStyle,
+                            windowStyle = settings.lyricsWindowStyle,
+                            behaviorConfig = settings.lyricsBehavior,
+                            lyricsOffsetMs = settings.lyricsOffsetMs,
                             fontScale = settings.lyricsFontScale,
                             centerAligned = settings.lyricsCenterAligned,
                             autoRomanize = settings.autoRomanizeLyrics,
@@ -450,6 +458,7 @@ internal fun AnalogNowPlayingShell(
                             onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
                             onCloseLyrics = onToggleLyrics,
                             onToggleAutoRomanize = onToggleAutoRomanize,
+                            onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
                             headerTrailing = {
                                 FidelityStatusPill(
                                     status = uiState.outputStatus,

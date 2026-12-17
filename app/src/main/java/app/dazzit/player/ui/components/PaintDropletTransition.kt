@@ -233,11 +233,12 @@ private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
 }
 
 /**
- * Full-screen non-interactive overlay drawn during phases 1 & 2 (`progress in 0.0..0.56`)
+ * Full-screen non-interactive overlay drawn during phases 1 & 2 (`progress in 0.0..0.62`)
  * of the Paint Droplet Morph:
- * - Phase 1 (`0.00..0.36`): Swirling multi-tone paint ball arcs from the miniplayer artwork
- *   to an apex directly above the player artwork center.
- * - Phase 2 (`0.36..0.55`): Stretches into a rain/water droplet and falls cleanly into the target center.
+ * - Phase 1 (`0.00..0.40`): Large swirling multi-tone paint ball arcs from the miniplayer artwork
+ *   to an apex directly above the player artwork center with 6 decaying motion trailing frames.
+ * - Phase 2 (`0.40..0.60`): Stretches into a luminous rain/water droplet and plunges cleanly into
+ *   the target artwork center with 6 vertical motion trailing frames before triggering the radial splash.
  *
  * Uses zero pointer modifiers so touches pass directly through to the UI.
  */
@@ -247,7 +248,7 @@ fun PaintDropletFlightOverlay(
     modifier: Modifier = Modifier,
 ) {
     val p = state.progress
-    if (!state.isDropletRevealRunning() || p >= 0.58f) return
+    if (!state.isDropletRevealRunning() || p >= 0.62f) return
 
     val palette = state.palette
     val sourceRect = state.sourceBoundsInRoot
@@ -255,49 +256,72 @@ fun PaintDropletFlightOverlay(
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val startCenter = sourceRect?.center ?: Offset(size.width * 0.14f, size.height * 0.84f)
-        val endCenter = targetRect?.center ?: Offset(size.width * 0.50f, size.height * 0.40f)
-        val dropHeight = min(size.height * 0.16f, max(64.dp.toPx(), (targetRect?.height ?: 200f) * 0.42f))
-        val apexPoint = Offset(endCenter.x, (endCenter.y - dropHeight).coerceAtLeast(36.dp.toPx()))
+        val endCenter = targetRect?.center ?: Offset(size.width * 0.50f, size.height * 0.38f)
+        val dropHeight = min(size.height * 0.20f, max(84.dp.toPx(), (targetRect?.height ?: 240f) * 0.46f))
+        val apexPoint = Offset(endCenter.x, (endCenter.y - dropHeight).coerceAtLeast(48.dp.toPx()))
 
-        val baseRadius = ((sourceRect?.minDimension ?: 44.dp.toPx()) * 0.56f).coerceIn(18.dp.toPx(), 34.dp.toPx())
+        // Larger, easier-to-track paint sphere & raindrop radius
+        val baseRadius = ((sourceRect?.minDimension ?: 52.dp.toPx()) * 0.72f)
+            .coerceIn(24.dp.toPx(), 44.dp.toPx())
 
-        if (p < 0.36f) {
-            // Phase 1: Curved Bézier arc launch as a swirling paint ball of major + minor tones
-            val t = smoothstep(0f, 0.36f, p)
-            val ctrl = Offset(
-                x = (startCenter.x + apexPoint.x) * 0.5f + (if (startCenter.x < apexPoint.x) -size.width * 0.08f else size.width * 0.08f),
-                y = min(startCenter.y, apexPoint.y) - size.height * 0.06f,
+        val ctrl = Offset(
+            x = (startCenter.x + apexPoint.x) * 0.5f +
+                (if (startCenter.x < apexPoint.x) -size.width * 0.10f else size.width * 0.10f),
+            y = min(startCenter.y, apexPoint.y) - size.height * 0.08f,
+        )
+
+        fun evalArcCenter(u: Float): Offset {
+            val t = smoothstep(0f, 1f, u.coerceIn(0f, 1f))
+            val omt = 1f - t
+            return Offset(
+                x = omt * omt * startCenter.x + 2f * omt * t * ctrl.x + t * t * apexPoint.x,
+                y = omt * omt * startCenter.y + 2f * omt * t * ctrl.y + t * t * apexPoint.y,
             )
-            val oneMinusT = 1f - t
-            val cx = oneMinusT * oneMinusT * startCenter.x + 2f * oneMinusT * t * ctrl.x + t * t * apexPoint.x
-            val cy = oneMinusT * oneMinusT * startCenter.y + 2f * oneMinusT * t * ctrl.y + t * t * apexPoint.y
-            val center = Offset(cx, cy)
+        }
 
-            // Trailing micro paint beads along the arc
-            for (trailIdx in 1..4) {
-                val tt = (t - trailIdx * 0.055f).coerceAtLeast(0f)
-                if (tt > 0.01f) {
-                    val omt = 1f - tt
-                    val tx = omt * omt * startCenter.x + 2f * omt * tt * ctrl.x + tt * tt * apexPoint.x
-                    val ty = omt * omt * startCenter.y + 2f * omt * tt * ctrl.y + tt * tt * apexPoint.y
-                    val trailR = baseRadius * (0.46f - trailIdx * 0.085f)
-                    val trailColor = if (trailIdx % 2 == 0) palette.secondary else palette.dominant
+        if (p < 0.40f) {
+            // Phase 1: Curved Bézier arc launch as a swirling paint sphere with 6 decaying trailing frames
+            val arcU = (p / 0.40f).coerceIn(0f, 1f)
+            val center = evalArcCenter(arcU)
+            val sphereRadius = baseRadius * (0.92f + 0.26f * sin(arcU * PI.toFloat()))
+            val swirlAngle = arcU * 5.6f
+
+            // 6 smooth decaying motion trailing frames (afterimage spheres + chromatic paint wake)
+            for (trailIdx in 6 downTo 1) {
+                val trailU = (arcU - trailIdx * 0.048f).coerceAtLeast(0f)
+                if (trailU > 0.005f) {
+                    val trailCenter = evalArcCenter(trailU)
+                    val decay = (1f - trailIdx / 7.2f).coerceIn(0.08f, 0.85f)
+                    val trailRadius = sphereRadius * (0.94f - trailIdx * 0.105f).coerceAtLeast(0.24f)
+                    val trailPrimary = if (trailIdx % 2 == 0) palette.secondary else palette.dominant
+                    val trailAccent = if (trailIdx % 2 == 0) palette.highlight else palette.secondary
                     drawCircle(
-                        color = trailColor.copy(alpha = (0.42f - trailIdx * 0.08f).coerceAtLeast(0.05f) * (1f - t * 0.25f)),
-                        radius = trailR.coerceAtLeast(2f),
-                        center = Offset(tx, ty),
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                trailAccent.copy(alpha = 0.52f * decay * decay),
+                                trailPrimary.copy(alpha = 0.42f * decay * decay),
+                                Color.Transparent,
+                            ),
+                            center = trailCenter,
+                            radius = trailRadius * 1.45f,
+                        ),
+                        radius = trailRadius * 1.45f,
+                        center = trailCenter,
+                    )
+                    drawCircle(
+                        color = trailPrimary.copy(alpha = 0.56f * decay * decay),
+                        radius = trailRadius * 0.78f,
+                        center = trailCenter,
                     )
                 }
             }
 
             // Swirling multi-tone organic paint sphere
-            val sphereRadius = baseRadius * (0.86f + 0.24f * sin(t * PI.toFloat()))
-            val swirlAngle = t * 5.2f
             val organicPath = Path()
-            val segments = 32
+            val segments = 36
             for (i in 0..segments) {
                 val theta = (i.toFloat() / segments) * (2f * PI.toFloat())
-                val wobble = 1f + 0.07f * sin(theta * 3f + swirlAngle) + 0.04f * cos(theta * 5f - swirlAngle * 1.3f)
+                val wobble = 1f + 0.075f * sin(theta * 3f + swirlAngle) + 0.042f * cos(theta * 5f - swirlAngle * 1.3f)
                 val r = sphereRadius * wobble
                 val px = center.x + cos(theta) * r
                 val py = center.y + sin(theta) * r
@@ -305,14 +329,14 @@ fun PaintDropletFlightOverlay(
             }
             organicPath.close()
 
-            // Outer ambient halo
+            // Luminous outer halo so the moving sphere stands out crisply against both light and dark UIs
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(palette.dominant.copy(alpha = 0.34f), Color.Transparent),
+                    colors = listOf(palette.dominant.copy(alpha = 0.42f), Color.Transparent),
                     center = center,
-                    radius = sphereRadius * 1.9f,
+                    radius = sphereRadius * 2.1f,
                 ),
-                radius = sphereRadius * 1.9f,
+                radius = sphereRadius * 2.1f,
                 center = center,
             )
 
@@ -326,7 +350,7 @@ fun PaintDropletFlightOverlay(
                 ),
             )
 
-            // Swirling minor-tone paint ribbons orbiting inside the ball
+            // Swirling minor-tone paint ribbons orbiting inside the sphere
             val swirlOffsetA = Offset(
                 center.x + cos(swirlAngle) * sphereRadius * 0.34f,
                 center.y + sin(swirlAngle) * sphereRadius * 0.34f,
@@ -337,52 +361,91 @@ fun PaintDropletFlightOverlay(
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(palette.secondary.copy(alpha = 0.90f), Color.Transparent),
+                    colors = listOf(palette.secondary.copy(alpha = 0.92f), Color.Transparent),
                     center = swirlOffsetA,
-                    radius = sphereRadius * 0.68f,
+                    radius = sphereRadius * 0.70f,
                 ),
-                radius = sphereRadius * 0.68f,
+                radius = sphereRadius * 0.70f,
                 center = swirlOffsetA,
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(palette.highlight.copy(alpha = 0.72f), Color.Transparent),
+                    colors = listOf(palette.highlight.copy(alpha = 0.78f), Color.Transparent),
                     center = swirlOffsetB,
-                    radius = sphereRadius * 0.48f,
+                    radius = sphereRadius * 0.50f,
                 ),
-                radius = sphereRadius * 0.48f,
+                radius = sphereRadius * 0.50f,
                 center = swirlOffsetB,
             )
-            // Specular glossy paint highlight
+            // Crisp specular glossy paint highlight
             drawCircle(
-                color = Color.White.copy(alpha = 0.55f),
-                radius = sphereRadius * 0.18f,
+                color = Color.White.copy(alpha = 0.68f),
+                radius = sphereRadius * 0.20f,
                 center = Offset(center.x - sphereRadius * 0.32f, center.y - sphereRadius * 0.34f),
             )
         } else {
-            // Phase 2: Teardrop / raindrop vertical fall into target artwork center
-            val fallRaw = ((p - 0.36f) / 0.19f).coerceIn(0f, 1f)
-            // Gravity acceleration (ease-in)
+            // Phase 2: Teardrop / raindrop vertical fall directly into target artwork center with 6 trailing frames
+            val fallRaw = ((p - 0.40f) / 0.20f).coerceIn(0f, 1f)
             val fallEased = fallRaw * fallRaw
-            val impactFade = (1f - smoothstep(0.51f, 0.58f, p)).coerceIn(0f, 1f)
+            val impactFade = (1f - smoothstep(0.54f, 0.62f, p)).coerceIn(0f, 1f)
             val dropY = apexPoint.y + (endCenter.y - apexPoint.y) * fallEased
             val dropX = endCenter.x
 
-            val stretch = 1f + 0.75f * sin(fallRaw * PI.toFloat()).coerceAtLeast(0f)
-            val dropRadius = baseRadius * (0.94f - 0.16f * fallRaw)
-            val tipY = dropY - dropRadius * (1.55f * stretch)
+            val stretch = 1f + 0.78f * sin(fallRaw * PI.toFloat()).coerceAtLeast(0f)
+            val dropRadius = baseRadius * (1.02f - 0.14f * fallRaw)
+
+            // 6 vertical trailing afterimage frames seamlessly bridging the apex turn & plunge
+            for (trailIdx in 6 downTo 1) {
+                val trailP = p - trailIdx * 0.018f
+                val decay = (1f - trailIdx / 7.2f).coerceIn(0.08f, 0.85f) * impactFade
+                if (decay <= 0.02f) continue
+                val trailPos = if (trailP < 0.40f) {
+                    evalArcCenter((trailP / 0.40f).coerceIn(0f, 1f))
+                } else {
+                    val tf = ((trailP - 0.40f) / 0.20f).coerceIn(0f, 1f)
+                    Offset(dropX, apexPoint.y + (endCenter.y - apexPoint.y) * (tf * tf))
+                }
+                val trailR = dropRadius * (0.90f - trailIdx * 0.11f).coerceAtLeast(0.24f)
+                val trailTint = if (trailIdx % 2 == 0) palette.secondary else palette.dominant
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            palette.highlight.copy(alpha = 0.48f * decay),
+                            trailTint.copy(alpha = 0.42f * decay),
+                            Color.Transparent,
+                        ),
+                        center = trailPos,
+                        radius = trailR * 1.45f,
+                    ),
+                    radius = trailR * 1.45f,
+                    center = trailPos,
+                )
+            }
+
+            val tipY = dropY - dropRadius * (1.58f * stretch)
             val bulbY = dropY + dropRadius * 0.38f
+
+            // Ambient drop aura for unmistakable visibility
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(palette.dominant.copy(alpha = 0.36f * impactFade), Color.Transparent),
+                    center = Offset(dropX, dropY),
+                    radius = dropRadius * 2.0f,
+                ),
+                radius = dropRadius * 2.0f,
+                center = Offset(dropX, dropY),
+            )
 
             val dropletPath = Path().apply {
                 moveTo(dropX, tipY)
                 cubicTo(
-                    dropX + dropRadius * 0.42f, dropY - dropRadius * 0.45f,
-                    dropX + dropRadius * 1.12f, dropY + dropRadius * 0.10f,
-                    dropX, bulbY + dropRadius * 0.72f,
+                    dropX + dropRadius * 0.44f, dropY - dropRadius * 0.45f,
+                    dropX + dropRadius * 1.15f, dropY + dropRadius * 0.10f,
+                    dropX, bulbY + dropRadius * 0.74f,
                 )
                 cubicTo(
-                    dropX - dropRadius * 1.12f, dropY + dropRadius * 0.10f,
-                    dropX - dropRadius * 0.42f, dropY - dropRadius * 0.45f,
+                    dropX - dropRadius * 1.15f, dropY + dropRadius * 0.10f,
+                    dropX - dropRadius * 0.44f, dropY - dropRadius * 0.45f,
                     dropX, tipY,
                 )
                 close()
@@ -392,19 +455,19 @@ fun PaintDropletFlightOverlay(
                 path = dropletPath,
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        palette.highlight.copy(alpha = 0.92f * impactFade),
-                        palette.secondary.copy(alpha = 0.95f * impactFade),
+                        palette.highlight.copy(alpha = 0.94f * impactFade),
+                        palette.secondary.copy(alpha = 0.96f * impactFade),
                         palette.dominant.copy(alpha = 0.98f * impactFade),
                         palette.deep.copy(alpha = 0.95f * impactFade),
                     ),
                     startY = tipY,
-                    endY = bulbY + dropRadius * 0.72f,
+                    endY = bulbY + dropRadius * 0.74f,
                 ),
             )
             // Wet droplet sheen highlight along left curve
             drawCircle(
-                color = Color.White.copy(alpha = 0.52f * impactFade),
-                radius = dropRadius * 0.22f,
+                color = Color.White.copy(alpha = 0.64f * impactFade),
+                radius = dropRadius * 0.24f,
                 center = Offset(dropX - dropRadius * 0.26f, dropY + dropRadius * 0.08f),
             )
         }
@@ -413,11 +476,11 @@ fun PaintDropletFlightOverlay(
 
 /**
  * Container rendered **inside the artwork slot, strictly behind hardware overlays** (CD hub ring,
- * CD smoked lid/glass, Vinyl spindle/tonearm, Cassette window/shell).
+ * CD smoked lid/glass, Vinyl spindle/tonearm, Cassette window/shell, Default & Cover Flow frames).
  *
  * When the Paint Droplet Morph is active:
- * - `progress < 0.48`: keeps the artwork hidden until the falling droplet lands.
- * - `0.48 .. 1.00`: spreads a swirling radial splash of the artwork's major/minor paint tones
+ * - `progress < 0.52`: keeps the artwork hidden until the falling droplet lands visibly in front.
+ * - `0.52 .. 1.00`: spreads a swirling radial splash of the artwork's major/minor paint tones
  *   clipped to the artwork's exact shape & size (`CircleShape` or `RoundedCornerShape`), then
  *   cleanly crossfades into the crisp track artwork at its configured [artworkAlpha].
  */
@@ -438,7 +501,7 @@ fun PaintDropletArtworkSplashReveal(
     val artworkRevealAlpha = if (!running) {
         clampedArtworkAlpha
     } else {
-        smoothstep(0.58f, 0.94f, p) * clampedArtworkAlpha
+        smoothstep(0.62f, 0.95f, p) * clampedArtworkAlpha
     }
 
     Box(
@@ -453,11 +516,11 @@ fun PaintDropletArtworkSplashReveal(
         )
 
         // Behind-layer paint droplet impact & radial liquid spread (strictly inside the artwork shape!)
-        if (running && p >= 0.46f) {
+        if (running && p >= 0.50f) {
             val palette = transitionState!!.palette
-            val splashT = smoothstep(0.48f, 0.88f, p)
-            val veilFade = (1f - smoothstep(0.70f, 0.99f, p)).coerceIn(0f, 1f)
-            val rippleT = ((p - 0.48f) / 0.34f).coerceIn(0f, 1f)
+            val splashT = smoothstep(0.52f, 0.90f, p)
+            val veilFade = (1f - smoothstep(0.72f, 0.99f, p)).coerceIn(0f, 1f)
+            val rippleT = ((p - 0.52f) / 0.34f).coerceIn(0f, 1f)
 
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val center = Offset(size.width * 0.5f, size.height * 0.5f)

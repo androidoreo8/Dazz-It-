@@ -82,6 +82,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -108,6 +110,7 @@ import app.dazzit.player.ui.components.CoverFlowCarousel
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.components.LocalSharedPlayerTransition
+import app.dazzit.player.ui.components.PaintDropletArtworkSplashReveal
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.SpotifyCanvasBackdrop
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
@@ -154,6 +157,7 @@ fun CoverFlowNowPlayingScreen(
     onRefreshLyrics: () -> Unit = {},
     onSearchLyricsWithMetadata: ((String, String, String) -> Unit)? = null,
     onToggleAutoRomanize: () -> Unit = {},
+    onAdjustLyricsOffsetMs: (Long) -> Unit = {},
     onPlayFromUpNext: (Int) -> Unit = {},
     onRemoveFromUpNext: (Int) -> Unit = {},
     onMoveUpNext: (Int, Int) -> Unit = { _, _ -> },
@@ -470,6 +474,7 @@ fun CoverFlowNowPlayingScreen(
                             onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
                             onCloseLyrics = onToggleLyrics,
                             onToggleAutoRomanize = onToggleAutoRomanize,
+                            onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
                             onOpenInfo = { showInfoSheet = true },
                             onOpenAudioFile = onOpenAudioFile,
                         )
@@ -501,6 +506,10 @@ fun CoverFlowNowPlayingScreen(
                             isLoading = uiState.isLoadingLyrics,
                             visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
                             autoRomanize = settings.autoRomanizeLyrics,
+                            lyricsOffsetMs = settings.lyricsOffsetMs,
+                            trackTitle = activeTrack?.title,
+                            trackArtist = activeTrack?.artist,
+                            trackAlbum = activeTrack?.album,
                             onOpenFullLyrics = onToggleLyrics,
                         )
                         Column(
@@ -640,6 +649,7 @@ fun CoverFlowNowPlayingScreen(
                             onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
                             onCloseLyrics = onToggleLyrics,
                             onToggleAutoRomanize = onToggleAutoRomanize,
+                            onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
                             onOpenInfo = { showInfoSheet = true },
                             onOpenAudioFile = onOpenAudioFile,
                         )
@@ -663,6 +673,10 @@ fun CoverFlowNowPlayingScreen(
                             isLoading = uiState.isLoadingLyrics,
                             visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
                             autoRomanize = settings.autoRomanizeLyrics,
+                            lyricsOffsetMs = settings.lyricsOffsetMs,
+                            trackTitle = activeTrack?.title,
+                            trackArtist = activeTrack?.artist,
+                            trackAlbum = activeTrack?.album,
                             onOpenFullLyrics = onToggleLyrics,
                         )
                         Column(
@@ -810,11 +824,13 @@ private fun CoverFlowStageBody(
     onSearchLyricsWithMetadata: ((String, String, String) -> Unit)? = null,
     onCloseLyrics: () -> Unit,
     onToggleAutoRomanize: () -> Unit,
+    onAdjustLyricsOffsetMs: (Long) -> Unit = {},
     onOpenInfo: () -> Unit,
     onOpenAudioFile: () -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
     val settings = uiState.settings
+    val sharedCtx = LocalSharedPlayerTransition.current
 
     AnimatedContent(
         targetState = uiState.showLyrics,
@@ -868,36 +884,59 @@ private fun CoverFlowStageBody(
                     } else {
                         minOf(cfPlayerCfg.coverSizeDp, maxSafeCoverDp)
                     }
-                    val effectiveCoverDp = (baseCoverDp * cfPlayerCfg.uiSize).coerceIn(110f, maxSafeCoverDp)
-                    CoverFlowCarousel(
-                        items = carouselItems,
-                        activeIndex = activeIdx,
-                        config = settings.coverFlowConfig.copy(
-                            coverSizeDp = effectiveCoverDp,
-                            sideTiltDeg = cfPlayerCfg.sideTiltDeg,
-                            reflectionAlpha = cfPlayerCfg.reflectionAlpha,
-                            showReflection = cfPlayerCfg.showReflection,
-                        ),
-                        scrollMode = settings.libraryScrollMode,
-                        onActiveIndexChange = { nextIdx ->
-                            carouselItems.getOrNull(nextIdx)?.primaryTrack?.let { onSelectTrack(it) }
-                        },
-                        onItemClick = { clickedIdx, item ->
-                            if (clickedIdx == activeIdx) {
-                                onTogglePlayPause()
-                            } else {
-                                onSelectTrack(item.primaryTrack)
-                            }
-                        },
-                        itemTagPrefix = "cf_player_cover",
-                        enableUiSoundTick = false,
+                    val effectiveCoverDp = (baseCoverDp * cfPlayerCfg.uiSize.coerceIn(0.50f, 1.0f))
+                        .coerceIn(110f, maxSafeCoverDp)
+
+                    // Invisible target-bounds anchor centered on the hero Cover Flow disc/sleeve so
+                    // Paint Droplet Morph lands directly on the active album cover.
+                    Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = cfPlayerCfg.uiScale
-                                scaleY = cfPlayerCfg.uiScale
+                            .size(effectiveCoverDp.dp)
+                            .onGloballyPositioned { coords ->
+                                val rect = coords.boundsInRoot()
+                                if (rect.width > 1f && rect.height > 1f) {
+                                    sharedCtx?.onPlayerArtworkBoundsChanged(rect)
+                                }
                             },
                     )
+
+                    PaintDropletArtworkSplashReveal(
+                        transitionState = sharedCtx?.paintDropletState,
+                        isCircular = false,
+                        cornerRadius = 16.dp,
+                        artworkAlpha = 1f,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        CoverFlowCarousel(
+                            items = carouselItems,
+                            activeIndex = activeIdx,
+                            config = settings.coverFlowConfig.copy(
+                                coverSizeDp = effectiveCoverDp,
+                                sideTiltDeg = cfPlayerCfg.sideTiltDeg,
+                                reflectionAlpha = cfPlayerCfg.reflectionAlpha,
+                                showReflection = cfPlayerCfg.showReflection,
+                            ),
+                            scrollMode = settings.libraryScrollMode,
+                            onActiveIndexChange = { nextIdx ->
+                                carouselItems.getOrNull(nextIdx)?.primaryTrack?.let { onSelectTrack(it) }
+                            },
+                            onItemClick = { clickedIdx, item ->
+                                if (clickedIdx == activeIdx) {
+                                    onTogglePlayPause()
+                                } else {
+                                    onSelectTrack(item.primaryTrack)
+                                }
+                            },
+                            itemTagPrefix = "cf_player_cover",
+                            enableUiSoundTick = false,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = cfPlayerCfg.uiScale
+                                    scaleY = cfPlayerCfg.uiScale
+                                },
+                        )
+                    }
                 }
             }
         } else {
@@ -910,6 +949,9 @@ private fun CoverFlowStageBody(
                 controlsVisible = controlsVisible,
                 canvasBackdropEnabled = settings.lyricsCanvasBackdrop,
                 animationStyle = settings.lyricsAnimationStyle,
+                windowStyle = settings.lyricsWindowStyle,
+                behaviorConfig = settings.lyricsBehavior,
+                lyricsOffsetMs = settings.lyricsOffsetMs,
                 fontScale = settings.lyricsFontScale,
                 centerAligned = settings.lyricsCenterAligned,
                 autoRomanize = settings.autoRomanizeLyrics,
@@ -920,6 +962,7 @@ private fun CoverFlowStageBody(
                 onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
                 onCloseLyrics = onCloseLyrics,
                 onToggleAutoRomanize = onToggleAutoRomanize,
+                onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
                 headerTrailing = {
                     FidelityStatusPill(
                         status = uiState.outputStatus,

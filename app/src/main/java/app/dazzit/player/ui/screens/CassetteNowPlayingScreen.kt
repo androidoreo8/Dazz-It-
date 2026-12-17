@@ -984,7 +984,7 @@ fun CassetteNowPlayingScreen(
                 maxWidth - 4.dp,
                 ((maxHeight - keysHeightDp - 14.dp).coerceAtLeast(120.dp)) * (358f / 238f),
             ).coerceAtLeast(180.dp)
-            val sizedDeckW = (maxSafeDeckW * cassetteCfg.uiSize.coerceIn(0.65f, 1.0f)).coerceAtLeast(150.dp)
+            val sizedDeckW = (maxSafeDeckW * cassetteCfg.uiSize.coerceIn(0.50f, 1.0f)).coerceAtLeast(150.dp)
             val maxSafeScale = (maxSafeDeckW / sizedDeckW).coerceIn(1.0f, 1.15f)
             val stageVisualScale = cassetteCfg.uiScale.coerceIn(0.70f, maxSafeScale)
             Column(

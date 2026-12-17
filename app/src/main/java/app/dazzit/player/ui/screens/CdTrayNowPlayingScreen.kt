@@ -739,7 +739,7 @@ fun CdTrayNowPlayingScreen(
                 ((stageH - deckKeyReservePx).coerceAtLeast(160f)) * (308f / 296f),
             )
             val maxSafeDeckWDp = with(density) { maxSafeDeckWPx.toDp() }.coerceAtLeast(160.dp)
-            val deckWidthDp = (maxSafeDeckWDp * trayCfg.uiSize.coerceIn(0.65f, 1.0f)).coerceAtLeast(140.dp)
+            val deckWidthDp = (maxSafeDeckWDp * trayCfg.uiSize.coerceIn(0.50f, 1.0f)).coerceAtLeast(140.dp)
             val maxSafeScale = (maxSafeDeckWDp / deckWidthDp).coerceIn(1.0f, 1.15f)
             val stageVisualScale = trayCfg.uiScale.coerceIn(0.70f, maxSafeScale)
             val deckHeightDp = deckWidthDp * (296f / 308f)

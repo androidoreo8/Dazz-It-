@@ -600,12 +600,11 @@ class MainActivity : ComponentActivity() {
                         wasPlayerExpandedForDroplet = isPlayerExpanded
                         val shouldRunDroplet = expandingNow &&
                             motion.enabled &&
-                            uiState.settings.miniplayerTransitionStyle == MiniplayerTransitionStyle.PAINT_DROPLET &&
-                            uiState.settings.playerUiStyle.usesAnalogOverlayLayers()
+                            uiState.settings.miniplayerTransitionStyle == MiniplayerTransitionStyle.PAINT_DROPLET
                         if (shouldRunDroplet) {
                             paintDropletState.isActive = true
                             paintDropletState.progress = 0f
-                            val durationMs = (750f / motion.clampedSpeed).roundToInt().coerceIn(380, 1250)
+                            val durationMs = (1050f / motion.clampedSpeed).roundToInt().coerceIn(520, 1550)
                             val anim = Animatable(0f)
                             anim.animateTo(
                                 targetValue = 1f,
@@ -1889,7 +1888,17 @@ class MainActivity : ComponentActivity() {
                     }
                     PaintDropletFlightOverlay(
                         state = paintDropletState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = with(this@SharedTransitionLayout) {
+                            Modifier
+                                .fillMaxSize()
+                                .renderInSharedTransitionScopeOverlay(
+                                    zIndexInOverlay = 14f,
+                                    renderInOverlay = {
+                                        paintDropletState.isDropletRevealRunning() &&
+                                            paintDropletState.progress < 0.62f
+                                    },
+                                )
+                        },
                     )
                     if (splashOverlayActive) {
                         LaunchWave(

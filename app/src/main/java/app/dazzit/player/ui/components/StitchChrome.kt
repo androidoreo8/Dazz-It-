@@ -756,11 +756,9 @@ fun rememberPlayerArtworkSharedModifier(
     startRadiusDp: Float = 6f,
 ): Modifier {
     if (!enabled || sharedCtx == null || animatedVisibilityScope == null) return Modifier
-    // In Paint Droplet Morph mode on analog deck UIs, never hoist track artwork into the
-    // shared-transition overlay above the hardware rings/lids/tonearms; the droplet handles it.
-    if (sharedCtx.transitionStyle == MiniplayerTransitionStyle.PAINT_DROPLET &&
-        sharedCtx.playerUiStyle.usesAnalogOverlayLayers()
-    ) {
+    // In Paint Droplet Morph mode across all 6 Player UIs (Default, Cover Flow, and analog decks),
+    // never hoist track artwork into the shared-transition overlay; the elevated droplet + splash reveal handles it.
+    if (sharedCtx.transitionStyle == MiniplayerTransitionStyle.PAINT_DROPLET) {
         return Modifier
     }
     val motion = LocalDazzitMotion.current

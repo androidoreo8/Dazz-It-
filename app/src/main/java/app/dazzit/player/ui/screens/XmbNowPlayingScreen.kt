@@ -91,6 +91,8 @@ import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -116,6 +118,7 @@ import app.dazzit.player.ui.components.CanvasLyricsStage
 import app.dazzit.player.ui.components.EmbeddedArtCache
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.LocalSharedPlayerTransition
+import app.dazzit.player.ui.components.PaintDropletArtworkSplashReveal
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.SpotifyCanvasBackdrop
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
@@ -159,6 +162,7 @@ fun XmbNowPlayingScreen(
     onRefreshLyrics: () -> Unit = {},
     onSearchLyricsWithMetadata: ((String, String, String) -> Unit)? = null,
     onToggleAutoRomanize: () -> Unit = {},
+    onAdjustLyricsOffsetMs: (Long) -> Unit = {},
     onPlayFromUpNext: (Int) -> Unit = {},
     onRemoveFromUpNext: (Int) -> Unit = {},
     onMoveUpNext: (Int, Int) -> Unit = { _, _ -> },
@@ -406,18 +410,26 @@ fun XmbNowPlayingScreen(
                                     .testTag("now_playing_hero_artwork"),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                val stageW = maxWidth * defaultCfg.uiSize
-                                val stageH = maxHeight * defaultCfg.uiSize
-                                Box(
+                                val stageW = maxWidth * defaultCfg.uiSize.coerceIn(0.50f, 1.0f)
+                                val stageH = maxHeight * defaultCfg.uiSize.coerceIn(0.50f, 1.0f)
+                                PaintDropletArtworkSplashReveal(
+                                    transitionState = sharedCtx?.paintDropletState,
+                                    isCircular = false,
+                                    cornerRadius = defaultCfg.artworkCornerDp.dp,
+                                    artworkAlpha = 1f,
                                     modifier = Modifier
                                         .size(width = stageW, height = stageH)
+                                        .onGloballyPositioned { coords ->
+                                            val rect = coords.boundsInRoot()
+                                            if (rect.width > 1f && rect.height > 1f) {
+                                                sharedCtx?.onPlayerArtworkBoundsChanged(rect)
+                                            }
+                                        }
                                         .graphicsLayer {
                                             val effectiveScale = artworkScale * defaultCfg.artworkScale * defaultCfg.uiScale
                                             scaleX = effectiveScale
                                             scaleY = effectiveScale
-                                        }
-                                        .clip(RoundedCornerShape(defaultCfg.artworkCornerDp.dp)),
-                                    contentAlignment = Alignment.Center,
+                                        },
                                 ) {
                                     AnimatedContent(
                                         targetState = activeTrack?.id,
@@ -469,6 +481,10 @@ fun XmbNowPlayingScreen(
                                 isLoading = uiState.isLoadingLyrics,
                                 visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
                                 autoRomanize = settings.autoRomanizeLyrics,
+                                lyricsOffsetMs = settings.lyricsOffsetMs,
+                                trackTitle = activeTrack?.title,
+                                trackArtist = activeTrack?.artist,
+                                trackAlbum = activeTrack?.album,
                                 onOpenFullLyrics = onToggleLyrics,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -485,6 +501,9 @@ fun XmbNowPlayingScreen(
                             controlsVisible = controlsVisible,
                             canvasBackdropEnabled = settings.lyricsCanvasBackdrop,
                             animationStyle = settings.lyricsAnimationStyle,
+                            windowStyle = settings.lyricsWindowStyle,
+                            behaviorConfig = settings.lyricsBehavior,
+                            lyricsOffsetMs = settings.lyricsOffsetMs,
                             fontScale = settings.lyricsFontScale,
                             centerAligned = settings.lyricsCenterAligned,
                             autoRomanize = settings.autoRomanizeLyrics,
@@ -495,6 +514,7 @@ fun XmbNowPlayingScreen(
                             onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
                             onCloseLyrics = onToggleLyrics,
                             onToggleAutoRomanize = onToggleAutoRomanize,
+                            onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
                             headerTrailing = {
                                 FidelityStatusPill(
                                     status = uiState.outputStatus,

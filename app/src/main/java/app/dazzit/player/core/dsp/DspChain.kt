@@ -15,7 +15,10 @@ data class DspToneAndGraphicState(
     val toneEnabled: Boolean = false,
     val bassDb: Float = 0.0f,
     val trebleDb: Float = 0.0f,
-    val ditherMode: DitherMode = DitherMode.AUTO,
+    val ditherMode: DitherMode = DitherMode.OFF,
+    val ditherSettings: DitherSettings = DitherSettings(),
+    val tuning432: Tuning432Settings = Tuning432Settings(),
+    val tubeAmp: TubeAmpSettings = TubeAmpSettings(),
 ) {
     fun normalized(): DspToneAndGraphicState {
         val fixedBands = List(GRAPHIC_EQ_FREQS_HZ.size) { idx ->
@@ -25,6 +28,7 @@ data class DspToneAndGraphicState(
             graphicEqBandsDb = fixedBands,
             bassDb = bassDb.coerceIn(-12.0f, 12.0f),
             trebleDb = trebleDb.coerceIn(-12.0f, 12.0f),
+            tubeAmp = tubeAmp.clamped(),
         )
     }
 
@@ -39,13 +43,8 @@ data class DspToneAndGraphicState(
 
         val DEFAULT_GRAPHIC_GAINS: List<Float> = List(GRAPHIC_EQ_FREQS_HZ.size) { 0.0f }
 
-        val GRAPHIC_PRESETS: List<Pair<String, List<Float>>> = listOf(
-            "Flat" to List(10) { 0.0f },
-            "Warm Bass" to listOf(4.5f, 3.5f, 2.0f, 0.5f, 0.0f, 0.0f, -0.5f, -0.5f, 0.0f, 0.5f),
-            "Vocal Lift" to listOf(-1.5f, -1.0f, 0.0f, 1.5f, 2.5f, 3.0f, 2.5f, 1.5f, 0.0f, -0.5f),
-            "Acoustic" to listOf(2.0f, 1.5f, 0.5f, 0.0f, 1.0f, 1.5f, 2.0f, 2.5f, 2.0f, 1.0f),
-            "V-Shape" to listOf(4.0f, 3.0f, 1.0f, -1.5f, -2.5f, -2.0f, 0.5f, 2.5f, 3.5f, 4.0f),
-        )
+        // Pre-bundled EQ presets intentionally removed per user preference.
+        val GRAPHIC_PRESETS: List<Pair<String, List<Float>>> = emptyList()
     }
 }
 
@@ -58,7 +57,7 @@ object DspChainComposer {
     /**
      * Composes active Parametric EQ, 10-band Graphic EQ, and Bass/Treble Tone controls
      * into an effective [PeqPreset] for unified curve display, headroom recommendation,
-     * and real-time biquad execution. Returns null only when no DSP stages are active.
+     * and real-time biquad execution. Returns null only when no EQ stages are active.
      */
     fun composeEffectivePreset(
         peqEnabled: Boolean,
@@ -126,7 +125,10 @@ object DspChainComposer {
         peqPreset: PeqPreset,
         extras: DspToneAndGraphicState,
     ): Boolean {
+        if (PcmDither.isAudiblyChanging(extras.ditherSettings)) return true
         if (PcmDither.isAudiblyChanging(extras.ditherMode)) return true
+        if (extras.tuning432.enabled) return true
+        if (extras.tubeAmp.isAudiblyChanging()) return true
         val composed = composeEffectivePreset(peqEnabled, peqPreset, extras) ?: return false
         return PeqEngine.changesAudio(composed)
     }

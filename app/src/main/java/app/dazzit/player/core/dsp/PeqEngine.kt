@@ -192,37 +192,22 @@ object PeqEngine {
         return (-peak).toFloat()
     }
 
-    val builtInPresets: List<PeqPreset> = listOf(
-        PeqPreset(
-            name = "Reference Flat (Bit-Safe)",
-            preampDb = 0.0f,
-            bands = listOf(
-                PeqBand(true, FilterKind.LOW_SHELF, 105f, 0.0f, 0.71f),
-                PeqBand(true, FilterKind.PEAKING, 1000f, 0.0f, 1.0f),
-                PeqBand(true, FilterKind.HIGH_SHELF, 10000f, 0.0f, 0.71f),
-            ),
-        ),
-        parseText(
-            name = "Harman IEM Target",
-            text = """
-                Preamp: -4.2 dB
-                Filter 1: ON LSC Fc 105 Hz Gain 4.0 dB Q 0.70
-                Filter 2: ON PK Fc 220 Hz Gain -1.8 dB Q 1.20
-                Filter 3: ON PK Fc 1600 Hz Gain 2.4 dB Q 1.40
-                Filter 4: ON PK Fc 3200 Hz Gain 3.0 dB Q 1.80
-                Filter 5: ON HSC Fc 10000 Hz Gain -1.5 dB Q 0.70
-            """.trimIndent(),
-        ),
-        parseText(
-            name = "Warm Analog Tilt",
-            text = """
-                Preamp: -2.5 dB
-                Filter 1: ON LSC Fc 140 Hz Gain 2.5 dB Q 0.71
-                Filter 2: ON PK Fc 3500 Hz Gain -1.5 dB Q 1.10
-                Filter 3: ON HSC Fc 9500 Hz Gain -2.0 dB Q 0.71
-            """.trimIndent(),
+    /**
+     * Clean flat starting state for Parametric EQ.
+     * Pre-bundled EQ presets are intentionally omitted per user preference; users start flat
+     * or import their own AutoEq / Equalizer APO profiles.
+     */
+    fun flatDefault(): PeqPreset = PeqPreset(
+        name = "Flat",
+        preampDb = 0.0f,
+        bands = listOf(
+            PeqBand(true, FilterKind.LOW_SHELF, 105f, 0.0f, 0.71f),
+            PeqBand(true, FilterKind.PEAKING, 1000f, 0.0f, 1.0f),
+            PeqBand(true, FilterKind.HIGH_SHELF, 10000f, 0.0f, 0.71f),
         ),
     )
+
+    val builtInPresets: List<PeqPreset> = emptyList()
 }
 
 /**

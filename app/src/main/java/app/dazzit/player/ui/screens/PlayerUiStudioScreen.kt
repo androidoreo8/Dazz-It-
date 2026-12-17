@@ -352,7 +352,7 @@ fun PlayerUiStudioScreen(
                                     title = "UI Size",
                                     valueText = "${(cfg.uiSize * 100f).roundToInt()}%",
                                     value = cfg.uiSize,
-                                    range = 0.65f..1.0f,
+                                    range = 0.50f..1.0f,
                                     tag = "default_player_ui_size_slider",
                                     onValueChange = { onUpdateDefaultPlayerConfig(cfg.copy(uiSize = it)) },
                                 )
@@ -402,7 +402,7 @@ fun PlayerUiStudioScreen(
                                     title = "UI Size",
                                     valueText = "${(cfg.uiSize * 100f).roundToInt()}%",
                                     value = cfg.uiSize,
-                                    range = 0.65f..1.0f,
+                                    range = 0.50f..1.0f,
                                     tag = "coverflow_player_ui_size_slider",
                                     onValueChange = { onUpdateCoverFlowPlayerConfig(cfg.copy(uiSize = it)) },
                                 )
@@ -538,7 +538,7 @@ fun PlayerUiStudioScreen(
                                     title = "UI Size",
                                     valueText = "${(cfg.uiSize * 100f).roundToInt()}%",
                                     value = cfg.uiSize,
-                                    range = 0.65f..1.0f,
+                                    range = 0.50f..1.0f,
                                     tag = "cassette_player_ui_size_slider",
                                     onValueChange = { onUpdateCassettePlayerConfig(cfg.copy(uiSize = it)) },
                                 )
@@ -617,7 +617,7 @@ fun PlayerUiStudioScreen(
                                     title = "UI Size",
                                     valueText = "${(cfg.uiSize * 100f).roundToInt()}%",
                                     value = cfg.uiSize,
-                                    range = 0.65f..1.0f,
+                                    range = 0.50f..1.0f,
                                     tag = "vinyl_player_ui_size_slider",
                                     onValueChange = { onUpdateVinylPlayerConfig(cfg.copy(uiSize = it)) },
                                 )
@@ -696,7 +696,7 @@ fun PlayerUiStudioScreen(
                                     title = "UI Size",
                                     valueText = "${(cfg.uiSize * 100f).roundToInt()}%",
                                     value = cfg.uiSize,
-                                    range = 0.65f..1.0f,
+                                    range = 0.50f..1.0f,
                                     tag = "cd_player_ui_size_slider",
                                     onValueChange = { onUpdateCdPlayerConfig(cfg.copy(uiSize = it)) },
                                 )
@@ -775,7 +775,7 @@ fun PlayerUiStudioScreen(
                                     title = "UI Size",
                                     valueText = "${(cfg.uiSize * 100f).roundToInt()}%",
                                     value = cfg.uiSize,
-                                    range = 0.65f..1.0f,
+                                    range = 0.50f..1.0f,
                                     tag = "cd_tray_ui_size_slider",
                                     onValueChange = { onUpdateCdTrayPlayerConfig(cfg.copy(uiSize = it)) },
                                 )
