@@ -328,6 +328,7 @@ class LocalAudioEngine(
         streamSource: android.media.MediaDataSource? = null,
         startPositionMs: Long = 0L,
         endPositionMs: Long = 0L,
+        startPaused: Boolean = false,
         onOpusDecoded: (Int) -> Unit = {},
         onStreamStats: (bufferMs: Int, underruns: Int) -> Unit = { _, _ -> },
         onPosition: (positionMs: Long, durationMs: Long) -> Unit,
@@ -339,7 +340,8 @@ class LocalAudioEngine(
         releaseRequested = false
         focusLost = false
         stopRequested.set(false)
-        isPausedFlag.set(false)
+        pausedAt = if (startPaused) SystemClock.elapsedRealtime() else 0L
+        isPausedFlag.set(startPaused)
         isPlayingFlag.set(true)
 
         playbackThread = Thread {

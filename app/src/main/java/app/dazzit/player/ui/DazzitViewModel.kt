@@ -257,6 +257,9 @@ data class DazzitUiState(
     val batchEnrichProgress: BatchEnrichProgress? = null,
     val isStartupReady: Boolean = false,
     val previousNavTab: PrimaryNavTab? = null,
+    val mechanicalGateToken: Long = 0L,
+    val mechanicalGateKind: MechanicalGateKind = MechanicalGateKind.NONE,
+    val isMechanicalGatePending: Boolean = false,
 ) {
     fun dspExtras(): DspToneAndGraphicState = DspToneAndGraphicState(
         graphicEqEnabled = settings.graphicEqEnabled,
@@ -266,6 +269,12 @@ data class DazzitUiState(
         trebleDb = settings.trebleDb,
         ditherMode = settings.ditherMode,
     )
+}
+
+enum class MechanicalGateKind {
+    NONE,
+    TRACK_LOAD,
+    RESUME,
 }
 
 class DazzitViewModel(application: Application) : AndroidViewModel(application) {
@@ -290,6 +299,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private var batchEnrichJob: Job? = null
     private var repairSearchJob: Job? = null
     private var autoEnrichJob: Job? = null
+    private var mechanicalGateJob: Job? = null
+    private var nextMechanicalGateToken: Long = 1L
+    private var isPlayerScreenExpanded: Boolean = false
     private var dismissedDiagnosticsState: DismissedDiagnosticsState =
         MetadataAndArtResolver.loadDismissedState(application)
     private val customLrcUris = mutableMapOf<String, Uri>()
@@ -413,8 +425,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         override fun onPlayFromSession() {
             mainHandler.post {
                 val st = _uiState.value
-                if (!st.isPlaying) {
-                    togglePlayPause()
+                if (st.isMechanicalGatePending) {
+                    commitMechanicalPlayback(st.mechanicalGateToken)
+                } else if (!st.isPlaying) {
+                    togglePlayPause(bypassMechanicalGate = true)
                 }
             }
         }
@@ -422,18 +436,18 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         override fun onPauseFromSession() {
             mainHandler.post {
                 val st = _uiState.value
-                if (st.isPlaying) {
-                    togglePlayPause()
+                if (st.isPlaying || st.isMechanicalGatePending) {
+                    togglePlayPause(bypassMechanicalGate = true)
                 }
             }
         }
 
         override fun onSkipNextFromSession() {
-            mainHandler.post { skipNext() }
+            mainHandler.post { skipNext(bypassMechanicalGate = true) }
         }
 
         override fun onSkipPreviousFromSession() {
-            mainHandler.post { skipPrevious() }
+            mainHandler.post { skipPrevious(bypassMechanicalGate = true) }
         }
 
         override fun onSeekToFromSession(positionMs: Long) {
@@ -1109,16 +1123,107 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun selectTrackAndPlay(track: LibraryTrack, recordInHistory: Boolean = true) {
-        choose(track, recordInHistory, false)
+    fun setPlayerExpanded(expanded: Boolean) {
+        if (isPlayerScreenExpanded == expanded) return
+        isPlayerScreenExpanded = expanded
+        val st = _uiState.value
+        if (expanded) {
+            // Defer pending mechanical gate completion to the mounted player screen's closing animation
+            mechanicalGateJob?.cancel()
+            mechanicalGateJob = null
+        } else if (st.isMechanicalGatePending && mechanicalGateJob?.isActive != true) {
+            val token = st.mechanicalGateToken
+            val style = st.settings.playerUiStyle
+            val animEnabled = st.settings.animationsEnabled
+            scheduleMiniplayerMechanicalGate(token, style, animEnabled)
+        }
     }
 
-    private fun choose(track: LibraryTrack, history: Boolean, switching: Boolean) {
+    private fun scheduleMiniplayerMechanicalGate(
+        token: Long,
+        style: PlayerUiStyle,
+        animationsEnabled: Boolean,
+    ) {
+        mechanicalGateJob?.cancel()
+        val delayMs = if (animationsEnabled) style.mechanicalMiniplayerLeadInMs() else 0L
+        mechanicalGateJob = viewModelScope.launch {
+            if (delayMs > 0L) delay(delayMs)
+            if (!isPlayerScreenExpanded) {
+                commitMechanicalPlayback(token)
+            }
+        }
+    }
+
+    fun commitMechanicalPlayback(token: Long? = null) {
+        val st = _uiState.value
+        if (!st.isMechanicalGatePending) return
+        if (token != null && token != st.mechanicalGateToken) return
+        mechanicalGateJob?.cancel()
+        mechanicalGateJob = null
+        val track = st.activeTrack
+        _uiState.update {
+            it.copy(
+                isMechanicalGatePending = false,
+                mechanicalGateKind = MechanicalGateKind.NONE,
+            )
+        }
+        if (track == null) return
+        if (track.id.startsWith("peer:")) {
+            pcmReceiverOutput.resume()
+            val resumedState = PlaybackState.Playing(st.positionMs, st.durationMs)
+            corePlayer.updatePlaybackState(resumedState)
+            _uiState.update { it.copy(isPlaying = true, playbackState = resumedState) }
+            syncMediaSession(force = true)
+            return
+        }
+        if (track.uri != null || st.playbackState is PlaybackState.Paused) {
+            localEngine.resume()
+            val playingState = PlaybackState.Playing(st.positionMs, st.durationMs)
+            corePlayer.updatePlaybackState(playingState)
+            _uiState.update {
+                it.copy(
+                    isPlaying = true,
+                    playbackState = playingState,
+                )
+            }
+            syncMediaSession(force = true)
+        } else {
+            selectTrackAndPlay(track, recordInHistory = false, bypassMechanicalGate = true)
+        }
+    }
+
+    fun cancelMechanicalGate() {
+        mechanicalGateJob?.cancel()
+        mechanicalGateJob = null
+        _uiState.update { st ->
+            if (!st.isMechanicalGatePending && st.mechanicalGateKind == MechanicalGateKind.NONE) st
+            else st.copy(
+                isMechanicalGatePending = false,
+                mechanicalGateKind = MechanicalGateKind.NONE,
+            )
+        }
+    }
+
+    fun selectTrackAndPlay(
+        track: LibraryTrack,
+        recordInHistory: Boolean = true,
+        bypassMechanicalGate: Boolean = false,
+    ) {
+        choose(track, recordInHistory, false, bypassMechanicalGate)
+    }
+
+    private fun choose(
+        track: LibraryTrack,
+        history: Boolean,
+        switching: Boolean,
+        bypassMechanicalGate: Boolean = false,
+    ) {
         pcmReceiverOutput.stop()
         if (_uiState.value.receiverSnapshot.connectedPeerName != null) {
             receiverServer.disconnectPeer("Switched to local playback")
         }
         streamJob?.cancel()
+        cancelMechanicalGate()
         resumeSource = null
         val settings = _uiState.value.settings
         if (visible && !track.isReferenceTone && settings.tierBUsbExclusiveEnabled &&
@@ -1135,7 +1240,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     if (generation == permissionGeneration) {
                         awaitingPermission = false
                         askedOnOpen = true
-                        choose(track, history, switching)
+                        choose(track, history, switching, bypassMechanicalGate)
                     }
                 }
                 return
@@ -1150,7 +1255,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     state.copy(upNextQueue = tail, smartDjUpcoming = tail)
                 }
             }
-            playPrepared(chosen, history, reader)
+            playPrepared(chosen, history, reader, bypassMechanicalGate)
         }
         if (track.videoId == null) return play(track)
         _uiState.update { it.copy(transientStatus = "Loading song…", smartDjActive = false) }
@@ -1179,7 +1284,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun playPrepared(track: LibraryTrack, recordInHistory: Boolean, reader: ReadAhead?) {
+    private fun playPrepared(
+        track: LibraryTrack,
+        recordInHistory: Boolean,
+        reader: ReadAhead?,
+        bypassMechanicalGate: Boolean = false,
+    ) {
         permissionGeneration++
         awaitingPermission = false
         pendingNative = null
@@ -1307,7 +1417,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     fallbackFacts
                 }
-                startPreparedTrack(track = track, tierA = tierA, observedFacts = observedFacts)
+                startPreparedTrack(
+                    track = track,
+                    tierA = tierA,
+                    observedFacts = observedFacts,
+                    bypassMechanicalGate = bypassMechanicalGate,
+                )
             }
             return
         }
@@ -1341,7 +1456,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         val observedFacts = tierA?.facts ?: audioProbe.observeActiveOutputFacts(hardwareTargetFormat)
         corePlayer.reportOutputFacts(observedFacts)
         resolveLyricsForTrack(track)
-        startPreparedTrack(track = track, tierA = tierA, observedFacts = observedFacts)
+        startPreparedTrack(
+            track = track,
+            tierA = tierA,
+            observedFacts = observedFacts,
+            bypassMechanicalGate = bypassMechanicalGate,
+        )
     }
 
     private fun hardwareTargetFormatFor(track: LibraryTrack, settings: UserSettings): AudioFormat {
@@ -1368,6 +1488,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         track: LibraryTrack,
         tierA: AudioProbe.TierANegotiation?,
         observedFacts: OutputFacts,
+        bypassMechanicalGate: Boolean = false,
     ) {
         smartMemory = smartMemory.recordPlay(track)
         lastTrackedTrackId = track.id
@@ -1380,6 +1501,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             statsRepo.recordPlayStart(track, playHour, playDate)
         }
 
+        val currentSettings = _uiState.value.settings
+        val shouldGatePlayback = !bypassMechanicalGate &&
+            currentSettings.playerUiStyle.isMechanicalGateStyle &&
+            !track.isReferenceTone
+        val allocatedGateToken = if (shouldGatePlayback) nextMechanicalGateToken++ else 0L
+
         _uiState.update {
             it.copy(
                 activeTrack = track,
@@ -1388,16 +1515,23 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 outputFacts = observedFacts,
                 outputStatus = corePlayer.currentStatus(),
                 isMiniplayerVisible = true,
+                mechanicalGateToken = if (shouldGatePlayback) allocatedGateToken else it.mechanicalGateToken,
+                mechanicalGateKind = if (shouldGatePlayback) MechanicalGateKind.TRACK_LOAD else MechanicalGateKind.NONE,
+                isMechanicalGatePending = shouldGatePlayback,
             )
         }
 
         if (track.uri != null) {
-            val playingState = PlaybackState.Playing(0L, track.durationMs)
-            corePlayer.updatePlaybackState(playingState)
+            val initialPlaybackState = if (shouldGatePlayback) {
+                PlaybackState.Paused(0L)
+            } else {
+                PlaybackState.Playing(0L, track.durationMs)
+            }
+            corePlayer.updatePlaybackState(initialPlaybackState)
             _uiState.update {
                 it.copy(
-                    isPlaying = true,
-                    playbackState = playingState,
+                    isPlaying = !shouldGatePlayback,
+                    playbackState = initialPlaybackState,
                 )
             }
             syncMediaSession(force = true)
@@ -1434,6 +1568,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 directDsd = directDsd,
                 approvedDac = nativeId,
                 allowDop = current.allowDopFallback,
+                startPaused = shouldGatePlayback,
                 onDsdReport = { report ->
                     appendProbeLog("DSD · ${track.title} · $report")
                     _uiState.update { if (it.activeTrack?.id == track.id) it.copy(dsdReport = report) else it }
@@ -1528,7 +1663,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                 },
-                gaplessBridge = if (track.videoId == null && track.cueEndMs <= 0L && track.cueStartMs <= 0L) gaplessBridge else null,
+                gaplessBridge = if (!currentSettings.playerUiStyle.isMechanicalGateStyle &&
+                    track.videoId == null && track.cueEndMs <= 0L && track.cueStartMs <= 0L
+                ) gaplessBridge else null,
                 streamSource = songReader?.let { RangeSource(it, true) },
                 startPositionMs = track.cueStartMs,
                 endPositionMs = track.cueEndMs,
@@ -1600,16 +1737,21 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                     val effectiveDur = if (dur > 0) dur else currentActive.durationMs
-                    val posState = PlaybackState.Playing(pos, effectiveDur)
-                    corePlayer.updatePlaybackState(posState)
-                    _uiState.update {
-                        it.copy(
-                            positionMs = pos,
-                            durationMs = effectiveDur,
-                            playbackState = posState,
-                        )
+                    val liveSt = _uiState.value
+                    if (liveSt.isPlaying && !liveSt.isMechanicalGatePending) {
+                        val posState = PlaybackState.Playing(pos, effectiveDur)
+                        corePlayer.updatePlaybackState(posState)
+                        _uiState.update {
+                            it.copy(
+                                positionMs = pos,
+                                durationMs = effectiveDur,
+                                playbackState = posState,
+                            )
+                        }
+                        syncMediaSession(force = false)
+                    } else if (effectiveDur > 0L && liveSt.durationMs != effectiveDur) {
+                        _uiState.update { it.copy(durationMs = effectiveDur) }
                     }
-                    syncMediaSession(force = false)
                 },
                 onCompleted = { mainHandler.post {
                     if (streamJob?.isActive == true) {
@@ -1637,6 +1779,23 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             )
             resumeSource?.takeIf { it.first == track.id }?.let { seekTo(it.second) }
             resumeSource = null
+        } else if (shouldGatePlayback) {
+            val pausedState = PlaybackState.Paused(0L)
+            corePlayer.updatePlaybackState(pausedState)
+            _uiState.update {
+                it.copy(
+                    isPlaying = false,
+                    playbackState = pausedState,
+                )
+            }
+            syncMediaSession(force = true)
+        }
+        if (shouldGatePlayback && !isPlayerScreenExpanded) {
+            scheduleMiniplayerMechanicalGate(
+                token = allocatedGateToken,
+                style = currentSettings.playerUiStyle,
+                animationsEnabled = currentSettings.animationsEnabled,
+            )
         }
     }
 
@@ -2407,16 +2566,19 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         startSmartDj(seedTracks = _uiState.value.queue, moodPivotDelta = 1)
     }
 
-    fun togglePlayPause() {
+    fun togglePlayPause(bypassMechanicalGate: Boolean = false) {
         streamJob?.cancel()
         val state = _uiState.value
         val track = state.activeTrack
         if (track == null) {
-            state.queue.firstOrNull()?.let { selectTrackAndPlay(it) }
+            state.queue.firstOrNull()?.let {
+                selectTrackAndPlay(it, bypassMechanicalGate = bypassMechanicalGate)
+            }
             return
         }
-        if (track.id.startsWith("peer:")) {
-            if (state.isPlaying) {
+        if (state.isPlaying) {
+            cancelMechanicalGate()
+            if (track.id.startsWith("peer:")) {
                 pcmReceiverOutput.pause()
                 val pausedState = PlaybackState.Paused(state.positionMs)
                 corePlayer.updatePlaybackState(pausedState)
@@ -2426,21 +2588,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                         playbackState = pausedState,
                     )
                 }
-            } else {
-                pcmReceiverOutput.resume()
-                val resumedState = PlaybackState.Playing(state.positionMs, state.durationMs)
-                corePlayer.updatePlaybackState(resumedState)
-                _uiState.update {
-                    it.copy(
-                        isPlaying = true,
-                        playbackState = resumedState,
-                    )
-                }
+                syncMediaSession(force = true)
+                return
             }
-            syncMediaSession(force = true)
-            return
-        }
-        if (state.isPlaying) {
             flushListeningBuffer()
             localEngine.pause()
             smartDjVoice.stopSpeaking()
@@ -2454,25 +2604,65 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
             syncMediaSession(force = true)
-        } else {
-            if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone) {
-                localEngine.resume()
-                val resumedState = PlaybackState.Playing(state.positionMs, state.durationMs)
-                corePlayer.updatePlaybackState(resumedState)
-                _uiState.update {
-                    it.copy(
-                        isPlaying = true,
-                        playbackState = PlaybackState.Playing(it.positionMs, it.durationMs),
-                    )
-                }
-                syncMediaSession(force = true)
-            } else {
-                selectTrackAndPlay(track, recordInHistory = false)
+            return
+        }
+
+        if (state.isMechanicalGatePending && !bypassMechanicalGate) {
+            cancelMechanicalGate()
+            return
+        }
+
+        if (!bypassMechanicalGate && state.settings.playerUiStyle.isMechanicalGateStyle && !track.isReferenceTone) {
+            val gateToken = nextMechanicalGateToken++
+            _uiState.update {
+                it.copy(
+                    mechanicalGateToken = gateToken,
+                    mechanicalGateKind = MechanicalGateKind.RESUME,
+                    isMechanicalGatePending = true,
+                )
             }
+            if (!isPlayerScreenExpanded) {
+                scheduleMiniplayerMechanicalGate(
+                    token = gateToken,
+                    style = state.settings.playerUiStyle,
+                    animationsEnabled = state.settings.animationsEnabled,
+                )
+            }
+            return
+        }
+
+        cancelMechanicalGate()
+        if (track.id.startsWith("peer:")) {
+            pcmReceiverOutput.resume()
+            val resumedState = PlaybackState.Playing(state.positionMs, state.durationMs)
+            corePlayer.updatePlaybackState(resumedState)
+            _uiState.update {
+                it.copy(
+                    isPlaying = true,
+                    playbackState = resumedState,
+                )
+            }
+            syncMediaSession(force = true)
+            return
+        }
+
+        if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone) {
+            localEngine.resume()
+            val resumedState = PlaybackState.Playing(state.positionMs, state.durationMs)
+            corePlayer.updatePlaybackState(resumedState)
+            _uiState.update {
+                it.copy(
+                    isPlaying = true,
+                    playbackState = PlaybackState.Playing(it.positionMs, it.durationMs),
+                )
+            }
+            syncMediaSession(force = true)
+        } else {
+            selectTrackAndPlay(track, recordInHistory = false, bypassMechanicalGate = bypassMechanicalGate)
         }
     }
 
-    fun skipNext() {
+    fun skipNext(bypassMechanicalGate: Boolean = false) {
         val state = _uiState.value
         // Live skip learning: if skipped early in a non-reference track, penalize similar acoustic profiles
         val active = state.activeTrack
@@ -2485,7 +2675,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             val next = upcoming.first()
             val remaining = upcoming.drop(1)
             _uiState.update { it.copy(upNextQueue = remaining, smartDjUpcoming = remaining) }
-            selectTrackAndPlay(next)
+            selectTrackAndPlay(next, bypassMechanicalGate = bypassMechanicalGate)
             return
         }
 
@@ -2498,7 +2688,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     currentTrack = active,
                     memory = smartMemory,
                 ) ?: return
-                selectTrackAndPlay(chosen)
+                selectTrackAndPlay(chosen, bypassMechanicalGate = bypassMechanicalGate)
             }
             PlaybackMode.SHUFFLE -> {
                 val chosen = SmartAudioEngine.pickNextSmartShuffle(
@@ -2507,12 +2697,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     memory = smartMemory,
                     temperature = 0.65f,
                 ) ?: return
-                selectTrackAndPlay(chosen)
+                selectTrackAndPlay(chosen, bypassMechanicalGate = bypassMechanicalGate)
             }
             else -> {
                 val currentIdx = state.queue.indexOfFirst { it.id == active?.id }
                 val nextIdx = if (currentIdx < 0) 0 else (currentIdx + 1) % state.queue.size
-                selectTrackAndPlay(state.queue[nextIdx])
+                selectTrackAndPlay(state.queue[nextIdx], bypassMechanicalGate = bypassMechanicalGate)
             }
         }
     }
@@ -2559,7 +2749,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun skipPrevious() {
+    fun skipPrevious(bypassMechanicalGate: Boolean = false) {
         val state = _uiState.value
         if (state.positionMs > 3000L) {
             seekTo(0L)
@@ -2574,7 +2764,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             memory = smartMemory,
         )
         if (target != null) {
-            selectTrackAndPlay(target, recordInHistory = false)
+            selectTrackAndPlay(target, recordInHistory = false, bypassMechanicalGate = bypassMechanicalGate)
         } else {
             seekTo(0L)
         }
@@ -2662,6 +2852,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun stopAndReset() {
         streamJob?.cancel()
+        cancelMechanicalGate()
         resumeSource = null
         permissionGeneration++
         awaitingPermission = false

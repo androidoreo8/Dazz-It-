@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -23,6 +24,7 @@ import app.dazzit.player.hardware.LyricsScript
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.MechanicalGateKind
 import app.dazzit.player.ui.PlaybackMode
 import app.dazzit.player.ui.components.CanvasLyricsStage
 import app.dazzit.player.ui.components.computeMorphCornerRadiusPx
@@ -35,6 +37,8 @@ import app.dazzit.player.ui.screens.VinylNowPlayingScreen
 import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
 import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,7 +50,9 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -614,5 +620,502 @@ class PlayerOverhaulAndLyricsTest {
         assertTrue("CD Tray smoked glass tag should exist", "cd_tray_smoked_glass" in cdTrayTags)
 
         controller.pause().stop().destroy()
+    }
+
+    private fun createClockHarness(): Triple<androidx.compose.runtime.BroadcastFrameClock, androidx.compose.runtime.Recomposer, kotlinx.coroutines.CoroutineScope> {
+        val frameClock = androidx.compose.runtime.BroadcastFrameClock()
+        val scope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate + frameClock,
+        )
+        val recomposer = androidx.compose.runtime.Recomposer(scope.coroutineContext)
+        scope.launch { recomposer.runRecomposeAndApplyChanges() }
+        return Triple(frameClock, recomposer, scope)
+    }
+
+    private fun pumpComposeFrames(
+        frameClock: androidx.compose.runtime.BroadcastFrameClock,
+        composeView: ComposeView,
+        totalMs: Long,
+        stepMs: Long = 16L,
+        clockTimeNanos: LongArray = longArrayOf(1_000_000_000L),
+    ) {
+        val frames = (totalMs / stepMs).toInt().coerceAtLeast(1)
+        repeat(frames) {
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            clockTimeNanos[0] += stepMs * 1_000_000L
+            frameClock.sendFrame(clockTimeNanos[0])
+            ShadowLooper.idleMainLooper(stepMs, TimeUnit.MILLISECONDS)
+        }
+        composeView.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
+            android.view.View.MeasureSpec.makeMeasureSpec(3200, android.view.View.MeasureSpec.EXACTLY),
+        )
+        composeView.layout(0, 0, 1080, 3200)
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        frameClock.sendFrame(clockTimeNanos[0] + 1_000_000L)
+        ShadowLooper.idleMainLooper(1L, TimeUnit.MILLISECONDS)
+    }
+
+    private fun invokeClickWithClock(
+        frameClock: androidx.compose.runtime.BroadcastFrameClock,
+        composeView: ComposeView,
+        tag: String,
+        clockTimeNanos: LongArray,
+    ): Boolean {
+        pumpComposeFrames(frameClock, composeView, totalMs = 32L, clockTimeNanos = clockTimeNanos)
+        val root = composeView.getChildAt(0) as? ViewRootForTest ?: return false
+        val queue = ArrayDeque<SemanticsNode>()
+        queue.add(root.semanticsOwner.unmergedRootSemanticsNode)
+        var target: SemanticsNode? = null
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            if (cur.config.getOrNull(SemanticsProperties.TestTag) == tag) {
+                target = cur
+                break
+            }
+            queue.addAll(cur.children)
+        }
+        val action = target?.config?.getOrNull(SemanticsActions.OnClick)?.action ?: return false
+        val invoked = action.invoke()
+        pumpComposeFrames(frameClock, composeView, totalMs = 16L, clockTimeNanos = clockTimeNanos)
+        return invoked
+    }
+
+    @Test
+    fun viewModelMechanicalGateBlocksImmediatePlayForMechanicalStylesAndAllowsHardwareBypass() {
+        assertTrue(PlayerUiStyle.VINYL.isMechanicalGateStyle)
+        assertTrue(PlayerUiStyle.CASSETTE.isMechanicalGateStyle)
+        assertTrue(PlayerUiStyle.CD_PLAYER.isMechanicalGateStyle)
+        assertTrue(PlayerUiStyle.CD_TRAY.isMechanicalGateStyle)
+        assertFalse(PlayerUiStyle.DEFAULT.isMechanicalGateStyle)
+        assertFalse(PlayerUiStyle.COVERFLOW.isMechanicalGateStyle)
+        assertTrue(PlayerUiStyle.VINYL.mechanicalMiniplayerLeadInMs() > 0L)
+        assertEquals(0L, PlayerUiStyle.DEFAULT.mechanicalMiniplayerLeadInMs())
+
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = DazzitViewModel(app)
+        // Wait for initial Dispatchers.IO DataStore emission so it does not overwrite setPlayerUiStyle below
+        repeat(40) {
+            if (vm.uiState.value.isStartupReady) return@repeat
+            Thread.sleep(20L)
+            ShadowLooper.idleMainLooper(16L, TimeUnit.MILLISECONDS)
+        }
+
+        val track = sampleTrack("vm_gate_1", "After Dark", "Asian Kung-Fu Generation")
+
+        // Expanded Vinyl: track selection prepares silently until screen commits token
+        vm.setPlayerExpanded(true)
+        vm.setPlayerUiStyle(PlayerUiStyle.VINYL)
+        vm.setAnimationsEnabled(true)
+        ShadowLooper.idleMainLooper(32L, TimeUnit.MILLISECONDS)
+
+        vm.selectTrackAndPlay(track)
+        ShadowLooper.idleMainLooper(32L, TimeUnit.MILLISECONDS)
+        val gatedState = vm.uiState.value
+        assertEquals(track.id, gatedState.activeTrack?.id)
+        assertFalse("Audio must remain silent until Vinyl tonearm drops", gatedState.isPlaying)
+        assertTrue(gatedState.isMechanicalGatePending)
+        assertEquals(MechanicalGateKind.TRACK_LOAD, gatedState.mechanicalGateKind)
+
+        // Stale token must be ignored
+        vm.commitMechanicalPlayback(gatedState.mechanicalGateToken + 999L)
+        assertFalse(vm.uiState.value.isPlaying)
+        assertTrue(vm.uiState.value.isMechanicalGatePending)
+
+        // Matching token starts playback
+        vm.commitMechanicalPlayback(gatedState.mechanicalGateToken)
+        assertTrue(vm.uiState.value.isPlaying)
+        assertFalse(vm.uiState.value.isMechanicalGatePending)
+        assertEquals(MechanicalGateKind.NONE, vm.uiState.value.mechanicalGateKind)
+
+        // Pause cleanly, then tap Miniplayer-style resume (no bypass): stages RESUME gate, second tap cancels
+        vm.togglePlayPause(bypassMechanicalGate = true)
+        assertFalse(vm.uiState.value.isPlaying)
+        vm.togglePlayPause(bypassMechanicalGate = false)
+        assertFalse(vm.uiState.value.isPlaying)
+        assertTrue(vm.uiState.value.isMechanicalGatePending)
+        assertEquals(MechanicalGateKind.RESUME, vm.uiState.value.mechanicalGateKind)
+        vm.togglePlayPause(bypassMechanicalGate = false)
+        assertFalse(vm.uiState.value.isPlaying)
+        assertFalse(vm.uiState.value.isMechanicalGatePending)
+
+        // Hardware/media button bypass commits immediately on Cassette
+        vm.setPlayerUiStyle(PlayerUiStyle.CASSETTE)
+        vm.togglePlayPause(bypassMechanicalGate = true)
+        assertTrue(vm.uiState.value.isPlaying)
+        assertFalse(vm.uiState.value.isMechanicalGatePending)
+
+        // Collapsed Miniplayer on CD Tray delays playback by mechanicalMiniplayerLeadInMs()
+        vm.togglePlayPause(bypassMechanicalGate = true)
+        vm.setPlayerExpanded(false)
+        vm.setPlayerUiStyle(PlayerUiStyle.CD_TRAY)
+        vm.togglePlayPause(bypassMechanicalGate = false)
+        assertFalse(vm.uiState.value.isPlaying)
+        assertTrue(vm.uiState.value.isMechanicalGatePending)
+        ShadowLooper.idleMainLooper(120L, TimeUnit.MILLISECONDS)
+        assertFalse("CD Tray Miniplayer gate must still be waiting at 120ms", vm.uiState.value.isPlaying)
+        ShadowLooper.idleMainLooper(240L, TimeUnit.MILLISECONDS)
+        assertTrue("CD Tray Miniplayer gate should commit after lead-in elapses", vm.uiState.value.isPlaying)
+        assertFalse(vm.uiState.value.isMechanicalGatePending)
+
+        // DEFAULT & COVERFLOW never gate playback
+        vm.setPlayerUiStyle(PlayerUiStyle.DEFAULT)
+        vm.togglePlayPause(bypassMechanicalGate = true) // pause
+        vm.togglePlayPause(bypassMechanicalGate = false)
+        assertTrue(vm.uiState.value.isPlaying)
+        assertFalse(vm.uiState.value.isMechanicalGatePending)
+
+        vm.stopAndReset()
+    }
+
+    @Test
+    fun vinylTonearmDelaysPlaybackUntilSwingAndDropFinishAndCancelsOnSecondTap() {
+        val controller = Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        val (frameClock, recomposer, scope) = createClockHarness()
+        val clockTimeNanos = longArrayOf(1_000_000_000L)
+        val track = sampleTrack("v_gate", "Plastic Love", "Mariya Takeuchi")
+        try {
+            val composeView = ComposeView(activity).apply { setParentCompositionContext(recomposer) }
+            var toggleCalls = 0
+            var commitCalls = 0
+            var cancelCalls = 0
+
+            activity.setContentView(composeView)
+            composeView.setContent {
+                ProvideDazzitAdaptive {
+                    DazzitTheme(darkTheme = true, motionConfig = DazzitMotionConfig(enabled = true)) {
+                        VinylNowPlayingScreen(
+                            uiState = DazzitUiState(
+                                activeTrack = track,
+                                isPlaying = false,
+                                durationMs = 200_000L,
+                                positionMs = 0L,
+                                settings = UserSettings(
+                                    animationsEnabled = true,
+                                    playerUiStyle = PlayerUiStyle.VINYL,
+                                ),
+                            ),
+                            onOpenAudioFile = {},
+                            onMinimize = {},
+                            onNavigateHome = {},
+                            onNavigateLibrary = {},
+                            onNavigateEq = {},
+                            onNavigateProbe = {},
+                            onNavigateSettings = {},
+                            onTogglePlayPause = { toggleCalls++ },
+                            onCommitMechanicalPlayback = { commitCalls++ },
+                            onCancelMechanicalPlayback = { cancelCalls++ },
+                            onSkipNext = {},
+                            onSkipPrevious = {},
+                            onStopAndReset = {},
+                            onRestartTrack = {},
+                            onCyclePlaybackMode = {},
+                            onSeekTo = {},
+                            onVolumeChange = {},
+                            onToggleLyrics = {},
+                            onDockIndexChange = {},
+                            onPivotSmartDj = {},
+                            onSelectTrack = {},
+                            onSetSmartDjVoice = {},
+                            onSetSmartTransitions = {},
+                            onLoadLrcFile = {},
+                            onRefreshLyrics = {},
+                            onSearchLyricsWithMetadata = { _, _, _ -> },
+                            onToggleAutoRomanize = {},
+                            onPlayFromUpNext = {},
+                            onRemoveFromUpNext = {},
+                            onMoveUpNext = { _, _ -> },
+                            onClearUpNext = {},
+                            onToggleLikeTrack = {},
+                            onAddTrackToPlaylist = { _, _ -> },
+                            onCreatePlaylist = { _, _ -> },
+                        )
+                    }
+                }
+            }
+
+            pumpComposeFrames(frameClock, composeView, 64L, clockTimeNanos = clockTimeNanos)
+            assertTrue(invokeClickWithClock(frameClock, composeView, "vinyl_tonearm_assembly", clockTimeNanos))
+            assertEquals("Playback must NOT start immediately on tonearm tap", 0, toggleCalls)
+            assertEquals(0, commitCalls)
+
+            // At 240ms (lift 140ms + mid-swing < 210ms), stylus has NOT dropped yet -> still 0 calls
+            pumpComposeFrames(frameClock, composeView, 240L, clockTimeNanos = clockTimeNanos)
+            assertEquals("Playback must wait until lift+swing+drop finish", 0, toggleCalls)
+
+            // After full lift (140ms) + swing (210ms) + drop (140ms) = 490ms -> commits playback
+            pumpComposeFrames(frameClock, composeView, 400L, clockTimeNanos = clockTimeNanos)
+            assertEquals(1, toggleCalls)
+
+            // Also verify mid-swing tap cancels an externally staged mechanical gate without committing
+            val cancelView = ComposeView(activity).apply { setParentCompositionContext(recomposer) }
+            var pendingCommitCalls = 0
+            var pendingCancelCalls = 0
+            activity.setContentView(cancelView)
+            cancelView.setContent {
+                ProvideDazzitAdaptive {
+                    DazzitTheme(darkTheme = true, motionConfig = DazzitMotionConfig(enabled = true)) {
+                        VinylNowPlayingScreen(
+                            uiState = DazzitUiState(
+                                activeTrack = track,
+                                isPlaying = false,
+                                durationMs = 200_000L,
+                                positionMs = 0L,
+                                mechanicalGateToken = 77L,
+                                mechanicalGateKind = MechanicalGateKind.TRACK_LOAD,
+                                isMechanicalGatePending = true,
+                                settings = UserSettings(
+                                    animationsEnabled = true,
+                                    playerUiStyle = PlayerUiStyle.VINYL,
+                                ),
+                            ),
+                            onOpenAudioFile = {},
+                            onMinimize = {},
+                            onNavigateHome = {},
+                            onNavigateLibrary = {},
+                            onNavigateEq = {},
+                            onNavigateProbe = {},
+                            onNavigateSettings = {},
+                            onTogglePlayPause = {},
+                            onCommitMechanicalPlayback = { pendingCommitCalls++ },
+                            onCancelMechanicalPlayback = { pendingCancelCalls++ },
+                            onSkipNext = {},
+                            onSkipPrevious = {},
+                            onStopAndReset = {},
+                            onRestartTrack = {},
+                            onCyclePlaybackMode = {},
+                            onSeekTo = {},
+                            onVolumeChange = {},
+                            onToggleLyrics = {},
+                            onDockIndexChange = {},
+                            onPivotSmartDj = {},
+                            onSelectTrack = {},
+                            onSetSmartDjVoice = {},
+                            onSetSmartTransitions = {},
+                            onLoadLrcFile = {},
+                            onRefreshLyrics = {},
+                            onSearchLyricsWithMetadata = { _, _, _ -> },
+                            onToggleAutoRomanize = {},
+                            onPlayFromUpNext = {},
+                            onRemoveFromUpNext = {},
+                            onMoveUpNext = { _, _ -> },
+                            onClearUpNext = {},
+                            onToggleLikeTrack = {},
+                            onAddTrackToPlaylist = { _, _ -> },
+                            onCreatePlaylist = { _, _ -> },
+                        )
+                    }
+                }
+            }
+            pumpComposeFrames(frameClock, cancelView, 160L, clockTimeNanos = clockTimeNanos)
+            assertEquals(0, pendingCommitCalls)
+            assertTrue(invokeClickWithClock(frameClock, cancelView, "vinyl_tonearm_assembly", clockTimeNanos))
+            assertEquals(1, pendingCancelCalls)
+            pumpComposeFrames(frameClock, cancelView, 500L, clockTimeNanos = clockTimeNanos)
+            assertEquals("Canceled mid-swing drop must not start playback later", 0, pendingCommitCalls)
+        } finally {
+            recomposer.cancel()
+            scope.cancel()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun cassetteCdDiscmanAndCdTrayDelayPlaybackUntilCoverLidOrTrayCloses() {
+        val controller = Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        val (frameClock, recomposer, scope) = createClockHarness()
+        val clockTimeNanos = longArrayOf(1_000_000_000L)
+        val track = sampleTrack("mech_gate", "Stay With Me", "Miki Matsubara")
+
+        try {
+            // 1) Cassette: open door via Eject, press Play -> silent until 3-stage close (210ms + 110ms) completes
+            var cassettePlayCalls = 0
+            val cassetteView = ComposeView(activity).apply { setParentCompositionContext(recomposer) }
+            activity.setContentView(cassetteView)
+            cassetteView.setContent {
+                ProvideDazzitAdaptive {
+                    DazzitTheme(darkTheme = true, motionConfig = DazzitMotionConfig(enabled = true)) {
+                        CassetteNowPlayingScreen(
+                            uiState = DazzitUiState(
+                                activeTrack = track,
+                                isPlaying = false,
+                                durationMs = 200_000L,
+                                settings = UserSettings(animationsEnabled = true, playerUiStyle = PlayerUiStyle.CASSETTE),
+                            ),
+                            onOpenAudioFile = {},
+                            onMinimize = {},
+                            onNavigateHome = {},
+                            onNavigateLibrary = {},
+                            onNavigateEq = {},
+                            onNavigateProbe = {},
+                            onNavigateSettings = {},
+                            onTogglePlayPause = { cassettePlayCalls++ },
+                            onCommitMechanicalPlayback = { cassettePlayCalls++ },
+                            onCancelMechanicalPlayback = {},
+                            onSkipNext = {},
+                            onSkipPrevious = {},
+                            onStopAndReset = {},
+                            onRestartTrack = {},
+                            onCyclePlaybackMode = {},
+                            onSeekTo = {},
+                            onVolumeChange = {},
+                            onToggleLyrics = {},
+                            onDockIndexChange = {},
+                            onPivotSmartDj = {},
+                            onSelectTrack = {},
+                            onSetSmartDjVoice = {},
+                            onSetSmartTransitions = {},
+                            onLoadLrcFile = {},
+                            onRefreshLyrics = {},
+                            onSearchLyricsWithMetadata = { _, _, _ -> },
+                            onToggleAutoRomanize = {},
+                            onPlayFromUpNext = {},
+                            onRemoveFromUpNext = {},
+                            onMoveUpNext = { _, _ -> },
+                            onClearUpNext = {},
+                            onToggleLikeTrack = {},
+                            onAddTrackToPlaylist = { _, _ -> },
+                            onCreatePlaylist = { _, _ -> },
+                        )
+                    }
+                }
+            }
+            pumpComposeFrames(frameClock, cassetteView, 64L, clockTimeNanos = clockTimeNanos)
+            assertTrue(invokeClickWithClock(frameClock, cassetteView, "cassette_key_eject", clockTimeNanos))
+            pumpComposeFrames(frameClock, cassetteView, 160L, clockTimeNanos = clockTimeNanos)
+            assertTrue(invokeClickWithClock(frameClock, cassetteView, "cassette_key_play", clockTimeNanos))
+            assertEquals("Cassette audio must not start right on Play tap while open", 0, cassettePlayCalls)
+            pumpComposeFrames(frameClock, cassetteView, 180L, clockTimeNanos = clockTimeNanos)
+            assertEquals("Cassette audio must not start before cover latches", 0, cassettePlayCalls)
+            pumpComposeFrames(frameClock, cassetteView, 300L, clockTimeNanos = clockTimeNanos)
+            assertEquals(1, cassettePlayCalls)
+
+            // 2) CD Discman: closed Play delays 160ms optical focus/spin-up lead-in
+            var cdPlayCalls = 0
+            val cdView = ComposeView(activity).apply { setParentCompositionContext(recomposer) }
+            activity.setContentView(cdView)
+            cdView.setContent {
+                ProvideDazzitAdaptive {
+                    DazzitTheme(darkTheme = true, motionConfig = DazzitMotionConfig(enabled = true)) {
+                        CdPlayerNowPlayingScreen(
+                            uiState = DazzitUiState(
+                                activeTrack = track,
+                                isPlaying = false,
+                                durationMs = 200_000L,
+                                settings = UserSettings(animationsEnabled = true, playerUiStyle = PlayerUiStyle.CD_PLAYER),
+                            ),
+                            onOpenAudioFile = {},
+                            onMinimize = {},
+                            onNavigateHome = {},
+                            onNavigateLibrary = {},
+                            onNavigateEq = {},
+                            onNavigateProbe = {},
+                            onNavigateSettings = {},
+                            onTogglePlayPause = { cdPlayCalls++ },
+                            onCommitMechanicalPlayback = { cdPlayCalls++ },
+                            onCancelMechanicalPlayback = {},
+                            onSkipNext = {},
+                            onSkipPrevious = {},
+                            onStopAndReset = {},
+                            onRestartTrack = {},
+                            onCyclePlaybackMode = {},
+                            onSeekTo = {},
+                            onVolumeChange = {},
+                            onToggleLyrics = {},
+                            onDockIndexChange = {},
+                            onPivotSmartDj = {},
+                            onSelectTrack = {},
+                            onSetSmartDjVoice = {},
+                            onSetSmartTransitions = {},
+                            onLoadLrcFile = {},
+                            onRefreshLyrics = {},
+                            onSearchLyricsWithMetadata = { _, _, _ -> },
+                            onToggleAutoRomanize = {},
+                            onPlayFromUpNext = {},
+                            onRemoveFromUpNext = {},
+                            onMoveUpNext = { _, _ -> },
+                            onClearUpNext = {},
+                            onToggleLikeTrack = {},
+                            onAddTrackToPlaylist = { _, _ -> },
+                            onCreatePlaylist = { _, _ -> },
+                        )
+                    }
+                }
+            }
+            pumpComposeFrames(frameClock, cdView, 64L, clockTimeNanos = clockTimeNanos)
+            assertTrue(invokeClickWithClock(frameClock, cdView, "cd_key_play", clockTimeNanos))
+            pumpComposeFrames(frameClock, cdView, 80L, clockTimeNanos = clockTimeNanos)
+            assertEquals("CD Discman must finish spin-up lead-in before starting audio", 0, cdPlayCalls)
+            pumpComposeFrames(frameClock, cdView, 180L, clockTimeNanos = clockTimeNanos)
+            assertEquals(1, cdPlayCalls)
+
+            // 3) CD Tray: open tray via key, press Play -> silent during 500ms retract + radial seek + 90ms settle
+            var trayPlayCalls = 0
+            val trayView = ComposeView(activity).apply { setParentCompositionContext(recomposer) }
+            activity.setContentView(trayView)
+            trayView.setContent {
+                ProvideDazzitAdaptive {
+                    DazzitTheme(darkTheme = true, motionConfig = DazzitMotionConfig(enabled = true)) {
+                        CdTrayNowPlayingScreen(
+                            uiState = DazzitUiState(
+                                activeTrack = track,
+                                isPlaying = false,
+                                durationMs = 200_000L,
+                                settings = UserSettings(animationsEnabled = true, playerUiStyle = PlayerUiStyle.CD_TRAY),
+                            ),
+                            onOpenAudioFile = {},
+                            onMinimize = {},
+                            onNavigateHome = {},
+                            onNavigateLibrary = {},
+                            onNavigateEq = {},
+                            onNavigateProbe = {},
+                            onNavigateSettings = {},
+                            onTogglePlayPause = { trayPlayCalls++ },
+                            onCommitMechanicalPlayback = { trayPlayCalls++ },
+                            onCancelMechanicalPlayback = {},
+                            onSkipNext = {},
+                            onSkipPrevious = {},
+                            onStopAndReset = {},
+                            onRestartTrack = {},
+                            onCyclePlaybackMode = {},
+                            onSeekTo = {},
+                            onVolumeChange = {},
+                            onToggleLyrics = {},
+                            onDockIndexChange = {},
+                            onPivotSmartDj = {},
+                            onSelectTrack = {},
+                            onSetSmartDjVoice = {},
+                            onSetSmartTransitions = {},
+                            onLoadLrcFile = {},
+                            onRefreshLyrics = {},
+                            onSearchLyricsWithMetadata = { _, _, _ -> },
+                            onToggleAutoRomanize = {},
+                            onPlayFromUpNext = {},
+                            onRemoveFromUpNext = {},
+                            onMoveUpNext = { _, _ -> },
+                            onClearUpNext = {},
+                            onToggleLikeTrack = {},
+                            onAddTrackToPlaylist = { _, _ -> },
+                            onCreatePlaylist = { _, _ -> },
+                        )
+                    }
+                }
+            }
+            pumpComposeFrames(frameClock, trayView, 64L, clockTimeNanos = clockTimeNanos)
+            assertTrue(invokeClickWithClock(frameClock, trayView, "cd_tray_key_eject", clockTimeNanos))
+            pumpComposeFrames(frameClock, trayView, 520L, clockTimeNanos = clockTimeNanos)
+            assertTrue(invokeClickWithClock(frameClock, trayView, "cd_tray_key_play", clockTimeNanos))
+            assertEquals("CD Tray audio must not start while tray is open", 0, trayPlayCalls)
+            pumpComposeFrames(frameClock, trayView, 360L, clockTimeNanos = clockTimeNanos)
+            assertEquals("CD Tray audio must stay silent during tray retraction", 0, trayPlayCalls)
+            pumpComposeFrames(frameClock, trayView, 480L, clockTimeNanos = clockTimeNanos)
+            assertEquals(1, trayPlayCalls)
+        } finally {
+            recomposer.cancel()
+            scope.cancel()
+            controller.pause().stop().destroy()
+        }
     }
 }

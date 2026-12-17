@@ -44,6 +44,17 @@ enum class PlayerUiStyle(
     CD_TRAY("CD Tray", "Deck"),
     ;
 
+    val isMechanicalGateStyle: Boolean
+        get() = this == VINYL || this == CASSETTE || this == CD_PLAYER || this == CD_TRAY
+
+    fun mechanicalMiniplayerLeadInMs(): Long = when (this) {
+        VINYL -> 360L
+        CASSETTE -> 220L
+        CD_PLAYER -> 240L
+        CD_TRAY -> 280L
+        else -> 0L
+    }
+
     companion object {
         fun fromStoredName(raw: String?): PlayerUiStyle {
             return entries.firstOrNull { it.name == raw } ?: DEFAULT

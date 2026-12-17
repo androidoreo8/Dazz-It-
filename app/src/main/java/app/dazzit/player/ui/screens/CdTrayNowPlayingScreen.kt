@@ -79,6 +79,7 @@ import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.LocalSharedPlayerTransition
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalPlayerUiSfx
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -129,6 +130,8 @@ fun CdTrayNowPlayingScreen(
     onSheetDragDelta: ((Float) -> Unit)? = null,
     onSheetDragEnd: ((Float) -> Unit)? = null,
     onSheetDragCancel: (() -> Unit)? = null,
+    onCommitMechanicalPlayback: (Long?) -> Unit = {},
+    onCancelMechanicalPlayback: () -> Unit = {},
 ) {
     val motion = LocalDazzitMotion.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
@@ -195,19 +198,67 @@ fun CdTrayNowPlayingScreen(
     }
 
     val latestIsPlaying by rememberUpdatedState(uiState.isPlaying)
+    val latestIsGatePending by rememberUpdatedState(uiState.isMechanicalGatePending)
+    val latestGateToken by rememberUpdatedState(uiState.mechanicalGateToken)
     val latestPositionMs by rememberUpdatedState(uiState.positionMs)
     val latestDurationMs by rememberUpdatedState(uiState.durationMs)
     val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
+    val latestOnCommitMechanical by rememberUpdatedState(onCommitMechanicalPlayback)
+    val latestOnCancelMechanical by rememberUpdatedState(onCancelMechanicalPlayback)
     val latestOnSkipNext by rememberUpdatedState(onSkipNext)
     val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
 
     var isLaserSeekingAfterClose by remember { mutableStateOf(false) }
     var laserSeekDurationMs by remember { mutableIntStateOf(180) }
+    var isEngagingPlay by remember { mutableStateOf(false) }
+    var engagePlayJob by remember { mutableStateOf<Job?>(null) }
     val glassResistShake = remember { Animatable(0f) }
+
+    fun commitTrayPlay(gateToken: Long? = null) {
+        suppressNextSpinSfx = true
+        emitPlayerSfx(PlayerUiSfx.CD_SPIN_UP)
+        val resolvedToken = gateToken ?: if (latestIsGatePending) latestGateToken else null
+        if (resolvedToken != null) {
+            latestOnCommitMechanical(resolvedToken)
+        } else {
+            latestOnTogglePlayPause()
+        }
+    }
+
+    fun cancelEngagingPlay() {
+        engagePlayJob?.cancel()
+        engagePlayJob = null
+        isEngagingPlay = false
+        if (latestIsGatePending) {
+            latestOnCancelMechanical()
+        }
+    }
+
+    fun startClosedSpinUpLeadIn(gateToken: Long? = null) {
+        if (isTrayOpen || isTrayMoving || isSwapping || isEngagingPlay || latestIsPlaying) return
+        if (!motion.enabled) {
+            commitTrayPlay(gateToken)
+            return
+        }
+        engagePlayJob?.cancel()
+        isEngagingPlay = true
+        engagePlayJob = scope.launch {
+            try {
+                // Optical laser lock & spindle spin-up lead-in before audio commences
+                delay(motion.duration(180).toLong())
+                if (!isTrayOpen && !isTrayMoving && !isSwapping && !latestIsPlaying) {
+                    commitTrayPlay(gateToken)
+                }
+            } finally {
+                isEngagingPlay = false
+            }
+        }
+    }
 
     fun openTray() {
         if (isTrayOpen || isTrayMoving || isSwapping) return
+        cancelEngagingPlay()
         val wasPlaying = latestIsPlaying
         trayOpenedLaserPct = if (latestDurationMs > 0L) {
             (latestPositionMs.toFloat() / latestDurationMs.toFloat()).coerceIn(0f, 1f)
@@ -239,8 +290,11 @@ fun CdTrayNowPlayingScreen(
         }
     }
 
-    fun closeTray(resumeAfter: Boolean) {
+    fun closeTray(resumeAfter: Boolean, gateToken: Long? = null) {
         if (!isTrayOpen || isTrayMoving || isSwapping) return
+        if (!resumeAfter && latestIsGatePending) {
+            latestOnCancelMechanical()
+        }
         isTrayMoving = true
         isTrayOpen = false
         emitPlayerSfx(PlayerUiSfx.CD_TRAY_IN)
@@ -248,9 +302,7 @@ fun CdTrayNowPlayingScreen(
             isTrayMoving = false
             emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
             if (resumeAfter && !latestIsPlaying) {
-                suppressNextSpinSfx = true
-                emitPlayerSfx(PlayerUiSfx.CD_SPIN_UP)
-                latestOnTogglePlayPause()
+                commitTrayPlay(gateToken)
             }
             return
         }
@@ -278,10 +330,9 @@ fun CdTrayNowPlayingScreen(
                     isLaserSeekingAfterClose = false
                     laserSeekDurationMs = 180
                 }
-                if (resumeAfter && !latestIsPlaying) {
-                    suppressNextSpinSfx = true
-                    emitPlayerSfx(PlayerUiSfx.CD_SPIN_UP)
-                    latestOnTogglePlayPause()
+                if (resumeAfter && !latestIsPlaying && !isTrayOpen && !isTrayMoving && !isSwapping) {
+                    delay(motion.duration(90).toLong())
+                    commitTrayPlay(gateToken)
                 }
             } finally {
                 isTrayMoving = false
@@ -293,14 +344,19 @@ fun CdTrayNowPlayingScreen(
 
     fun togglePlaybackWithTrayDeck() {
         if (isSwapping || isTrayMoving) return
+        if (isEngagingPlay) {
+            cancelEngagingPlay()
+            return
+        }
         if (!latestIsPlaying) {
             emitPlayerSfx(PlayerUiSfx.CD_KEY_PLAY)
             if (isTrayOpen) {
-                closeTray(resumeAfter = true)
+                closeTray(resumeAfter = true, gateToken = if (latestIsGatePending) latestGateToken else null)
             } else {
-                latestOnTogglePlayPause()
+                startClosedSpinUpLeadIn(gateToken = if (latestIsGatePending) latestGateToken else null)
             }
         } else {
+            cancelEngagingPlay()
             emitPlayerSfx(PlayerUiSfx.CD_KEY_STOP)
             scope.launch {
                 isStopFlashing = true
@@ -311,8 +367,25 @@ fun CdTrayNowPlayingScreen(
         }
     }
 
+    // Complete externally staged mechanical gate (Home/Library/Miniplayer/Queue) after tray retracts & laser locks
+    LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending) {
+        if (uiState.isMechanicalGatePending &&
+            !uiState.isPlaying &&
+            !isSwapping &&
+            !isTrayMoving &&
+            !isEngagingPlay
+        ) {
+            if (isTrayOpen) {
+                closeTray(resumeAfter = true, gateToken = uiState.mechanicalGateToken)
+            } else {
+                startClosedSpinUpLeadIn(gateToken = uiState.mechanicalGateToken)
+            }
+        }
+    }
+
     fun swapTrayDisc(dir: Int, fromSwipe: Boolean = false) {
-        if (isSwapping) return
+        if (isSwapping || isTrayMoving) return
+        cancelEngagingPlay()
         isSwapping = true
         isDiscHeld = false
         isDiscDragging = false
@@ -337,10 +410,12 @@ fun CdTrayNowPlayingScreen(
                     isTrayOpen = false
                     emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
                     if (wasPlaying) {
-                        suppressNextSpinSfx = true
-                        emitPlayerSfx(PlayerUiSfx.CD_SPIN_UP)
-                        latestOnTogglePlayPause()
+                        commitTrayPlay(if (latestIsGatePending) latestGateToken else null)
+                    } else if (latestIsGatePending) {
+                        latestOnCancelMechanical()
                     }
+                } else if (latestIsGatePending) {
+                    latestOnCancelMechanical()
                 }
             } finally {
                 isSeatingResist = false
@@ -351,15 +426,17 @@ fun CdTrayNowPlayingScreen(
 
         scope.launch {
             try {
-
                 if (!isTrayOpen) {
+                    trayOpenedLaserPct = if (latestDurationMs > 0L) {
+                        (latestPositionMs.toFloat() / latestDurationMs.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
                     if (wasPlaying) {
                         delay(motion.duration(680).toLong())
                     }
                     emitPlayerSfx(PlayerUiSfx.CD_KEY_OPEN)
                     emitPlayerSfx(PlayerUiSfx.CD_TRAY_OUT)
                     isTrayOpen = true
-                    delay(motion.duration(420).toLong())
+                    delay(motion.duration(440).toLong())
                 }
                 if (!fromSwipe) {
                     emitPlayerSfx(PlayerUiSfx.CD_DISC_TUG)
@@ -380,6 +457,7 @@ fun CdTrayNowPlayingScreen(
                 exitTilt.join()
 
                 if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                trayOpenedLaserPct = 0.65f
                 swapSlideRatio.snapTo(if (dir > 0) 1.25f else -1.25f)
                 swapTiltDeg.snapTo(if (dir > 0) 5f else -5f)
                 swapAlpha.snapTo(0f)
@@ -401,24 +479,37 @@ fun CdTrayNowPlayingScreen(
                 isSeatingResist = false
 
                 if (fromSwipe && !wasPlaying) {
+                    if (latestIsGatePending) latestOnCancelMechanical()
                     return@launch
                 }
 
+                // Full 500ms tray retraction + radial laser sled seek glow BEFORE committing audio
                 delay(motion.duration(100).toLong())
+                isTrayMoving = true
                 emitPlayerSfx(PlayerUiSfx.CD_TRAY_IN)
                 isTrayOpen = false
-                delay(motion.duration(420).toLong())
+                delay(motion.duration(500).toLong())
+                isTrayMoving = false
+                laserSeekDurationMs = motion.duration(150)
+                isLaserSeekingAfterClose = true
                 emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
-                if (wasPlaying) {
-                    suppressNextSpinSfx = true
-                    emitPlayerSfx(PlayerUiSfx.CD_SPIN_UP)
-                    latestOnTogglePlayPause()
+                delay(laserSeekDurationMs.toLong())
+                isLaserSeekingAfterClose = false
+                laserSeekDurationMs = 180
+                if (wasPlaying && !isTrayOpen) {
+                    delay(motion.duration(80).toLong())
+                    commitTrayPlay(if (latestIsGatePending) latestGateToken else null)
+                } else if (latestIsGatePending) {
+                    latestOnCancelMechanical()
                 }
             } finally {
                 swapSlideRatio.snapTo(0f)
                 swapAlpha.snapTo(1f)
                 swapScale.snapTo(1f)
                 swapTiltDeg.snapTo(0f)
+                isTrayMoving = false
+                isLaserSeekingAfterClose = false
+                laserSeekDurationMs = 180
                 isSeatingResist = false
                 isSwapping = false
             }
@@ -1118,11 +1209,11 @@ fun CdTrayNowPlayingScreen(
                             CdTapKey(
                                 icon = Icons.Filled.PlayArrow,
                                 label = "PLAY",
-                                active = uiState.isPlaying && !isTrayOpen,
+                                active = (uiState.isPlaying || isEngagingPlay) && !isTrayOpen && !isSwapping,
                                 shape = innerCap,
                                 tag = "cd_tray_key_play",
                                 onClick = {
-                                    if (!uiState.isPlaying || isTrayOpen) {
+                                    if ((!uiState.isPlaying && !isEngagingPlay) || isTrayOpen) {
                                         togglePlaybackWithTrayDeck()
                                     }
                                 },
@@ -1152,7 +1243,7 @@ fun CdTrayNowPlayingScreen(
                                 shape = innerCap,
                                 tag = "cd_tray_key_stop",
                                 onClick = {
-                                    if (uiState.isPlaying) {
+                                    if (uiState.isPlaying || isEngagingPlay) {
                                         togglePlaybackWithTrayDeck()
                                     } else {
                                         emitPlayerSfx(PlayerUiSfx.CD_KEY_STOP)
