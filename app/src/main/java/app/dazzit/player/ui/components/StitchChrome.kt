@@ -707,8 +707,8 @@ fun rememberPlayerArtworkSharedModifier(
             )
         }
     }
-    val enterFadeMs = if (motion.enabled) (170f / motion.clampedSpeed).roundToInt().coerceIn(80, 260) else 1
-    val exitFadeMs = if (motion.enabled) (130f / motion.clampedSpeed).roundToInt().coerceIn(60, 220) else 1
+    val enterFadeMs = if (motion.enabled) (140f / motion.clampedSpeed).roundToInt().coerceIn(70, 220) else 1
+    val exitFadeMs = if (motion.enabled) (110f / motion.clampedSpeed).roundToInt().coerceIn(50, 180) else 1
 
     return with(sharedCtx.sharedTransitionScope) {
         Modifier.sharedBounds(
@@ -775,14 +775,27 @@ fun StitchMiniplayerCard(
     @Composable
     fun MiniplayerCardBody(animatedVisibilityScope: AnimatedVisibilityScope?) {
         val cardShape = RoundedCornerShape(8.dp)
+        val containerBoundsSpec = remember(motion.enabled, motion.clampedSpeed) {
+            if (!motion.enabled) {
+                tween<Rect>(1)
+            } else {
+                val speed = motion.clampedSpeed
+                spring(
+                    dampingRatio = 0.88f,
+                    stiffness = (420f * speed * speed).coerceIn(220f, 1800f),
+                    visibilityThreshold = Rect.VisibilityThreshold,
+                )
+            }
+        }
+        val containerFadeMs = if (motion.enabled) (180f / motion.clampedSpeed).roundToInt().coerceIn(80, 260) else 1
         val containerSharedMod = if (canShareMorph && animatedVisibilityScope != null) {
             with(sharedCtx.sharedTransitionScope) {
                 Modifier.sharedBounds(
                     sharedContentState = rememberSharedContentState(key = "player_container"),
                     animatedVisibilityScope = animatedVisibilityScope,
-                    enter = fadeIn(motion.smoothSpringSpec()),
-                    exit = fadeOut(motion.smoothSpringSpec()),
-                    boundsTransform = { _, _ -> motion.smoothSpringSpec() },
+                    enter = fadeIn(tween(containerFadeMs)),
+                    exit = fadeOut(tween(containerFadeMs)),
+                    boundsTransform = { _, _ -> containerBoundsSpec },
                     clipInOverlayDuringTransition = OverlayClip(cardShape),
                 )
             }
@@ -1025,10 +1038,11 @@ fun StitchMiniplayerCard(
     }
 
     if (canShareMorph) {
+        val miniVisMs = if (motion.enabled) (190f / motion.clampedSpeed).roundToInt().coerceIn(80, 280) else 1
         AnimatedVisibility(
             visible = !sharedCtx.isExpanded,
-            enter = fadeIn(motion.smoothSpringSpec()),
-            exit = fadeOut(motion.smoothSpringSpec()),
+            enter = fadeIn(tween(miniVisMs)),
+            exit = fadeOut(tween(miniVisMs)),
         ) {
             MiniplayerCardBody(animatedVisibilityScope = this)
         }
@@ -1477,14 +1491,27 @@ private fun StitchCompactNavMiniplayer(
     val scrubProgressState = remember { mutableStateOf<Float?>(null) }
     val displayProgress = scrubProgressState.value ?: liveProgress
     val cardShape = RoundedCornerShape(8.dp)
+    val navContainerBoundsSpec = remember(motion.enabled, motion.clampedSpeed) {
+        if (!motion.enabled) {
+            tween<Rect>(1)
+        } else {
+            val speed = motion.clampedSpeed
+            spring(
+                dampingRatio = 0.88f,
+                stiffness = (420f * speed * speed).coerceIn(220f, 1800f),
+                visibilityThreshold = Rect.VisibilityThreshold,
+            )
+        }
+    }
+    val navContainerFadeMs = if (motion.enabled) (180f / motion.clampedSpeed).roundToInt().coerceIn(80, 260) else 1
     val containerSharedMod = if (sharedCtx != null && animatedVisibilityScope != null) {
         with(sharedCtx.sharedTransitionScope) {
             Modifier.sharedBounds(
                 sharedContentState = rememberSharedContentState(key = "player_container"),
                 animatedVisibilityScope = animatedVisibilityScope,
-                enter = fadeIn(motion.smoothSpringSpec()),
-                exit = fadeOut(motion.smoothSpringSpec()),
-                boundsTransform = { _, _ -> motion.smoothSpringSpec() },
+                enter = fadeIn(tween(navContainerFadeMs)),
+                exit = fadeOut(tween(navContainerFadeMs)),
+                boundsTransform = { _, _ -> navContainerBoundsSpec },
                 clipInOverlayDuringTransition = OverlayClip(cardShape),
             )
         }

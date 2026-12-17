@@ -1337,6 +1337,7 @@ class ExperienceOverhaulTests {
         val node = findByTag(composeView, tag) ?: return false
         val action = node.config.getOrNull(SemanticsActions.OnClick)?.action ?: return false
         val invoked = action.invoke()
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         org.robolectric.shadows.ShadowLooper.idleMainLooper(afterAdvanceMs, java.util.concurrent.TimeUnit.MILLISECONDS)
         return invoked
     }

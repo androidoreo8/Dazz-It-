@@ -393,7 +393,7 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .height(320.dp)
                     .align(Alignment.TopCenter),
-                alpha = 0.14f,
+                alpha = 0.07f,
             )
 
             Column(

@@ -223,6 +223,8 @@ fun CdPlayerNowPlayingScreen(
         }
     }
 
+    var lidDetentAngleDeg by remember { mutableStateOf<Float?>(null) }
+
     fun openLid(forcePause: Boolean = false) {
         if (isLidOpen || isSwapping) return
         if (latestIsPlaying && !forcePause) {
@@ -232,8 +234,18 @@ fun CdPlayerNowPlayingScreen(
         if (latestIsPlaying && forcePause) {
             latestOnTogglePlayPause()
         }
-        isLidOpen = true
         emitPlayerSfx(PlayerUiSfx.CD_LID_OPEN)
+        if (!motion.enabled) {
+            isLidOpen = true
+            return
+        }
+        scope.launch {
+            // Match HTML .is-unlatching (-5deg 85ms) -> full open (-58deg)
+            lidDetentAngleDeg = -5f
+            delay(85L)
+            lidDetentAngleDeg = null
+            isLidOpen = true
+        }
     }
 
     fun closeLid(resumeAfter: Boolean) {
@@ -249,11 +261,15 @@ fun CdPlayerNowPlayingScreen(
             return
         }
         scope.launch {
+            // Match HTML closing-resist (-7deg 190ms) -> latch-click (+1deg 110ms) -> latched (0deg)
+            lidDetentAngleDeg = -7f
+            delay(190L)
             isLidLatchHighlight = true
-            delay(180L)
+            lidDetentAngleDeg = 1f
             emitPlayerSfx(PlayerUiSfx.CD_LID_CLOSE)
             isLidOpen = false
-            delay(120L)
+            delay(110L)
+            lidDetentAngleDeg = null
             isLidLatchHighlight = false
             if (resumeAfter && !latestIsPlaying) {
                 suppressNextSpinSfx = true
@@ -466,15 +482,15 @@ fun CdPlayerNowPlayingScreen(
         val lidAngleDeg by animateFloatAsState(
             targetValue = when {
                 isLidDragging -> lidDragAngleDeg
+                lidDetentAngleDeg != null -> lidDetentAngleDeg!!
                 isLidOpen -> -58f
                 else -> 0f
             },
-            animationSpec = if (isLidDragging) {
-                tween(1)
-            } else if (motion.enabled) {
-                spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
-            } else {
-                motion.tweenSpec(1)
+            animationSpec = when {
+                isLidDragging -> tween(1)
+                !motion.enabled -> motion.tweenSpec(1)
+                lidDetentAngleDeg != null -> tween(durationMillis = motion.duration(120), easing = FastOutSlowInEasing)
+                else -> spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
             },
             label = "cdLidAngle",
         )
@@ -681,14 +697,8 @@ fun CdPlayerNowPlayingScreen(
                                             isDiscHeld = false
                                             isDiscDragging = false
                                             if (!moved) {
-                                                scope.launch {
-                                                    delay(220L)
-                                                    isSeatingResist = true
-                                                    emitPlayerSfx(PlayerUiSfx.CD_DISC_SEAT)
-                                                    delay(130L)
-                                                    isSeatingResist = false
-                                                }
-                                                latestOnTapStage()
+                                                // Match HTML spec: tapping exposed CD while lid is open seats disc & closes lid (paused)
+                                                closeLid(resumeAfter = false)
                                             } else if (abs(dxTotal) > swipeSwapThresholdPx) {
                                                 discTargetTxPx = 0f
                                                 swapCdDisc(if (dxTotal < 0f) 1 else -1, fromSwipe = true)
@@ -869,7 +879,8 @@ fun CdPlayerNowPlayingScreen(
                                                     }
                                                     if (isLidDragging) {
                                                         change.consume()
-                                                        lidDragAngleDeg = (-dy * 0.45f).coerceIn(-62f, 2f)
+                                                        // Match HTML spec: dragging UP (dy < 0) peels bottom-hinged lid open toward -58°
+                                                        lidDragAngleDeg = (dy * 0.45f).coerceIn(-62f, 2f)
                                                     }
                                                 }
                                             } finally {

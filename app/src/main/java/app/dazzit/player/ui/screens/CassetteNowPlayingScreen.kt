@@ -273,6 +273,9 @@ fun CassetteNowPlayingScreen(
         }
     }
 
+    val latestIsPlayingLive by rememberUpdatedState(uiState.isPlaying)
+    var doorDetentAngleDeg by remember { mutableStateOf<Float?>(null) }
+
     // Cassette Simulation Mode: record outgoing tape position and restore/rewind remembered incoming tapes
     LaunchedEffect(
         uiState.activeTrack?.id,
@@ -313,7 +316,9 @@ fun CassetteNowPlayingScreen(
         lastSimTrackPosMs = clampedSavedMs
 
         if (cassetteCfg.simulationAutoRewind) {
-            if (uiState.isPlaying) {
+            var pausedForRewind = false
+            if (latestIsPlayingLive) {
+                pausedForRewind = true
                 onTogglePlayPause()
             }
             isSimulationRewinding = true
@@ -350,12 +355,14 @@ fun CassetteNowPlayingScreen(
             } finally {
                 isSimulationRewinding = false
             }
-            if (cassetteCfg.simulationAutoPlayAfterRewind && !uiState.isPlaying && !isDoorOpen) {
-                onTogglePlayPause()
+            if (cassetteCfg.simulationAutoPlayAfterRewind && (pausedForRewind || !latestIsPlayingLive) && !isDoorOpen) {
+                if (!latestIsPlayingLive) {
+                    onTogglePlayPause()
+                }
             }
         } else {
             // Manual rewind mode: keep tape paused at remembered stop position so user rewinds with REW/scrub
-            if (uiState.isPlaying) {
+            if (latestIsPlayingLive) {
                 onTogglePlayPause()
             }
         }
@@ -462,6 +469,7 @@ fun CassetteNowPlayingScreen(
     val doorAngleDeg by animateFloatAsState(
         targetValue = when {
             isDoorDragging -> doorDragAngleDeg
+            doorDetentAngleDeg != null -> doorDetentAngleDeg!!
             isDoorOpen -> -56f
             else -> 0f
         },
@@ -495,8 +503,18 @@ fun CassetteNowPlayingScreen(
         if (latestIsPlaying) {
             latestOnTogglePlayPause()
         }
-        isDoorOpen = true
         emitPlayerSfx(PlayerUiSfx.CASSETTE_DOOR_UNLATCH)
+        if (!motion.enabled) {
+            isDoorOpen = true
+            return
+        }
+        scope.launch {
+            // Match HTML .is-unlatching (-5deg 90ms) -> full open (-56deg)
+            doorDetentAngleDeg = -5f
+            delay(90L)
+            doorDetentAngleDeg = null
+            isDoorOpen = true
+        }
     }
 
     fun closeDoor(resumeAfter: Boolean) {
@@ -512,11 +530,15 @@ fun CassetteNowPlayingScreen(
             return
         }
         scope.launch {
+            // Match HTML 3-stage close: closing-resist (-7deg 210ms) -> latch-click (+1deg 110ms) -> latched (0deg)
+            doorDetentAngleDeg = -7f
+            delay(210L)
             isDoorLatchHighlight = true
-            delay(180L)
+            doorDetentAngleDeg = 1f
             emitPlayerSfx(PlayerUiSfx.CASSETTE_DOOR_LATCH)
             isDoorOpen = false
-            delay(130L)
+            delay(110L)
+            doorDetentAngleDeg = null
             isDoorLatchHighlight = false
             if (resumeAfter && !latestIsPlaying) {
                 suppressNextMotorSfx = true

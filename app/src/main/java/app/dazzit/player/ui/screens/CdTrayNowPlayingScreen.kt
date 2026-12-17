@@ -202,6 +202,10 @@ fun CdTrayNowPlayingScreen(
     val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
 
+    var isLaserSeekingAfterClose by remember { mutableStateOf(false) }
+    var laserSeekDurationMs by remember { mutableIntStateOf(180) }
+    val glassResistShake = remember { Animatable(0f) }
+
     fun openTray() {
         if (isTrayOpen || isTrayMoving || isSwapping) return
         val wasPlaying = latestIsPlaying
@@ -222,9 +226,9 @@ fun CdTrayNowPlayingScreen(
         isTrayMoving = true
         scope.launch {
             try {
-                // Match CD Tray HTML spec: pause spindle motor & settle backlash first, then slide tray open
+                // Match CD Tray HTML spec: pause spindle motor & settle backlash (~700ms) first, then slide tray open
                 if (wasPlaying) {
-                    delay(motion.duration(560).toLong())
+                    delay(motion.duration(680).toLong())
                 }
                 isTrayOpen = true
                 emitPlayerSfx(PlayerUiSfx.CD_TRAY_OUT)
@@ -251,14 +255,38 @@ fun CdTrayNowPlayingScreen(
             return
         }
         scope.launch {
-            delay(500L)
-            isTrayMoving = false
-            emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
-            delay(160L)
-            if (resumeAfter && !latestIsPlaying) {
-                suppressNextSpinSfx = true
-                emitPlayerSfx(PlayerUiSfx.CD_SPIN_UP)
-                latestOnTogglePlayPause()
+            try {
+                delay(motion.duration(500).toLong())
+                isTrayMoving = false
+                // Match HTML spec: hold laser at trayOpenedLaserPct until tray docks, then animate radial sled travel
+                val targetPct = if (latestDurationMs > 0L) {
+                    (latestPositionMs.toFloat() / latestDurationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                val deltaPct = abs(targetPct - trayOpenedLaserPct)
+                if (deltaPct > 0.005f || resumeAfter) {
+                    val seekMs = if (resumeAfter) {
+                        (90f + deltaPct * 180f).toInt().coerceIn(90, 270)
+                    } else {
+                        (240f + deltaPct * 520f).toInt().coerceIn(240, 760)
+                    }
+                    laserSeekDurationMs = motion.duration(seekMs)
+                    isLaserSeekingAfterClose = true
+                    emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
+                    delay(laserSeekDurationMs.toLong())
+                    isLaserSeekingAfterClose = false
+                    laserSeekDurationMs = 180
+                }
+                if (resumeAfter && !latestIsPlaying) {
+                    suppressNextSpinSfx = true
+                    emitPlayerSfx(PlayerUiSfx.CD_SPIN_UP)
+                    latestOnTogglePlayPause()
+                }
+            } finally {
+                isTrayMoving = false
+                isLaserSeekingAfterClose = false
+                laserSeekDurationMs = 180
             }
         }
     }
@@ -325,10 +353,13 @@ fun CdTrayNowPlayingScreen(
             try {
 
                 if (!isTrayOpen) {
+                    if (wasPlaying) {
+                        delay(motion.duration(680).toLong())
+                    }
                     emitPlayerSfx(PlayerUiSfx.CD_KEY_OPEN)
                     emitPlayerSfx(PlayerUiSfx.CD_TRAY_OUT)
                     isTrayOpen = true
-                    delay(motion.duration(380).toLong())
+                    delay(motion.duration(420).toLong())
                 }
                 if (!fromSwipe) {
                     emitPlayerSfx(PlayerUiSfx.CD_DISC_TUG)
@@ -493,10 +524,10 @@ fun CdTrayNowPlayingScreen(
             animationSpec = motion.smoothSpringSpec(),
             label = "cdTrayDiscInteractScale",
         )
-        val targetLaserPct = if (isTrayOpen) trayOpenedLaserPct else progress.coerceIn(0f, 1f)
+        val targetLaserPct = if (isTrayOpen || isTrayMoving) trayOpenedLaserPct else progress.coerceIn(0f, 1f)
         val animatedLaserProgress by animateFloatAsState(
             targetValue = targetLaserPct,
-            animationSpec = motion.tweenSpec(180),
+            animationSpec = motion.tweenSpec(laserSeekDurationMs),
             label = "cdTrayLaserSled",
         )
 
@@ -732,14 +763,8 @@ fun CdTrayNowPlayingScreen(
                                                 isDiscHeld = false
                                                 isDiscDragging = false
                                                 if (!moved) {
-                                                    scope.launch {
-                                                        delay(220L)
-                                                        isSeatingResist = true
-                                                        emitPlayerSfx(PlayerUiSfx.CD_DISC_SEAT)
-                                                        delay(130L)
-                                                        isSeatingResist = false
-                                                    }
-                                                    latestOnTapStage()
+                                                    // Match HTML spec: tapping CD on extended tray retracts tray (paused)
+                                                    closeTray(resumeAfter = false)
                                                 } else if (abs(dxTotal) > swipeSwapThresholdPx) {
                                                     discTargetTxPx = 0f
                                                     swapTrayDisc(if (dxTotal < 0f) 1 else -1, fromSwipe = true)
@@ -874,13 +899,62 @@ fun CdTrayNowPlayingScreen(
                 }
 
                 // Fixed Smoked-Glass Top Viewing Window (pure hardware: ONLY top-right status LED + bottom center dash!)
+                // When closed: tap toggles play/pause; horizontal swipe triggers locked-resist feedback
                 Box(
                     modifier = Modifier
                         .zIndex(3f)
                         .size(width = deckWidthDp, height = deckHeightDp)
+                        .graphicsLayer { translationX = glassResistShake.value }
                         .padding(12.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(12.dp)),
+                        .border(1.dp, colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .then(
+                            if (!isTrayOpen && !isTrayMoving) {
+                                Modifier.pointerInput(Unit) {
+                                    val slop = viewConfiguration.touchSlop
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        if (isTrayOpen || isTrayMoving || isSwapping) return@awaitEachGesture
+                                        var moved = false
+                                        var resisted = false
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id }
+                                                ?: event.changes.firstOrNull()
+                                                ?: break
+                                            if (!change.pressed) {
+                                                change.consume()
+                                                if (!moved) {
+                                                    togglePlaybackWithTrayDeck()
+                                                }
+                                                break
+                                            }
+                                            val dx = change.position.x - down.position.x
+                                            val dy = change.position.y - down.position.y
+                                            if (!moved && hypot(dx, dy) > slop) {
+                                                moved = true
+                                                if (abs(dx) >= abs(dy) && !resisted) {
+                                                    resisted = true
+                                                    change.consume()
+                                                    emitPlayerSfx(PlayerUiSfx.CD_LOCKED_RESIST)
+                                                    if (motion.enabled) {
+                                                        scope.launch {
+                                                            glassResistShake.animateTo(4f, tween(50))
+                                                            glassResistShake.animateTo(-3.5f, tween(50))
+                                                            glassResistShake.animateTo(2f, tween(45))
+                                                            glassResistShake.animateTo(0f, tween(55))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .testTag("cd_tray_smoked_glass"),
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         drawRect(
@@ -933,7 +1007,7 @@ fun CdTrayNowPlayingScreen(
                     }
                 }
 
-                // Stationary Horizontal Optical Laser Pickup Beam Overlay (above smoked glass, tracks sled!)
+                // Stationary Horizontal Optical Laser Pickup Beam Overlay (above smoked glass, scales up during radial seek!)
                 if (trayCfg.showLaserBeam && !isTrayOpen && !isTrayMoving && !isSwapping) {
                     Canvas(
                         modifier = Modifier
@@ -947,8 +1021,16 @@ fun CdTrayNowPlayingScreen(
                         val beamEndX = w * 0.87f
                         val bx = beamStartX + (beamEndX - beamStartX) * animatedLaserProgress
                         val beamCenter = Offset(bx, h * 0.5f)
-                        val beamR = if (uiState.isPlaying) 14.dp.toPx() else 9.dp.toPx()
-                        val beamGain = if (uiState.isPlaying) 1f else 0.45f
+                        val beamR = when {
+                            isLaserSeekingAfterClose -> 18.dp.toPx()
+                            uiState.isPlaying -> 14.dp.toPx()
+                            else -> 9.dp.toPx()
+                        }
+                        val beamGain = when {
+                            isLaserSeekingAfterClose -> 1.15f
+                            uiState.isPlaying -> 1f
+                            else -> 0.45f
+                        }
                         drawCircle(
                             brush = Brush.radialGradient(
                                 0.00f to Color(0xFFE1FCFF).copy(alpha = 0.92f * beamGain),

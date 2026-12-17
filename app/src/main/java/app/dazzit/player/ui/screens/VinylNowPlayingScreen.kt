@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
@@ -211,6 +212,7 @@ fun VinylNowPlayingScreen(
     var isArmSettling by remember { mutableStateOf(false) }
     var isGrooveSeeking by remember { mutableStateOf(false) }
     var grooveSeekOscTick by remember { mutableIntStateOf(0) }
+    var prevObservedPositionMs by remember { mutableLongStateOf(uiState.positionMs) }
 
     // Disc drag / spindle-resist / swap transform state
     var isDiscHeld by remember { mutableStateOf(false) }
@@ -226,7 +228,10 @@ fun VinylNowPlayingScreen(
     val swapScale = remember { Animatable(1f) }
     val swapTiltDeg = remember { Animatable(0f) }
 
-    // Play aged-motor backlash + arm lift/drop/clip SFX when playback state flips
+    val latestPositionMs by rememberUpdatedState(uiState.positionMs)
+    val latestDurationForArm by rememberUpdatedState(uiState.durationMs)
+
+    // Play aged-motor backlash + authentic HTML lift-before-swing/clip-resist SFX when playback state flips
     LaunchedEffect(uiState.isPlaying) {
         if (uiState.isPlaying != prevIsPlaying) {
             val nowPlaying = uiState.isPlaying
@@ -240,11 +245,16 @@ fun VinylNowPlayingScreen(
 
             if (!isSwapping) {
                 if (!nowPlaying) {
+                    // Hold current groove angle while lifting, THEN swing to clip resist (-89°), THEN snap to park (-86°)
+                    val holdPct = if (latestDurationForArm > 0L) {
+                        (latestPositionMs.toFloat() / latestDurationForArm.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+                    armClipResistOverrideDeg = vinylTonearmTargetAngleDeg(isPlaying = true, progress = holdPct)
                     if (!skipSfx) emitPlayerSfx(PlayerUiSfx.VINYL_ARM_LIFT)
                     isTonearmLifted = true
                     delay(140L)
                     armClipResistOverrideDeg = VINYL_ARM_ANGLE_CLIP_RESIST
-                    delay(120L)
+                    delay(160L)
                     armClipResistOverrideDeg = null
                     isTonearmLifted = false
                     isArmSettling = true
@@ -254,9 +264,13 @@ fun VinylNowPlayingScreen(
                         isArmSettling = false
                     }
                 } else {
+                    // Lift at park first (140ms), THEN swing over groove (210ms), THEN drop stylus with bounce
+                    armClipResistOverrideDeg = VINYL_ARM_ANGLE_PARKED
                     if (!skipSfx) emitPlayerSfx(PlayerUiSfx.VINYL_ARM_LIFT)
                     isTonearmLifted = true
-                    delay(240L)
+                    delay(140L)
+                    armClipResistOverrideDeg = null
+                    delay(210L)
                     isTonearmLifted = false
                     isArmSettling = true
                     if (!skipSfx) emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
@@ -277,6 +291,34 @@ fun VinylNowPlayingScreen(
                 }
             }
         }
+    }
+
+    // Repeat-One tonearm reset choreography: lift arm -> swing back to outer groove (-100°) -> drop while platter keeps spinning
+    LaunchedEffect(uiState.positionMs, uiState.playbackMode, uiState.isPlaying) {
+        val dur = uiState.durationMs
+        if (uiState.playbackMode == app.dazzit.player.ui.PlaybackMode.REPEAT_ONE &&
+            uiState.isPlaying &&
+            !isSwapping &&
+            dur > 4_000L &&
+            prevObservedPositionMs > (dur * 0.85f).toLong() &&
+            uiState.positionMs < (dur * 0.15f).toLong()
+        ) {
+            armClipResistOverrideDeg = VINYL_ARM_ANGLE_INNER
+            emitPlayerSfx(PlayerUiSfx.VINYL_ARM_LIFT)
+            isTonearmLifted = true
+            delay(170L)
+            armClipResistOverrideDeg = VINYL_ARM_ANGLE_OUTER
+            delay(260L)
+            armClipResistOverrideDeg = null
+            isTonearmLifted = false
+            isArmSettling = true
+            emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
+            scope.launch {
+                delay(240L)
+                isArmSettling = false
+            }
+        }
+        prevObservedPositionMs = uiState.positionMs
     }
 
     LaunchedEffect(isGrooveSeeking, uiState.isPlaying, motion.enabled) {
@@ -912,41 +954,42 @@ fun VinylNowPlayingScreen(
                                         .background(colorScheme.onSurfaceVariant),
                                 )
                             }
-                        } else {
-                            // Stationary Center Label Bounds Wrapper so shared-element morph never fights rotationZ
+                        }
+                    }
+
+                    // Stationary Center Label Bounds Wrapper OUTSIDE rotating Box so live shared-element morph never inherits rotationZ
+                    if (!vinylCfg.fullDiscArtwork) {
+                        Box(
+                            modifier = Modifier
+                                .size(labelDiameterDp)
+                                .then(artSharedMod)
+                                .shadow(8.dp, CircleShape, clip = false)
+                                .clip(CircleShape)
+                                .border(2.dp, colorScheme.outlineVariant, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            StitchTrackArtwork(
+                                uri = track?.uri,
+                                contentDescription = track?.title ?: "Vinyl record center label",
+                                maxDimPx = 420,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { rotationZ = platterAngle },
+                            )
                             Box(
                                 modifier = Modifier
-                                    .size(labelDiameterDp)
-                                    .graphicsLayer { rotationZ = -platterAngle }
-                                    .then(artSharedMod)
-                                    .shadow(8.dp, CircleShape, clip = false)
+                                    .size((16f * scale).dp.coerceIn(12.dp, 18.dp))
                                     .clip(CircleShape)
-                                    .border(2.dp, colorScheme.outlineVariant, CircleShape),
+                                    .background(colorScheme.surfaceContainerHighest)
+                                    .border(1.dp, colorScheme.outline, CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                StitchTrackArtwork(
-                                    uri = track?.uri,
-                                    contentDescription = track?.title ?: "Vinyl record center label",
-                                    maxDimPx = 420,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer { rotationZ = platterAngle },
-                                )
                                 Box(
                                     modifier = Modifier
-                                        .size((16f * scale).dp.coerceIn(12.dp, 18.dp))
+                                        .size((6f * scale).dp.coerceIn(4.dp, 7.dp))
                                         .clip(CircleShape)
-                                        .background(colorScheme.surfaceContainerHighest)
-                                        .border(1.dp, colorScheme.outline, CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size((6f * scale).dp.coerceIn(4.dp, 7.dp))
-                                            .clip(CircleShape)
-                                            .background(colorScheme.onSurfaceVariant),
-                                    )
-                                }
+                                        .background(colorScheme.onSurfaceVariant),
+                                )
                             }
                         }
                     }
@@ -1233,21 +1276,25 @@ fun VinylNowPlayingScreen(
                     }
                 }
 
-                // Articulated Brushed-Aluminum Mirrored S-Shaped Tonearm Assembly
-                rotate(effectiveArmAngle, pivot = pivot) {
-                    drawTonearmGeometry(
-                        pivot = pivot,
-                        scale = scale * armLiftScale,
-                        primaryAccent = colorScheme.primary,
-                        secondaryAccent = colorScheme.secondary,
-                        tertiaryAccent = colorScheme.tertiary,
-                        isPlaying = isStylusActive,
-                        shadowOnly = false,
-                    )
+                // Articulated Brushed-Aluminum Mirrored S-Shaped Tonearm Assembly (subtle -4dp vertical lift on cue)
+                translate(left = 0f, top = -4.dp.toPx() * armLiftProgress) {
+                    rotate(effectiveArmAngle, pivot = pivot) {
+                        drawTonearmGeometry(
+                            pivot = pivot,
+                            scale = scale * armLiftScale,
+                            primaryAccent = colorScheme.primary,
+                            secondaryAccent = colorScheme.secondary,
+                            tertiaryAccent = colorScheme.tertiary,
+                            isPlaying = isStylusActive,
+                            shadowOnly = false,
+                        )
+                    }
                 }
             }
 
-            // Accessible interactive handle overlay tracked cleanly to the headshell/stylus
+            // Accessible interactive handle overlay tracked cleanly to the headshell/stylus.
+            // Only attaches clickable pointer interception when tonearm seekbar is disabled;
+            // when seekbar is active, the Canvas unified gesture handler owns both tap and drag cleanly.
             val touchSizeDp = 56.dp
             val touchHalfPx = with(density) { (touchSizeDp / 2).toPx() }
             val progressPct = (progress * 100f).roundToInt()
@@ -1272,12 +1319,22 @@ fun VinylNowPlayingScreen(
                         } else {
                             "Parked and paused"
                         }
+                        onClick(label = "Toggle vinyl playback") {
+                            onTogglePlayPause()
+                            true
+                        }
                     }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Button,
-                        onClick = onTogglePlayPause,
+                    .then(
+                        if (vinylCfg.disableTonearmSeekbar) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Button,
+                                onClick = onTogglePlayPause,
+                            )
+                        } else {
+                            Modifier
+                        },
                     )
                     .testTag("vinyl_tonearm_assembly"),
             )

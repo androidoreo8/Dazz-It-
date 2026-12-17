@@ -26,8 +26,12 @@ import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.PlaybackMode
 import app.dazzit.player.ui.components.CanvasLyricsStage
 import app.dazzit.player.ui.components.computeMorphCornerRadiusPx
+import app.dazzit.player.ui.screens.CassetteNowPlayingScreen
+import app.dazzit.player.ui.screens.CdPlayerNowPlayingScreen
+import app.dazzit.player.ui.screens.CdTrayNowPlayingScreen
 import app.dazzit.player.ui.screens.LibraryUiStudioScreen
 import app.dazzit.player.ui.screens.SettingsScreen
+import app.dazzit.player.ui.screens.VinylNowPlayingScreen
 import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
 import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
@@ -216,6 +220,17 @@ class PlayerOverhaulAndLyricsTest {
                 candidateTitle = "Plastic Love",
                 candidateArtist = "Mariya Takeuchi",
                 candidateDurationSec = 180,
+            ),
+        )
+        // Short-word partial title false positive must be rejected
+        assertFalse(
+            LyricsResolver.isMetadataMatch(
+                expectedTitle = "Love",
+                expectedArtist = "Taylor Swift",
+                expectedDurationSec = 235,
+                candidateTitle = "Love Story",
+                candidateArtist = "Taylor Swift",
+                candidateDurationSec = 235,
             ),
         )
     }
@@ -413,6 +428,191 @@ class PlayerOverhaulAndLyricsTest {
         }
         val tags = allSemanticsNodes(composeView).mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }
         assertTrue("Edit Tags trigger should be present in empty lyrics state", "lyrics_empty_edit_tags" in tags)
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun allFourMechanicalPlayerUisRenderWithExpectedInteractiveTags() {
+        val controller = Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        val track = sampleTrack("mech_1", "Midnight Cruisin'", "Kingo Hamada")
+        val baseState = DazzitUiState(
+            activeTrack = track,
+            isPlaying = false,
+            durationMs = 210_000L,
+            positionMs = 45_000L,
+            settings = UserSettings(animationsEnabled = false),
+        )
+
+        fun renderAndCollectTags(content: @androidx.compose.runtime.Composable () -> Unit): List<String> {
+            val view = ComposeView(activity)
+            activity.setContentView(view)
+            view.setContent {
+                ProvideDazzitAdaptive {
+                    DazzitTheme(darkTheme = true, motionConfig = DazzitMotionConfig(enabled = false)) {
+                        content()
+                    }
+                }
+            }
+            return allSemanticsNodes(view).mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }
+        }
+
+        val vinylTags = renderAndCollectTags {
+            VinylNowPlayingScreen(
+                uiState = baseState.copy(settings = baseState.settings.copy(playerUiStyle = PlayerUiStyle.VINYL)),
+                onOpenAudioFile = {},
+                onMinimize = {},
+                onNavigateHome = {},
+                onNavigateLibrary = {},
+                onNavigateEq = {},
+                onNavigateProbe = {},
+                onNavigateSettings = {},
+                onTogglePlayPause = {},
+                onSkipNext = {},
+                onSkipPrevious = {},
+                onStopAndReset = {},
+                onRestartTrack = {},
+                onCyclePlaybackMode = {},
+                onSeekTo = {},
+                onVolumeChange = {},
+                onToggleLyrics = {},
+                onDockIndexChange = {},
+                onPivotSmartDj = {},
+                onSelectTrack = {},
+                onSetSmartDjVoice = {},
+                onSetSmartTransitions = {},
+                onLoadLrcFile = {},
+                onRefreshLyrics = {},
+                onSearchLyricsWithMetadata = { _, _, _ -> },
+                onToggleAutoRomanize = {},
+                onPlayFromUpNext = {},
+                onRemoveFromUpNext = {},
+                onMoveUpNext = { _, _ -> },
+                onClearUpNext = {},
+                onToggleLikeTrack = {},
+                onAddTrackToPlaylist = { _, _ -> },
+                onCreatePlaylist = { _, _ -> },
+            )
+        }
+        assertTrue("Vinyl tonearm assembly tag should exist", "vinyl_tonearm_assembly" in vinylTags)
+
+        val cassetteTags = renderAndCollectTags {
+            CassetteNowPlayingScreen(
+                uiState = baseState.copy(settings = baseState.settings.copy(playerUiStyle = PlayerUiStyle.CASSETTE)),
+                onOpenAudioFile = {},
+                onMinimize = {},
+                onNavigateHome = {},
+                onNavigateLibrary = {},
+                onNavigateEq = {},
+                onNavigateProbe = {},
+                onNavigateSettings = {},
+                onTogglePlayPause = {},
+                onSkipNext = {},
+                onSkipPrevious = {},
+                onStopAndReset = {},
+                onRestartTrack = {},
+                onCyclePlaybackMode = {},
+                onSeekTo = {},
+                onVolumeChange = {},
+                onToggleLyrics = {},
+                onDockIndexChange = {},
+                onPivotSmartDj = {},
+                onSelectTrack = {},
+                onSetSmartDjVoice = {},
+                onSetSmartTransitions = {},
+                onLoadLrcFile = {},
+                onRefreshLyrics = {},
+                onSearchLyricsWithMetadata = { _, _, _ -> },
+                onToggleAutoRomanize = {},
+                onPlayFromUpNext = {},
+                onRemoveFromUpNext = {},
+                onMoveUpNext = { _, _ -> },
+                onClearUpNext = {},
+                onToggleLikeTrack = {},
+                onAddTrackToPlaylist = { _, _ -> },
+                onCreatePlaylist = { _, _ -> },
+            )
+        }
+        assertTrue("Cassette cover hitbox tag should exist", "cassette_door_cover" in cassetteTags)
+
+        val cdDiscmanTags = renderAndCollectTags {
+            CdPlayerNowPlayingScreen(
+                uiState = baseState.copy(settings = baseState.settings.copy(playerUiStyle = PlayerUiStyle.CD_PLAYER)),
+                onOpenAudioFile = {},
+                onMinimize = {},
+                onNavigateHome = {},
+                onNavigateLibrary = {},
+                onNavigateEq = {},
+                onNavigateProbe = {},
+                onNavigateSettings = {},
+                onTogglePlayPause = {},
+                onSkipNext = {},
+                onSkipPrevious = {},
+                onStopAndReset = {},
+                onRestartTrack = {},
+                onCyclePlaybackMode = {},
+                onSeekTo = {},
+                onVolumeChange = {},
+                onToggleLyrics = {},
+                onDockIndexChange = {},
+                onPivotSmartDj = {},
+                onSelectTrack = {},
+                onSetSmartDjVoice = {},
+                onSetSmartTransitions = {},
+                onLoadLrcFile = {},
+                onRefreshLyrics = {},
+                onSearchLyricsWithMetadata = { _, _, _ -> },
+                onToggleAutoRomanize = {},
+                onPlayFromUpNext = {},
+                onRemoveFromUpNext = {},
+                onMoveUpNext = { _, _ -> },
+                onClearUpNext = {},
+                onToggleLikeTrack = {},
+                onAddTrackToPlaylist = { _, _ -> },
+                onCreatePlaylist = { _, _ -> },
+            )
+        }
+        assertTrue("CD Discman surface tag should exist", "cd_disc_surface" in cdDiscmanTags)
+
+        val cdTrayTags = renderAndCollectTags {
+            CdTrayNowPlayingScreen(
+                uiState = baseState.copy(settings = baseState.settings.copy(playerUiStyle = PlayerUiStyle.CD_TRAY)),
+                onOpenAudioFile = {},
+                onMinimize = {},
+                onNavigateHome = {},
+                onNavigateLibrary = {},
+                onNavigateEq = {},
+                onNavigateProbe = {},
+                onNavigateSettings = {},
+                onTogglePlayPause = {},
+                onSkipNext = {},
+                onSkipPrevious = {},
+                onStopAndReset = {},
+                onRestartTrack = {},
+                onCyclePlaybackMode = {},
+                onSeekTo = {},
+                onVolumeChange = {},
+                onToggleLyrics = {},
+                onDockIndexChange = {},
+                onPivotSmartDj = {},
+                onSelectTrack = {},
+                onSetSmartDjVoice = {},
+                onSetSmartTransitions = {},
+                onLoadLrcFile = {},
+                onRefreshLyrics = {},
+                onSearchLyricsWithMetadata = { _, _, _ -> },
+                onToggleAutoRomanize = {},
+                onPlayFromUpNext = {},
+                onRemoveFromUpNext = {},
+                onMoveUpNext = { _, _ -> },
+                onClearUpNext = {},
+                onToggleLikeTrack = {},
+                onAddTrackToPlaylist = { _, _ -> },
+                onCreatePlaylist = { _, _ -> },
+            )
+        }
+        assertTrue("CD Tray smoked glass tag should exist", "cd_tray_smoked_glass" in cdTrayTags)
+
         controller.pause().stop().destroy()
     }
 }

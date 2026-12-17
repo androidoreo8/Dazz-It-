@@ -598,7 +598,14 @@ object LyricsResolver {
         val normExpTitle = normalizeForMatch(expectedTitle)
         val normCandTitle = normalizeForMatch(candidateTitle.orEmpty())
         if (normExpTitle.isBlank() || normCandTitle.isBlank()) return false
-        if (!stringsCloselyMatch(normExpTitle, normCandTitle, minOverlapRatio = 0.70f)) {
+        if (!stringsCloselyMatch(
+                normExpTitle,
+                normCandTitle,
+                minOverlapRatio = 0.75f,
+                minMaxOverlapRatio = 0.65f,
+                minSubstringRatio = 0.70f,
+            )
+        ) {
             return false
         }
 
@@ -609,7 +616,14 @@ object LyricsResolver {
         if (artistRequired) {
             val normCandArtist = normalizeForMatch(candidateArtist.orEmpty())
             if (normCandArtist.isBlank()) return false
-            if (!stringsCloselyMatch(normExpArtist, normCandArtist, minOverlapRatio = 0.50f)) {
+            if (!stringsCloselyMatch(
+                    normExpArtist,
+                    normCandArtist,
+                    minOverlapRatio = 0.50f,
+                    minMaxOverlapRatio = 0.40f,
+                    minSubstringRatio = 0.55f,
+                )
+            ) {
                 return false
             }
         }
@@ -625,24 +639,39 @@ object LyricsResolver {
     }
 
     private fun normalizeForMatch(raw: String): String {
-        return cleanTrackMetadata(raw)
+        val cleaned = cleanTrackMetadata(raw)
+        val withoutParens = cleaned.replace(Regex("\\s*[(\\[（【][^)\\]）】]*[)\\]）】]"), " ").trim()
+        val effective = if (withoutParens.length >= 2) withoutParens else cleaned
+        return effective
             .lowercase(Locale.US)
             .replace(Regex("[\\p{Punct}·•–—]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
     }
 
-    private fun stringsCloselyMatch(a: String, b: String, minOverlapRatio: Float): Boolean {
+    private fun stringsCloselyMatch(
+        a: String,
+        b: String,
+        minOverlapRatio: Float,
+        minMaxOverlapRatio: Float,
+        minSubstringRatio: Float,
+    ): Boolean {
         if (a == b) return true
         val shorter = if (a.length <= b.length) a else b
         val longer = if (a.length > b.length) a else b
-        if (shorter.length >= 4 && longer.contains(shorter)) return true
+        if (shorter.length >= 4 && longer.contains(shorter) &&
+            (shorter.length.toFloat() / longer.length.toFloat()) >= minSubstringRatio
+        ) {
+            return true
+        }
         val aTokens = a.split(' ').filter { it.isNotBlank() }.toSet()
         val bTokens = b.split(' ').filter { it.isNotBlank() }.toSet()
         if (aTokens.isEmpty() || bTokens.isEmpty()) return false
         val common = aTokens.intersect(bTokens).size
         val denom = minOf(aTokens.size, bTokens.size).coerceAtLeast(1)
-        return (common.toFloat() / denom.toFloat()) >= minOverlapRatio
+        val maxDenom = maxOf(aTokens.size, bTokens.size).coerceAtLeast(1)
+        return (common.toFloat() / denom.toFloat()) >= minOverlapRatio &&
+            (common.toFloat() / maxDenom.toFloat()) >= minMaxOverlapRatio
     }
 
     private fun fetchBestOnlineLyrics(
@@ -675,8 +704,10 @@ object LyricsResolver {
             if (best != null && best.tier >= TIER_LINE_SYNCED) return best
         }
 
-        // Provider D: Lyrics.ovh (plain-lyrics fallback only if nothing synced found)
-        if (providers.lyricsOvhEnabled && best == null && cleanArtist.isNotBlank()) {
+        // Provider D: Lyrics.ovh (plain-lyrics fallback only if nothing synced found & real artist present)
+        val normArtist = cleanArtist.lowercase(Locale.US)
+        val hasRealArtist = normArtist.isNotBlank() && normArtist != "unknown" && normArtist != "unknown artist"
+        if (providers.lyricsOvhEnabled && best == null && hasRealArtist) {
             best = queryLyricsOvh(cleanTitle, cleanArtist)
         }
 
@@ -1094,7 +1125,7 @@ object LyricsResolver {
             }
             if (endsWithNewline || textChunk.contains('\n')) {
                 val joined = currentLineWords.joinToString("") { it.text }.trim()
-                if (joined.isNotBlank() && currentLineStart != null) {
+                if (joined.isNotBlank()) {
                     syltLines.add(
                         LyricLine(
                             timeMs = currentLineStart,

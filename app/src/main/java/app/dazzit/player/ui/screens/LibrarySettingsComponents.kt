@@ -26,6 +26,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -923,6 +924,7 @@ private fun CompactChoiceChip(
     )
     Box(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .defaultMinSize(minHeight = 38.dp)
             .applePressScale(0.95f)
             .clip(RoundedCornerShape(10.dp))

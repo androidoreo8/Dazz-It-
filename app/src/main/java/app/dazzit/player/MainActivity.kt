@@ -21,6 +21,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -118,6 +119,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlin.math.roundToInt
 
 @Serializable
 object HomeRoute
@@ -1268,10 +1270,24 @@ class MainActivity : ComponentActivity() {
                     }
 
                     // Full-screen Now Playing shared-element overlay with finger-tracked drag-to-dismiss
+                    val playerVisEnterMs = if (motion.enabled) (200f / motion.clampedSpeed).roundToInt().coerceIn(90, 280) else 1
+                    val playerVisExitMs = if (motion.enabled) (170f / motion.clampedSpeed).roundToInt().coerceIn(80, 240) else 1
+                    val playerContainerBoundsSpec = remember(motion.enabled, motion.clampedSpeed) {
+                        if (!motion.enabled) {
+                            androidx.compose.animation.core.tween<androidx.compose.ui.geometry.Rect>(1)
+                        } else {
+                            val speed = motion.clampedSpeed
+                            androidx.compose.animation.core.spring(
+                                dampingRatio = 0.88f,
+                                stiffness = (420f * speed * speed).coerceIn(220f, 1800f),
+                                visibilityThreshold = androidx.compose.ui.geometry.Rect.VisibilityThreshold,
+                            )
+                        }
+                    }
                     AnimatedVisibility(
                         visible = isPlayerExpanded,
-                        enter = if (!motion.enabled) EnterTransition.None else fadeIn(motion.smoothSpringSpec()),
-                        exit = if (!motion.enabled) ExitTransition.None else fadeOut(motion.smoothSpringSpec()),
+                        enter = if (!motion.enabled) EnterTransition.None else fadeIn(androidx.compose.animation.core.tween(playerVisEnterMs)),
+                        exit = if (!motion.enabled) ExitTransition.None else fadeOut(androidx.compose.animation.core.tween(playerVisExitMs)),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         val sheetRadiusDp = lerp(0f, 28f, dismissProgress).dp
@@ -1282,7 +1298,9 @@ class MainActivity : ComponentActivity() {
                                 Modifier.sharedBounds(
                                     sharedContentState = rememberSharedContentState(key = "player_container"),
                                     animatedVisibilityScope = this@AnimatedVisibility,
-                                    boundsTransform = { _, _ -> motion.smoothSpringSpec() },
+                                    enter = fadeIn(androidx.compose.animation.core.tween(playerVisEnterMs)),
+                                    exit = fadeOut(androidx.compose.animation.core.tween(playerVisExitMs)),
+                                    boundsTransform = { _, _ -> playerContainerBoundsSpec },
                                     clipInOverlayDuringTransition = OverlayClip(sheetShape),
                                 )
                             }

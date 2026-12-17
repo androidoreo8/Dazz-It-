@@ -558,7 +558,7 @@ fun CanvasLyricsStage(
                         if (onCloseLyrics != null) {
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(48.dp)
                                     .applePressScale(0.90f)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.74f))
@@ -578,7 +578,7 @@ fun CanvasLyricsStage(
                         if (onToggleAutoRomanize != null) {
                             Box(
                                 modifier = Modifier
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     .applePressScale(0.92f)
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(
@@ -613,7 +613,7 @@ fun CanvasLyricsStage(
                         IconButton(
                             onClick = onLoadLrcFile,
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(48.dp)
                                 .applePressScale(0.90f)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.74f))

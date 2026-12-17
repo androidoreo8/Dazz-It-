@@ -345,10 +345,10 @@ fun XmbPspGoWallpaper(
                 return linePath to fillPath
             }
 
-            val fillAlpha1 = if (darkTheme) 0.048f else 0.085f
-            val fillAlpha2 = if (darkTheme) 0.032f else 0.060f
-            val strokeAlpha1 = if (darkTheme) 0.16f else 0.20f
-            val strokeAlpha2 = if (darkTheme) 0.10f else 0.13f
+            val fillAlpha1 = if (darkTheme) 0.028f else 0.048f
+            val fillAlpha2 = if (darkTheme) 0.018f else 0.032f
+            val strokeAlpha1 = if (darkTheme) 0.095f else 0.125f
+            val strokeAlpha2 = if (darkTheme) 0.058f else 0.078f
 
             val (line1, ribbon1) = buildRibbonPaths(
                 centerFrac = 0.44f,
