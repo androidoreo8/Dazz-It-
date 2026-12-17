@@ -2,19 +2,31 @@ package app.dazzit.player.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.preferencesDataStoreFile
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.util.WeakHashMap
 
-private val Context.listeningStatsDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "dazzit_listening_stats",
-)
+private val listeningStatsDataStores = WeakHashMap<Context, DataStore<Preferences>>()
+
+private val Context.listeningStatsDataStore: DataStore<Preferences>
+    get() {
+        val appCtx = applicationContext ?: this
+        return synchronized(listeningStatsDataStores) {
+            listeningStatsDataStores.getOrPut(appCtx) {
+                PreferenceDataStoreFactory.create(
+                    produceFile = { appCtx.preferencesDataStoreFile("dazzit_listening_stats") },
+                )
+            }
+        }
+    }
 
 @Serializable
 data class TrackStatEntry(

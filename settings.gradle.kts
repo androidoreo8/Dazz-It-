@@ -16,7 +16,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven("https://jitpack.io") { content { includeGroup("com.github.TeamNewPipe") } }
+        maven { url = uri("https://jitpack.io") }
     }
 }
 

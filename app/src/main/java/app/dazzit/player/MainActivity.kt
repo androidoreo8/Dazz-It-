@@ -80,21 +80,30 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.platform.LocalContext
 import app.dazzit.player.data.AttachFrameMetricsTelemetry
 import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.data.LibraryTheme
+import app.dazzit.player.data.MiniplayerTransitionStyle
 import app.dazzit.player.data.PerformanceTelemetry
 import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.hardware.LibraryScanner
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.components.EmbeddedArtCache
 import app.dazzit.player.ui.components.LaunchWave
 import app.dazzit.player.ui.components.LocalSharedPlayerTransition
+import app.dazzit.player.ui.components.PaintDropletFlightOverlay
+import app.dazzit.player.ui.components.PaintDropletTransitionState
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.SharedPlayerTransitionContext
 import app.dazzit.player.ui.components.XmbPspGoWallpaper
+import app.dazzit.player.ui.components.extractPaintDropletPaletteFromBitmap
 import app.dazzit.player.ui.components.rememberXmbWaveState
+import app.dazzit.player.ui.components.usesAnalogOverlayLayers
 import app.dazzit.player.ui.screens.CassetteNowPlayingScreen
 import app.dazzit.player.ui.screens.CdPlayerNowPlayingScreen
 import app.dazzit.player.ui.screens.CdTrayNowPlayingScreen
@@ -560,6 +569,58 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                     )
 
+                    val paintDropletState = remember { PaintDropletTransitionState() }
+                    paintDropletState.style = uiState.settings.miniplayerTransitionStyle
+                    val activityContext = LocalContext.current
+                    val themePrimary = MaterialTheme.colorScheme.primary
+                    val themeSecondary = MaterialTheme.colorScheme.secondary
+                    val themeTertiary = MaterialTheme.colorScheme.tertiary
+                    val activeArtUri = uiState.activeTrack?.uri
+                    LaunchedEffect(activeArtUri, themePrimary, themeSecondary, themeTertiary) {
+                        val bmp = activeArtUri?.let { uri ->
+                            EmbeddedArtCache.getBestCached(uri, 128)
+                                ?: EmbeddedArtCache.load(activityContext, uri, 128)
+                        }
+                        paintDropletState.palette = extractPaintDropletPaletteFromBitmap(
+                            bitmap = bmp,
+                            fallbackPrimary = themePrimary,
+                            fallbackSecondary = themeSecondary,
+                            fallbackTertiary = themeTertiary,
+                        )
+                    }
+                    var wasPlayerExpandedForDroplet by remember { mutableStateOf(isPlayerExpanded) }
+                    LaunchedEffect(
+                        isPlayerExpanded,
+                        uiState.settings.miniplayerTransitionStyle,
+                        uiState.settings.playerUiStyle,
+                        motion.enabled,
+                        motion.clampedSpeed,
+                    ) {
+                        val expandingNow = isPlayerExpanded && !wasPlayerExpandedForDroplet
+                        wasPlayerExpandedForDroplet = isPlayerExpanded
+                        val shouldRunDroplet = expandingNow &&
+                            motion.enabled &&
+                            uiState.settings.miniplayerTransitionStyle == MiniplayerTransitionStyle.PAINT_DROPLET &&
+                            uiState.settings.playerUiStyle.usesAnalogOverlayLayers()
+                        if (shouldRunDroplet) {
+                            paintDropletState.isActive = true
+                            paintDropletState.progress = 0f
+                            val durationMs = (750f / motion.clampedSpeed).roundToInt().coerceIn(380, 1250)
+                            val anim = Animatable(0f)
+                            anim.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = durationMs, easing = LinearEasing),
+                            ) {
+                                paintDropletState.progress = value
+                            }
+                            paintDropletState.progress = 1f
+                            paintDropletState.isActive = false
+                        } else if (!isPlayerExpanded) {
+                            paintDropletState.isActive = false
+                            paintDropletState.progress = 1f
+                        }
+                    }
+
                     val playerArtworkMorphProgress by animateFloatAsState(
                         targetValue = if (isPlayerExpanded) 1f else 0f,
                         animationSpec = if (motion.enabled) {
@@ -581,6 +642,14 @@ class MainActivity : ComponentActivity() {
                             activeSourceTab = activeTopTab,
                             playerUiStyle = uiState.settings.playerUiStyle,
                             morphProgressProvider = { playerArtworkMorphProgress },
+                            transitionStyle = uiState.settings.miniplayerTransitionStyle,
+                            paintDropletState = paintDropletState,
+                            onMiniplayerArtworkBoundsChanged = { rect ->
+                                paintDropletState.sourceBoundsInRoot = rect
+                            },
+                            onPlayerArtworkBoundsChanged = { rect ->
+                                paintDropletState.targetBoundsInRoot = rect
+                            },
                         ),
                     ) {
                     Box(
@@ -980,6 +1049,7 @@ class MainActivity : ComponentActivity() {
                                 onSelectLibraryTheme = vm::setLibraryTheme,
                                 onSelectDefaultLibraryStyle = vm::setDefaultLibraryStyle,
                                 onSelectPlayerUiStyle = vm::setPlayerUiStyle,
+                                onSelectMiniplayerTransitionStyle = vm::setMiniplayerTransitionStyle,
                                 onSelectSeekbarStyle = vm::setSeekbarStyle,
                                 onSelectPlaySwipeUp = vm::setPlaySwipeUpAction,
                                 onSelectPlaySwipeDown = vm::setPlaySwipeDownAction,
@@ -1267,6 +1337,7 @@ class MainActivity : ComponentActivity() {
                                 uiState = uiState,
                                 onBack = { navController.popBackStack() },
                                 onSelectPlayerUiStyle = vm::setPlayerUiStyle,
+                                onSelectMiniplayerTransitionStyle = vm::setMiniplayerTransitionStyle,
                                 onSelectSeekbarStyle = vm::setSeekbarStyle,
                                 onSetPlayerUiSoundsEnabled = vm::setPlayerUiSoundsEnabled,
                                 onSetPlayerUiSoundChannel = vm::setPlayerUiSoundChannel,
@@ -1816,6 +1887,10 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    PaintDropletFlightOverlay(
+                        state = paintDropletState,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                     if (splashOverlayActive) {
                         LaunchWave(
                             enabled = uiState.settings.animationsEnabled,

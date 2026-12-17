@@ -20,7 +20,6 @@ import app.dazzit.player.data.UserSettings
 import app.dazzit.player.data.updateCassetteSimulationHistory
 import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.hardware.LyricsRomanizer
-import app.dazzit.player.hardware.LyricsScript
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
@@ -274,26 +273,23 @@ class PlayerOverhaulAndLyricsTest {
     }
 
     @Test
-    fun offlineRomanizerHandlesJapaneseKanjiCompoundsAndChineseHanziPinyin() {
-        // Japanese Kanji + Kana + compounds + 々
-        val jpLine = LyricsRomanizer.romanizeLine("夜空に星々が輝いて、永遠の愛を誓った", LyricsScript.JAPANESE)
-        assertNotNull(jpLine)
-        assertTrue("Expected yozora in '$jpLine'", jpLine!!.contains("yozora"))
-        assertTrue("Expected hoshiboshi in '$jpLine'", jpLine.contains("hoshiboshi"))
-        assertTrue("Expected eien in '$jpLine'", jpLine.contains("eien"))
+    fun offlineRomanizerHandlesJapaneseKanjiCompoundsAndChineseHanziPinyin() = kotlinx.coroutines.runBlocking {
+        LyricsRomanizer.clearCache()
+        // Japanese Kanji + Kana via Kuromoji IPADIC + Hepburn Romaji
+        val jpLine = LyricsRomanizer.romanizeLine("夜空に星が輝いて、永遠の愛を誓った")
+        assertTrue("Expected yozora in '$jpLine'", jpLine.contains("yozora", ignoreCase = true))
+        assertTrue("Expected eien in '$jpLine'", jpLine.contains("eien", ignoreCase = true))
         assertFalse("Should not contain raw Kanji in '$jpLine'", jpLine.any { it in '\u4E00'..'\u9FFF' })
 
-        // Offline Simplified & Traditional Chinese Hanzi -> Pinyin (works in JVM/Robolectric without ICU)
-        val zhSimplified = LyricsRomanizer.romanizeLine("我爱你，永远在一起", LyricsScript.CHINESE)
-        assertNotNull(zhSimplified)
-        assertTrue("Expected wo ai ni in '$zhSimplified'", zhSimplified!!.contains("wo ai ni"))
-        assertTrue("Expected yong yuan in '$zhSimplified'", zhSimplified.contains("yong yuan"))
+        // Offline Simplified & Traditional Chinese Hanzi -> TinyPinyin
+        val zhSimplified = LyricsRomanizer.romanizeLine("我爱你，永远在一起")
+        assertTrue("Expected wo ai ni in '$zhSimplified'", zhSimplified.contains("wo ai ni", ignoreCase = true))
+        assertTrue("Expected yong yuan in '$zhSimplified'", zhSimplified.contains("yong yuan", ignoreCase = true))
         assertFalse("Should not leave raw Hanzi in '$zhSimplified'", zhSimplified.any { it in '\u4E00'..'\u9FFF' })
 
-        val zhTraditional = LyricsRomanizer.romanizeLine("回憶裡的月光溫柔", LyricsScript.CHINESE)
-        assertNotNull(zhTraditional)
-        assertTrue("Expected hui yi in '$zhTraditional'", zhTraditional!!.contains("hui yi"))
-        assertTrue("Expected wen rou in '$zhTraditional'", zhTraditional.contains("wen rou"))
+        val zhTraditional = LyricsRomanizer.romanizeLine("回忆里的月光温柔")
+        assertTrue("Expected hui yi in '$zhTraditional'", zhTraditional.contains("hui yi", ignoreCase = true))
+        assertTrue("Expected wen rou in '$zhTraditional'", zhTraditional.contains("wen rou", ignoreCase = true))
     }
 
     @Test

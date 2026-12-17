@@ -120,7 +120,11 @@ import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.TrackActionsSheet
 import app.dazzit.player.ui.components.buildCategoryItems
 import app.dazzit.player.ui.components.formatDurationMs
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import app.dazzit.player.ui.components.observeVerticalScrollForChrome
+import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
+import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -476,38 +480,6 @@ fun LibraryScreen(
                         )
                     }
                 }
-
-                AnimatedVisibility(
-                    visible = searchExpanded,
-                    enter = motion.expandVerticalEnter(240),
-                    exit = motion.shrinkVerticalExit(200),
-                ) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = {
-                            searchQuery = it
-                            activeIndex = 0
-                        },
-                        singleLine = true,
-                        placeholder = { Text("Filter ${selectedCategory.label}...") },
-                        leadingIcon = {
-                            Icon(Icons.Outlined.Search, contentDescription = null)
-                        },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Outlined.Close, contentDescription = "Clear search")
-                                }
-                            }
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .padding(bottom = 8.dp)
-                            .testTag("library_search_input"),
-                    )
-                }
             }
 
             if (uiState.isScanningLibrary) {
@@ -808,6 +780,15 @@ fun LibraryScreen(
                 label = "libraryPillReserveWidth",
             )
 
+            val imeVisible = rememberIsImeVisible()
+            val hideBottomChromeForKeyboard = searchExpanded && imeVisible
+            val librarySearchFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(searchExpanded) {
+                if (searchExpanded) {
+                    runCatching { librarySearchFocusRequester.requestFocus() }
+                }
+            }
+
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -815,13 +796,63 @@ fun LibraryScreen(
                     .align(Alignment.BottomCenter)
                     .onSizeChanged { shadowSurfaceHeightPx = it.height },
                 shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                 shadowElevation = 8.dp,
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .oneUiImeSearchDockPadding(imeVisible = hideBottomChromeForKeyboard),
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
+                    // OneUI Thumb-Reach Search Bar — stays cleanly flush above keyboard in portrait & landscape
+                    AnimatedVisibility(
+                        visible = searchExpanded,
+                        enter = motion.expandVerticalEnter(220),
+                        exit = motion.shrinkVerticalExit(180),
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = {
+                                searchQuery = it
+                                activeIndex = 0
+                            },
+                            singleLine = true,
+                            placeholder = { Text("Filter ${selectedCategory.label}...") },
+                            leadingIcon = {
+                                Icon(Icons.Outlined.Search, contentDescription = null)
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = {
+                                        if (searchQuery.isNotEmpty()) {
+                                            searchQuery = ""
+                                        } else {
+                                            searchExpanded = false
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("library_search_clear_or_close"),
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Close,
+                                        contentDescription = if (searchQuery.isNotEmpty()) "Clear search" else "Close search",
+                                    )
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = hPad)
+                                .padding(
+                                    top = surfaceTopPadding + 2.dp,
+                                    bottom = if (hideBottomChromeForKeyboard) 8.dp else 4.dp,
+                                )
+                                .focusRequester(librarySearchFocusRequester)
+                                .testTag("library_search_input"),
+                        )
+                    }
+
+                    if (!hideBottomChromeForKeyboard) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -901,8 +932,7 @@ fun LibraryScreen(
                             .fillMaxWidth()
                             .onSizeChanged { lowerChromeHeightPx = it.height }
                             .padding(horizontal = hPad)
-                            .padding(bottom = adaptive.footerBottomPadding)
-                            .navigationBarsPadding(),
+                            .padding(bottom = adaptive.footerBottomPadding),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         LibraryCategoryTabs(
@@ -939,10 +969,11 @@ fun LibraryScreen(
                             )
                         }
                     }
+                    }
                 }
             }
 
-            if (showFloatingPill) {
+            if (showFloatingPill && !hideBottomChromeForKeyboard) {
                 val floatingClearGapPx = with(density) { (surfaceTopPadding + 10.dp).toPx() }
                 val collapsedPillBottomOffsetPx = lowerChromeHeightPx + floatingClearGapPx
                 val footerGapPx = with(density) { adaptive.footerSpacing.toPx() }

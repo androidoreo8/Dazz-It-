@@ -59,6 +59,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -939,6 +941,11 @@ fun CassetteNowPlayingScreen(
             sharedCtx = sharedCtx,
             animatedVisibilityScope = sharedVisibilityScope,
         )
+        val overlayZMod = app.dazzit.player.ui.components.rememberPlayerOverlayZModifier(
+            sharedCtx = sharedCtx,
+            animatedVisibilityScope = sharedVisibilityScope,
+            zIndex = 4f,
+        )
 
         val colorScheme = MaterialTheme.colorScheme
         val accent = colorScheme.primary
@@ -1463,7 +1470,6 @@ fun CassetteNowPlayingScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .weight(1f)
-                                            .then(artSharedMod)
                                             .clip(RoundedCornerShape(6.dp))
                                             .background(
                                                 Brush.verticalGradient(
@@ -1475,18 +1481,33 @@ fun CassetteNowPlayingScreen(
                                             )
                                             .border(1.dp, outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(6.dp)),
                                     ) {
-                                        if (cassetteCfg.windowArtOpacity > 0.01f) {
+                                        app.dazzit.player.ui.components.PaintDropletArtworkSplashReveal(
+                                            transitionState = sharedCtx?.paintDropletState,
+                                            isCircular = false,
+                                            cornerRadius = 6.dp,
+                                            artworkAlpha = cassetteCfg.windowArtOpacity.coerceIn(0.10f, 1.0f),
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .onGloballyPositioned { coords ->
+                                                    if (coords.size.width > 0 && coords.size.height > 0) {
+                                                        sharedCtx?.onPlayerArtworkBoundsChanged?.invoke(coords.boundsInRoot())
+                                                    }
+                                                }
+                                                .then(artSharedMod),
+                                        ) {
                                             StitchTrackArtwork(
                                                 uri = track?.uri,
                                                 contentDescription = null,
                                                 maxDimPx = 320,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .alpha(cassetteCfg.windowArtOpacity),
+                                                modifier = Modifier.fillMaxSize(),
                                             )
                                         }
 
-                                        Canvas(modifier = Modifier.fillMaxSize()) {
+                                        Canvas(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .then(overlayZMod),
+                                        ) {
                                             val w = size.width
                                             val h = size.height
                                             // Subtle top radial cyan bloom matching .cassette-window

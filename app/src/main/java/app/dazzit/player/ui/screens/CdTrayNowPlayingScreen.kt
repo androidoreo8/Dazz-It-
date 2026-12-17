@@ -644,6 +644,16 @@ fun CdTrayNowPlayingScreen(
             sharedCtx = sharedCtx,
             animatedVisibilityScope = sharedVisibilityScope,
         )
+        val discOverlayZMod = app.dazzit.player.ui.components.rememberPlayerOverlayZModifier(
+            sharedCtx = sharedCtx,
+            animatedVisibilityScope = sharedVisibilityScope,
+            zIndex = 4f,
+        )
+        val glassOverlayZMod = app.dazzit.player.ui.components.rememberPlayerOverlayZModifier(
+            sharedCtx = sharedCtx,
+            animatedVisibilityScope = sharedVisibilityScope,
+            zIndex = 5f,
+        )
 
         val colorScheme = MaterialTheme.colorScheme
         val density = LocalDensity.current
@@ -1033,7 +1043,11 @@ fun CdTrayNowPlayingScreen(
                             spinAngleDeg = discAngle,
                             fullDiscArtwork = trayCfg.fullDiscArtwork,
                             rainbowSheenIntensity = trayCfg.rainbowSheenIntensity,
+                            artworkOpacity = trayCfg.artworkOpacity,
                             artSharedMod = artSharedMod,
+                            overlayZMod = discOverlayZMod,
+                            paintDropletState = sharedCtx?.paintDropletState,
+                            onArtworkBoundsChanged = sharedCtx?.onPlayerArtworkBoundsChanged,
                             fullDiscArtTag = "cd_tray_full_disc_artwork",
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -1099,6 +1113,7 @@ fun CdTrayNowPlayingScreen(
                 Box(
                     modifier = Modifier
                         .zIndex(3f)
+                        .then(glassOverlayZMod)
                         .size(width = deckWidthDp, height = deckHeightDp)
                         .graphicsLayer { translationX = glassResistShake.value }
                         .padding(12.dp)

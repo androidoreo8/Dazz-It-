@@ -42,13 +42,19 @@ interface FidelityAuthority : AutoCloseable {
 }
 
 object RustFidelityBridge {
+    @Volatile
+    private var nativeUnavailable = false
+
     fun createDefault(): FidelityAuthority {
+        if (nativeUnavailable) return ConservativeFallbackFidelityAuthority()
         return try {
             UniffiRustFidelityAuthority(
                 rustPlayer = RustPlayer(),
                 rustHello = helloFromRust(),
             )
-        } catch (_: LinkageError) {
+        } catch (t: Throwable) {
+            if (t is VirtualMachineError) throw t
+            nativeUnavailable = true
             ConservativeFallbackFidelityAuthority()
         }
     }

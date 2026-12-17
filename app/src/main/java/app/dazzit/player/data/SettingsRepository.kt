@@ -3,13 +3,14 @@ package app.dazzit.player.data
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.preferencesDataStoreFile
 import app.dazzit.player.core.DsdOutputMode
 import app.dazzit.player.core.dsp.DitherMode
 import app.dazzit.player.core.dsp.DspToneAndGraphicState
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.WeakHashMap
 
 @Serializable
 data class DeviceEqBinding(
@@ -40,7 +42,19 @@ data class LyricsProvidersConfig(
         listOf(lrclibEnabled, karalyrEnabled, neteaseEnabled, lyricsOvhEnabled).count { it }
 }
 
-private val Context.dazzitDataStore: DataStore<Preferences> by preferencesDataStore(name = "dazzit_settings")
+private val dazzitSettingsDataStores = WeakHashMap<Context, DataStore<Preferences>>()
+
+private val Context.dazzitDataStore: DataStore<Preferences>
+    get() {
+        val appCtx = applicationContext ?: this
+        return synchronized(dazzitSettingsDataStores) {
+            dazzitSettingsDataStores.getOrPut(appCtx) {
+                PreferenceDataStoreFactory.create(
+                    produceFile = { appCtx.preferencesDataStoreFile("dazzit_settings") },
+                )
+            }
+        }
+    }
 
 /**
  * Selectable library UI interfaces over one shared data layer.
@@ -404,6 +418,7 @@ data class UserSettings(
     val autoPlayOnLibrarySelect: Boolean = false,
     val firstTapInstaPlay: Boolean = false,
     val playerUiStyle: PlayerUiStyle = PlayerUiStyle.DEFAULT,
+    val miniplayerTransitionStyle: MiniplayerTransitionStyle = MiniplayerTransitionStyle.PAINT_DROPLET,
     val performanceTelemetryEnabled: Boolean = true,
     val rescanIntervalValue: Int = 1,
     val rescanIntervalUnit: RescanIntervalUnit = RescanIntervalUnit.DAYS,
@@ -513,6 +528,7 @@ class SettingsRepository(private val context: Context) {
         val AUTO_PLAY_ON_LIBRARY_SELECT = booleanPreferencesKey("auto_play_on_library_select")
         val FIRST_TAP_INSTA_PLAY = booleanPreferencesKey("first_tap_insta_play")
         val PLAYER_UI_STYLE = stringPreferencesKey("player_ui_style")
+        val MINIPLAYER_TRANSITION_STYLE = stringPreferencesKey("miniplayer_transition_style")
         val PERFORMANCE_TELEMETRY_ENABLED = booleanPreferencesKey("performance_telemetry_enabled")
         val RESCAN_INTERVAL_VALUE = intPreferencesKey("rescan_interval_value")
         val RESCAN_INTERVAL_UNIT = stringPreferencesKey("rescan_interval_unit")
@@ -648,6 +664,7 @@ class SettingsRepository(private val context: Context) {
             vinylPlayerConfig = decodeOrDefault(prefs[Keys.VINYL_PLAYER_CONFIG_JSON]) { VinylPlayerConfig() }.clamped(),
             cdPlayerConfig = decodeOrDefault(prefs[Keys.CD_PLAYER_CONFIG_JSON]) { CdPlayerConfig() }.clamped(),
             cdTrayPlayerConfig = decodeOrDefault(prefs[Keys.CD_TRAY_PLAYER_CONFIG_JSON]) { CdTrayPlayerConfig() }.clamped(),
+            miniplayerTransitionStyle = MiniplayerTransitionStyle.fromStoredName(prefs[Keys.MINIPLAYER_TRANSITION_STYLE]),
             uiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
             libraryUiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
             libraryUiSoundChannel = UiSoundOutputChannel.fromLibraryStoredName(prefs[Keys.LIBRARY_UI_SOUND_CHANNEL]),
@@ -841,6 +858,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setPlayerUiStyle(style: PlayerUiStyle) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAYER_UI_STYLE] = style.name }
+    }
+
+    suspend fun setMiniplayerTransitionStyle(style: MiniplayerTransitionStyle) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.MINIPLAYER_TRANSITION_STYLE] = style.name }
     }
 
     suspend fun setPerformanceTelemetryEnabled(enabled: Boolean) {

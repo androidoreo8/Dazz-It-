@@ -1,0 +1,548 @@
+package app.dazzit.player.core
+
+import android.media.AudioFormat as AndroidFormat
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Immutable real-time snapshot produced by [LiveAudioTelemetryBus] for the Audio Pipeline
+ * Stereo Level Meter and Logarithmic FFT Frequency Spectrum Analyzer.
+ */
+data class LiveAudioTelemetrySnapshot(
+    val isActive: Boolean = false,
+    val sampleRateHz: Int = 48_000,
+    val leftPeakDb: Float = MIN_DB,
+    val rightPeakDb: Float = MIN_DB,
+    val leftRmsDb: Float = MIN_DB,
+    val rightRmsDb: Float = MIN_DB,
+    val leftClipped: Boolean = false,
+    val rightClipped: Boolean = false,
+    val spectrumBinsDb: List<Float> = List(SPECTRUM_BIN_COUNT) { MIN_SPECTRUM_DB },
+    val minFreqHz: Float = MIN_FREQ_HZ,
+    val maxFreqHz: Float = 24_000f,
+    val estimatedCutoffHz: Float? = null,
+) {
+    companion object {
+        const val MIN_DB = -60f
+        const val MIN_SPECTRUM_DB = -72f
+        const val MIN_FREQ_HZ = 20f
+        const val SPECTRUM_BIN_COUNT = 48
+    }
+}
+
+/**
+ * Zero-permission, read-only, lock-free PCM telemetry tap fed directly by Dazz It!'s own
+ * internal playback engines ([app.dazzit.player.hardware.LocalAudioEngine] and
+ * [app.dazzit.player.hardware.PcmReceiverOutput]).
+ *
+ * Design guarantees:
+ * - Never requests `RECORD_AUDIO` or performs system audio capture.
+ * - Never mutates PCM samples or affects Bit-Perfect USB / Tier A output.
+ * - Audio-thread pushes perform zero heap allocations.
+ * - FFT computation runs ONLY when [computeSnapshot] is polled by an open visualizer UI.
+ */
+object LiveAudioTelemetryBus {
+
+    internal const val FFT_SIZE = 2048
+    private const val RING_MASK = FFT_SIZE - 1
+    private const val CLIP_THRESHOLD = 0.998f
+    private const val STALE_TIMEOUT_MS = 450L
+
+    private val leftRing = FloatArray(FFT_SIZE)
+    private val rightRing = FloatArray(FFT_SIZE)
+    private val writeIndex = AtomicInteger(0)
+
+    private val sampleRateHzRef = AtomicInteger(48_000)
+    private val lastPushEpochMs = AtomicLong(0L)
+    private val activeFlag = AtomicBoolean(false)
+
+    private val leftPeakBits = AtomicInteger(0f.toRawBits())
+    private val rightPeakBits = AtomicInteger(0f.toRawBits())
+    private val leftRmsBits = AtomicInteger(0f.toRawBits())
+    private val rightRmsBits = AtomicInteger(0f.toRawBits())
+
+    private val leftClippedLatch = AtomicBoolean(false)
+    private val rightClippedLatch = AtomicBoolean(false)
+
+    private val hannWindow = FloatArray(FFT_SIZE) { i ->
+        (0.5 * (1.0 - cos(2.0 * PI * i / (FFT_SIZE - 1)))).toFloat()
+    }
+
+    // Reusable UI-thread / caller-synchronized FFT scratch buffers (never touched on audio thread)
+    private val fftLock = Any()
+    private val fftReal = FloatArray(FFT_SIZE)
+    private val fftImag = FloatArray(FFT_SIZE)
+    private val magDbBuf = FloatArray(FFT_SIZE / 2 + 1)
+
+    /**
+     * Read-only tap for interleaved normalized float PCM samples (`-1.0f..+1.0f`).
+     * Performs zero heap allocations.
+     */
+    fun pushInterleavedFloat(
+        samples: FloatArray,
+        sampleCount: Int = samples.size,
+        sampleRateHz: Int,
+        channels: Int,
+    ) {
+        val ch = channels.coerceAtLeast(1)
+        val total = min(sampleCount, samples.size)
+        val frames = total / ch
+        if (frames <= 0) return
+
+        var peakL = 0f
+        var peakR = 0f
+        var sumSqL = 0.0
+        var sumSqR = 0.0
+        var idx = writeIndex.get()
+
+        var frame = 0
+        while (frame < frames) {
+            val base = frame * ch
+            val l = samples[base]
+            val r = if (ch >= 2) samples[base + 1] else l
+            val absL = abs(l)
+            val absR = abs(r)
+            if (absL > peakL) peakL = absL
+            if (absR > peakR) peakR = absR
+            sumSqL += (l * l).toDouble()
+            sumSqR += (r * r).toDouble()
+
+            val pos = idx and RING_MASK
+            leftRing[pos] = l
+            rightRing[pos] = r
+            idx++
+            frame++
+        }
+
+        publishMeters(
+            newWriteIndex = idx,
+            sampleRateHz = sampleRateHz,
+            peakL = peakL,
+            peakR = peakR,
+            rmsL = sqrt(sumSqL / frames).toFloat(),
+            rmsR = sqrt(sumSqR / frames).toFloat(),
+        )
+    }
+
+    /**
+     * Read-only tap for decoded [ByteBuffer] PCM (Direct USB & Tier A paths).
+     * Never alters [buffer]'s position, limit, or contents. Zero heap allocations.
+     */
+    fun pushPcmByteBuffer(
+        buffer: ByteBuffer,
+        offset: Int,
+        byteCount: Int,
+        pcmEncoding: Int,
+        sampleRateHz: Int,
+        channels: Int,
+    ) {
+        val ch = channels.coerceAtLeast(1)
+        val bytesPerSample = when (pcmEncoding) {
+            AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 3
+            AndroidFormat.ENCODING_PCM_32BIT, AndroidFormat.ENCODING_PCM_FLOAT -> 4
+            else -> 2
+        }
+        val frameStride = bytesPerSample * ch
+        if (frameStride <= 0 || byteCount < frameStride) return
+        val maxEnd = min(offset + byteCount, buffer.capacity())
+        val frames = (maxEnd - offset) / frameStride
+        if (frames <= 0) return
+
+        var peakL = 0f
+        var peakR = 0f
+        var sumSqL = 0.0
+        var sumSqR = 0.0
+        var idx = writeIndex.get()
+
+        var frame = 0
+        while (frame < frames) {
+            val base = offset + frame * frameStride
+            val l = readNormalizedSample(buffer, base, pcmEncoding)
+            val r = if (ch >= 2) {
+                readNormalizedSample(buffer, base + bytesPerSample, pcmEncoding)
+            } else {
+                l
+            }
+            val absL = abs(l)
+            val absR = abs(r)
+            if (absL > peakL) peakL = absL
+            if (absR > peakR) peakR = absR
+            sumSqL += (l * l).toDouble()
+            sumSqR += (r * r).toDouble()
+
+            val pos = idx and RING_MASK
+            leftRing[pos] = l
+            rightRing[pos] = r
+            idx++
+            frame++
+        }
+
+        publishMeters(
+            newWriteIndex = idx,
+            sampleRateHz = sampleRateHz,
+            peakL = peakL,
+            peakR = peakR,
+            rmsL = sqrt(sumSqL / frames).toFloat(),
+            rmsR = sqrt(sumSqR / frames).toFloat(),
+        )
+    }
+
+    /**
+     * Read-only tap for MSB-justified 32-bit signed PCM arrays (BPA1 receiver streams).
+     * Zero heap allocations.
+     */
+    fun pushMsbI32(
+        samples: IntArray,
+        sampleCount: Int = samples.size,
+        sampleRateHz: Int,
+        channels: Int,
+    ) {
+        val ch = channels.coerceAtLeast(1)
+        val total = min(sampleCount, samples.size)
+        val frames = total / ch
+        if (frames <= 0) return
+
+        var peakL = 0f
+        var peakR = 0f
+        var sumSqL = 0.0
+        var sumSqR = 0.0
+        var idx = writeIndex.get()
+        val invScale = 1f / 2147483648f
+
+        var frame = 0
+        while (frame < frames) {
+            val base = frame * ch
+            val l = samples[base] * invScale
+            val r = if (ch >= 2) samples[base + 1] * invScale else l
+            val absL = abs(l)
+            val absR = abs(r)
+            if (absL > peakL) peakL = absL
+            if (absR > peakR) peakR = absR
+            sumSqL += (l * l).toDouble()
+            sumSqR += (r * r).toDouble()
+
+            val pos = idx and RING_MASK
+            leftRing[pos] = l
+            rightRing[pos] = r
+            idx++
+            frame++
+        }
+
+        publishMeters(
+            newWriteIndex = idx,
+            sampleRateHz = sampleRateHz,
+            peakL = peakL,
+            peakR = peakR,
+            rmsL = sqrt(sumSqL / frames).toFloat(),
+            rmsR = sqrt(sumSqR / frames).toFloat(),
+        )
+    }
+
+    /**
+     * Marks playback idle so meters and spectrum decay smoothly to silence.
+     */
+    fun markIdle() {
+        activeFlag.set(false)
+        leftPeakBits.set(0f.toRawBits())
+        rightPeakBits.set(0f.toRawBits())
+        leftRmsBits.set(0f.toRawBits())
+        rightRmsBits.set(0f.toRawBits())
+    }
+
+    /**
+     * Resets the latched L/R clipping indicators (triggered by tapping the CLIP indicator).
+     */
+    fun resetClips() {
+        leftClippedLatch.set(false)
+        rightClippedLatch.set(false)
+    }
+
+    /**
+     * Full reset for deterministic unit testing.
+     */
+    fun resetAll() {
+        markIdle()
+        resetClips()
+        leftRing.fill(0f)
+        rightRing.fill(0f)
+        writeIndex.set(0)
+        sampleRateHzRef.set(48_000)
+        lastPushEpochMs.set(0L)
+    }
+
+    /**
+     * Computes the current Stereo dBFS Peak/RMS levels, clip latches, 48-bin logarithmic
+     * frequency spectrum (20 Hz .. Nyquist), and estimated high-frequency cutoff.
+     */
+    fun computeSnapshot(
+        binCount: Int = LiveAudioTelemetrySnapshot.SPECTRUM_BIN_COUNT,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): LiveAudioTelemetrySnapshot {
+        val sr = sampleRateHzRef.get().coerceAtLeast(8_000)
+        val nyquist = (sr / 2f).coerceAtLeast(4_000f)
+        val isFresh = activeFlag.get() && (nowEpochMs - lastPushEpochMs.get()) <= STALE_TIMEOUT_MS
+
+        if (!isFresh) {
+            return LiveAudioTelemetrySnapshot(
+                isActive = false,
+                sampleRateHz = sr,
+                leftPeakDb = LiveAudioTelemetrySnapshot.MIN_DB,
+                rightPeakDb = LiveAudioTelemetrySnapshot.MIN_DB,
+                leftRmsDb = LiveAudioTelemetrySnapshot.MIN_DB,
+                rightRmsDb = LiveAudioTelemetrySnapshot.MIN_DB,
+                leftClipped = leftClippedLatch.get(),
+                rightClipped = rightClippedLatch.get(),
+                spectrumBinsDb = List(binCount) { LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB },
+                minFreqHz = LiveAudioTelemetrySnapshot.MIN_FREQ_HZ,
+                maxFreqHz = nyquist,
+                estimatedCutoffHz = null,
+            )
+        }
+
+        val lPeak = Float.fromBits(leftPeakBits.get())
+        val rPeak = Float.fromBits(rightPeakBits.get())
+        val lRms = Float.fromBits(leftRmsBits.get())
+        val rRms = Float.fromBits(rightRmsBits.get())
+
+        val (binsDb, cutoffHz) = synchronized(fftLock) {
+            val endIdx = writeIndex.get()
+            val startIdx = endIdx - FFT_SIZE
+            for (i in 0 until FFT_SIZE) {
+                val pos = (startIdx + i) and RING_MASK
+                val mono = 0.5f * (leftRing[pos] + rightRing[pos])
+                fftReal[i] = mono * hannWindow[i]
+                fftImag[i] = 0f
+            }
+
+            fftRadix2(fftReal, fftImag)
+
+            // Coherent gain normalization for Hann window: N / 4
+            val norm = FFT_SIZE * 0.25f
+            val half = FFT_SIZE / 2
+            for (k in 0..half) {
+                val mag = hypot(fftReal[k].toDouble(), fftImag[k].toDouble()).toFloat() / norm
+                magDbBuf[k] = linearToDb(mag, LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB)
+            }
+
+            val logBins = mapToLogBins(
+                magDb = magDbBuf,
+                sampleRateHz = sr,
+                binCount = binCount,
+                minFreqHz = LiveAudioTelemetrySnapshot.MIN_FREQ_HZ,
+                maxFreqHz = nyquist,
+            )
+            val cutoff = estimateHighFrequencyCutoff(
+                magDb = magDbBuf,
+                sampleRateHz = sr,
+            )
+            logBins to cutoff
+        }
+
+        return LiveAudioTelemetrySnapshot(
+            isActive = true,
+            sampleRateHz = sr,
+            leftPeakDb = linearToDb(lPeak, LiveAudioTelemetrySnapshot.MIN_DB),
+            rightPeakDb = linearToDb(rPeak, LiveAudioTelemetrySnapshot.MIN_DB),
+            leftRmsDb = linearToDb(lRms, LiveAudioTelemetrySnapshot.MIN_DB),
+            rightRmsDb = linearToDb(rRms, LiveAudioTelemetrySnapshot.MIN_DB),
+            leftClipped = leftClippedLatch.get(),
+            rightClipped = rightClippedLatch.get(),
+            spectrumBinsDb = binsDb,
+            minFreqHz = LiveAudioTelemetrySnapshot.MIN_FREQ_HZ,
+            maxFreqHz = nyquist,
+            estimatedCutoffHz = cutoffHz,
+        )
+    }
+
+    internal fun linearToDb(amplitude: Float, floorDb: Float = LiveAudioTelemetrySnapshot.MIN_DB): Float {
+        if (!amplitude.isFinite() || amplitude <= 1e-7f) return floorDb
+        val db = (20.0 * log10(amplitude.toDouble())).toFloat()
+        return db.coerceIn(floorDb, 0f)
+    }
+
+    private fun publishMeters(
+        newWriteIndex: Int,
+        sampleRateHz: Int,
+        peakL: Float,
+        peakR: Float,
+        rmsL: Float,
+        rmsR: Float,
+    ) {
+        writeIndex.lazySet(newWriteIndex)
+        if (sampleRateHz > 0) sampleRateHzRef.lazySet(sampleRateHz)
+        leftPeakBits.lazySet(peakL.toRawBits())
+        rightPeakBits.lazySet(peakR.toRawBits())
+        leftRmsBits.lazySet(rmsL.toRawBits())
+        rightRmsBits.lazySet(rmsR.toRawBits())
+        if (peakL >= CLIP_THRESHOLD) leftClippedLatch.set(true)
+        if (peakR >= CLIP_THRESHOLD) rightClippedLatch.set(true)
+        lastPushEpochMs.lazySet(System.currentTimeMillis())
+        activeFlag.lazySet(true)
+    }
+
+    private fun readNormalizedSample(buffer: ByteBuffer, offset: Int, pcmEncoding: Int): Float {
+        return when (pcmEncoding) {
+            AndroidFormat.ENCODING_PCM_FLOAT -> {
+                val b0 = buffer.get(offset).toInt() and 0xFF
+                val b1 = buffer.get(offset + 1).toInt() and 0xFF
+                val b2 = buffer.get(offset + 2).toInt() and 0xFF
+                val b3 = buffer.get(offset + 3).toInt() and 0xFF
+                val bits = if (buffer.order() == ByteOrder.BIG_ENDIAN) {
+                    (b0 shl 24) or (b1 shl 16) or (b2 shl 8) or b3
+                } else {
+                    b0 or (b1 shl 8) or (b2 shl 16) or (b3 shl 24)
+                }
+                Float.fromBits(bits).coerceIn(-1.5f, 1.5f)
+            }
+            AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
+                val b0 = buffer.get(offset).toInt() and 0xFF
+                val b1 = buffer.get(offset + 1).toInt() and 0xFF
+                val b2 = buffer.get(offset + 2).toInt()
+                val s24 = (b2 shl 16) or (b1 shl 8) or b0
+                s24 / 8388608f
+            }
+            AndroidFormat.ENCODING_PCM_32BIT -> {
+                val b0 = buffer.get(offset).toInt() and 0xFF
+                val b1 = buffer.get(offset + 1).toInt() and 0xFF
+                val b2 = buffer.get(offset + 2).toInt() and 0xFF
+                val b3 = buffer.get(offset + 3).toInt()
+                val s32 = (b3 shl 24) or (b2 shl 16) or (b1 shl 8) or b0
+                s32 / 2147483648f
+            }
+            else -> {
+                val b0 = buffer.get(offset).toInt() and 0xFF
+                val b1 = buffer.get(offset + 1).toInt()
+                val s16 = (b1 shl 8) or b0
+                s16 / 32768f
+            }
+        }
+    }
+
+    /**
+     * In-place iterative Cooley-Tukey radix-2 FFT.
+     */
+    internal fun fftRadix2(real: FloatArray, imag: FloatArray) {
+        val n = real.size
+        var j = 0
+        for (i in 1 until n) {
+            var bit = n shr 1
+            while (j and bit != 0) {
+                j = j xor bit
+                bit = bit shr 1
+            }
+            j = j xor bit
+            if (i < j) {
+                val tr = real[i]
+                real[i] = real[j]
+                real[j] = tr
+                val ti = imag[i]
+                imag[i] = imag[j]
+                imag[j] = ti
+            }
+        }
+
+        var len = 2
+        while (len <= n) {
+            val halfLen = len shr 1
+            val angleStep = -2.0 * PI / len
+            val wLenRe = cos(angleStep)
+            val wLenIm = sin(angleStep)
+            var i = 0
+            while (i < n) {
+                var wRe = 1.0
+                var wIm = 0.0
+                for (k in 0 until halfLen) {
+                    val uIdx = i + k
+                    val vIdx = uIdx + halfLen
+                    val uRe = real[uIdx].toDouble()
+                    val uIm = imag[uIdx].toDouble()
+                    val vRe = real[vIdx].toDouble() * wRe - imag[vIdx].toDouble() * wIm
+                    val vIm = real[vIdx].toDouble() * wIm + imag[vIdx].toDouble() * wRe
+
+                    real[uIdx] = (uRe + vRe).toFloat()
+                    imag[uIdx] = (uIm + vIm).toFloat()
+                    real[vIdx] = (uRe - vRe).toFloat()
+                    imag[vIdx] = (uIm - vIm).toFloat()
+
+                    val nextRe = wRe * wLenRe - wIm * wLenIm
+                    wIm = wRe * wLenIm + wIm * wLenRe
+                    wRe = nextRe
+                }
+                i += len
+            }
+            len = len shl 1
+        }
+    }
+
+    private fun mapToLogBins(
+        magDb: FloatArray,
+        sampleRateHz: Int,
+        binCount: Int,
+        minFreqHz: Float,
+        maxFreqHz: Float,
+    ): List<Float> {
+        val half = magDb.size - 1
+        val freqPerBin = sampleRateHz.toFloat() / FFT_SIZE.toFloat()
+        val logMin = ln(minFreqHz.toDouble())
+        val logMax = ln(max(maxFreqHz, minFreqHz * 2f).toDouble())
+        val logSpan = logMax - logMin
+
+        return List(binCount) { b ->
+            val f0 = kotlin.math.exp(logMin + logSpan * (b.toDouble() / binCount)).toFloat()
+            val f1 = kotlin.math.exp(logMin + logSpan * ((b + 1).toDouble() / binCount)).toFloat()
+            val kStart = (f0 / freqPerBin).toInt().coerceIn(1, half)
+            val kEnd = max(kStart, (f1 / freqPerBin).toInt().coerceIn(1, half))
+            var best = LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB
+            for (k in kStart..kEnd) {
+                if (magDb[k] > best) best = magDb[k]
+            }
+            best
+        }
+    }
+
+    private fun estimateHighFrequencyCutoff(
+        magDb: FloatArray,
+        sampleRateHz: Int,
+    ): Float? {
+        val half = magDb.size - 1
+        val freqPerBin = sampleRateHz.toFloat() / FFT_SIZE.toFloat()
+        if (freqPerBin <= 0f) return null
+
+        val refStart = (300f / freqPerBin).toInt().coerceIn(1, half)
+        val refEnd = (4_000f / freqPerBin).toInt().coerceIn(refStart, half)
+        var refPeakDb = LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB
+        for (k in refStart..refEnd) {
+            if (magDb[k] > refPeakDb) refPeakDb = magDb[k]
+        }
+        // Also check upper band peak in case a pure high-frequency test tone is playing
+        var overallPeakDb = refPeakDb
+        for (k in 1..half) {
+            if (magDb[k] > overallPeakDb) overallPeakDb = magDb[k]
+        }
+        if (overallPeakDb < -64f) return null
+
+        val thresholdDb = max(LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB + 8f, overallPeakDb - 36f)
+        var highestBin = -1
+        for (k in half downTo 1) {
+            if (magDb[k] >= thresholdDb) {
+                highestBin = k
+                break
+            }
+        }
+        return if (highestBin > 0) highestBin * freqPerBin else null
+    }
+}

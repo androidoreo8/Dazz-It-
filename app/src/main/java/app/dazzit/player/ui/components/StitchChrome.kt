@@ -52,12 +52,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
@@ -102,7 +107,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -120,6 +127,7 @@ import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.data.AlbumGrouping
 import app.dazzit.player.data.CustomPlaylist
+import app.dazzit.player.data.MiniplayerTransitionStyle
 import app.dazzit.player.data.PerformanceTelemetry
 import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.ui.LibraryTrack
@@ -627,6 +635,38 @@ fun StitchTrackArtwork(
     }
 }
 
+fun PlayerUiStyle.usesAnalogOverlayLayers(): Boolean = when (this) {
+    PlayerUiStyle.CASSETTE,
+    PlayerUiStyle.VINYL,
+    PlayerUiStyle.CD_PLAYER,
+    PlayerUiStyle.CD_TRAY,
+    -> true
+    PlayerUiStyle.DEFAULT,
+    PlayerUiStyle.COVERFLOW,
+    -> false
+}
+
+/**
+ * Returns true while the software keyboard (IME) is visible in either portrait or landscape.
+ */
+@Composable
+fun rememberIsImeVisible(): Boolean {
+    val density = LocalDensity.current
+    return WindowInsets.ime.getBottom(density) > 0
+}
+
+/**
+ * Applies clean OneUI-style bottom inset padding so a docked search bar sits directly flush
+ * above the software keyboard when visible, or above the system navigation bar otherwise.
+ */
+@Composable
+fun Modifier.oneUiImeSearchDockPadding(imeVisible: Boolean): Modifier =
+    if (imeVisible) {
+        this.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+    } else {
+        this.navigationBarsPadding()
+    }
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 data class SharedPlayerTransitionContext(
     val sharedTransitionScope: SharedTransitionScope,
@@ -634,6 +674,10 @@ data class SharedPlayerTransitionContext(
     val activeSourceTab: PrimaryNavTab?,
     val playerUiStyle: PlayerUiStyle = PlayerUiStyle.DEFAULT,
     val morphProgressProvider: () -> Float = { if (isExpanded) 1f else 0f },
+    val transitionStyle: MiniplayerTransitionStyle = MiniplayerTransitionStyle.PAINT_DROPLET,
+    val paintDropletState: PaintDropletTransitionState? = null,
+    val onMiniplayerArtworkBoundsChanged: (Rect) -> Unit = {},
+    val onPlayerArtworkBoundsChanged: (Rect) -> Unit = {},
 )
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -712,6 +756,13 @@ fun rememberPlayerArtworkSharedModifier(
     startRadiusDp: Float = 6f,
 ): Modifier {
     if (!enabled || sharedCtx == null || animatedVisibilityScope == null) return Modifier
+    // In Paint Droplet Morph mode on analog deck UIs, never hoist track artwork into the
+    // shared-transition overlay above the hardware rings/lids/tonearms; the droplet handles it.
+    if (sharedCtx.transitionStyle == MiniplayerTransitionStyle.PAINT_DROPLET &&
+        sharedCtx.playerUiStyle.usesAnalogOverlayLayers()
+    ) {
+        return Modifier
+    }
     val motion = LocalDazzitMotion.current
     val overlayClip = remember(sharedCtx.playerUiStyle, startRadiusDp, sharedCtx.morphProgressProvider) {
         MorphingArtworkOverlayClip(
@@ -747,8 +798,28 @@ fun rememberPlayerArtworkSharedModifier(
                 alignment = Alignment.Center,
             ),
             clipInOverlayDuringTransition = overlayClip,
-            zIndexInOverlay = 2f,
+            // Kept at zIndex 1f so hardware overlays hoisted at zIndex 4f stay strictly above artwork.
+            zIndexInOverlay = 1f,
         )
+    }
+}
+
+/**
+ * In Refined Z-Index Morph mode, elevates foreground hardware overlays (CD clamping ring,
+ * smoked lid/glass, Vinyl spindle & tonearm, Cassette window/reels) above the morphing
+ * shared `player_artwork` (zIndex 1f) so the artwork glides strictly behind deck layers.
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun rememberPlayerOverlayZModifier(
+    sharedCtx: SharedPlayerTransitionContext?,
+    animatedVisibilityScope: AnimatedVisibilityScope?,
+    zIndex: Float = 4f,
+): Modifier {
+    if (sharedCtx == null || animatedVisibilityScope == null) return Modifier
+    if (sharedCtx.transitionStyle != MiniplayerTransitionStyle.REFINED_Z_INDEX) return Modifier
+    return with(sharedCtx.sharedTransitionScope) {
+        Modifier.renderInSharedTransitionScopeOverlay(zIndexInOverlay = zIndex)
     }
 }
 
@@ -940,6 +1011,11 @@ fun StitchMiniplayerCard(
                             maxDimPx = if (isMini) 128 else 192,
                             modifier = Modifier
                                 .size(artSize)
+                                .onGloballyPositioned { coords ->
+                                    if (canShareMorph && coords.size.width > 0 && coords.size.height > 0) {
+                                        sharedCtx?.onMiniplayerArtworkBoundsChanged?.invoke(coords.boundsInRoot())
+                                    }
+                                }
                                 .then(artworkSharedMod)
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable(onClick = { latestOpen() })
@@ -1626,6 +1702,11 @@ private fun StitchCompactNavMiniplayer(
                     maxDimPx = 128,
                     modifier = Modifier
                         .size(34.dp)
+                        .onGloballyPositioned { coords ->
+                            if (coords.size.width > 0 && coords.size.height > 0) {
+                                sharedCtx?.onMiniplayerArtworkBoundsChanged?.invoke(coords.boundsInRoot())
+                            }
+                        }
                         .then(artworkSharedMod)
                         .clip(RoundedCornerShape(5.dp))
                         .clickable { latestOpenNowPlaying() }

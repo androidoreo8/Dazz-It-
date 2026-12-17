@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.LinearScale
 import androidx.compose.material.icons.outlined.PhotoSizeSelectLarge
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -86,6 +87,7 @@ import app.dazzit.player.data.CdPlayerConfig
 import app.dazzit.player.data.CdTrayPlayerConfig
 import app.dazzit.player.data.CoverFlowPlayerConfig
 import app.dazzit.player.data.DefaultPlayerConfig
+import app.dazzit.player.data.MiniplayerTransitionStyle
 import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.data.UiSoundOutputChannel
@@ -113,6 +115,7 @@ fun PlayerUiStudioScreen(
     uiState: DazzitUiState,
     onBack: () -> Unit,
     onSelectPlayerUiStyle: (PlayerUiStyle) -> Unit,
+    onSelectMiniplayerTransitionStyle: (MiniplayerTransitionStyle) -> Unit = {},
     onSelectSeekbarStyle: (SeekbarStyle) -> Unit,
     onSetPlayerUiSoundsEnabled: (Boolean) -> Unit,
     onSetPlayerUiSoundChannel: (UiSoundOutputChannel) -> Unit,
@@ -524,10 +527,10 @@ fun PlayerUiStudioScreen(
                                     }
                                 }
                                 StudioSliderCard(
-                                    title = "Window Artwork Underlay",
+                                    title = "Center Artwork Opacity",
                                     valueText = "${(cfg.windowArtOpacity * 100f).roundToInt()}%",
                                     value = cfg.windowArtOpacity,
-                                    range = 0f..0.65f,
+                                    range = 0.10f..1.0f,
                                     tag = "cassette_window_art_slider",
                                     onValueChange = { onUpdateCassettePlayerConfig(cfg.copy(windowArtOpacity = it)) },
                                 )
@@ -593,6 +596,14 @@ fun PlayerUiStudioScreen(
                                     checked = cfg.enableMotorBacklash,
                                     tag = "vinyl_motor_backlash_toggle",
                                     onToggle = { onUpdateVinylPlayerConfig(cfg.copy(enableMotorBacklash = it)) },
+                                )
+                                StudioSliderCard(
+                                    title = "Center Artwork Opacity",
+                                    valueText = "${(cfg.artworkOpacity * 100f).roundToInt()}%",
+                                    value = cfg.artworkOpacity,
+                                    range = 0.10f..1.0f,
+                                    tag = "vinyl_artwork_opacity_slider",
+                                    onValueChange = { onUpdateVinylPlayerConfig(cfg.copy(artworkOpacity = it)) },
                                 )
                                 StudioSliderCard(
                                     title = "Platter Speed",
@@ -666,6 +677,14 @@ fun PlayerUiStudioScreen(
                                     onToggle = { onUpdateCdPlayerConfig(cfg.copy(enableMotorBacklash = it)) },
                                 )
                                 StudioSliderCard(
+                                    title = "Center Artwork Opacity",
+                                    valueText = "${(cfg.artworkOpacity * 100f).roundToInt()}%",
+                                    value = cfg.artworkOpacity,
+                                    range = 0.10f..1.0f,
+                                    tag = "cd_artwork_opacity_slider",
+                                    onValueChange = { onUpdateCdPlayerConfig(cfg.copy(artworkOpacity = it)) },
+                                )
+                                StudioSliderCard(
                                     title = "Holographic Sheen",
                                     valueText = "${(cfg.rainbowSheenIntensity * 100f).roundToInt()}%",
                                     value = cfg.rainbowSheenIntensity,
@@ -737,6 +756,14 @@ fun PlayerUiStudioScreen(
                                     onToggle = { onUpdateCdTrayPlayerConfig(cfg.copy(showDeckKeys = it)) },
                                 )
                                 StudioSliderCard(
+                                    title = "Center Artwork Opacity",
+                                    valueText = "${(cfg.artworkOpacity * 100f).roundToInt()}%",
+                                    value = cfg.artworkOpacity,
+                                    range = 0.10f..1.0f,
+                                    tag = "cd_tray_artwork_opacity_slider",
+                                    onValueChange = { onUpdateCdTrayPlayerConfig(cfg.copy(artworkOpacity = it)) },
+                                )
+                                StudioSliderCard(
                                     title = "Holographic Sheen",
                                     valueText = "${(cfg.rainbowSheenIntensity * 100f).roundToInt()}%",
                                     value = cfg.rainbowSheenIntensity,
@@ -786,6 +813,30 @@ fun PlayerUiStudioScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(top = 6.dp),
                     ) {
+                        Text(
+                            text = "Miniplayer Open Transition",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 2.dp),
+                        )
+                        MiniplayerTransitionStyle.entries.forEach { trStyle ->
+                            SelectableOptionCard(
+                                icon = if (trStyle == MiniplayerTransitionStyle.PAINT_DROPLET) {
+                                    Icons.Outlined.AutoAwesome
+                                } else {
+                                    Icons.Outlined.Layers
+                                },
+                                title = trStyle.title,
+                                badge = if (trStyle == MiniplayerTransitionStyle.PAINT_DROPLET) "~750ms" else "Behind",
+                                selected = settings.miniplayerTransitionStyle == trStyle,
+                                tag = "player_studio_transition_${trStyle.name.lowercase()}",
+                                onClick = {
+                                    onSelectMiniplayerTransitionStyle(trStyle)
+                                    emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                                },
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             text = "Shared Player Sound & Seekbar",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -1260,7 +1311,9 @@ private fun PlayerUiLivePreviewCard(
                                             uri = track?.uri,
                                             contentDescription = "Full-disc vinyl preview",
                                             maxDimPx = 300,
-                                            modifier = Modifier.fillMaxSize(),
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .alpha(cfg.artworkOpacity.coerceIn(0.10f, 1.0f)),
                                         )
                                     }
                                     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1289,7 +1342,9 @@ private fun PlayerUiLivePreviewCard(
                                                 uri = track?.uri,
                                                 contentDescription = "Vinyl label preview",
                                                 maxDimPx = 180,
-                                                modifier = Modifier.fillMaxSize(),
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .alpha(cfg.artworkOpacity.coerceIn(0.10f, 1.0f)),
                                             )
                                         }
                                     }
@@ -1369,6 +1424,7 @@ private fun PlayerUiLivePreviewCard(
                                         spinAngleDeg = spinDeg,
                                         fullDiscArtwork = cfg.fullDiscArtwork,
                                         rainbowSheenIntensity = cfg.rainbowSheenIntensity,
+                                        artworkOpacity = cfg.artworkOpacity,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
@@ -1481,6 +1537,7 @@ private fun PlayerUiLivePreviewCard(
                                         spinAngleDeg = spinDeg,
                                         fullDiscArtwork = cfg.fullDiscArtwork,
                                         rainbowSheenIntensity = cfg.rainbowSheenIntensity,
+                                        artworkOpacity = cfg.artworkOpacity,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }

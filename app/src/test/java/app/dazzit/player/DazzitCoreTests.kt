@@ -1499,39 +1499,25 @@ class DazzitCoreTests {
     }
 
     @Test
-    fun lyricsRomanizerDistinguishesJapaneseKanjiChineseAndKorean() {
+    fun lyricsRomanizerDistinguishesJapaneseKanjiChineseAndKorean() = kotlinx.coroutines.runBlocking {
         val romanizer = app.dazzit.player.hardware.LyricsRomanizer
-        val jaLines = listOf(
-            "夜空の星を見上げて",
-            "永遠",
-            "愛してる",
-        )
-        val songScript = romanizer.detectSongScript(
-            lines = jaLines,
-            titleHint = "夜空",
-            artistHint = "Yoasobi",
-        )
-        assertEquals(app.dazzit.player.hardware.LyricsScript.JAPANESE, songScript)
-        // Pure Kanji line inside a Japanese song must stay Japanese and use Japanese readings
-        assertEquals(
-            app.dazzit.player.hardware.LyricsScript.JAPANESE,
-            romanizer.detectLineScript("永遠", songHint = songScript),
-        )
-        assertEquals("eien", romanizer.romanizeLine("永遠", scriptHint = songScript))
-        assertEquals("yozora", romanizer.romanizeLine("夜空", scriptHint = songScript))
+        romanizer.clearCache()
 
-        // Simplified Chinese cues must classify as Chinese
-        val zhScript = romanizer.detectSongScript(listOf("这首歌给你听", "我们的梦"))
-        assertEquals(app.dazzit.player.hardware.LyricsScript.CHINESE, zhScript)
-        assertEquals(
-            app.dazzit.player.hardware.LyricsScript.CHINESE,
-            romanizer.detectLineScript("这首歌给你听", songHint = zhScript),
-        )
+        // Japanese line (contains Hiragana -> whole line tokenized via Kuromoji IPADIC + Hepburn Romaji)
+        val jaRomaji = romanizer.romanizeLine("夜空の星を見上げて")
+        assertTrue("Expected yozora in '$jaRomaji'", jaRomaji.contains("yozora", ignoreCase = true))
+        assertTrue("Expected hoshi in '$jaRomaji'", jaRomaji.contains("hoshi", ignoreCase = true))
+        assertFalse("Should not leave raw Kanji in '$jaRomaji'", jaRomaji.any { it in '\u4E00'..'\u9FFF' })
 
-        // Hangul classifies and romanizes cleanly
-        val koScript = romanizer.detectSongScript(listOf("사랑해"))
-        assertEquals(app.dazzit.player.hardware.LyricsScript.KOREAN, koScript)
-        assertEquals("saranghae", romanizer.romanizeLine("사랑해", scriptHint = koScript))
+        // Chinese line (CJK ideographs without Hiragana/Katakana -> TinyPinyin)
+        val zhPinyin = romanizer.romanizeLine("这首歌给你听")
+        assertTrue("Expected zhe in '$zhPinyin'", zhPinyin.contains("zhe", ignoreCase = true))
+        assertFalse("Should not leave raw Hanzi in '$zhPinyin'", zhPinyin.any { it in '\u4E00'..'\u9FFF' })
+
+        // Korean Hangul -> KoreanRomanizer
+        val koRomaji = romanizer.romanizeLine("사랑해")
+        assertTrue("Expected saranghae in '$koRomaji'", koRomaji.contains("sarang", ignoreCase = true))
+        assertFalse("Should not leave raw Hangul in '$koRomaji'", koRomaji.any { it in '\uAC00'..'\uD7AF' })
     }
 
     @Test

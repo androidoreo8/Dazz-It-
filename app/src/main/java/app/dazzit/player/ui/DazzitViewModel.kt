@@ -99,6 +99,7 @@ import app.dazzit.player.hardware.GaplessTrackCandidate
 import app.dazzit.player.hardware.LibraryScanner
 import app.dazzit.player.hardware.LocalAudioEngine
 import app.dazzit.player.hardware.LyricsResolver
+import app.dazzit.player.hardware.LyricsRomanizer
 import app.dazzit.player.hardware.MediaSessionSnapshot
 import app.dazzit.player.hardware.MetadataAndArtResolver
 import app.dazzit.player.hardware.MetadataCoverConflict
@@ -2541,6 +2542,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                         },
                     )
                 }
+                if (resolved != null && _uiState.value.settings.autoRomanizeLyrics) {
+                    LyricsRomanizer.romanizeLines(resolved.lines.map { it.text })
+                }
             }
         }
     }
@@ -2572,10 +2576,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 forceOnlineOnly = forceOnlineOnly,
             )
             if (_uiState.value.activeTrack?.id == track.id) {
+                val activeResolved = resolved ?: stLyricsFallback(forceOnlineOnly)
                 _uiState.update { st ->
                     val failedRefresh = promptOnFailure && resolved == null
                     st.copy(
-                        activeLyrics = resolved ?: if (forceOnlineOnly) st.activeLyrics else null,
+                        activeLyrics = activeResolved,
                         isLoadingLyrics = false,
                         lyricsLookupFailedPromptToken = if (failedRefresh) {
                             st.lyricsLookupFailedPromptToken + 1
@@ -2589,9 +2594,15 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                         },
                     )
                 }
+                if (activeResolved != null && _uiState.value.settings.autoRomanizeLyrics) {
+                    LyricsRomanizer.romanizeLines(activeResolved.lines.map { it.text })
+                }
             }
         }
     }
+
+    private fun stLyricsFallback(keepExisting: Boolean): TrackLyrics? =
+        if (keepExisting) _uiState.value.activeLyrics else null
 
     fun startSmartDj(seedTracks: List<LibraryTrack>? = null, moodPivotDelta: Int = 0) {
         val state = _uiState.value
@@ -3518,6 +3529,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     fun setPlayerUiStyle(style: PlayerUiStyle) {
         _uiState.update { it.copy(settings = it.settings.copy(playerUiStyle = style)) }
         viewModelScope.launch { settingsRepo.setPlayerUiStyle(style) }
+    }
+
+    fun setMiniplayerTransitionStyle(style: app.dazzit.player.data.MiniplayerTransitionStyle) {
+        _uiState.update { it.copy(settings = it.settings.copy(miniplayerTransitionStyle = style)) }
+        viewModelScope.launch { settingsRepo.setMiniplayerTransitionStyle(style) }
     }
 
     fun setHomeFeedMode(mode: HomeFeedMode) {

@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -1107,6 +1108,7 @@ private fun HomeAccountAndUpdateControl(
 @Composable
 internal fun MusicHomeBottomThumbDock(
     feedState: MusicHomeFeedState,
+    onFocusChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -1119,6 +1121,7 @@ internal fun MusicHomeBottomThumbDock(
             onValueChange = { feedState.input = it },
             modifier = Modifier
                 .fillMaxWidth()
+                .onFocusChanged { onFocusChanged(it.isFocused) }
                 .testTag("home_bottom_search_field"),
             singleLine = true,
             shape = RoundedCornerShape(999.dp),

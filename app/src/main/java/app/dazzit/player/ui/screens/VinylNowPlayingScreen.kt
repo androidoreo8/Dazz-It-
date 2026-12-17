@@ -39,6 +39,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -649,6 +651,16 @@ fun VinylNowPlayingScreen(
             sharedCtx = sharedCtx,
             animatedVisibilityScope = sharedVisibilityScope,
         )
+        val overlayZMod = app.dazzit.player.ui.components.rememberPlayerOverlayZModifier(
+            sharedCtx = sharedCtx,
+            animatedVisibilityScope = sharedVisibilityScope,
+            zIndex = 4f,
+        )
+        val tonearmOverlayZMod = app.dazzit.player.ui.components.rememberPlayerOverlayZModifier(
+            sharedCtx = sharedCtx,
+            animatedVisibilityScope = sharedVisibilityScope,
+            zIndex = 5f,
+        )
 
         var draggedArmAngle by remember { mutableFloatStateOf(VINYL_ARM_ANGLE_PARKED) }
         var lastArmSeekMs by remember { mutableLongStateOf(-1L) }
@@ -946,7 +958,6 @@ fun VinylNowPlayingScreen(
                             shape = CircleShape,
                             clip = false,
                         )
-                        .then(if (vinylCfg.fullDiscArtwork) artSharedMod else Modifier)
                         .clip(CircleShape)
                         .testTag("vinyl_disc_surface"),
                     contentAlignment = Alignment.Center,
@@ -959,17 +970,35 @@ fun VinylNowPlayingScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         if (vinylCfg.fullDiscArtwork) {
-                            StitchTrackArtwork(
-                                uri = track?.uri,
-                                contentDescription = track?.title ?: "Full-disc vinyl artwork",
-                                maxDimPx = 640,
+                            app.dazzit.player.ui.components.PaintDropletArtworkSplashReveal(
+                                transitionState = sharedCtx?.paintDropletState,
+                                isCircular = true,
+                                artworkAlpha = vinylCfg.artworkOpacity.coerceIn(0.10f, 1.0f),
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .testTag("vinyl_full_disc_artwork"),
-                            )
+                                    .onGloballyPositioned { coords ->
+                                        if (coords.size.width > 0 && coords.size.height > 0) {
+                                            sharedCtx?.onPlayerArtworkBoundsChanged?.invoke(coords.boundsInRoot())
+                                        }
+                                    }
+                                    .then(artSharedMod),
+                            ) {
+                                StitchTrackArtwork(
+                                    uri = track?.uri,
+                                    contentDescription = track?.title ?: "Full-disc vinyl artwork",
+                                    maxDimPx = 640,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("vinyl_full_disc_artwork"),
+                                )
+                            }
                         }
 
-                        Canvas(modifier = Modifier.fillMaxSize()) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (vinylCfg.fullDiscArtwork) overlayZMod else Modifier),
+                        ) {
                             val r = size.minDimension * 0.5f
                             val c = Offset(size.width * 0.5f, size.height * 0.5f)
                             val groovePitch = (2.4.dp.toPx()).coerceAtLeast(1.8f)
@@ -1089,6 +1118,7 @@ fun VinylNowPlayingScreen(
                             // Picture disc retains crisp center chrome spindle pin
                             Box(
                                 modifier = Modifier
+                                    .then(overlayZMod)
                                     .size((16f * scale).dp.coerceIn(13.dp, 18.dp))
                                     .shadow(4.dp, CircleShape, clip = false)
                                     .clip(CircleShape)
@@ -1111,22 +1141,36 @@ fun VinylNowPlayingScreen(
                         Box(
                             modifier = Modifier
                                 .size(labelDiameterDp)
-                                .then(artSharedMod)
                                 .shadow(8.dp, CircleShape, clip = false)
                                 .clip(CircleShape)
                                 .border(2.dp, colorScheme.outlineVariant, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
-                            StitchTrackArtwork(
-                                uri = track?.uri,
-                                contentDescription = track?.title ?: "Vinyl record center label",
-                                maxDimPx = 420,
+                            app.dazzit.player.ui.components.PaintDropletArtworkSplashReveal(
+                                transitionState = sharedCtx?.paintDropletState,
+                                isCircular = true,
+                                artworkAlpha = vinylCfg.artworkOpacity.coerceIn(0.10f, 1.0f),
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .graphicsLayer { rotationZ = platterAngle },
-                            )
+                                    .onGloballyPositioned { coords ->
+                                        if (coords.size.width > 0 && coords.size.height > 0) {
+                                            sharedCtx?.onPlayerArtworkBoundsChanged?.invoke(coords.boundsInRoot())
+                                        }
+                                    }
+                                    .then(artSharedMod),
+                            ) {
+                                StitchTrackArtwork(
+                                    uri = track?.uri,
+                                    contentDescription = track?.title ?: "Vinyl record center label",
+                                    maxDimPx = 420,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer { rotationZ = platterAngle },
+                                )
+                            }
                             Box(
                                 modifier = Modifier
+                                    .then(overlayZMod)
                                     .size((16f * scale).dp.coerceIn(12.dp, 18.dp))
                                     .clip(CircleShape)
                                     .background(colorScheme.surfaceContainerHighest)
@@ -1205,6 +1249,7 @@ fun VinylNowPlayingScreen(
             Canvas(
                 modifier = Modifier
                     .zIndex(2f)
+                    .then(tonearmOverlayZMod)
                     .fillMaxSize()
                     .pointerInput(pivot, platterRadiusPx, vinylCfg.disableTonearmSeekbar) {
                         if (vinylCfg.disableTonearmSeekbar) return@pointerInput

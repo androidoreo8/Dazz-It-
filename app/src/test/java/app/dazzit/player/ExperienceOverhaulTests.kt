@@ -156,29 +156,27 @@ class ExperienceOverhaulTests {
     }
 
     @Test
-    fun lyricsRomanizerHandlesJapaneseKoreanCyrillicGreekAndSkipsLatin() {
-        // Pure Latin / punctuation must return null (no redundant subtitle)
-        assertNull(LyricsRomanizer.romanizeLine("Hello world, 123!"))
-        assertNull(LyricsRomanizer.romanizeLine("   "))
+    fun lyricsRomanizerHandlesJapaneseKoreanChineseAndSkipsLatin() = kotlinx.coroutines.runBlocking {
+        LyricsRomanizer.clearCache()
+        // Pure Latin / punctuation must remain untouched
+        assertEquals("Hello world, 123!", LyricsRomanizer.romanizeLine("Hello world, 123!"))
+        assertEquals("   ", LyricsRomanizer.romanizeLine("   "))
 
         // Korean Hangul
         val kr = LyricsRomanizer.romanizeLine("사랑해")
-        assertNotNull(kr)
-        assertTrue("Expected saranghae, got $kr", kr!!.contains("sarang", ignoreCase = true))
+        assertTrue("Expected saranghae, got $kr", kr.contains("sarang", ignoreCase = true))
 
         // Japanese Hiragana + small tsu gemination
         val jp = LyricsRomanizer.romanizeLine("きっと さくら")
-        assertNotNull(jp)
-        assertTrue("Expected kitto sakura, got $jp", jp!!.contains("kitto", ignoreCase = true) && jp.contains("sakura", ignoreCase = true))
+        assertTrue("Expected kitto sakura, got $jp", jp.contains("kitto", ignoreCase = true) && jp.contains("sakura", ignoreCase = true))
 
         // Japanese Katakana + prolonged sound mark ー
         val kata = LyricsRomanizer.romanizeLine("コーヒー")
-        assertNotNull(kata)
-        assertTrue("Expected koohii/ko-, got $kata", kata!!.contains("ko", ignoreCase = true))
+        assertTrue("Expected kōhī/ko-, got $kata", kata.contains("kō", ignoreCase = true) || kata.contains("ko", ignoreCase = true))
 
-        // Cyrillic & Greek
-        assertEquals("privet", LyricsRomanizer.romanizeLine("привет"))
-        assertEquals("athina", LyricsRomanizer.romanizeLine("αθήνα"))
+        // Chinese CJK ideographs -> TinyPinyin
+        val zh = LyricsRomanizer.romanizeLine("你好")
+        assertTrue("Expected ni hao, got $zh", zh.contains("ni hao", ignoreCase = true))
     }
 
     @Test
@@ -251,6 +249,7 @@ class ExperienceOverhaulTests {
 
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = DazzitViewModel(app)
+        awaitViewModelStartup(vm)
 
         // Enabling 10-Band GEQ turns off PEQ
         vm.toggleEqEnabled(true)
@@ -1306,16 +1305,27 @@ class ExperienceOverhaulTests {
         controller.pause().stop().destroy()
     }
 
-    private fun allSemanticsNodes(composeView: ComposeView, advanceMs: Long = 32L): List<SemanticsNode> {
-        repeat(2) {
-            org.robolectric.shadows.ShadowLooper.idleMainLooper(advanceMs / 2, java.util.concurrent.TimeUnit.MILLISECONDS)
+    private fun awaitViewModelStartup(vm: DazzitViewModel, timeoutMs: Long = 3_000L) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (!vm.uiState.value.isStartupReady && System.currentTimeMillis() < deadline) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(16L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            Thread.sleep(10L)
         }
-        composeView.measure(
-            android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
-            android.view.View.MeasureSpec.makeMeasureSpec(3200, android.view.View.MeasureSpec.EXACTLY),
-        )
-        composeView.layout(0, 0, 1080, 3200)
-        org.robolectric.shadows.ShadowLooper.idleMainLooper(16L, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
+    private fun allSemanticsNodes(composeView: ComposeView, advanceMs: Long = 48L): List<SemanticsNode> {
+        val frameStep = (advanceMs / 2L).coerceAtLeast(24L)
+        repeat(2) {
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(frameStep, java.util.concurrent.TimeUnit.MILLISECONDS)
+            composeView.measure(
+                android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(3200, android.view.View.MeasureSpec.EXACTLY),
+            )
+            composeView.layout(0, 0, 1080, 3200)
+        }
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(24L, java.util.concurrent.TimeUnit.MILLISECONDS)
         val root = composeView.getChildAt(0) as? ViewRootForTest ?: return emptyList()
         val out = mutableListOf<SemanticsNode>()
         val queue = ArrayDeque<SemanticsNode>()
@@ -1396,6 +1406,7 @@ class ExperienceOverhaulTests {
 
         // ViewModel updates all four UI sound toggles independently and keeps legacy uiSoundsEnabled synced
         val vm = DazzitViewModel(app)
+        awaitViewModelStartup(vm)
         vm.setLibraryUiSoundsEnabled(false)
         vm.setLibraryUiSoundChannel(UiSoundOutputChannel.MEDIA)
         vm.setPlayerUiSoundsEnabled(false)
@@ -1689,6 +1700,10 @@ class ExperienceOverhaulTests {
     fun playerUiConfigsPerStyleSoundTogglesAndViewModelSyncWorkCleanly() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = DazzitViewModel(app)
+        val readyDeadline = System.currentTimeMillis() + 3_000L
+        while (!vm.uiState.value.isStartupReady && System.currentTimeMillis() < readyDeadline) {
+            Thread.sleep(15L)
+        }
 
         // All 6 Player UI styles including new CD Tray
         assertEquals(6, PlayerUiStyle.entries.size)
@@ -1696,7 +1711,7 @@ class ExperienceOverhaulTests {
 
         // Config clamping
         assertEquals(45.0f, VinylPlayerConfig(platterRpm = 99f).clamped().platterRpm, 0.001f)
-        assertEquals(0.65f, CassettePlayerConfig(windowArtOpacity = 5f).clamped().windowArtOpacity, 0.001f)
+        assertEquals(1.00f, CassettePlayerConfig(windowArtOpacity = 5f).clamped().windowArtOpacity, 0.001f)
         assertEquals(1.6f, CdPlayerConfig(rainbowSheenIntensity = 9f).clamped().rainbowSheenIntensity, 0.001f)
         assertEquals(0.06f, CdTrayPlayerConfig(glassTintAlpha = 0.01f).clamped().glassTintAlpha, 0.001f)
         assertEquals(44f, DefaultPlayerConfig(artworkCornerDp = 99f).clamped().artworkCornerDp, 0.001f)

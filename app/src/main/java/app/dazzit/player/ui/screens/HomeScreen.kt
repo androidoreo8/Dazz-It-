@@ -20,6 +20,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,6 +35,8 @@ import app.dazzit.player.ui.components.StitchCollapsibleMiniplayerSlot
 import app.dazzit.player.ui.components.StitchMiniplayerCard
 import app.dazzit.player.ui.components.StitchPrimaryNavBar
 import app.dazzit.player.ui.components.StitchPrimaryNavRail
+import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
+import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -61,7 +66,10 @@ fun HomeScreen(
     val adaptive = LocalDazzitAdaptive.current
     val hPad = adaptive.horizontalPadding
     val collapseState = rememberScrollChromeCollapseState()
-    val canMorphMiniplayer = uiState.isMiniplayerVisible && !adaptive.useNavigationRail
+    val imeVisible = rememberIsImeVisible()
+    var isSearchFocused by remember { mutableStateOf(false) }
+    val hideBottomChromeForKeyboard = imeVisible && isSearchFocused
+    val canMorphMiniplayer = uiState.isMiniplayerVisible && !adaptive.useNavigationRail && !hideBottomChromeForKeyboard
     val collapseFraction by animateFloatAsState(
         targetValue = if (collapseState.isCollapsed && canMorphMiniplayer) 1f else 0f,
         animationSpec = motion.smoothSpringSpec(),
@@ -114,26 +122,29 @@ fun HomeScreen(
                         .nestedScroll(collapseState.nestedScrollConnection),
                 )
 
-                // Bottom OneUI Thumb Zone: Filter Chips + Search Bar directly above Miniplayer (descends on scroll morph)
+                // Bottom OneUI Thumb Zone: Search Bar lifts cleanly above keyboard while hiding bottom chrome
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.90f))
+                        .oneUiImeSearchDockPadding(imeVisible = hideBottomChromeForKeyboard)
                         .padding(horizontal = hPad)
                         .padding(
                             top = if (adaptive.isTinyScreen) 6.dp else 8.dp,
-                            bottom = adaptive.footerBottomPadding,
-                        )
-                        .navigationBarsPadding(),
+                            bottom = if (hideBottomChromeForKeyboard) 8.dp else adaptive.footerBottomPadding,
+                        ),
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
                     MusicHomeBottomThumbDock(
                         feedState = feedState,
+                        onFocusChanged = { isSearchFocused = it },
                     )
-                    Spacer(modifier = Modifier.height(adaptive.footerSpacing))
+                    if (!hideBottomChromeForKeyboard) {
+                        Spacer(modifier = Modifier.height(adaptive.footerSpacing))
+                    }
 
                     AnimatedVisibility(
-                        visible = uiState.isMiniplayerVisible,
+                        visible = uiState.isMiniplayerVisible && !hideBottomChromeForKeyboard,
                         enter = motion.expandVerticalEnter(),
                         exit = motion.shrinkVerticalExit() +
                             if (motion.enabled) slideOutVertically(motion.tweenSpec(220)) { -it / 2 } else ExitTransition.None,
@@ -160,7 +171,7 @@ fun HomeScreen(
                         }
                     }
 
-                    if (!adaptive.useNavigationRail) {
+                    if (!adaptive.useNavigationRail && !hideBottomChromeForKeyboard) {
                         StitchPrimaryNavBar(
                             activeTab = PrimaryNavTab.HOME,
                             onSelectTab = onNavigateTab,

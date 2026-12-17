@@ -51,6 +51,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -660,6 +662,16 @@ fun CdPlayerNowPlayingScreen(
             sharedCtx = sharedCtx,
             animatedVisibilityScope = sharedVisibilityScope,
         )
+        val discOverlayZMod = app.dazzit.player.ui.components.rememberPlayerOverlayZModifier(
+            sharedCtx = sharedCtx,
+            animatedVisibilityScope = sharedVisibilityScope,
+            zIndex = 4f,
+        )
+        val lidOverlayZMod = app.dazzit.player.ui.components.rememberPlayerOverlayZModifier(
+            sharedCtx = sharedCtx,
+            animatedVisibilityScope = sharedVisibilityScope,
+            zIndex = 5f,
+        )
 
         val colorScheme = MaterialTheme.colorScheme
         val density = LocalDensity.current
@@ -993,7 +1005,11 @@ fun CdPlayerNowPlayingScreen(
                         spinAngleDeg = discAngle,
                         fullDiscArtwork = cdCfg.fullDiscArtwork,
                         rainbowSheenIntensity = cdCfg.rainbowSheenIntensity,
+                        artworkOpacity = cdCfg.artworkOpacity,
                         artSharedMod = artSharedMod,
+                        overlayZMod = discOverlayZMod,
+                        paintDropletState = sharedCtx?.paintDropletState,
+                        onArtworkBoundsChanged = sharedCtx?.onPlayerArtworkBoundsChanged,
                         fullDiscArtTag = "cd_full_disc_artwork",
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -1036,6 +1052,7 @@ fun CdPlayerNowPlayingScreen(
                 Box(
                     modifier = Modifier
                         .zIndex(if (isLidOpen) 1.8f else 2f)
+                        .then(lidOverlayZMod)
                         .fillMaxSize()
                         .graphicsLayer {
                             cameraDistance = 14f * density.density
@@ -1350,14 +1367,18 @@ internal fun CompactDiscSurfaceContent(
     spinAngleDeg: Float = 0f,
     fullDiscArtwork: Boolean,
     rainbowSheenIntensity: Float,
+    artworkOpacity: Float = 1.0f,
     artSharedMod: Modifier = Modifier,
+    overlayZMod: Modifier = Modifier,
+    paintDropletState: app.dazzit.player.ui.components.PaintDropletTransitionState? = null,
+    onArtworkBoundsChanged: ((androidx.compose.ui.geometry.Rect) -> Unit)? = null,
     fullDiscArtTag: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val clampedArtAlpha = artworkOpacity.coerceIn(0.10f, 1.0f)
     Box(
         modifier = modifier
-            .then(if (fullDiscArtwork) artSharedMod else Modifier)
             .clip(CircleShape),
         contentAlignment = Alignment.Center,
     ) {
@@ -1368,18 +1389,36 @@ internal fun CompactDiscSurfaceContent(
             contentAlignment = Alignment.Center,
         ) {
             if (fullDiscArtwork) {
-                StitchTrackArtwork(
-                    uri = track?.uri,
-                    contentDescription = track?.title ?: "Full-disc CD artwork",
-                    maxDimPx = 640,
+                app.dazzit.player.ui.components.PaintDropletArtworkSplashReveal(
+                    transitionState = paintDropletState,
+                    isCircular = true,
+                    artworkAlpha = clampedArtAlpha,
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (fullDiscArtTag != null) Modifier.testTag(fullDiscArtTag) else Modifier),
-                )
+                        .onGloballyPositioned { coords ->
+                            if (coords.size.width > 0 && coords.size.height > 0) {
+                                onArtworkBoundsChanged?.invoke(coords.boundsInRoot())
+                            }
+                        }
+                        .then(artSharedMod),
+                ) {
+                    StitchTrackArtwork(
+                        uri = track?.uri,
+                        contentDescription = track?.title ?: "Full-disc CD artwork",
+                        maxDimPx = 640,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(if (fullDiscArtTag != null) Modifier.testTag(fullDiscArtTag) else Modifier),
+                    )
+                }
             }
 
         // Polycarbonate optical layer, conic rainbow diffraction sheen, concentric microgrooves
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (fullDiscArtwork) overlayZMod else Modifier),
+        ) {
             val c = Offset(size.width * 0.5f, size.height * 0.5f)
             val r = size.minDimension * 0.5f
             val sheen = rainbowSheenIntensity.coerceIn(0f, 1.6f)
@@ -1468,27 +1507,41 @@ internal fun CompactDiscSurfaceContent(
                 Box(
                     modifier = Modifier
                         .size(labelDp)
-                        .then(artSharedMod)
                         .clip(CircleShape)
                         .border(1.dp, colorScheme.outline.copy(alpha = 0.5f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    StitchTrackArtwork(
-                        uri = track?.uri,
-                        contentDescription = track?.title ?: "CD center label artwork",
-                        maxDimPx = 420,
+                    app.dazzit.player.ui.components.PaintDropletArtworkSplashReveal(
+                        transitionState = paintDropletState,
+                        isCircular = true,
+                        artworkAlpha = clampedArtAlpha,
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer { rotationZ = spinAngleDeg }
-                            .alpha(0.90f),
-                    )
+                            .onGloballyPositioned { coords ->
+                                if (coords.size.width > 0 && coords.size.height > 0) {
+                                    onArtworkBoundsChanged?.invoke(coords.boundsInRoot())
+                                }
+                            }
+                            .then(artSharedMod),
+                    ) {
+                        StitchTrackArtwork(
+                            uri = track?.uri,
+                            contentDescription = track?.title ?: "CD center label artwork",
+                            maxDimPx = 420,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { rotationZ = spinAngleDeg },
+                        )
+                    }
                 }
             }
         }
 
-        // Clear Inner Clamping Ring (64/236) & Center Spindle Hole (32/236) — always visible
+        // Clear Inner Clamping Ring (64/236) & Center Spindle Hole (32/236) — always strictly above artwork!
         BoxWithConstraints(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .then(overlayZMod),
             contentAlignment = Alignment.Center,
         ) {
             val clampDp = maxWidth * (64f / 236f)

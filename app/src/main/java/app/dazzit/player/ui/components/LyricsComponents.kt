@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,7 +75,6 @@ import app.dazzit.player.data.LyricsAnimationStyle
 import app.dazzit.player.hardware.LyricLine
 import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.hardware.LyricsRomanizer
-import app.dazzit.player.hardware.LyricsScript
 import app.dazzit.player.hardware.TrackLyrics
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -109,11 +109,22 @@ fun BottomLyricsCaptionStrip(
             else -> lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
         }
     } ?: return
-    val songScript = remember(lyrics) {
-        lyrics?.lines?.map { it.text }?.let { LyricsRomanizer.detectSongScript(it) }
-    }
-    val romanized = remember(displayText, autoRomanize, isLoading, songScript) {
-        if (!isLoading && autoRomanize) LyricsRomanizer.romanizeLine(displayText, songScript) else null
+    val romanized by produceState<String?>(
+        initialValue = if (!isLoading && autoRomanize) {
+            LyricsRomanizer.getCached(displayText)?.takeIf { it != displayText }
+        } else {
+            null
+        },
+        displayText,
+        autoRomanize,
+        isLoading,
+    ) {
+        if (isLoading || !autoRomanize || !LyricsRomanizer.needsRomanization(displayText)) {
+            value = null
+            return@produceState
+        }
+        val converted = LyricsRomanizer.romanizeLine(displayText)
+        value = converted.takeIf { it.isNotBlank() && it != displayText }
     }
 
     Box(
@@ -166,9 +177,10 @@ fun BottomLyricsCaptionStrip(
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
                     )
-                    if (!romanized.isNullOrBlank()) {
+                    val romanizedText = romanized
+                    if (!romanizedText.isNullOrBlank()) {
                         Text(
-                            text = romanized,
+                            text = romanizedText,
                             style = MonoSmStyle,
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
                             maxLines = 1,
@@ -230,9 +242,19 @@ fun CanvasLyricsStage(
     val activeLineIdx = remember(lyrics, positionMs) {
         lyrics?.let { LyricsResolver.activeLineIndex(it, positionMs) } ?: -1
     }
-    val songScript = remember(lyrics, track?.title, track?.artist) {
-        lyrics?.lines?.map { it.text }?.let {
-            LyricsRomanizer.detectSongScript(it, track?.title, track?.artist)
+    var romanizedLinesMap by remember(lyrics) {
+        mutableStateOf(
+            lyrics?.lines?.mapNotNull { line ->
+                val cached = LyricsRomanizer.getCached(line.text)
+                if (!cached.isNullOrBlank() && cached != line.text) line.text to cached else null
+            }?.toMap().orEmpty(),
+        )
+    }
+    LaunchedEffect(lyrics, autoRomanize) {
+        if (!autoRomanize || lyrics == null || lyrics.lines.isEmpty()) {
+            romanizedLinesMap = emptyMap()
+        } else {
+            romanizedLinesMap = LyricsRomanizer.romanizeLines(lyrics.lines.map { it.text })
         }
     }
     val lyricsListState = rememberLazyListState()
@@ -529,8 +551,12 @@ fun CanvasLyricsStage(
                                     animationStyle = animationStyle,
                                     fontScale = fontScale,
                                     textAlign = effectiveAlign,
-                                    autoRomanize = autoRomanize,
-                                    scriptHint = songScript,
+                                    romanizedText = if (autoRomanize) {
+                                        romanizedLinesMap[line.text]
+                                            ?: LyricsRomanizer.getCached(line.text)?.takeIf { it != line.text }
+                                    } else {
+                                        null
+                                    },
                                     onClick = {
                                         line.timeMs?.let(onSeekTo)
                                     },
@@ -756,8 +782,7 @@ private fun AnimatedLyricRow(
     animationStyle: LyricsAnimationStyle,
     fontScale: Float,
     textAlign: TextAlign,
-    autoRomanize: Boolean,
-    scriptHint: LyricsScript?,
+    romanizedText: String?,
     onClick: () -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
@@ -878,9 +903,7 @@ private fun AnimatedLyricRow(
         }
         .padding(horizontal = 14.dp, vertical = 8.dp)
 
-    val romanized = remember(line.text, autoRomanize, scriptHint) {
-        if (autoRomanize) LyricsRomanizer.romanizeLine(line.text, scriptHint) else null
-    }
+    val romanized = romanizedText
 
     Column(
         modifier = modifier,

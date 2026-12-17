@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
 import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.LiveAudioTelemetryBus
 import app.dazzit.player.core.MixerBehavior
 import app.dazzit.player.core.OutputDeviceType
 import app.dazzit.player.core.OutputFacts
@@ -127,6 +128,7 @@ class PcmReceiverOutput(
 
     fun pause() {
         paused.set(true)
+        LiveAudioTelemetryBus.markIdle()
     }
 
     fun resume() {
@@ -136,6 +138,7 @@ class PcmReceiverOutput(
     fun flush() {
         val session = synchronized(lock) { ringSession } ?: return
         session.reset(null)
+        LiveAudioTelemetryBus.markIdle()
         synchronized(lock) { callbacks }?.onPrimedStateChanged(false)
     }
 
@@ -151,6 +154,7 @@ class PcmReceiverOutput(
     fun stop() {
         running.set(false)
         paused.set(false)
+        LiveAudioTelemetryBus.markIdle()
         consumerThread?.join(500)
         consumerThread = null
         synchronized(lock) {
@@ -308,6 +312,7 @@ class PcmReceiverOutput(
                             null,
                         )
                     } else if (activeUsb.writeMsbI32(samples)) {
+                        LiveAudioTelemetryBus.pushMsbI32(samples, samples.size, format.sampleRate, ch)
                         wroteViaUsb = true
                     } else if (running.get()) {
                         usbSink?.closeQuietly()
@@ -342,6 +347,7 @@ class PcmReceiverOutput(
                     if (dspNowActive) {
                         val floats = FloatArray(samples.size) { i -> samples[i].toFloat() / 2147483648f }
                         peqProc?.processInterleaved(floats)
+                        LiveAudioTelemetryBus.pushInterleavedFloat(floats, floats.size, format.sampleRate, ch)
                         when (audioTrackEncoding) {
                             AndroidFormat.ENCODING_PCM_FLOAT -> {
                                 outTrack.write(floats, 0, floats.size, AudioTrack.WRITE_BLOCKING)
@@ -385,8 +391,10 @@ class PcmReceiverOutput(
                         }
                     } else if (audioTrackEncoding == AndroidFormat.ENCODING_PCM_FLOAT) {
                         val floats = FloatArray(samples.size) { i -> samples[i].toFloat() / 2147483648f }
+                        LiveAudioTelemetryBus.pushInterleavedFloat(floats, floats.size, format.sampleRate, ch)
                         outTrack.write(floats, 0, floats.size, AudioTrack.WRITE_BLOCKING)
                     } else {
+                        LiveAudioTelemetryBus.pushMsbI32(samples, samples.size, format.sampleRate, ch)
                         val slot = when (audioTrackEncoding) {
                             AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 3
                             AndroidFormat.ENCODING_PCM_32BIT -> 4

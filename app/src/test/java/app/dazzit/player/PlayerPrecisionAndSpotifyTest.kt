@@ -46,7 +46,7 @@ import java.io.ByteArrayOutputStream
 import kotlin.math.hypot
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class PlayerPrecisionAndSpotifyTest {
 
     @Test

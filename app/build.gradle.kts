@@ -59,6 +59,13 @@ android {
         buildConfig = true
     }
 
+    packaging {
+        resources {
+            excludes += "META-INF/CONTRIBUTORS.md"
+            excludes += "META-INF/LICENSE.md"
+        }
+    }
+
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -69,6 +76,9 @@ android {
 dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
+    implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
+    implementation("net.crizin:korean-romanizer:2.0.1")
+    implementation("io.github.biezhi:TinyPinyin:2.0.3.RELEASE")
     implementation("com.google.android.gms:play-services-auth:21.3.0")
     implementation("net.java.dev.jna:jna:5.17.0@aar")
     implementation(libs.androidx.core.ktx)

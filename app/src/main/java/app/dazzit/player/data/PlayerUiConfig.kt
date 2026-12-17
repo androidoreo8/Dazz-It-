@@ -47,6 +47,25 @@ data class CoverFlowPlayerConfig(
     )
 }
 
+enum class MiniplayerTransitionStyle(
+    val title: String,
+    val subtitle: String,
+) {
+    PAINT_DROPLET(
+        title = "Paint Droplet",
+        subtitle = "Fluid color droplet splash behind deck layers (~750ms)",
+    ),
+    REFINED_Z_INDEX(
+        title = "Refined Z-Index",
+        subtitle = "Direct artwork glide kept behind hardware overlays",
+    );
+
+    companion object {
+        fun fromStoredName(raw: String?): MiniplayerTransitionStyle =
+            entries.firstOrNull { it.name == raw } ?: PAINT_DROPLET
+    }
+}
+
 @Serializable
 data class CassettePlayerConfig(
     val uiSize: Float = 1.0f,
@@ -66,7 +85,7 @@ data class CassettePlayerConfig(
     fun clamped(): CassettePlayerConfig = copy(
         uiSize = uiSize.coerceIn(0.65f, 1.0f),
         uiScale = uiScale.coerceIn(0.70f, 1.15f),
-        windowArtOpacity = windowArtOpacity.coerceIn(0f, 0.65f),
+        windowArtOpacity = windowArtOpacity.coerceIn(0.10f, 1.0f),
         reelSpinSpeed = reelSpinSpeed.coerceIn(0.55f, 1.75f),
         simulationHistoryLimit = simulationHistoryLimit.coerceIn(1, 50),
     )
@@ -101,6 +120,7 @@ fun updateCassetteSimulationHistory(
 data class VinylPlayerConfig(
     val uiSize: Float = 1.0f,
     val uiScale: Float = 1.0f,
+    val artworkOpacity: Float = 1.0f,
     val fullDiscArtwork: Boolean = false,
     val disableTonearmSeekbar: Boolean = false,
     val showStrobeTicks: Boolean = false,
@@ -112,6 +132,7 @@ data class VinylPlayerConfig(
     fun clamped(): VinylPlayerConfig = copy(
         uiSize = uiSize.coerceIn(0.65f, 1.0f),
         uiScale = uiScale.coerceIn(0.70f, 1.15f),
+        artworkOpacity = artworkOpacity.coerceIn(0.10f, 1.0f),
         platterRpm = platterRpm.coerceIn(33.3f, 45.0f),
         grooveSheenIntensity = grooveSheenIntensity.coerceIn(0f, 1.6f),
     )
@@ -121,6 +142,7 @@ data class VinylPlayerConfig(
 data class CdPlayerConfig(
     val uiSize: Float = 1.0f,
     val uiScale: Float = 1.0f,
+    val artworkOpacity: Float = 1.0f,
     val fullDiscArtwork: Boolean = false,
     val showLaserBeam: Boolean = true,
     val rainbowSheenIntensity: Float = 1.0f,
@@ -132,6 +154,7 @@ data class CdPlayerConfig(
     fun clamped(): CdPlayerConfig = copy(
         uiSize = uiSize.coerceIn(0.65f, 1.0f),
         uiScale = uiScale.coerceIn(0.70f, 1.15f),
+        artworkOpacity = artworkOpacity.coerceIn(0.10f, 1.0f),
         rainbowSheenIntensity = rainbowSheenIntensity.coerceIn(0f, 1.6f),
         lidTintAlpha = lidTintAlpha.coerceIn(0.06f, 0.55f),
     )
@@ -141,6 +164,7 @@ data class CdPlayerConfig(
 data class CdTrayPlayerConfig(
     val uiSize: Float = 1.0f,
     val uiScale: Float = 1.0f,
+    val artworkOpacity: Float = 1.0f,
     val fullDiscArtwork: Boolean = false,
     val showLaserBeam: Boolean = true,
     val rainbowSheenIntensity: Float = 1.0f,
@@ -152,6 +176,7 @@ data class CdTrayPlayerConfig(
     fun clamped(): CdTrayPlayerConfig = copy(
         uiSize = uiSize.coerceIn(0.65f, 1.0f),
         uiScale = uiScale.coerceIn(0.70f, 1.15f),
+        artworkOpacity = artworkOpacity.coerceIn(0.10f, 1.0f),
         rainbowSheenIntensity = rainbowSheenIntensity.coerceIn(0f, 1.6f),
         glassTintAlpha = glassTintAlpha.coerceIn(0.06f, 0.50f),
     )

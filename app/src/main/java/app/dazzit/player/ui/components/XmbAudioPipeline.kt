@@ -380,6 +380,12 @@ fun XmbAudioPipelineSheet(
                 }
             }
 
+            // Real-time Stereo dBFS Level Meter + Logarithmic FFT Frequency Spectrum Analyzer
+            AudioPipelineLiveVisualizers(
+                isPlaying = uiState.isPlaying,
+                accent = accent,
+            )
+
             // Audio Fidelity Score (1 lowest to 10 highest)
             Surface(
                 shape = RoundedCornerShape(18.dp),

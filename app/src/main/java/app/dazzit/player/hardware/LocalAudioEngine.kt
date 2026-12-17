@@ -15,6 +15,7 @@ import android.provider.OpenableColumns
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.DsdOutputMode
 import app.dazzit.player.core.GaplessPolicy
+import app.dazzit.player.core.LiveAudioTelemetryBus
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.PeqPreset
 import app.dazzit.player.core.dsd.DopPacker
@@ -236,6 +237,7 @@ class LocalAudioEngine(
     fun pause() {
         pausedAt = SystemClock.elapsedRealtime()
         isPausedFlag.set(true)
+        LiveAudioTelemetryBus.markIdle()
     }
 
     fun resume() {
@@ -247,6 +249,7 @@ class LocalAudioEngine(
         stopRequested.set(true)
         isPausedFlag.set(false)
         isPlayingFlag.set(false)
+        LiveAudioTelemetryBus.markIdle()
         playbackThread?.join(500)
         playbackThread = null
     }
@@ -661,6 +664,14 @@ class LocalAudioEngine(
                                     canUseTierABitPerfect(sampleRate, channels, pcmEncoding) &&
                                     (pcmEncoding == tierABitPerfectEncoding)
                                 if (wroteUsbDirect) {
+                                    LiveAudioTelemetryBus.pushPcmByteBuffer(
+                                        buffer = outBuf,
+                                        offset = bufferInfo.offset,
+                                        byteCount = bufferInfo.size,
+                                        pcmEncoding = pcmEncoding,
+                                        sampleRateHz = sampleRate,
+                                        channels = channels,
+                                    )
                                     val bytesPerSample = when (pcmEncoding) {
                                         AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 3
                                         AndroidFormat.ENCODING_PCM_32BIT -> 4
@@ -668,6 +679,14 @@ class LocalAudioEngine(
                                     }
                                     playedFrames += (bufferInfo.size / (bytesPerSample * channels.coerceAtLeast(1)))
                                 } else if (useTierA && tierABitPerfectEncoding != null) {
+                                    LiveAudioTelemetryBus.pushPcmByteBuffer(
+                                        buffer = outBuf,
+                                        offset = bufferInfo.offset,
+                                        byteCount = bufferInfo.size,
+                                        pcmEncoding = pcmEncoding,
+                                        sampleRateHz = sampleRate,
+                                        channels = channels,
+                                    )
                                     val outTrack = ensureAudioTrack(sampleRate, channels, tierABitPerfectEncoding, bitPerfectMode = true)
                                     val bytesPerSample = when (pcmEncoding) {
                                         AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 3
@@ -701,6 +720,13 @@ class LocalAudioEngine(
                                             floatSamples[i] *= currentSmoothedGain
                                         }
                                     }
+
+                                    LiveAudioTelemetryBus.pushInterleavedFloat(
+                                        samples = floatSamples,
+                                        sampleCount = floatSamples.size,
+                                        sampleRateHz = sampleRate,
+                                        channels = channels,
+                                    )
 
                                     val outEnc = resolveDitherOutputEncoding(
                                         sr = sampleRate,

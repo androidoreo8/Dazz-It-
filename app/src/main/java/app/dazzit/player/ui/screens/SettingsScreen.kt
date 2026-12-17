@@ -189,7 +189,12 @@ import app.dazzit.player.ui.components.StitchPrimaryNavBar
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.components.StitchPrimaryNavRail
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import app.dazzit.player.data.MiniplayerTransitionStyle
 import app.dazzit.player.ui.components.observeVerticalScrollForChrome
+import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
+import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -210,6 +215,7 @@ fun SettingsScreen(
     onSelectLibraryTheme: (LibraryTheme) -> Unit,
     onSelectDefaultLibraryStyle: (DefaultLibraryStyle) -> Unit,
     onSelectPlayerUiStyle: (PlayerUiStyle) -> Unit = {},
+    onSelectMiniplayerTransitionStyle: (MiniplayerTransitionStyle) -> Unit = {},
     onSelectSeekbarStyle: (SeekbarStyle) -> Unit,
     onSelectPlaySwipeUp: (PlaySwipeAction) -> Unit,
     onSelectPlaySwipeDown: (PlaySwipeAction) -> Unit,
@@ -429,35 +435,6 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
-
-                    AnimatedVisibility(
-                        visible = searchExpanded,
-                        enter = motion.expandVerticalEnter(240),
-                        exit = motion.shrinkVerticalExit(200),
-                    ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            singleLine = true,
-                            placeholder = { Text("Search settings...") },
-                            leadingIcon = {
-                                Icon(Icons.Outlined.Search, contentDescription = null)
-                            },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Outlined.Close, contentDescription = "Clear search")
-                                    }
-                                }
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = adaptive.horizontalPadding)
-                                .padding(bottom = 8.dp)
-                                .testTag("settings_search_input"),
-                        )
-                    }
                 }
 
                 val normalizedQuery = searchQuery.trim().lowercase(Locale.US)
@@ -478,18 +455,34 @@ fun SettingsScreen(
                         var matchCount = 0
 
                         // PLAYER UI
-                        if (matches("style", "player ui", "player studio", "studio", "preview", "customize", "cassette", "vinyl", "cd player", "cd tray", "discman", "tray", "full-disc", "full disc", "tonearm", "cover flow", "seekbar", "wave", "size", "scale")) {
+                        if (matches("style", "player ui", "player studio", "studio", "preview", "customize", "cassette", "vinyl", "cd player", "cd tray", "discman", "tray", "full-disc", "full disc", "tonearm", "cover flow", "seekbar", "wave", "size", "scale", "opacity", "translucency", "transition", "droplet", "paint", "morph", "z-index")) {
                             matchCount++
                             item(key = "srch_style_seekbar") {
                                 SectionHeader("Player Interface")
                                 Spacer(Modifier.height(6.dp))
-                                SettingsNavRow(
-                                    icon = Icons.Outlined.Tune,
-                                    title = "Player UI Studio",
-                                    value = "${settings.playerUiStyle.title} · Preview & Customize",
-                                    onClick = onOpenPlayerUiStudio,
-                                    tag = "settings_search_open_player_ui_studio",
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.Tune,
+                                        title = "Player UI Studio",
+                                        value = "${settings.playerUiStyle.title} · Preview & Customize",
+                                        onClick = onOpenPlayerUiStudio,
+                                        tag = "settings_search_open_player_ui_studio",
+                                    )
+                                    MiniplayerTransitionStyle.entries.forEach { trStyle ->
+                                        SelectableOptionCard(
+                                            icon = if (trStyle == MiniplayerTransitionStyle.PAINT_DROPLET) {
+                                                Icons.Outlined.AutoAwesome
+                                            } else {
+                                                Icons.Outlined.Tune
+                                            },
+                                            title = "Open Transition · ${trStyle.title}",
+                                            badge = if (trStyle == MiniplayerTransitionStyle.PAINT_DROPLET) "~750ms" else "Behind",
+                                            selected = settings.miniplayerTransitionStyle == trStyle,
+                                            tag = "settings_search_transition_${trStyle.name.lowercase()}",
+                                            onClick = { onSelectMiniplayerTransitionStyle(trStyle) },
+                                        )
+                                    }
+                                }
                             }
                         }
                         if (matches("gesture", "swipe", "play up", "play down", "mode left", "mode right", "transport")) {
@@ -830,6 +823,33 @@ fun SettingsScreen(
                                         onClick = onOpenPlayerUiStudio,
                                         tag = "settings_open_player_ui_studio",
                                     )
+                                }
+
+                                item(key = "grp_miniplayer_transition") {
+                                    SettingsSubmenuGroupCard(
+                                        title = "Miniplayer Open Transition",
+                                        valueBadge = settings.miniplayerTransitionStyle.title,
+                                        icon = Icons.Outlined.AutoAwesome,
+                                        selected = selectedSubmenuId == "miniplayer_transition",
+                                        expanded = expandedSubmenuId == "miniplayer_transition",
+                                        tag = "settings_group_miniplayer_transition",
+                                        onClick = { handleSubmenuTap("miniplayer_transition") },
+                                    ) {
+                                        MiniplayerTransitionStyle.entries.forEach { trStyle ->
+                                            SelectableOptionCard(
+                                                icon = if (trStyle == MiniplayerTransitionStyle.PAINT_DROPLET) {
+                                                    Icons.Outlined.AutoAwesome
+                                                } else {
+                                                    Icons.Outlined.Tune
+                                                },
+                                                title = trStyle.title,
+                                                badge = if (trStyle == MiniplayerTransitionStyle.PAINT_DROPLET) "~750ms" else "Behind",
+                                                selected = settings.miniplayerTransitionStyle == trStyle,
+                                                tag = "settings_transition_${trStyle.name.lowercase()}",
+                                                onClick = { onSelectMiniplayerTransitionStyle(trStyle) },
+                                            )
+                                        }
+                                    }
                                 }
 
                             item(key = "grp_player_ui_sounds") {
@@ -1711,6 +1731,15 @@ fun SettingsScreen(
                 label = "settingsPillReserveWidth",
             )
 
+            val imeVisible = rememberIsImeVisible()
+            val hideBottomChromeForKeyboard = searchExpanded && imeVisible
+            val settingsSearchFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(searchExpanded) {
+                if (searchExpanded) {
+                    runCatching { settingsSearchFocusRequester.requestFocus() }
+                }
+            }
+
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1718,13 +1747,60 @@ fun SettingsScreen(
                     .align(Alignment.BottomCenter)
                     .onSizeChanged { shadowSurfaceHeightPx = it.height },
                 shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                 shadowElevation = 8.dp,
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .oneUiImeSearchDockPadding(imeVisible = hideBottomChromeForKeyboard),
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
+                    // OneUI Thumb-Reach Search Bar — lifts cleanly flush above keyboard in portrait & landscape
+                    AnimatedVisibility(
+                        visible = searchExpanded,
+                        enter = motion.expandVerticalEnter(220),
+                        exit = motion.shrinkVerticalExit(180),
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            placeholder = { Text("Search settings...") },
+                            leadingIcon = {
+                                Icon(Icons.Outlined.Search, contentDescription = null)
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = {
+                                        if (searchQuery.isNotEmpty()) {
+                                            searchQuery = ""
+                                        } else {
+                                            searchExpanded = false
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("settings_search_clear_or_close"),
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Close,
+                                        contentDescription = if (searchQuery.isNotEmpty()) "Clear search" else "Close search",
+                                    )
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = adaptive.horizontalPadding)
+                                .padding(
+                                    top = surfaceTopPadding + 2.dp,
+                                    bottom = if (hideBottomChromeForKeyboard) 8.dp else 4.dp,
+                                )
+                                .focusRequester(settingsSearchFocusRequester)
+                                .testTag("settings_search_input"),
+                        )
+                    }
+
+                    if (!hideBottomChromeForKeyboard) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1778,8 +1854,7 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .onSizeChanged { lowerChromeHeightPx = it.height }
                             .padding(horizontal = adaptive.horizontalPadding)
-                            .padding(bottom = adaptive.footerBottomPadding)
-                            .navigationBarsPadding(),
+                            .padding(bottom = adaptive.footerBottomPadding),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         XmbSettingsCategoryBar(
@@ -1814,9 +1889,11 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    }
                 }
             }
 
+            if (!hideBottomChromeForKeyboard) {
             val floatingClearGapPx = with(density) { (surfaceTopPadding + 10.dp).toPx() }
             val collapsedPillBottomOffsetPx = lowerChromeHeightPx + floatingClearGapPx
             val footerGapPx = with(density) { adaptive.footerSpacing.toPx() }
@@ -1885,6 +1962,7 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
             }
         }
     }
