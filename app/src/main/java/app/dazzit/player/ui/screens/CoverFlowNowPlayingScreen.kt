@@ -109,6 +109,7 @@ import app.dazzit.player.ui.components.CanvasLyricsStage
 import app.dazzit.player.ui.components.CoverFlowCarousel
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.LibraryBrowserItem
+import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.LocalSharedPlayerTransition
 import app.dazzit.player.ui.components.PaintDropletArtworkSplashReveal
 import app.dazzit.player.ui.components.PrimaryNavTab
@@ -157,7 +158,8 @@ fun CoverFlowNowPlayingScreen(
     onRefreshLyrics: () -> Unit = {},
     onSearchLyricsWithMetadata: ((String, String, String) -> Unit)? = null,
     onToggleAutoRomanize: () -> Unit = {},
-    onAdjustLyricsOffsetMs: (Long) -> Unit = {},
+    onAdjustLyricsOffsetMs: ((Int) -> Unit)? = null,
+    onViewLocalMetadata: ((LibraryCategory, String) -> Unit)? = null,
     onPlayFromUpNext: (Int) -> Unit = {},
     onRemoveFromUpNext: (Int) -> Unit = {},
     onMoveUpNext: (Int, Int) -> Unit = { _, _ -> },
@@ -507,9 +509,9 @@ fun CoverFlowNowPlayingScreen(
                             visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
                             autoRomanize = settings.autoRomanizeLyrics,
                             lyricsOffsetMs = settings.lyricsOffsetMs,
-                            trackTitle = activeTrack?.title,
-                            trackArtist = activeTrack?.artist,
-                            trackAlbum = activeTrack?.album,
+                            trackTitle = activeTrack?.title.orEmpty(),
+                            trackArtist = activeTrack?.artist.orEmpty(),
+                            trackAlbum = activeTrack?.album.orEmpty(),
                             onOpenFullLyrics = onToggleLyrics,
                         )
                         Column(
@@ -674,9 +676,9 @@ fun CoverFlowNowPlayingScreen(
                             visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
                             autoRomanize = settings.autoRomanizeLyrics,
                             lyricsOffsetMs = settings.lyricsOffsetMs,
-                            trackTitle = activeTrack?.title,
-                            trackArtist = activeTrack?.artist,
-                            trackAlbum = activeTrack?.album,
+                            trackTitle = activeTrack?.title.orEmpty(),
+                            trackArtist = activeTrack?.artist.orEmpty(),
+                            trackAlbum = activeTrack?.album.orEmpty(),
                             onOpenFullLyrics = onToggleLyrics,
                         )
                         Column(
@@ -760,6 +762,12 @@ fun CoverFlowNowPlayingScreen(
                     showInfoSheet = false
                     onNavigateEq()
                 },
+                onViewLocalMetadata = onViewLocalMetadata?.let { cb ->
+                    { cat, query ->
+                        showInfoSheet = false
+                        cb(cat, query)
+                    }
+                },
             )
         }
     }
@@ -824,7 +832,7 @@ private fun CoverFlowStageBody(
     onSearchLyricsWithMetadata: ((String, String, String) -> Unit)? = null,
     onCloseLyrics: () -> Unit,
     onToggleAutoRomanize: () -> Unit,
-    onAdjustLyricsOffsetMs: (Long) -> Unit = {},
+    onAdjustLyricsOffsetMs: ((Int) -> Unit)? = null,
     onOpenInfo: () -> Unit,
     onOpenAudioFile: () -> Unit,
 ) {
@@ -949,8 +957,8 @@ private fun CoverFlowStageBody(
                 controlsVisible = controlsVisible,
                 canvasBackdropEnabled = settings.lyricsCanvasBackdrop,
                 animationStyle = settings.lyricsAnimationStyle,
-                windowStyle = settings.lyricsWindowStyle,
-                behaviorConfig = settings.lyricsBehavior,
+                lyricsWindowStyle = settings.lyricsWindowStyle,
+                lyricsBehavior = settings.lyricsBehavior,
                 lyricsOffsetMs = settings.lyricsOffsetMs,
                 fontScale = settings.lyricsFontScale,
                 centerAligned = settings.lyricsCenterAligned,

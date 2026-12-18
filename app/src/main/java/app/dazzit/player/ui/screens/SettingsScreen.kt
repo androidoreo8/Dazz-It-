@@ -97,9 +97,13 @@ import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Waves
 import androidx.compose.material.icons.outlined.WifiTethering
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -191,6 +195,13 @@ import app.dazzit.player.ui.components.StitchPrimaryNavRail
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import app.dazzit.player.core.dsp.DitherSettings
+import app.dazzit.player.core.dsp.TubeAmpSettings
+import app.dazzit.player.core.dsp.Tuning432Settings
+import app.dazzit.player.data.BuiltInLyricProviders
+import app.dazzit.player.data.LyricsBehaviorConfig
+import app.dazzit.player.data.LyricsBehaviorMode
+import app.dazzit.player.data.LyricsWindowStyle
 import app.dazzit.player.data.MiniplayerTransitionStyle
 import app.dazzit.player.ui.components.observeVerticalScrollForChrome
 import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
@@ -279,6 +290,13 @@ fun SettingsScreen(
     onSetLyricsCanvasBackdrop: (Boolean) -> Unit = {},
     onSetOnlineLyricsEnabled: (Boolean) -> Unit = {},
     onSetLyricsProviders: (LyricsProvidersConfig) -> Unit = {},
+    onMoveLyricProvider: (String, Int) -> Unit = { _, _ -> },
+    onToggleLyricProvider: (String, Boolean) -> Unit = { _, _ -> },
+    onAddCustomLyricProvider: (String, String) -> Boolean = { _, _ -> false },
+    onRemoveCustomLyricProvider: (String) -> Unit = {},
+    onSetLyricsWindowStyle: (LyricsWindowStyle) -> Unit = {},
+    onSetLyricsBehavior: (LyricsBehaviorConfig) -> Unit = {},
+    onSetLyricsOffsetMs: (Int) -> Unit = {},
     onSetAutoRomanizeLyrics: (Boolean) -> Unit = {},
     onSetLyricsAnimationStyle: (LyricsAnimationStyle) -> Unit = {},
     onSetLyricsFontScale: (Float) -> Unit = {},
@@ -313,6 +331,9 @@ fun SettingsScreen(
     onCancelBatchEnrich: () -> Unit = {},
     onShowTransientStatus: (String) -> Unit = {},
     onToggleEq: (Boolean) -> Unit,
+    onSetDitherSettings: (DitherSettings) -> Unit = {},
+    onSetTuning432: (Tuning432Settings) -> Unit = {},
+    onSetTubeAmp: (TubeAmpSettings) -> Unit = {},
     onSetTierABitPerfectEnabled: (Boolean) -> Unit = {},
     onSetTierBUsbExclusiveEnabled: (Boolean) -> Unit = {},
     onUsbPolicy: (UsbPolicy) -> Unit = {},
@@ -536,42 +557,30 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                        if (matches("lyric", "romanize", "caption", "backdrop", "font", "size", "align", "cache", "japanese", "chinese", "korean", "provider", "lrclib", "karalyr", "netease", "lyrics.ovh")) {
+                        if (matches("lyric", "romanize", "caption", "backdrop", "font", "size", "align", "cache", "japanese", "chinese", "korean", "provider", "lrclib", "karalyr", "netease", "kugou", "qq", "lyrics.ovh", "custom", "window", "apple", "spotify", "youtube", "karaoke", "cinema", "minimal", "offset", "delay", "advance", "behavior", "word", "disappear", "fade", "single line")) {
                             matchCount++
                             item(key = "srch_lyrics") {
                                 SectionHeader("Lyrics & Romanization")
                                 Spacer(Modifier.height(6.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SettingsSwitchRow(Icons.Outlined.Translate, "Auto-Romanize", settings.autoRomanizeLyrics, "settings_search_auto_romanize", onSetAutoRomanizeLyrics)
-                                    SettingsSwitchRow(Icons.Outlined.Subtitles, "Bottom Captions", settings.showBottomLyricsCaption, "settings_search_bottom_caption", onSetShowBottomLyricsCaption)
-                                    SettingsSwitchRow(Icons.Outlined.AutoAwesome, "Canvas Backdrop", settings.lyricsCanvasBackdrop, "settings_search_lyrics_backdrop", onSetLyricsCanvasBackdrop)
-                                    SettingsSwitchRow(Icons.Outlined.CloudDownload, "Online Lyrics", settings.onlineLyricsEnabled, "settings_search_online_lyrics", onSetOnlineLyricsEnabled)
-                                    SettingsSwitchRow(Icons.Outlined.Lyrics, "Provider · LRCLIB", settings.lyricsProviders.lrclibEnabled, "settings_search_provider_lrclib") { enabled ->
-                                        onSetLyricsProviders(settings.lyricsProviders.copy(lrclibEnabled = enabled))
-                                    }
-                                    SettingsSwitchRow(Icons.Outlined.Lyrics, "Provider · Karalyr", settings.lyricsProviders.karalyrEnabled, "settings_search_provider_karalyr") { enabled ->
-                                        onSetLyricsProviders(settings.lyricsProviders.copy(karalyrEnabled = enabled))
-                                    }
-                                    SettingsSwitchRow(Icons.Outlined.Lyrics, "Provider · NetEase", settings.lyricsProviders.neteaseEnabled, "settings_search_provider_netease") { enabled ->
-                                        onSetLyricsProviders(settings.lyricsProviders.copy(neteaseEnabled = enabled))
-                                    }
-                                    SettingsSwitchRow(Icons.Outlined.Lyrics, "Provider · Lyrics.ovh", settings.lyricsProviders.lyricsOvhEnabled, "settings_search_provider_lyricsovh") { enabled ->
-                                        onSetLyricsProviders(settings.lyricsProviders.copy(lyricsOvhEnabled = enabled))
-                                    }
-                                    SettingsSwitchRow(Icons.Outlined.FormatAlignCenter, "Center Align", settings.lyricsCenterAligned, "settings_search_lyrics_align", onSetLyricsCenterAligned)
-                                    LyricsFontScaleSliderCard(settings.lyricsFontScale, onSetLyricsFontScale)
-                                    LyricsSaveDestination.entries.forEach { dest ->
-                                        SelectableOptionCard(
-                                            icon = Icons.Outlined.Lyrics,
-                                            title = "Save Lyrics · ${dest.title}",
-                                            badge = null,
-                                            selected = settings.lyricsSaveDestination == dest,
-                                            tag = "settings_search_lyrics_dest_${dest.name.lowercase()}",
-                                            onClick = { onSetLyricsSaveDestination(dest) },
-                                        )
-                                    }
-                                    SettingsNavRow(Icons.Outlined.DeleteOutline, "Clear Lyrics Cache", "Clear", onClearLyricsCache, "settings_search_clear_lyrics")
-                                }
+                                LyricsCustomizationSection(
+                                    settings = settings,
+                                    tagPrefix = "settings_search_",
+                                    onSetAutoRomanizeLyrics = onSetAutoRomanizeLyrics,
+                                    onSetShowBottomLyricsCaption = onSetShowBottomLyricsCaption,
+                                    onSetLyricsCanvasBackdrop = onSetLyricsCanvasBackdrop,
+                                    onSetOnlineLyricsEnabled = onSetOnlineLyricsEnabled,
+                                    onMoveLyricProvider = onMoveLyricProvider,
+                                    onToggleLyricProvider = onToggleLyricProvider,
+                                    onAddCustomLyricProvider = onAddCustomLyricProvider,
+                                    onRemoveCustomLyricProvider = onRemoveCustomLyricProvider,
+                                    onSetLyricsWindowStyle = onSetLyricsWindowStyle,
+                                    onSetLyricsBehavior = onSetLyricsBehavior,
+                                    onSetLyricsOffsetMs = onSetLyricsOffsetMs,
+                                    onSetLyricsCenterAligned = onSetLyricsCenterAligned,
+                                    onSetLyricsFontScale = onSetLyricsFontScale,
+                                    onSetLyricsSaveDestination = onSetLyricsSaveDestination,
+                                    onClearLyricsCache = onClearLyricsCache,
+                                )
                             }
                         }
                         if (matches("scroll", "physics", "auto-play", "first-tap", "smart transition", "smart dj", "voice")) {
@@ -589,13 +598,13 @@ fun SettingsScreen(
                         }
 
                         // STREAMING
-                        if (matches("stream", "youtube", "opus", "stats", "merge", "recently added", "limit", "spotify", "canvas", "sp_dc", "playlist", "sync", "client-token", "pathfinder", "canvaz")) {
+                        if (matches("stream", "youtube", "opus", "stats", "merge", "recently added", "limit", "spotify", "canvas", "sp_dc", "playlist", "sync", "client-token", "pathfinder", "canvaz", "addon", "monochrome", "muzo", "flacdownloader", "github", "source")) {
                             matchCount++
                             item(key = "srch_streaming") {
                                 SectionHeader("Streaming")
                                 Spacer(Modifier.height(6.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (matches("stream", "youtube", "opus", "spotify", "canvas", "sp_dc", "playlist", "sync", "client-token", "pathfinder", "canvaz")) {
+                                    if (matches("stream", "youtube", "opus", "spotify", "canvas", "sp_dc", "playlist", "sync", "client-token", "pathfinder", "canvaz", "addon", "monochrome", "muzo", "flacdownloader", "github", "source")) {
                                         StreamingSettings(uiState.streaming, uiState.opusReport, onOpenSpotifyLogin)
                                     }
                                     SettingsSwitchRow(Icons.AutoMirrored.Outlined.CompareArrows, "Merge Stats", settings.mergeListeningStats, "settings_search_merge_stats", onSetMergeListeningStats)
@@ -683,7 +692,7 @@ fun SettingsScreen(
                         }
 
                         // DSP / PEQ
-                        if (matches("eq", "equalizer", "peq", "geq", "dsp", "dither", "tone")) {
+                        if (matches("eq", "equalizer", "peq", "geq", "dsp", "dither", "tone", "432", "432hz", "tuning", "varispeed", "speed", "tube", "triode", "pentode", "300b", "el34", "kt88", "12ax7", "amp", "saturation", "harmonic")) {
                             matchCount++
                             item(key = "srch_dsp") {
                                 val modeSummary = when {
@@ -693,7 +702,12 @@ fun SettingsScreen(
                                 }
                                 SectionHeader("DSP & Equalizer")
                                 Spacer(Modifier.height(6.dp))
-                                SettingsNavRow(Icons.Outlined.GraphicEq, "Equalizer", modeSummary, onOpenEq, "settings_search_open_eq")
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SettingsNavRow(Icons.Outlined.GraphicEq, "Equalizer", modeSummary, onOpenEq, "settings_search_open_eq")
+                                    Tuning432Card(settings = settings.tuning432, onUpdate = onSetTuning432)
+                                    TubeAmpSimulatorCard(settings = settings.tubeAmp, onUpdate = onSetTubeAmp)
+                                    DitherCustomizableCard(settings = settings.ditherSettings, onUpdate = onSetDitherSettings)
+                                }
                             }
                         }
 
@@ -1059,117 +1073,31 @@ fun SettingsScreen(
                             item(key = "grp_lyrics") {
                                 SettingsSubmenuGroupCard(
                                     title = "Lyrics & Romanization",
-                                    valueBadge = if (settings.autoRomanizeLyrics) "Rom On" else "Rom Off",
+                                    valueBadge = "${settings.lyricsWindowStyle.title} · ${if (settings.autoRomanizeLyrics) "Rom" else "Plain"}",
                                     icon = Icons.Outlined.Translate,
                                     selected = selectedSubmenuId == "lyrics",
                                     expanded = expandedSubmenuId == "lyrics",
                                     tag = "settings_group_lyrics",
                                     onClick = { handleSubmenuTap("lyrics") },
                                 ) {
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Translate,
-                                        title = "Auto-Romanize",
-                                        checked = settings.autoRomanizeLyrics,
-                                        tag = "settings_lyrics_auto_romanize",
-                                        onToggle = onSetAutoRomanizeLyrics,
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Subtitles,
-                                        title = "Bottom Captions",
-                                        checked = settings.showBottomLyricsCaption,
-                                        tag = "settings_lyrics_bottom_caption",
-                                        onToggle = onSetShowBottomLyricsCaption,
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.AutoAwesome,
-                                        title = "Canvas Backdrop",
-                                        checked = settings.lyricsCanvasBackdrop,
-                                        tag = "settings_lyrics_canvas_backdrop",
-                                        onToggle = onSetLyricsCanvasBackdrop,
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.CloudDownload,
-                                        title = "Online Lyrics",
-                                        checked = settings.onlineLyricsEnabled,
-                                        tag = "settings_lyrics_online",
-                                        onToggle = onSetOnlineLyricsEnabled,
-                                    )
-                                    SectionHeader("Lyrics Providers (Local Always First)", modifier = Modifier.padding(top = 4.dp))
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Lyrics,
-                                        title = "LRCLIB (Synced & Plain)",
-                                        checked = settings.lyricsProviders.lrclibEnabled,
-                                        tag = "settings_lyrics_provider_lrclib",
-                                        onToggle = { enabled ->
-                                            onSetLyricsProviders(settings.lyricsProviders.copy(lrclibEnabled = enabled))
-                                        },
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Lyrics,
-                                        title = "Karalyr (Word-Synced)",
-                                        checked = settings.lyricsProviders.karalyrEnabled,
-                                        tag = "settings_lyrics_provider_karalyr",
-                                        onToggle = { enabled ->
-                                            onSetLyricsProviders(settings.lyricsProviders.copy(karalyrEnabled = enabled))
-                                        },
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Lyrics,
-                                        title = "NetEase (YRC & LRC)",
-                                        checked = settings.lyricsProviders.neteaseEnabled,
-                                        tag = "settings_lyrics_provider_netease",
-                                        onToggle = { enabled ->
-                                            onSetLyricsProviders(settings.lyricsProviders.copy(neteaseEnabled = enabled))
-                                        },
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Lyrics,
-                                        title = "Lyrics.ovh (Plain Fallback)",
-                                        checked = settings.lyricsProviders.lyricsOvhEnabled,
-                                        tag = "settings_lyrics_provider_lyricsovh",
-                                        onToggle = { enabled ->
-                                            onSetLyricsProviders(settings.lyricsProviders.copy(lyricsOvhEnabled = enabled))
-                                        },
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.FormatAlignCenter,
-                                        title = "Center Align",
-                                        checked = settings.lyricsCenterAligned,
-                                        tag = "settings_lyrics_center_align",
-                                        onToggle = onSetLyricsCenterAligned,
-                                    )
-                                    LyricsFontScaleSliderCard(
-                                        fontScale = settings.lyricsFontScale,
-                                        onScaleChange = onSetLyricsFontScale,
-                                    )
-                                    LyricsAnimationStyle.entries.forEach { animStyle ->
-                                        SelectableOptionCard(
-                                            icon = Icons.Outlined.Lyrics,
-                                            title = animStyle.title,
-                                            badge = null,
-                                            selected = settings.lyricsAnimationStyle == animStyle,
-                                            tag = "settings_lyrics_anim_${animStyle.name.lowercase()}",
-                                            onClick = { onSetLyricsAnimationStyle(animStyle) },
-                                        )
-                                    }
-                                    SectionHeader("Lyrics Save Location", modifier = Modifier.padding(top = 4.dp))
-                                    LyricsSaveDestination.entries.forEach { dest ->
-                                        SelectableOptionCard(
-                                            icon = Icons.Outlined.Lyrics,
-                                            title = dest.title,
-                                            subtitle = dest.subtitle,
-                                            badge = null,
-                                            selected = settings.lyricsSaveDestination == dest,
-                                            tag = "settings_lyrics_dest_${dest.name.lowercase()}",
-                                            onClick = { onSetLyricsSaveDestination(dest) },
-                                        )
-                                    }
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.DeleteOutline,
-                                        title = "Clear Lyrics Cache",
-                                        value = "Clear",
-                                        onClick = onClearLyricsCache,
-                                        tag = "settings_clear_lyrics_cache",
+                                    LyricsCustomizationSection(
+                                        settings = settings,
+                                        tagPrefix = "settings_",
+                                        onSetAutoRomanizeLyrics = onSetAutoRomanizeLyrics,
+                                        onSetShowBottomLyricsCaption = onSetShowBottomLyricsCaption,
+                                        onSetLyricsCanvasBackdrop = onSetLyricsCanvasBackdrop,
+                                        onSetOnlineLyricsEnabled = onSetOnlineLyricsEnabled,
+                                        onMoveLyricProvider = onMoveLyricProvider,
+                                        onToggleLyricProvider = onToggleLyricProvider,
+                                        onAddCustomLyricProvider = onAddCustomLyricProvider,
+                                        onRemoveCustomLyricProvider = onRemoveCustomLyricProvider,
+                                        onSetLyricsWindowStyle = onSetLyricsWindowStyle,
+                                        onSetLyricsBehavior = onSetLyricsBehavior,
+                                        onSetLyricsOffsetMs = onSetLyricsOffsetMs,
+                                        onSetLyricsCenterAligned = onSetLyricsCenterAligned,
+                                        onSetLyricsFontScale = onSetLyricsFontScale,
+                                        onSetLyricsSaveDestination = onSetLyricsSaveDestination,
+                                        onClearLyricsCache = onClearLyricsCache,
                                     )
                                 }
                             }
@@ -1555,10 +1483,37 @@ fun SettingsScreen(
                                     tag = "settings_open_eq",
                                 )
                             }
+                            item(key = "grp_dsp_432") {
+                                Tuning432Card(
+                                    settings = settings.tuning432,
+                                    onUpdate = onSetTuning432,
+                                )
+                            }
+                            item(key = "grp_dsp_tube") {
+                                TubeAmpSimulatorCard(
+                                    settings = settings.tubeAmp,
+                                    onUpdate = onSetTubeAmp,
+                                )
+                            }
+                            item(key = "grp_dsp_dither") {
+                                DitherCustomizableCard(
+                                    settings = settings.ditherSettings,
+                                    onUpdate = onSetDitherSettings,
+                                )
+                            }
                             item(key = "grp_dsp_summary") {
+                                val ditherSummary = if (settings.ditherSettings.enabled) {
+                                    "${settings.ditherSettings.shape.title} · ${settings.ditherSettings.bitDepth.title}"
+                                } else {
+                                    "Off"
+                                }
                                 SettingsSubmenuGroupCard(
-                                    title = "Tone & Dither",
-                                    valueBadge = settings.ditherMode.title,
+                                    title = "DSP Chain Status",
+                                    valueBadge = listOfNotNull(
+                                        if (settings.tuning432.enabled) "432Hz" else null,
+                                        if (settings.tubeAmp.enabled) "Tube" else null,
+                                        if (settings.ditherSettings.enabled) "Dither" else null,
+                                    ).ifEmpty { listOf("Bit-Perfect") }.joinToString(" · "),
                                     icon = Icons.Outlined.Tune,
                                     selected = selectedSubmenuId == "dsp_summary",
                                     expanded = expandedSubmenuId == "dsp_summary",
@@ -1568,7 +1523,16 @@ fun SettingsScreen(
                                     FactLine("10-Band GEQ", if (settings.graphicEqEnabled) "Active" else "Off")
                                     FactLine("Squig / PEQ", if (uiState.eqEnabled) uiState.eqPreset.name else "Off")
                                     FactLine("Tone", if (settings.toneEnabled) "Active" else "Flat")
-                                    FactLine("Dither", settings.ditherMode.title)
+                                    FactLine(
+                                        "Concert Tuning",
+                                        if (settings.tuning432.enabled) {
+                                            if (settings.tuning432.speedChangeEnabled) "432 Hz (Varispeed)" else "432 Hz (Tempo Lock)"
+                                        } else {
+                                            "440 Hz"
+                                        },
+                                    )
+                                    FactLine("Tube Amp Sim", if (settings.tubeAmp.enabled) settings.tubeAmp.topology.title else "Off")
+                                    FactLine("Dither", ditherSummary)
                                 }
                             }
                         }
@@ -3371,3 +3335,395 @@ private fun UiSoundVolumeSliderCard(
         )
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LyricsCustomizationSection(
+    settings: app.dazzit.player.data.UserSettings,
+    tagPrefix: String,
+    onSetAutoRomanizeLyrics: (Boolean) -> Unit,
+    onSetShowBottomLyricsCaption: (Boolean) -> Unit,
+    onSetLyricsCanvasBackdrop: (Boolean) -> Unit,
+    onSetOnlineLyricsEnabled: (Boolean) -> Unit,
+    onMoveLyricProvider: (String, Int) -> Unit,
+    onToggleLyricProvider: (String, Boolean) -> Unit,
+    onAddCustomLyricProvider: (String, String) -> Boolean,
+    onRemoveCustomLyricProvider: (String) -> Unit,
+    onSetLyricsWindowStyle: (LyricsWindowStyle) -> Unit,
+    onSetLyricsBehavior: (LyricsBehaviorConfig) -> Unit,
+    onSetLyricsOffsetMs: (Int) -> Unit,
+    onSetLyricsCenterAligned: (Boolean) -> Unit,
+    onSetLyricsFontScale: (Float) -> Unit,
+    onSetLyricsSaveDestination: (LyricsSaveDestination) -> Unit,
+    onClearLyricsCache: () -> Unit,
+) {
+    val normProviders = remember(settings.lyricsProviders) { settings.lyricsProviders.normalized() }
+    var customName by rememberSaveable { mutableStateOf("") }
+    var customUrl by rememberSaveable { mutableStateOf("") }
+    var customUrlError by remember { mutableStateOf<String?>(null) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsSwitchRow(
+            icon = Icons.Outlined.Translate,
+            title = "Auto-Romanize (Context CJK)",
+            checked = settings.autoRomanizeLyrics,
+            tag = "${tagPrefix}lyrics_auto_romanize",
+            onToggle = onSetAutoRomanizeLyrics,
+        )
+        SettingsSwitchRow(
+            icon = Icons.Outlined.Subtitles,
+            title = "Bottom Captions",
+            checked = settings.showBottomLyricsCaption,
+            tag = "${tagPrefix}lyrics_bottom_caption",
+            onToggle = onSetShowBottomLyricsCaption,
+        )
+        SettingsSwitchRow(
+            icon = Icons.Outlined.AutoAwesome,
+            title = "Canvas Backdrop",
+            checked = settings.lyricsCanvasBackdrop,
+            tag = "${tagPrefix}lyrics_canvas_backdrop",
+            onToggle = onSetLyricsCanvasBackdrop,
+        )
+        SettingsSwitchRow(
+            icon = Icons.Outlined.CloudDownload,
+            title = "Online Lyrics",
+            checked = settings.onlineLyricsEnabled,
+            tag = "${tagPrefix}lyrics_online",
+            onToggle = onSetOnlineLyricsEnabled,
+        )
+
+        SectionHeader("Lyrics Window UI", modifier = Modifier.padding(top = 6.dp))
+        LyricsWindowStyle.entries.forEach { windowStyle ->
+            SelectableOptionCard(
+                icon = Icons.Outlined.Lyrics,
+                title = windowStyle.title,
+                subtitle = windowStyle.subtitle,
+                badge = windowStyle.badge,
+                selected = settings.lyricsWindowStyle == windowStyle,
+                tag = "${tagPrefix}lyrics_window_${windowStyle.name.lowercase(Locale.US)}",
+                onClick = { onSetLyricsWindowStyle(windowStyle) },
+            )
+        }
+
+        SectionHeader("Lyrics Scroll & Display Behavior", modifier = Modifier.padding(top = 6.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LyricsBehaviorMode.entries.forEach { mode ->
+                FadeTargetChip(
+                    label = mode.title,
+                    checked = settings.lyricsBehavior.mode == mode,
+                    tag = "${tagPrefix}lyrics_behavior_mode_${mode.name.lowercase(Locale.US)}",
+                    onToggle = { onSetLyricsBehavior(settings.lyricsBehavior.withMode(mode)) },
+                )
+            }
+        }
+        val behavior = settings.lyricsBehavior
+        SettingsSwitchRow(
+            icon = Icons.Outlined.Waves,
+            title = "Word Scroll Sweep",
+            checked = behavior.wordSweepEnabled,
+            tag = "${tagPrefix}lyrics_behavior_word_sweep",
+            onToggle = { onSetLyricsBehavior(behavior.copy(wordSweepEnabled = it)) },
+        )
+        SettingsSwitchRow(
+            icon = Icons.Outlined.VisibilityOff,
+            title = "Line Disappear (Past Lines)",
+            checked = behavior.lineDisappearPast,
+            tag = "${tagPrefix}lyrics_behavior_line_disappear",
+            onToggle = { onSetLyricsBehavior(behavior.copy(lineDisappearPast = it)) },
+        )
+        SettingsSwitchRow(
+            icon = Icons.Outlined.BlurOn,
+            title = "Progressive Line Fade",
+            checked = behavior.progressiveLineFade,
+            tag = "${tagPrefix}lyrics_behavior_progressive_fade",
+            onToggle = { onSetLyricsBehavior(behavior.copy(progressiveLineFade = it)) },
+        )
+        SettingsSwitchRow(
+            icon = Icons.Outlined.Subtitles,
+            title = "Only One Line",
+            checked = behavior.singleLineOnly,
+            tag = "${tagPrefix}lyrics_behavior_single_line",
+            onToggle = { onSetLyricsBehavior(behavior.copy(singleLineOnly = it)) },
+        )
+        SettingsSwitchRow(
+            icon = Icons.Outlined.BlurOn,
+            title = "Blur Inactive Lines",
+            checked = behavior.blurInactiveLines,
+            tag = "${tagPrefix}lyrics_behavior_blur_inactive",
+            onToggle = { onSetLyricsBehavior(behavior.copy(blurInactiveLines = it)) },
+        )
+
+        SectionHeader("Lyrics Timing Offset (Delay / Advance)", modifier = Modifier.padding(top = 6.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Timer,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Text(
+                        text = "Offset",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                val offsetSign = if (settings.lyricsOffsetMs > 0) "+" else ""
+                val offsetSummary = when {
+                    settings.lyricsOffsetMs > 0 -> "$offsetSign${settings.lyricsOffsetMs} ms (Earlier)"
+                    settings.lyricsOffsetMs < 0 -> "${settings.lyricsOffsetMs} ms (Later)"
+                    else -> "0 ms"
+                }
+                Text(
+                    text = offsetSummary,
+                    style = MonoSmStyle,
+                    color = if (settings.lyricsOffsetMs != 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("${tagPrefix}lyrics_offset_value"),
+                )
+            }
+            Slider(
+                value = settings.lyricsOffsetMs.coerceIn(-5_000, 5_000).toFloat(),
+                onValueChange = { raw ->
+                    val snapped = ((raw / 50f).roundToInt() * 50).coerceIn(-5_000, 5_000)
+                    onSetLyricsOffsetMs(snapped)
+                },
+                valueRange = -5_000f..5_000f,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("${tagPrefix}lyrics_offset_slider"),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { onSetLyricsOffsetMs((settings.lyricsOffsetMs - 100).coerceIn(-5_000, 5_000)) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("${tagPrefix}lyrics_offset_minus_100"),
+                ) {
+                    Icon(Icons.Outlined.Remove, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("-0.1s")
+                }
+                OutlinedButton(
+                    onClick = { onSetLyricsOffsetMs(0) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("${tagPrefix}lyrics_offset_reset"),
+                ) {
+                    Text("Reset 0ms")
+                }
+                OutlinedButton(
+                    onClick = { onSetLyricsOffsetMs((settings.lyricsOffsetMs + 100).coerceIn(-5_000, 5_000)) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("${tagPrefix}lyrics_offset_plus_100"),
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("+0.1s")
+                }
+            }
+        }
+
+        SettingsSwitchRow(
+            icon = Icons.Outlined.FormatAlignCenter,
+            title = "Center Align",
+            checked = settings.lyricsCenterAligned,
+            tag = "${tagPrefix}lyrics_center_align",
+            onToggle = onSetLyricsCenterAligned,
+        )
+        LyricsFontScaleSliderCard(
+            fontScale = settings.lyricsFontScale,
+            onScaleChange = onSetLyricsFontScale,
+        )
+
+        SectionHeader("Provider Priority (Local Always First)", modifier = Modifier.padding(top = 6.dp))
+        val customById = remember(normProviders.customProviders) {
+            normProviders.customProviders.associateBy { it.id }
+        }
+        normProviders.providerOrder.forEachIndexed { index, id ->
+            val custom = customById[id]
+            val title = custom?.name ?: BuiltInLyricProviders.displayTitle(id)
+            val subtitle = custom?.baseUrl ?: BuiltInLyricProviders.displaySubtitle(id)
+            val enabled = normProviders.isProviderEnabled(id)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 56.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("${tagPrefix}lyrics_provider_${id.lowercase(Locale.US)}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "#${index + 1}",
+                    style = MonoSmStyle,
+                    color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(
+                    onClick = { onMoveLyricProvider(id, -1) },
+                    enabled = index > 0,
+                    modifier = Modifier.testTag("${tagPrefix}lyrics_provider_up_${id.lowercase(Locale.US)}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ArrowUpward,
+                        contentDescription = "Move $title up",
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                IconButton(
+                    onClick = { onMoveLyricProvider(id, 1) },
+                    enabled = index < normProviders.providerOrder.lastIndex,
+                    modifier = Modifier.testTag("${tagPrefix}lyrics_provider_down_${id.lowercase(Locale.US)}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ArrowDownward,
+                        contentDescription = "Move $title down",
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                if (custom != null) {
+                    IconButton(
+                        onClick = { onRemoveCustomLyricProvider(id) },
+                        modifier = Modifier.testTag("${tagPrefix}lyrics_provider_delete_${id.lowercase(Locale.US)}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = "Remove $title",
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = { onToggleLyricProvider(id, it) },
+                    modifier = Modifier.testTag("${tagPrefix}lyrics_provider_toggle_${id.lowercase(Locale.US)}"),
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(14.dp)
+                .testTag("${tagPrefix}lyrics_add_provider_card"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Add Custom Lyric Provider URL", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "Supports LRCLIB-compatible base URLs or templates with {title}, {artist}, {album}.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = customName,
+                onValueChange = { customName = it },
+                label = { Text("Provider Name (optional)") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("${tagPrefix}lyrics_custom_name_input"),
+            )
+            OutlinedTextField(
+                value = customUrl,
+                onValueChange = {
+                    customUrl = it
+                    customUrlError = null
+                },
+                label = { Text("https://example.com/api/search?q={title}+{artist}") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("${tagPrefix}lyrics_custom_url_input"),
+            )
+            if (customUrlError != null) {
+                Text(
+                    text = customUrlError.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Button(
+                onClick = {
+                    val added = onAddCustomLyricProvider(customName, customUrl)
+                    if (added) {
+                        customName = ""
+                        customUrl = ""
+                        customUrlError = null
+                    } else {
+                        customUrlError = "Enter a valid http:// or https:// provider URL."
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .testTag("${tagPrefix}lyrics_custom_add_button"),
+            ) {
+                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Add Provider")
+            }
+        }
+
+        SectionHeader("Lyrics Save Location", modifier = Modifier.padding(top = 6.dp))
+        LyricsSaveDestination.entries.forEach { dest ->
+            SelectableOptionCard(
+                icon = Icons.Outlined.Lyrics,
+                title = dest.title,
+                subtitle = dest.subtitle,
+                badge = null,
+                selected = settings.lyricsSaveDestination == dest,
+                tag = "${tagPrefix}lyrics_dest_${dest.name.lowercase(Locale.US)}",
+                onClick = { onSetLyricsSaveDestination(dest) },
+            )
+        }
+        SettingsNavRow(
+            icon = Icons.Outlined.DeleteOutline,
+            title = "Clear Lyrics Cache",
+            value = "Clear",
+            onClick = onClearLyricsCache,
+            tag = "${tagPrefix}clear_lyrics_cache",
+        )
+    }
+}
+

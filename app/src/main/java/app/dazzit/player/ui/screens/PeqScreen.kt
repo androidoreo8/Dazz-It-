@@ -65,8 +65,11 @@ import app.dazzit.player.core.FilterKind
 import app.dazzit.player.core.PeqBand
 import app.dazzit.player.core.PeqPreset
 import app.dazzit.player.core.dsp.DitherMode
+import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.DspChainComposer
 import app.dazzit.player.core.dsp.PeqEngine
+import app.dazzit.player.core.dsp.TubeAmpSettings
+import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -80,7 +83,7 @@ import kotlin.math.pow
 private enum class DspSectionTab(val label: String) {
     GRAPHIC_10("10-Band GEQ"),
     PARAMETRIC("Squig / PEQ"),
-    TONE_DITHER("Tone & Dither"),
+    TONE_DITHER("Tone & DSP"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -107,6 +110,9 @@ fun PeqScreen(
     onBassChange: (Float) -> Unit = {},
     onTrebleChange: (Float) -> Unit = {},
     onSelectDitherMode: (DitherMode) -> Unit = {},
+    onUpdateDitherSettings: (DitherSettings) -> Unit = {},
+    onUpdateTuning432: (Tuning432Settings) -> Unit = {},
+    onUpdateTubeAmp: (TubeAmpSettings) -> Unit = {},
 ) {
     val context = LocalContext.current
     var showImportDialog by remember { mutableStateOf(false) }
@@ -328,30 +334,16 @@ fun PeqScreen(
                     }
 
                     item {
-                        // Preset pills
+                        // Custom EQ action bar (no pre-bundled presets)
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
                         ) {
-                            PeqEngine.builtInPresets.forEach { preset ->
-                                val selected = preset.name == uiState.eqPreset.name
-                                Surface(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .clickable { onSelectPreset(preset) },
-                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                ) {
-                                    Text(
-                                        text = preset.name,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    )
-                                }
+                            TextButton(
+                                onClick = { onSelectPreset(PeqEngine.flatDefault()) },
+                                modifier = Modifier.testTag("eq_reset_flat_button"),
+                            ) {
+                                Text("Reset Flat")
                             }
                         }
                     }
@@ -447,10 +439,16 @@ fun PeqScreen(
                             bassDb = uiState.settings.bassDb,
                             trebleDb = uiState.settings.trebleDb,
                             ditherMode = uiState.settings.ditherMode,
+                            ditherSettings = uiState.settings.ditherSettings,
+                            tuning432 = uiState.settings.tuning432,
+                            tubeAmp = uiState.settings.tubeAmp,
                             onToggleTone = onToggleToneControls,
                             onBassChange = onBassChange,
                             onTrebleChange = onTrebleChange,
                             onSelectDitherMode = onSelectDitherMode,
+                            onUpdateDitherSettings = onUpdateDitherSettings,
+                            onUpdateTuning432 = onUpdateTuning432,
+                            onUpdateTubeAmp = onUpdateTubeAmp,
                         )
                     }
                 }

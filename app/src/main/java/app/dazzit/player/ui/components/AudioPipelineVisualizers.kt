@@ -6,10 +6,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,50 +37,102 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.dazzit.player.core.LiveAudioTelemetryBus
 import app.dazzit.player.core.LiveAudioTelemetrySnapshot
+import app.dazzit.player.core.TrackSpectrogramAnalyzer
+import app.dazzit.player.core.TrackSpectrogramData
+import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.ln
 import kotlin.math.max
+import kotlin.math.roundToInt
+
+private const val LIVE_SPECTRUM_BINS = 160
+private const val STATIC_ROLLING_COLUMNS = 72
+private const val STATIC_SPECTROGRAM_BINS = 64
 
 /**
- * Stacked real-time Stereo dBFS Level Meter (with tappable CLIP latch) directly above a
- * Logarithmic Frequency Spectrum Analyzer (20 Hz .. Nyquist with HF cutoff inspection).
+ * Stacked real-time Stereo dBFS Level Meter (with tappable CLIP latch) above a
+ * 160-bin Logarithmic Thermal Frequency Spectrum Analyzer (FL Studio Wave Candy / PEQ2 style)
+ * and a 2D Static Track Spectrogram directly below it.
  *
  * Polls [LiveAudioTelemetryBus] ONLY while composed inside [XmbAudioPipelineSheet].
  */
 @Composable
 fun AudioPipelineLiveVisualizers(
+    track: LibraryTrack?,
+    positionMs: Long,
+    durationMs: Long,
     isPlaying: Boolean,
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val motion = LocalDazzitMotion.current
-    var snapshot by remember { mutableStateOf(LiveAudioTelemetryBus.computeSnapshot()) }
+    var snapshot by remember {
+        mutableStateOf(LiveAudioTelemetryBus.computeSnapshot(binCount = LIVE_SPECTRUM_BINS))
+    }
 
-    // Smooth UI ballistics for meter peaks & spectrum peak-hold envelope
+    // Smooth UI ballistics for meter peaks & 160-bin spectrum peak-hold + fast-transient trace
     var leftHoldDb by remember { mutableFloatStateOf(LiveAudioTelemetrySnapshot.MIN_DB) }
     var rightHoldDb by remember { mutableFloatStateOf(LiveAudioTelemetrySnapshot.MIN_DB) }
     val spectrumPeakHold = remember {
-        FloatArray(LiveAudioTelemetrySnapshot.SPECTRUM_BIN_COUNT) {
-            LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB
+        FloatArray(LIVE_SPECTRUM_BINS) { LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB }
+    }
+    val spectrumFastTrace = remember {
+        FloatArray(LIVE_SPECTRUM_BINS) { LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB }
+    }
+    var envelopeRevision by remember { mutableIntStateOf(0) }
+
+    // Static spectrogram data (offline MediaCodec analysis for local tracks; live rolling columns fallback for streams)
+    var staticSpectrogram by remember(track?.id) {
+        mutableStateOf(track?.id?.let { TrackSpectrogramAnalyzer.getCached(it) })
+    }
+    var isComputingStatic by remember(track?.id) { mutableStateOf(false) }
+
+    val rollingColumns = remember(track?.id) {
+        ArrayList<FloatArray>(STATIC_ROLLING_COLUMNS)
+    }
+    var rollingRevision by remember(track?.id) { mutableIntStateOf(0) }
+
+    LaunchedEffect(track?.id, track?.uri, track?.videoId, track?.isReferenceTone) {
+        if (track != null && track.uri != null && track.videoId == null && !track.isReferenceTone) {
+            isComputingStatic = true
+            val analyzed = TrackSpectrogramAnalyzer.analyzeLocalTrack(
+                context = context,
+                track = track,
+                columns = STATIC_ROLLING_COLUMNS,
+                freqBins = STATIC_SPECTROGRAM_BINS,
+            )
+            if (analyzed != null) {
+                staticSpectrogram = analyzed
+            }
+            isComputingStatic = false
+        } else {
+            isComputingStatic = false
         }
     }
-    var envelopeRevision by remember { mutableStateOf(0) }
 
-    LaunchedEffect(isPlaying, motion.enabled) {
+    LaunchedEffect(isPlaying, motion.enabled, track?.id) {
         val frameDelayMs = if (motion.enabled) 33L else 120L
+        var rollingCounter = 0
         while (true) {
-            val next = LiveAudioTelemetryBus.computeSnapshot()
+            val next = LiveAudioTelemetryBus.computeSnapshot(binCount = LIVE_SPECTRUM_BINS)
             snapshot = next
 
             // Peak-hold decay for L/R stereo meters
@@ -92,18 +147,64 @@ fun AudioPipelineLiveVisualizers(
                 (rightHoldDb - 0.65f).coerceAtLeast(LiveAudioTelemetrySnapshot.MIN_DB)
             }
 
-            // Peak-hold envelope decay for spectrum analyzer
+            // Mountain-range ice-blue peak hold + fast inner transient trace for 160-bin thermal spectrum
             val bins = next.spectrumBinsDb
-            for (i in spectrumPeakHold.indices) {
+            for (i in 0 until LIVE_SPECTRUM_BINS) {
                 val cur = bins.getOrElse(i) { LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB }
+                spectrumFastTrace[i] = spectrumFastTrace[i] * 0.58f + cur * 0.42f
                 spectrumPeakHold[i] = if (cur >= spectrumPeakHold[i]) {
                     cur
                 } else {
-                    (spectrumPeakHold[i] - 0.85f).coerceAtLeast(LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB)
+                    (spectrumPeakHold[i] - 0.42f).coerceAtLeast(LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB)
                 }
             }
+
+            // When decoding isn't available (stream/reference tone), accumulate rolling columns for static spectrogram view
+            if (staticSpectrogram == null && next.isActive && (rollingCounter % 4 == 0)) {
+                val colSlice = FloatArray(STATIC_SPECTROGRAM_BINS) { b ->
+                    val srcIdx = ((b.toFloat() / STATIC_SPECTROGRAM_BINS.toFloat()) * LIVE_SPECTRUM_BINS)
+                        .toInt().coerceIn(0, LIVE_SPECTRUM_BINS - 1)
+                    bins.getOrElse(srcIdx) { LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB }
+                }
+                if (rollingColumns.size >= STATIC_ROLLING_COLUMNS) {
+                    rollingColumns.removeAt(0)
+                }
+                rollingColumns.add(colSlice)
+                rollingRevision++
+            }
+            rollingCounter++
             envelopeRevision++
             delay(frameDelayMs)
+        }
+    }
+
+    val effectiveStaticSpec = remember(staticSpectrogram, rollingRevision, snapshot.sampleRateHz, track?.id) {
+        staticSpectrogram ?: if (rollingColumns.isNotEmpty()) {
+            val flat = FloatArray(STATIC_ROLLING_COLUMNS * STATIC_SPECTROGRAM_BINS) {
+                LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB
+            }
+            val startCol = STATIC_ROLLING_COLUMNS - rollingColumns.size
+            for (i in rollingColumns.indices) {
+                val colData = rollingColumns[i]
+                val dstOffset = (startCol + i) * STATIC_SPECTROGRAM_BINS
+                for (b in 0 until STATIC_SPECTROGRAM_BINS) {
+                    flat[dstOffset + b] = colData[b]
+                }
+            }
+            TrackSpectrogramData(
+                trackId = track?.id ?: "stream",
+                columns = STATIC_ROLLING_COLUMNS,
+                freqBins = STATIC_SPECTROGRAM_BINS,
+                matrixDb = flat,
+                minFreqHz = LiveAudioTelemetrySnapshot.MIN_FREQ_HZ,
+                maxFreqHz = snapshot.maxFreqHz,
+                sampleRateHz = snapshot.sampleRateHz,
+                durationMs = durationMs,
+                estimatedCutoffHz = snapshot.estimatedCutoffHz,
+                isLiveRolling = true,
+            )
+        } else {
+            null
         }
     }
 
@@ -124,7 +225,15 @@ fun AudioPipelineLiveVisualizers(
         FrequencySpectrumAnalyzerCard(
             snapshot = snapshot,
             peakHoldEnvelope = spectrumPeakHold,
+            fastTraceEnvelope = spectrumFastTrace,
             envelopeRevision = envelopeRevision,
+            accent = accent,
+        )
+        StaticSpectrogramCard(
+            spectrogram = effectiveStaticSpec,
+            isAnalyzing = isComputingStatic,
+            positionMs = positionMs,
+            durationMs = durationMs,
             accent = accent,
         )
     }
@@ -242,7 +351,6 @@ private fun StereoAudioLevelMeterCard(
                 trackBg = trackBg,
             )
 
-            // Calibrated dBFS ruler
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -308,7 +416,6 @@ private fun StereoMeterRow(
                 1.0f to clipColor,
             )
 
-            // Peak bar (subtle translucent tail) + RMS body (bright core)
             if (peakFrac > 0.005f) {
                 drawRoundRect(
                     brush = meterBrush,
@@ -326,7 +433,6 @@ private fun StereoMeterRow(
                 )
             }
 
-            // Segmented ticks for clean analog/studio legibility
             val segments = 24
             for (s in 1 until segments) {
                 val x = w * (s.toFloat() / segments.toFloat())
@@ -338,7 +444,6 @@ private fun StereoMeterRow(
                 )
             }
 
-            // Peak-hold marker
             if (holdFrac > 0.01f) {
                 val holdX = (w * holdFrac).coerceIn(2f, w - 2f)
                 val holdColor = when {
@@ -368,16 +473,21 @@ private fun StereoMeterRow(
     }
 }
 
+/**
+ * High-resolution 160-bin thermal real-time spectrograph inspired by FL Studio Parametric EQ 2 /
+ * Wave Candy: obsidian canvas with decade/sub-decade vertical gridlines, inset `100Hz/1kHz/10kHz`
+ * labels, decaying pale ice-blue peak-hold silhouette, continuous molten crimson-orange-gold-white
+ * thermal vertical columns, bright white ridge contour, and dark slate bottom studio ruler.
+ */
 @Composable
 private fun FrequencySpectrumAnalyzerCard(
     snapshot: LiveAudioTelemetrySnapshot,
     peakHoldEnvelope: FloatArray,
+    fastTraceEnvelope: FloatArray,
     envelopeRevision: Int,
     accent: Color,
 ) {
-    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-    val secondaryColor = MaterialTheme.colorScheme.tertiary
-    val cutoffColor = Color(0xFFF59E0B)
+    val cutoffColor = Color(0xFFFFD166)
     val cutoffText = remember(snapshot.isActive, snapshot.estimatedCutoffHz, snapshot.maxFreqHz) {
         val hz = snapshot.estimatedCutoffHz
         when {
@@ -388,17 +498,23 @@ private fun FrequencySpectrumAnalyzerCard(
         }
     }
 
-    val gridFrequencies = remember(snapshot.maxFreqHz) {
+    val subDecadeFreqs = remember(snapshot.maxFreqHz) {
         buildList {
-            add(50f to "50")
-            add(200f to "200")
-            add(1_000f to "1k")
-            add(5_000f to "5k")
-            add(16_000f to "16k")
-            if (snapshot.maxFreqHz >= 20_000f) add(20_000f to "20k")
-            if (snapshot.maxFreqHz >= 44_000f) add(44_100f to "44k")
-            if (snapshot.maxFreqHz >= 88_000f) add(88_200f to "88k")
-        }.filter { it.first <= snapshot.maxFreqHz }
+            for (f in 20..90 step 10) add(f.toFloat())
+            for (f in 100..900 step 100) add(f.toFloat())
+            for (f in 1000..9000 step 1000) add(f.toFloat())
+            add(10_000f)
+            add(20_000f)
+            if (snapshot.maxFreqHz >= 40_000f) add(40_000f)
+            if (snapshot.maxFreqHz >= 80_000f) add(80_000f)
+        }.filter { it <= snapshot.maxFreqHz }
+    }
+    val decadeAnchors = remember(snapshot.maxFreqHz) {
+        listOf(
+            100f to "100Hz",
+            1_000f to "1kHz",
+            10_000f to "10kHz",
+        ).filter { it.first <= snapshot.maxFreqHz }
     }
 
     Surface(
@@ -422,12 +538,12 @@ private fun FrequencySpectrumAnalyzerCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "SPECTRUM ANALYZER",
+                        text = "LIVE SPECTROGRAPH",
                         style = MonoSmStyle,
                         color = accent,
                     )
                     Text(
-                        text = "20 Hz – ${formatFreqKhz(snapshot.maxFreqHz)} (Log FFT)",
+                        text = "20 Hz – ${formatFreqKhz(snapshot.maxFreqHz)} · 160-Band Thermal Log FFT",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -448,112 +564,432 @@ private fun FrequencySpectrumAnalyzerCard(
                 }
             }
 
-            Canvas(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(112.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f)),
+                    .border(1.dp, Color(0xFF283546), RoundedCornerShape(12.dp)),
             ) {
-                // Consume revision so peak-hold envelope updates redraw smoothly
-                @Suppress("UNUSED_VARIABLE")
-                val rev = envelopeRevision
-                val w = size.width
-                val h = size.height
-                val minF = snapshot.minFreqHz
-                val maxF = max(snapshot.maxFreqHz, minF * 2f)
-                val logMin = ln(minF.toDouble())
-                val logSpan = ln(maxF.toDouble()) - logMin
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(142.dp)
+                        .background(Color(0xFF06090E)),
+                ) {
+                    val density = LocalDensity.current
+                    val canvasW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+                    val minF = snapshot.minFreqHz
+                    val maxF = max(snapshot.maxFreqHz, minF * 2f)
+                    val logMin = ln(minF.toDouble())
+                    val logSpan = ln(maxF.toDouble()) - logMin
 
-                // Horizontal dB reference lines (-20, -40, -60 dB)
-                for (dbLine in listOf(-20f, -40f, -60f)) {
-                    val y = h * (1f - dbToSpectrumFraction(dbLine))
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(0f, y),
-                        end = Offset(w, y),
-                        strokeWidth = 1f,
-                    )
-                }
+                    Canvas(modifier = Modifier.fillMaxWidth().height(142.dp)) {
+                        @Suppress("UNUSED_VARIABLE")
+                        val rev = envelopeRevision
+                        val w = size.width
+                        val h = size.height
 
-                // Vertical logarithmic frequency gridlines
-                gridFrequencies.forEach { (freq, _) ->
-                    val x = (((ln(freq.toDouble()) - logMin) / logSpan).toFloat().coerceIn(0f, 1f)) * w
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(x, 0f),
-                        end = Offset(x, h),
-                        strokeWidth = 1f,
-                    )
-                }
-
-                // Spectrum bars + peak-hold envelope path
-                val bins = snapshot.spectrumBinsDb
-                val count = bins.size.coerceAtLeast(1)
-                val stepW = w / count.toFloat()
-                val barW = (stepW * 0.72f).coerceAtLeast(1.5f)
-                val barBrush = Brush.verticalGradient(
-                    0.0f to secondaryColor,
-                    0.45f to accent,
-                    1.0f to accent.copy(alpha = 0.25f),
-                )
-
-                val peakPath = Path()
-                for (i in 0 until count) {
-                    val barFrac = dbToSpectrumFraction(bins[i])
-                    val barH = (h * barFrac).coerceAtLeast(0f)
-                    val x = i * stepW + (stepW - barW) * 0.5f
-                    if (barH > 0.5f) {
-                        drawRoundRect(
-                            brush = barBrush,
-                            topLeft = Offset(x, h - barH),
-                            size = Size(barW, barH),
-                            cornerRadius = CornerRadius(2f, 2f),
+                        // Deep studio dark radial vignette backdrop
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0.0f to Color(0xFF05070B),
+                                0.65f to Color(0xFF090E15),
+                                1.0f to Color(0xFF0C121B),
+                            ),
                         )
+
+                        // Faint horizontal amplitude gridlines
+                        for (frac in listOf(0.25f, 0.50f, 0.75f)) {
+                            val gy = h * frac
+                            drawLine(
+                                color = Color(0xFF1A2330).copy(alpha = 0.45f),
+                                start = Offset(0f, gy),
+                                end = Offset(w, gy),
+                                strokeWidth = 1f,
+                            )
+                        }
+
+                        // Logarithmic decade & sub-decade vertical gridlines (100Hz, 1kHz, 10kHz highlighted)
+                        subDecadeFreqs.forEach { freq ->
+                            val x = (((ln(freq.toDouble()) - logMin) / logSpan).toFloat().coerceIn(0f, 1f)) * w
+                            val isMajor = freq == 100f || freq == 1_000f || freq == 10_000f
+                            drawLine(
+                                color = if (isMajor) {
+                                    Color(0xFF425268).copy(alpha = 0.62f)
+                                } else {
+                                    Color(0xFF202B3A).copy(alpha = 0.55f)
+                                },
+                                start = Offset(x, 0f),
+                                end = Offset(x, h),
+                                strokeWidth = if (isMajor) 1.3f else 0.9f,
+                            )
+                        }
+
+                        val bins = snapshot.spectrumBinsDb
+                        val count = bins.size.coerceAtLeast(1)
+                        val stepW = w / count.toFloat()
+
+                        // 1) Jagged pale ice-blue/periwinkle decaying peak-hold silhouette behind the thermal fill
+                        if (snapshot.isActive || peakHoldEnvelope.any { it > LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB + 1f }) {
+                            val holdFillPath = Path().apply {
+                                moveTo(0f, h)
+                                for (i in 0 until count) {
+                                    val holdDb = peakHoldEnvelope.getOrElse(i) { LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB }
+                                    val y = (h * (1f - dbToSpectrumFraction(holdDb))).coerceIn(2f, h)
+                                    val cx = i * stepW + stepW * 0.5f
+                                    if (i == 0) lineTo(0f, y)
+                                    lineTo(cx, y)
+                                }
+                                lineTo(w, h)
+                                close()
+                            }
+                            val holdEdgePath = Path().apply {
+                                for (i in 0 until count) {
+                                    val holdDb = peakHoldEnvelope.getOrElse(i) { LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB }
+                                    val y = (h * (1f - dbToSpectrumFraction(holdDb))).coerceIn(2f, h)
+                                    val cx = i * stepW + stepW * 0.5f
+                                    if (i == 0) moveTo(0f, y) else lineTo(cx, y)
+                                }
+                            }
+                            drawPath(
+                                path = holdFillPath,
+                                brush = Brush.verticalGradient(
+                                    0.0f to Color(0xFFD5E4FF).copy(alpha = 0.90f),
+                                    0.42f to Color(0xFFA7C1F0).copy(alpha = 0.78f),
+                                    1.0f to Color(0xFF4D6287).copy(alpha = 0.45f),
+                                ),
+                            )
+                            drawPath(
+                                path = holdEdgePath,
+                                color = Color(0xFFECF3FF).copy(alpha = 0.92f),
+                                style = Stroke(width = 1.4f, join = StrokeJoin.Round, cap = StrokeCap.Round),
+                            )
+                        }
+
+                        // 2) Continuous vertical thermal heat-column fill (deep crimson -> orange -> gold -> yellow-white)
+                        val ridgePath = Path()
+                        val fastTracePath = Path()
+                        for (i in 0 until count) {
+                            val ampFrac = dbToSpectrumFraction(bins[i])
+                            val colH = (h * ampFrac).coerceAtLeast(0f)
+                            val topY = (h - colH).coerceIn(1f, h)
+                            val colX = i * stepW
+                            val colMidX = colX + stepW * 0.5f
+
+                            if (colH > 1.5f) {
+                                val topHeatColor = thermalColorForIntensity(ampFrac)
+                                val midHeatColor = thermalColorForIntensity((ampFrac * 0.72f).coerceIn(0f, 1f))
+                                val baseHeatColor = thermalColorForIntensity((ampFrac * 0.44f).coerceIn(0f, 1f))
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        0.0f to topHeatColor,
+                                        0.48f to midHeatColor,
+                                        1.0f to baseHeatColor,
+                                        startY = topY,
+                                        endY = h,
+                                    ),
+                                    topLeft = Offset(colX, topY),
+                                    // Slight +0.8f horizontal overlap removes sub-pixel dark seams between adjacent columns
+                                    size = Size(stepW + 0.85f, colH),
+                                )
+                            }
+
+                            if (i == 0) {
+                                ridgePath.moveTo(0f, topY)
+                            } else {
+                                ridgePath.lineTo(colMidX, topY)
+                            }
+
+                            val fastFrac = dbToSpectrumFraction(
+                                fastTraceEnvelope.getOrElse(i) { LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB },
+                            )
+                            val fastY = (h * (1f - fastFrac * 0.84f)).coerceIn(2f, h)
+                            if (i == 0) fastTracePath.moveTo(0f, fastY) else fastTracePath.lineTo(colMidX, fastY)
+                        }
+
+                        // Subtle translucent inner transient curve inside the thermal flame
+                        if (snapshot.isActive) {
+                            drawPath(
+                                path = fastTracePath,
+                                color = Color.White.copy(alpha = 0.28f),
+                                style = Stroke(width = 1.2f, cap = StrokeCap.Round),
+                            )
+                            // Crisp bright white top spectral ridge contour
+                            drawPath(
+                                path = ridgePath,
+                                color = Color.White.copy(alpha = 0.90f),
+                                style = Stroke(width = 1.65f, join = StrokeJoin.Round, cap = StrokeCap.Round),
+                            )
+                        }
+
+                        // Estimated HF brickwall cutoff dashed indicator
+                        val cutoffHz = snapshot.estimatedCutoffHz
+                        if (snapshot.isActive && cutoffHz != null && cutoffHz in minF..maxF) {
+                            val cx = (((ln(cutoffHz.toDouble()) - logMin) / logSpan).toFloat().coerceIn(0f, 1f)) * w
+                            drawLine(
+                                color = cutoffColor.copy(alpha = 0.88f),
+                                start = Offset(cx, 0f),
+                                end = Offset(cx, h),
+                                strokeWidth = 1.8f,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f), 0f),
+                            )
+                        }
                     }
 
-                    val holdDb = peakHoldEnvelope.getOrElse(i) { LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB }
-                    val holdY = h * (1f - dbToSpectrumFraction(holdDb))
-                    val cx = i * stepW + stepW * 0.5f
-                    if (i == 0) peakPath.moveTo(cx, holdY) else peakPath.lineTo(cx, holdY)
+                    // Inset top frequency decade labels (matching screenshot's 100Hz / 1kHz / 10kHz)
+                    decadeAnchors.forEach { (freq, label) ->
+                        val fracX = ((ln(freq.toDouble()) - logMin) / logSpan).toFloat().coerceIn(0.05f, 0.92f)
+                        val xPx = (fracX * canvasW - with(density) { 14.dp.toPx() }).roundToInt()
+                            .coerceIn(4, (canvasW - with(density) { 44.dp.toPx() }).roundToInt().coerceAtLeast(4))
+                        Text(
+                            text = label,
+                            style = MonoSmStyle.copy(fontSize = 11.sp),
+                            color = Color(0xFFA7B3C4).copy(alpha = 0.82f),
+                            modifier = Modifier.offset { IntOffset(xPx, with(density) { 5.dp.toPx() }.roundToInt()) },
+                        )
+                    }
                 }
 
-                if (snapshot.isActive) {
-                    drawPath(
-                        path = peakPath,
-                        color = accent.copy(alpha = 0.85f),
-                        style = Stroke(width = 1.6f, cap = StrokeCap.Round),
+                // Dark slate studio bottom frequency ruler bar
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(18.dp)
+                        .background(Color(0xFF1D2836)),
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val minF = snapshot.minFreqHz
+                    val maxF = max(snapshot.maxFreqHz, minF * 2f)
+                    val logMin = ln(minF.toDouble())
+                    val logSpan = ln(maxF.toDouble()) - logMin
+
+                    drawLine(
+                        color = Color(0xFF42556B),
+                        start = Offset(0f, 0.8f),
+                        end = Offset(w, 0.8f),
+                        strokeWidth = 1.4f,
+                    )
+                    subDecadeFreqs.forEach { freq ->
+                        val x = (((ln(freq.toDouble()) - logMin) / logSpan).toFloat().coerceIn(0f, 1f)) * w
+                        val isMajor = freq == 100f || freq == 1_000f || freq == 10_000f
+                        drawLine(
+                            color = if (isMajor) Color(0xFF7B93B0) else Color(0xFF334458),
+                            start = Offset(x, 1.5f),
+                            end = Offset(x, if (isMajor) h * 0.72f else h * 0.44f),
+                            strokeWidth = if (isMajor) 1.5f else 1f,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Static 2D time x logarithmic frequency spectrogram placed directly beneath the live spectrograph.
+ * Shows full-track Hann-FFT thermal energy for local tracks (cached per track ID) and seamlessly
+ * displays rolling telemetry history for active network streams.
+ */
+@Composable
+private fun StaticSpectrogramCard(
+    spectrogram: TrackSpectrogramData?,
+    isAnalyzing: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    accent: Color,
+) {
+    val effectiveDuration = max(durationMs, spectrogram?.durationMs ?: 0L)
+    val playheadFraction = if (spectrogram?.isLiveRolling == true) {
+        0.985f
+    } else if (effectiveDuration > 0L) {
+        (positionMs.toFloat() / effectiveDuration.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val statusBadge = when {
+        spectrogram == null && isAnalyzing -> "Scanning..."
+        spectrogram?.isLiveRolling == true -> "Live History"
+        spectrogram?.estimatedCutoffHz != null -> {
+            val hz = spectrogram.estimatedCutoffHz
+            if (hz >= 1000f) String.format(Locale.US, "Full · %.1f kHz", hz / 1000f)
+            else String.format(Locale.US, "Full · %.0f Hz", hz)
+        }
+        spectrogram != null -> "Full Track"
+        else -> "Awaiting Audio"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
+            .testTag("pipeline_static_spectrogram"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "TRACK SPECTROGRAM",
+                        style = MonoSmStyle,
+                        color = accent,
+                    )
+                    Text(
+                        text = "Time × Frequency Heatmap (20 Hz – ${formatFreqKhz(spectrogram?.maxFreqHz ?: 24_000f)})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-
-                // Estimated high-frequency cutoff vertical dashed guide
-                val cutoffHz = snapshot.estimatedCutoffHz
-                if (snapshot.isActive && cutoffHz != null && cutoffHz in minF..maxF) {
-                    val cx = (((ln(cutoffHz.toDouble()) - logMin) / logSpan).toFloat().coerceIn(0f, 1f)) * w
-                    drawLine(
-                        color = cutoffColor.copy(alpha = 0.9f),
-                        start = Offset(cx, 0f),
-                        end = Offset(cx, h),
-                        strokeWidth = 2f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f),
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(accent.copy(alpha = 0.14f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .testTag("pipeline_static_spectrogram_badge"),
+                ) {
+                    Text(
+                        text = statusBadge,
+                        style = MonoSmStyle.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (spectrogram != null) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
-            // Bottom logarithmic frequency labels
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(104.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF06090E))
+                    .border(1.dp, Color(0xFF283546), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (spectrogram != null) {
+                    Canvas(modifier = Modifier.fillMaxWidth().height(104.dp)) {
+                        val w = size.width
+                        val h = size.height
+                        val cols = spectrogram.columns.coerceAtLeast(1)
+                        val bins = spectrogram.freqBins.coerceAtLeast(1)
+                        val cellW = w / cols.toFloat()
+                        val cellH = h / bins.toFloat()
+
+                        for (c in 0 until cols) {
+                            val x = c * cellW
+                            for (b in 0 until bins) {
+                                val db = spectrogram.getDb(c, b)
+                                val intensity = dbToSpectrumFraction(db)
+                                if (intensity > 0.03f) {
+                                    // Low frequencies at bottom, high frequencies at top
+                                    val y = h - (b + 1) * cellH
+                                    drawRect(
+                                        color = staticSpectrogramHeatColor(intensity),
+                                        topLeft = Offset(x, y),
+                                        size = Size(cellW + 0.6f, cellH + 0.6f),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Subtle log frequency guide lines (100Hz, 1kHz, 10kHz)
+                        val minF = spectrogram.minFreqHz
+                        val maxF = max(spectrogram.maxFreqHz, minF * 2f)
+                        val logMin = ln(minF.toDouble())
+                        val logSpan = ln(maxF.toDouble()) - logMin
+                        listOf(100f, 1_000f, 10_000f)
+                            .filter { it in minF..maxF }
+                            .forEach { freq ->
+                                val frac = ((ln(freq.toDouble()) - logMin) / logSpan).toFloat().coerceIn(0f, 1f)
+                                val y = h * (1f - frac)
+                                drawLine(
+                                    color = Color.White.copy(alpha = 0.16f),
+                                    start = Offset(0f, y),
+                                    end = Offset(w, y),
+                                    strokeWidth = 1f,
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f), 0f),
+                                )
+                            }
+
+                        // Live playhead cursor
+                        val cursorX = (w * playheadFraction).coerceIn(1.5f, w - 1.5f)
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.90f),
+                            start = Offset(cursorX, 0f),
+                            end = Offset(cursorX, h),
+                            strokeWidth = 2f,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = if (isAnalyzing) "Analyzing frequency spectrum..." else "Start playback to view spectrogram",
+                        style = MonoSmStyle,
+                        color = Color(0xFF93A1B5),
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                gridFrequencies.forEach { (_, label) ->
-                    Text(
-                        text = label,
-                        style = MonoSmStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                    )
-                }
+                Text(
+                    text = if (spectrogram?.isLiveRolling == true) "History" else "0:00",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                )
+                Text(
+                    text = "20Hz · 100Hz · 1kHz · 10kHz",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                )
+                Text(
+                    text = if (spectrogram?.isLiveRolling == true) {
+                        "Now"
+                    } else if (effectiveDuration > 0L) {
+                        formatDurationMs(effectiveDuration)
+                    } else {
+                        "--:--"
+                    },
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                )
             }
         }
+    }
+}
+
+/**
+ * Thermal color curve matching the reference spectrograph photo:
+ * deep crimson-red -> vivid red-orange -> glowing orange -> bright gold -> incandescent yellow-white.
+ */
+private fun thermalColorForIntensity(intensity: Float): Color {
+    val t = intensity.coerceIn(0f, 1f)
+    return when {
+        t < 0.25f -> lerp(Color(0xFF280303), Color(0xFF8C0E07), t / 0.25f)
+        t < 0.52f -> lerp(Color(0xFF8C0E07), Color(0xFFDF3207), (t - 0.25f) / 0.27f)
+        t < 0.74f -> lerp(Color(0xFFDF3207), Color(0xFFFF8C14), (t - 0.52f) / 0.22f)
+        t < 0.90f -> lerp(Color(0xFFFF8C14), Color(0xFFFFD83B), (t - 0.74f) / 0.16f)
+        else -> lerp(Color(0xFFFFD83B), Color(0xFFFFFBC2), (t - 0.90f) / 0.10f)
+    }
+}
+
+private fun staticSpectrogramHeatColor(intensity: Float): Color {
+    val t = intensity.coerceIn(0f, 1f)
+    return when {
+        t < 0.22f -> lerp(Color(0xFF0A0D18), Color(0xFF53092B), t / 0.22f)
+        t < 0.48f -> lerp(Color(0xFF53092B), Color(0xFFB81B09), (t - 0.22f) / 0.26f)
+        t < 0.72f -> lerp(Color(0xFFB81B09), Color(0xFFF7680D), (t - 0.48f) / 0.24f)
+        t < 0.88f -> lerp(Color(0xFFF7680D), Color(0xFFFFCF33), (t - 0.72f) / 0.16f)
+        else -> lerp(Color(0xFFFFCF33), Color(0xFFFFFCD6), (t - 0.88f) / 0.12f)
     }
 }
 

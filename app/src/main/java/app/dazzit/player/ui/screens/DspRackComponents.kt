@@ -38,8 +38,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.core.dsp.DitherBitDepth
 import app.dazzit.player.core.dsp.DitherMode
+import app.dazzit.player.core.dsp.DitherSettings
+import app.dazzit.player.core.dsp.DitherShape
 import app.dazzit.player.core.dsp.DspToneAndGraphicState
+import app.dazzit.player.core.dsp.TubeAmpSettings
+import app.dazzit.player.core.dsp.TubeTopology
+import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -76,46 +82,17 @@ fun GraphicEqDeckCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            TextButton(
+                onClick = { onApplyPreset(DspToneAndGraphicState.DEFAULT_GRAPHIC_GAINS) },
+                modifier = Modifier.testTag("geq_reset_flat_button"),
+            ) {
+                Text("Reset Flat")
+            }
             Switch(
                 checked = enabled,
                 onCheckedChange = onToggle,
                 modifier = Modifier.testTag("geq_enable_switch"),
             )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            DspToneAndGraphicState.GRAPHIC_PRESETS.forEach { (label, gains) ->
-                val active = bandsDb.size == gains.size && bandsDb.indices.all {
-                    kotlin.math.abs(bandsDb[it] - gains[it]) < 0.15f
-                }
-                val bg by animateColorAsState(
-                    targetValue = if (active) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    animationSpec = motion.tweenSpec(200),
-                    label = "geqPresetBg_$label",
-                )
-                Surface(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable { onApplyPreset(gains) }
-                        .testTag("geq_preset_${label.lowercase(Locale.US).replace(' ', '_')}"),
-                    color = bg,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                }
-            }
         }
 
         // 10 vertical faders arranged in a scrollable console rack
@@ -248,12 +225,17 @@ fun ToneAndDitherCard(
     bassDb: Float,
     trebleDb: Float,
     ditherMode: DitherMode,
+    ditherSettings: DitherSettings = DitherSettings.fromLegacyMode(ditherMode),
+    tuning432: Tuning432Settings = Tuning432Settings(),
+    tubeAmp: TubeAmpSettings = TubeAmpSettings(),
     onToggleTone: (Boolean) -> Unit,
     onBassChange: (Float) -> Unit,
     onTrebleChange: (Float) -> Unit,
     onSelectDitherMode: (DitherMode) -> Unit,
+    onUpdateDitherSettings: (DitherSettings) -> Unit = { onSelectDitherMode(it.toLegacyMode()) },
+    onUpdateTuning432: (Tuning432Settings) -> Unit = {},
+    onUpdateTubeAmp: (TubeAmpSettings) -> Unit = {},
 ) {
-    val motion = LocalDazzitMotion.current
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -341,54 +323,314 @@ fun ToneAndDitherCard(
             }
         }
 
-        // TPDF Dither Quantizer
-        Column(
+        // A=432 Hz Concert Pitch Tuning
+        Tuning432Card(
+            settings = tuning432,
+            onUpdate = onUpdateTuning432,
+        )
+
+        // Vacuum Tube Amplifier Simulator
+        TubeAmpSimulatorCard(
+            settings = tubeAmp,
+            onUpdate = onUpdateTubeAmp,
+        )
+
+        // Customizable Output Dither (default OFF)
+        DitherCustomizableCard(
+            settings = ditherSettings,
+            onUpdate = onUpdateDitherSettings,
+        )
+    }
+}
+
+@Composable
+fun DitherCustomizableCard(
+    settings: DitherSettings,
+    onUpdate: (DitherSettings) -> Unit,
+) {
+    val motion = LocalDazzitMotion.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(16.dp)
+            .testTag("dsp_dither_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Output Dither", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = if (settings.enabled) {
+                        "${settings.shape.title} · ${settings.bitDepth.title}"
+                    } else {
+                        "Off (Bit-Perfect safe)"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = settings.enabled,
+                onCheckedChange = { onUpdate(settings.copy(enabled = it)) },
+                modifier = Modifier.testTag("dither_enable_switch"),
+            )
+        }
+
+        Text(
+            text = settings.shape.subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Text("Dither Shape", style = MaterialTheme.typography.labelLarge)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("TPDF Output Dither", style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = ditherMode.subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                DitherMode.entries.forEach { mode ->
-                    val selected = ditherMode == mode
-                    val bg by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        animationSpec = motion.tweenSpec(200),
-                        label = "ditherBg_${mode.name}",
+            DitherShape.entries.forEach { shape ->
+                val selected = settings.shape == shape
+                val bg by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    animationSpec = motion.tweenSpec(200),
+                    label = "ditherShape_${shape.name}",
+                )
+                Surface(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { onUpdate(settings.copy(shape = shape)) }
+                        .testTag("dither_shape_${shape.name.lowercase(Locale.US)}"),
+                    color = bg,
+                ) {
+                    Text(
+                        text = shape.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     )
-                    Surface(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable { onSelectDitherMode(mode) }
-                            .testTag("dither_mode_${mode.name.lowercase(Locale.US)}"),
-                        color = bg,
-                    ) {
-                        Text(
-                            text = mode.title,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        )
-                    }
                 }
             }
+        }
+
+        Text("Quantization Target", style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DitherBitDepth.entries.forEach { depth ->
+                val selected = settings.bitDepth == depth
+                val bg by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    animationSpec = motion.tweenSpec(200),
+                    label = "ditherDepth_${depth.name}",
+                )
+                Surface(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { onUpdate(settings.copy(bitDepth = depth)) }
+                        .testTag("dither_depth_${depth.name.lowercase(Locale.US)}"),
+                    color = bg,
+                ) {
+                    Text(
+                        text = depth.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Tuning432Card(
+    settings: Tuning432Settings,
+    onUpdate: (Tuning432Settings) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(16.dp)
+            .testTag("dsp_tuning_432_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("A = 432 Hz Tuning", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = if (!settings.enabled) {
+                        "Off (Standard A = 440 Hz)"
+                    } else if (settings.speedChangeEnabled) {
+                        "Active · Analog varispeed (432/440× · -31.77 cents)"
+                    } else {
+                        "Active · Tempo-locked pitch shift (-31.77 cents)"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = settings.enabled,
+                onCheckedChange = { onUpdate(settings.copy(enabled = it)) },
+                modifier = Modifier.testTag("tuning_432_enable_switch"),
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Speed Change", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = "Lower tempo alongside pitch (pure analog varispeed, default On)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = settings.speedChangeEnabled,
+                onCheckedChange = { onUpdate(settings.copy(speedChangeEnabled = it)) },
+                modifier = Modifier.testTag("tuning_432_speed_change_switch"),
+            )
+        }
+    }
+}
+
+@Composable
+fun TubeAmpSimulatorCard(
+    settings: TubeAmpSettings,
+    onUpdate: (TubeAmpSettings) -> Unit,
+) {
+    val motion = LocalDazzitMotion.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(16.dp)
+            .testTag("dsp_tube_amp_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Tube Amplifier Simulator", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = if (settings.isAudiblyChanging()) {
+                        "${settings.topology.title} · ${(settings.wetMix * 100f).roundToInt()}% mix"
+                    } else {
+                        "Bypassed (Asymmetric harmonic & transformer voicing)"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = settings.enabled,
+                onCheckedChange = { onUpdate(settings.copy(enabled = it)) },
+                modifier = Modifier.testTag("tube_amp_enable_switch"),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TubeTopology.entries.forEach { topo ->
+                val selected = settings.topology == topo
+                val bg by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    animationSpec = motion.tweenSpec(200),
+                    label = "tubeTopo_${topo.name}",
+                )
+                Surface(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { onUpdate(settings.copy(topology = topo)) }
+                        .testTag("tube_amp_topo_${topo.name.lowercase(Locale.US)}"),
+                    color = bg,
+                ) {
+                    Text(
+                        text = topo.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = settings.topology.subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        @Composable
+        fun pctSlider(label: String, value: Float, tag: String, onChange: (Float) -> Unit) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(label, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    text = "${(value * 100f).roundToInt()}%",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Slider(
+                value = value.coerceIn(0f, 1f),
+                onValueChange = { onChange(((it * 20f).roundToInt() / 20f)) },
+                valueRange = 0f..1f,
+                modifier = Modifier.testTag(tag),
+            )
+        }
+
+        pctSlider("Saturation Drive", settings.drive, "tube_amp_drive_slider") {
+            onUpdate(settings.copy(drive = it))
+        }
+        pctSlider("Grid Bias Asymmetry", settings.biasAsymmetry, "tube_amp_bias_slider") {
+            onUpdate(settings.copy(biasAsymmetry = it))
+        }
+        pctSlider("Transformer Warmth", settings.transformerWarmth, "tube_amp_warmth_slider") {
+            onUpdate(settings.copy(transformerWarmth = it))
+        }
+        pctSlider("Dry / Wet Mix", settings.wetMix, "tube_amp_mix_slider") {
+            onUpdate(settings.copy(wetMix = it))
         }
     }
 }

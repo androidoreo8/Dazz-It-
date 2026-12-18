@@ -43,13 +43,17 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SwitchAccount
 import androidx.compose.material3.AlertDialog
@@ -77,6 +81,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -104,8 +109,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.dazzit.player.R
+import app.dazzit.player.data.AddonSourceEntry
+import app.dazzit.player.data.AddonSourceKind
+import app.dazzit.player.data.AddonSourcesConfig
 import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.data.formatWrappedDuration
+import app.dazzit.player.hardware.AddonSourceManager
 import app.dazzit.player.stream.CacheMode
 import app.dazzit.player.stream.HomeCardSlide
 import app.dazzit.player.stream.HomeRecommendationPage
@@ -1166,7 +1175,10 @@ internal fun StreamingSettings(
             vm = vm,
             onOpenSpotifyLogin = onOpenSpotifyLogin,
         )
-        MuzoConnectCard(vm.muzoConnect)
+        AddonSourcesCard(
+            vm = vm,
+            muzo = vm.muzoConnect,
+        )
         Text("Playback Buffer", style = MaterialTheme.typography.titleMedium)
         CacheMode.entries.forEach { mode ->
             Row(
@@ -1218,6 +1230,283 @@ internal fun StreamingSettings(
         }
         Text("Songs, artwork, metadata", style = MaterialTheme.typography.bodySmall)
         TextButton(onClick = vm::clearSongs) { Text("Clear Cache") }
+    }
+}
+
+@Composable
+private fun AddonSourcesCard(
+    vm: DazzitViewModel,
+    muzo: MuzoConnect,
+) {
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
+    val addonConfig = remember(uiState.settings.addonSources) {
+        uiState.settings.addonSources.normalized()
+    }
+    val sources = addonConfig.sources
+    val enabledCount = sources.count { it.enabled }
+    var urlDraft by rememberSaveable { mutableStateOf("") }
+    var urlError by remember { mutableStateOf<String?>(null) }
+    val probeStatusMap = remember { mutableStateMapOf<String, String>() }
+
+    OutlinedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_addon_sources_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Extension,
+                    contentDescription = "Addon Sources",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Addon Sources",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "Priority-ordered streaming & metadata add-ons (monochrome.st, Muzo Data, custom HTTPS URLs)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                AssistChip(
+                    onClick = {},
+                    label = {
+                        Text(
+                            text = "$enabledCount active",
+                            style = MonoSmStyle,
+                        )
+                    },
+                )
+            }
+
+            sources.forEachIndexed { index, entry ->
+                val isFirst = index == 0
+                val isLast = index == sources.lastIndex
+                val cardBg = if (entry.enabled) {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLowest
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(cardBg)
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(
+                                alpha = if (entry.enabled) 0.55f else 0.25f,
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("addon_source_row_${entry.id}"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            IconButton(
+                                onClick = { vm.moveAddonSource(entry.id, -1) },
+                                enabled = !isFirst,
+                                modifier = Modifier.testTag("addon_source_up_${entry.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ArrowUpward,
+                                    contentDescription = "Move ${entry.name} higher",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { vm.moveAddonSource(entry.id, 1) },
+                                enabled = !isLast,
+                                modifier = Modifier.testTag("addon_source_down_${entry.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ArrowDownward,
+                                    contentDescription = "Move ${entry.name} lower",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "#${index + 1}",
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = entry.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = "${entry.kind.label} · ${entry.url}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (entry.description.isNotBlank()) {
+                                Text(
+                                    text = entry.description,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        Switch(
+                            checked = entry.enabled,
+                            onCheckedChange = { vm.toggleAddonSource(entry.id, it) },
+                            modifier = Modifier.testTag("addon_source_toggle_${entry.id}"),
+                        )
+                    }
+
+                    val probeMsg = probeStatusMap[entry.id]
+                    if (!probeMsg.isNullOrBlank()) {
+                        Text(
+                            text = probeMsg,
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                probeStatusMap[entry.id] = "Checking endpoint…"
+                                vm.probeAddonSource(entry) { status ->
+                                    probeStatusMap[entry.id] = status
+                                }
+                            },
+                            modifier = Modifier.testTag("addon_source_probe_${entry.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Public,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Check Endpoint")
+                        }
+                        if (!entry.builtIn) {
+                            TextButton(
+                                onClick = { vm.removeAddonSource(entry.id) },
+                                modifier = Modifier.testTag("addon_source_remove_${entry.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Remove ${entry.name}",
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("Remove")
+                            }
+                        }
+                    }
+
+                    if (entry.id == AddonSourcesConfig.ID_MUZO_DATA && entry.enabled) {
+                        MuzoConnectCard(muzo)
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+            Text(
+                text = "Add Addon by URL",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                OutlinedTextField(
+                    value = urlDraft,
+                    onValueChange = {
+                        urlDraft = it
+                        urlError = null
+                    },
+                    placeholder = {
+                        Text(
+                            text = "https://flacdownloader.com/ or github.com/monochrome-music/monochrome",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    singleLine = true,
+                    isError = urlError != null,
+                    supportingText = urlError?.let { msg ->
+                        { Text(msg, color = MaterialTheme.colorScheme.error) }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            val added = vm.addAddonSourceByUrl(urlDraft)
+                            if (added != null) {
+                                urlDraft = ""
+                                urlError = null
+                            } else {
+                                urlError = "Enter a valid http(s) catalog or GitHub repo URL"
+                            }
+                        },
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("addon_source_url_input"),
+                )
+                Button(
+                    onClick = {
+                        val added = vm.addAddonSourceByUrl(urlDraft)
+                        if (added != null) {
+                            urlDraft = ""
+                            urlError = null
+                        } else {
+                            urlError = "Enter a valid http(s) catalog or GitHub repo URL"
+                        }
+                    },
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .testTag("addon_source_add_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Add")
+                }
+            }
+        }
     }
 }
 

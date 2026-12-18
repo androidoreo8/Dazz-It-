@@ -986,11 +986,13 @@ class DazzitCoreTests {
 
     @Test
     fun dspChainComposerCombinesPeqGraphicEqAndToneAndPreservesFidelityTruth() {
-        val flatPeq = PeqEngine.builtInPresets.first()
+        assertTrue(PeqEngine.builtInPresets.isEmpty())
+        assertTrue(DspToneAndGraphicState.GRAPHIC_PRESETS.isEmpty())
+        val flatPeq = PeqEngine.flatDefault()
         val offExtras = DspToneAndGraphicState(
             graphicEqEnabled = false,
             toneEnabled = false,
-            ditherMode = DitherMode.AUTO,
+            ditherMode = DitherMode.OFF,
         )
         assertFalse(DspChainComposer.changesAudio(false, flatPeq, offExtras))
         assertNull(DspChainComposer.composeEffectivePreset(false, flatPeq, offExtras))

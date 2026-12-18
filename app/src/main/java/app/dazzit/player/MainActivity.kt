@@ -95,6 +95,7 @@ import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.EmbeddedArtCache
 import app.dazzit.player.ui.components.LaunchWave
+import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.LocalSharedPlayerTransition
 import app.dazzit.player.ui.components.PaintDropletFlightOverlay
 import app.dazzit.player.ui.components.PaintDropletTransitionState
@@ -211,6 +212,7 @@ class MainActivity : ComponentActivity() {
             val coroutineScope = rememberCoroutineScope()
             var isPlayerExpanded by rememberSaveable { mutableStateOf(false) }
             var returnToPlayerAfterEq by rememberSaveable { mutableStateOf(false) }
+            var pendingLibraryJump by remember { mutableStateOf<Pair<LibraryCategory, String>?>(null) }
             var splashContentRevealed by rememberSaveable { mutableStateOf(savedInstanceState != null) }
             var splashOverlayActive by rememberSaveable { mutableStateOf(savedInstanceState == null) }
             val sheetDragOffsetY = remember { Animatable(0f) }
@@ -387,6 +389,12 @@ class MainActivity : ComponentActivity() {
                     launchSingleTop = true
                     popUpTo(startId) { inclusive = false }
                 }
+            }
+
+            val handleViewLocalMetadata: (LibraryCategory, String) -> Unit = { category, query ->
+                pendingLibraryJump = category to query
+                isPlayerExpanded = false
+                navigateTopLevel(PrimaryNavTab.LIBRARY)
             }
 
             fun shareDazzWazzItSummary() {
@@ -761,6 +769,8 @@ class MainActivity : ComponentActivity() {
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
+                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
+                                    onViewLocalMetadata = handleViewLocalMetadata,
                                     onPlayFromUpNext = vm::playFromUpNext,
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
@@ -805,6 +815,8 @@ class MainActivity : ComponentActivity() {
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
+                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
+                                    onViewLocalMetadata = handleViewLocalMetadata,
                                     onPlayFromUpNext = vm::playFromUpNext,
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
@@ -851,6 +863,8 @@ class MainActivity : ComponentActivity() {
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
+                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
+                                    onViewLocalMetadata = handleViewLocalMetadata,
                                     onPlayFromUpNext = vm::playFromUpNext,
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
@@ -895,6 +909,8 @@ class MainActivity : ComponentActivity() {
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
+                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
+                                    onViewLocalMetadata = handleViewLocalMetadata,
                                     onPlayFromUpNext = vm::playFromUpNext,
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
@@ -939,6 +955,8 @@ class MainActivity : ComponentActivity() {
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
+                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
+                                    onViewLocalMetadata = handleViewLocalMetadata,
                                     onPlayFromUpNext = vm::playFromUpNext,
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
@@ -981,6 +999,8 @@ class MainActivity : ComponentActivity() {
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
+                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
+                                    onViewLocalMetadata = handleViewLocalMetadata,
                                     onPlayFromUpNext = vm::playFromUpNext,
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
@@ -1036,6 +1056,8 @@ class MainActivity : ComponentActivity() {
                                 onSearchRepairMetadata = vm::searchOnlineMetadataForRepair,
                                 onClearRepairSearchResults = vm::clearRepairSearchResults,
                                 onApplyRepairMetadataAndCover = vm::applyRepairMetadataAndCover,
+                                pendingLibraryJump = pendingLibraryJump,
+                                onConsumePendingLibraryJump = { pendingLibraryJump = null },
                             )
                         }
 
@@ -1112,6 +1134,13 @@ class MainActivity : ComponentActivity() {
                                 onSetLyricsCanvasBackdrop = vm::setLyricsCanvasBackdrop,
                                 onSetOnlineLyricsEnabled = vm::setOnlineLyricsEnabled,
                                 onSetLyricsProviders = vm::setLyricsProviders,
+                                onMoveLyricProvider = vm::moveLyricProvider,
+                                onToggleLyricProvider = vm::toggleLyricProvider,
+                                onAddCustomLyricProvider = vm::addCustomLyricProvider,
+                                onRemoveCustomLyricProvider = vm::removeCustomLyricProvider,
+                                onSetLyricsWindowStyle = vm::setLyricsWindowStyle,
+                                onSetLyricsBehavior = vm::setLyricsBehavior,
+                                onSetLyricsOffsetMs = vm::setLyricsOffsetMs,
                                 onSetAutoRomanizeLyrics = vm::setAutoRomanizeLyrics,
                                 onSetLyricsAnimationStyle = vm::setLyricsAnimationStyle,
                                 onSetLyricsFontScale = vm::setLyricsFontScale,
@@ -1143,6 +1172,9 @@ class MainActivity : ComponentActivity() {
                                 onCancelBatchEnrich = vm::cancelBatchEnrich,
                                 onShowTransientStatus = vm::setTransientStatus,
                                 onToggleEq = vm::toggleEqEnabled,
+                                onSetDitherSettings = vm::setDitherSettings,
+                                onSetTuning432 = vm::setTuning432,
+                                onSetTubeAmp = vm::setTubeAmp,
                                 onSetTierABitPerfectEnabled = vm::setTierABitPerfectEnabled,
                                 onSetTierBUsbExclusiveEnabled = vm::setTierBUsbExclusiveEnabled,
                                 onUsbPolicy = vm::setUsbPolicy,
@@ -1208,6 +1240,9 @@ class MainActivity : ComponentActivity() {
                                 onBassChange = vm::setBassDb,
                                 onTrebleChange = vm::setTrebleDb,
                                 onSelectDitherMode = vm::setDitherMode,
+                                onUpdateDitherSettings = vm::setDitherSettings,
+                                onUpdateTuning432 = vm::setTuning432,
+                                onUpdateTubeAmp = vm::setTubeAmp,
                             )
                         }
 
@@ -1504,6 +1539,8 @@ class MainActivity : ComponentActivity() {
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
+                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
+                                    onViewLocalMetadata = handleViewLocalMetadata,
                                     onPlayFromUpNext = vm::playFromUpNext,
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
@@ -1563,6 +1600,8 @@ class MainActivity : ComponentActivity() {
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
+                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
+                                    onViewLocalMetadata = handleViewLocalMetadata,
                                     onPlayFromUpNext = vm::playFromUpNext,
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
@@ -1624,6 +1663,8 @@ class MainActivity : ComponentActivity() {
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
+                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
+                                    onViewLocalMetadata = handleViewLocalMetadata,
                                     onPlayFromUpNext = vm::playFromUpNext,
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
@@ -1683,6 +1724,8 @@ class MainActivity : ComponentActivity() {
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
+                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
+                                    onViewLocalMetadata = handleViewLocalMetadata,
                                     onPlayFromUpNext = vm::playFromUpNext,
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
@@ -1742,6 +1785,8 @@ class MainActivity : ComponentActivity() {
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
+                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
+                                    onViewLocalMetadata = handleViewLocalMetadata,
                                     onPlayFromUpNext = vm::playFromUpNext,
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,
@@ -1799,6 +1844,8 @@ class MainActivity : ComponentActivity() {
                                     onToggleAutoRomanize = {
                                         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
                                     },
+                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
+                                    onViewLocalMetadata = handleViewLocalMetadata,
                                     onPlayFromUpNext = vm::playFromUpNext,
                                     onRemoveFromUpNext = vm::removeFromUpNext,
                                     onMoveUpNext = vm::moveUpNext,

@@ -99,6 +99,7 @@ import app.dazzit.player.ui.components.AmbientAlbumMeshBackdrop
 import app.dazzit.player.ui.components.BottomLyricsCaptionStrip
 import app.dazzit.player.ui.components.CanvasLyricsStage
 import app.dazzit.player.ui.components.FidelityStatusPill
+import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.SpotifyCanvasBackdrop
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
@@ -165,7 +166,8 @@ internal fun AnalogNowPlayingShell(
     onRefreshLyrics: () -> Unit,
     onSearchLyricsWithMetadata: ((String, String, String) -> Unit)? = null,
     onToggleAutoRomanize: () -> Unit,
-    onAdjustLyricsOffsetMs: (Long) -> Unit = {},
+    onAdjustLyricsOffsetMs: ((Int) -> Unit)? = null,
+    onViewLocalMetadata: ((LibraryCategory, String) -> Unit)? = null,
     onPlayFromUpNext: (Int) -> Unit,
     onRemoveFromUpNext: (Int) -> Unit,
     onMoveUpNext: (Int, Int) -> Unit,
@@ -426,9 +428,9 @@ internal fun AnalogNowPlayingShell(
                                 visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
                                 autoRomanize = settings.autoRomanizeLyrics,
                                 lyricsOffsetMs = settings.lyricsOffsetMs,
-                                trackTitle = activeTrack?.title,
-                                trackArtist = activeTrack?.artist,
-                                trackAlbum = activeTrack?.album,
+                                trackTitle = activeTrack?.title.orEmpty(),
+                                trackArtist = activeTrack?.artist.orEmpty(),
+                                trackAlbum = activeTrack?.album.orEmpty(),
                                 onOpenFullLyrics = onToggleLyrics,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -445,8 +447,8 @@ internal fun AnalogNowPlayingShell(
                             controlsVisible = controlsVisible,
                             canvasBackdropEnabled = settings.lyricsCanvasBackdrop,
                             animationStyle = settings.lyricsAnimationStyle,
-                            windowStyle = settings.lyricsWindowStyle,
-                            behaviorConfig = settings.lyricsBehavior,
+                            lyricsWindowStyle = settings.lyricsWindowStyle,
+                            lyricsBehavior = settings.lyricsBehavior,
                             lyricsOffsetMs = settings.lyricsOffsetMs,
                             fontScale = settings.lyricsFontScale,
                             centerAligned = settings.lyricsCenterAligned,
@@ -807,6 +809,12 @@ internal fun AnalogNowPlayingShell(
                 uiState = uiState,
                 onOpenProbe = { showInfoSheet = false; onNavigateProbe() },
                 onOpenEq = { showInfoSheet = false; onNavigateEq() },
+                onViewLocalMetadata = onViewLocalMetadata?.let { cb ->
+                    { cat, query ->
+                        showInfoSheet = false
+                        cb(cat, query)
+                    }
+                },
             )
         }
     }

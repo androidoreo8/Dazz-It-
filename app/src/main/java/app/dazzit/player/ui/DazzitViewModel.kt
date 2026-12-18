@@ -38,14 +38,20 @@ import app.dazzit.player.core.TrackTransitionPlan
 import app.dazzit.player.core.Uac2VolumeRange
 import app.dazzit.player.core.UsbDacInfo
 import app.dazzit.player.core.dsp.DitherMode
+import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.DspChainComposer
 import app.dazzit.player.core.dsp.DspToneAndGraphicState
 import app.dazzit.player.core.dsp.PcmDither
 import app.dazzit.player.core.dsp.PeqEngine
+import app.dazzit.player.core.dsp.TubeAmpSettings
+import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.core.smart.SmartAudioEngine
 import app.dazzit.player.core.smart.SmartPlaylist
 import app.dazzit.player.core.smart.SmartSessionMemory
 import android.content.Intent
+import app.dazzit.player.data.AddonSourceEntry
+import app.dazzit.player.data.AddonSourcesConfig
+import app.dazzit.player.data.AppThemeStyle
 import app.dazzit.player.data.ArcLibraryConfig
 import app.dazzit.player.data.BookSpreadConfig
 import app.dazzit.player.data.CardDeckConfig
@@ -65,8 +71,10 @@ import app.dazzit.player.data.LibraryScrollMode
 import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.ListeningStatsRepository
 import app.dazzit.player.data.LyricsAnimationStyle
+import app.dazzit.player.data.LyricsBehaviorConfig
 import app.dazzit.player.data.LyricsProvidersConfig
 import app.dazzit.player.data.LyricsSaveDestination
+import app.dazzit.player.data.LyricsWindowStyle
 import app.dazzit.player.data.ModeSwipeAction
 import app.dazzit.player.data.PerformanceTelemetry
 import app.dazzit.player.data.PersistedLibraryTrack
@@ -89,6 +97,7 @@ import app.dazzit.player.data.Wall3DConfig
 import app.dazzit.player.data.computeDazzWazzItSummary
 import app.dazzit.player.data.folderLabelFromTreeUri
 import app.dazzit.player.data.rescanIntervalMillis
+import app.dazzit.player.hardware.AddonSourceManager
 import app.dazzit.player.hardware.ArtworkLoader
 import app.dazzit.player.hardware.AudioProbe
 import app.dazzit.player.hardware.AudioTagWriter
@@ -202,7 +211,7 @@ data class DazzitUiState(
     val xmbDockIndex: Int = 2,
     val transientStatus: String? = null,
     val eqEnabled: Boolean = false,
-    val eqPreset: PeqPreset = PeqEngine.builtInPresets.first(),
+    val eqPreset: PeqPreset = PeqEngine.flatDefault(),
     val eqError: String? = null,
     val settings: UserSettings = UserSettings(),
     val isMiniplayerVisible: Boolean = true,
@@ -271,6 +280,9 @@ data class DazzitUiState(
         bassDb = settings.bassDb,
         trebleDb = settings.trebleDb,
         ditherMode = settings.ditherMode,
+        ditherSettings = settings.ditherSettings,
+        tuning432 = settings.tuning432,
+        tubeAmp = settings.tubeAmp,
     )
 }
 
@@ -583,6 +595,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 usbTakeoverEnabled = stSnapshot.usbTakeoverEnabled,
                 eqPreset = effectiveEq,
                 ditherMode = stSnapshot.settings.ditherMode,
+                ditherSettings = stSnapshot.settings.ditherSettings,
+                tuning432 = stSnapshot.settings.tuning432,
+                tubeAmp = stSnapshot.settings.tubeAmp,
             )
 
             _uiState.update {
@@ -3225,10 +3240,49 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setDitherMode(mode: DitherMode) {
-        _uiState.update { it.copy(settings = it.settings.copy(ditherMode = mode)) }
+        val currentShape = _uiState.value.settings.ditherSettings.shape
+        val nextDitherSettings = DitherSettings.fromLegacyMode(mode, shape = currentShape)
+        _uiState.update {
+            it.copy(
+                settings = it.settings.copy(
+                    ditherMode = mode,
+                    ditherSettings = nextDitherSettings,
+                ),
+            )
+        }
         syncDspChain()
         syncMediaSession(force = true)
-        viewModelScope.launch { settingsRepo.setDitherMode(mode) }
+        viewModelScope.launch { settingsRepo.setDitherSettings(nextDitherSettings) }
+    }
+
+    fun setDitherSettings(dither: DitherSettings) {
+        val legacyMode = dither.toLegacyMode()
+        _uiState.update {
+            it.copy(
+                settings = it.settings.copy(
+                    ditherSettings = dither,
+                    ditherMode = legacyMode,
+                ),
+            )
+        }
+        syncDspChain()
+        syncMediaSession(force = true)
+        viewModelScope.launch { settingsRepo.setDitherSettings(dither) }
+    }
+
+    fun setTuning432(tuning: Tuning432Settings) {
+        _uiState.update { it.copy(settings = it.settings.copy(tuning432 = tuning)) }
+        syncDspChain()
+        syncMediaSession(force = true)
+        viewModelScope.launch { settingsRepo.setTuning432(tuning) }
+    }
+
+    fun setTubeAmp(tubeAmp: TubeAmpSettings) {
+        val clamped = tubeAmp.clamped()
+        _uiState.update { it.copy(settings = it.settings.copy(tubeAmp = clamped)) }
+        syncDspChain()
+        syncMediaSession(force = true)
+        viewModelScope.launch { settingsRepo.setTubeAmp(clamped) }
     }
 
     private fun syncDspChain(settings: UserSettings = _uiState.value.settings) {
@@ -3240,22 +3294,34 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             bassDb = settings.bassDb,
             trebleDb = settings.trebleDb,
             ditherMode = settings.ditherMode,
+            ditherSettings = settings.ditherSettings,
+            tuning432 = settings.tuning432,
+            tubeAmp = settings.tubeAmp,
         )
         val composed = DspChainComposer.composeEffectivePreset(
             peqEnabled = st.eqEnabled,
             peqPreset = st.eqPreset,
             extras = extras,
         )
+        val nonEqDspActive = PcmDither.isAudiblyChanging(settings.ditherSettings) ||
+            PcmDither.isAudiblyChanging(settings.ditherMode) ||
+            settings.tuning432.enabled ||
+            settings.tubeAmp.isAudiblyChanging()
         corePlayer.setEq(composed)
-        corePlayer.setDitherActive(PcmDither.isAudiblyChanging(settings.ditherMode))
+        corePlayer.setDitherActive(nonEqDspActive)
         localEngine.setEqPreset(composed)
-        localEngine.setDitherMode(settings.ditherMode)
+        localEngine.setDitherSettings(settings.ditherSettings)
+        localEngine.setTuning432(settings.tuning432)
+        localEngine.setTubeAmp(settings.tubeAmp)
         pcmReceiverOutput.updateSettings(
             tierABitPerfectEnabled = settings.tierABitPerfectEnabled,
             tierBUsbExclusiveEnabled = settings.tierBUsbExclusiveEnabled,
             usbTakeoverEnabled = st.usbTakeoverEnabled,
             eqPreset = composed,
             ditherMode = settings.ditherMode,
+            ditherSettings = settings.ditherSettings,
+            tuning432 = settings.tuning432,
+            tubeAmp = settings.tubeAmp,
         )
         _uiState.update { it.copy(outputStatus = corePlayer.currentStatus()) }
     }
@@ -3890,9 +3956,92 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setLyricsProviders(config: LyricsProvidersConfig) {
+        val norm = config.normalized()
+        _uiState.update { it.copy(settings = it.settings.copy(lyricsProviders = norm)) }
         viewModelScope.launch {
-            settingsRepo.setLyricsProviders(config)
+            settingsRepo.setLyricsProviders(norm)
         }
+    }
+
+    fun moveLyricProvider(id: String, delta: Int) {
+        setLyricsProviders(_uiState.value.settings.lyricsProviders.moveProvider(id, delta))
+    }
+
+    fun toggleLyricProvider(id: String, enabled: Boolean) {
+        setLyricsProviders(_uiState.value.settings.lyricsProviders.withProviderEnabled(id, enabled))
+    }
+
+    fun addCustomLyricProvider(name: String, rawUrl: String): Boolean {
+        val trimmed = rawUrl.trim()
+        if (!trimmed.startsWith("https://", ignoreCase = true) && !trimmed.startsWith("http://", ignoreCase = true)) {
+            return false
+        }
+        val next = _uiState.value.settings.lyricsProviders.addCustomProvider(name, trimmed)
+        setLyricsProviders(next)
+        setTransientStatus("Added lyric provider")
+        return true
+    }
+
+    fun removeCustomLyricProvider(id: String) {
+        setLyricsProviders(_uiState.value.settings.lyricsProviders.removeCustomProvider(id))
+    }
+
+    fun setLyricsWindowStyle(style: LyricsWindowStyle) {
+        _uiState.update { it.copy(settings = it.settings.copy(lyricsWindowStyle = style)) }
+        viewModelScope.launch { settingsRepo.setLyricsWindowStyle(style) }
+    }
+
+    fun setLyricsBehavior(behavior: LyricsBehaviorConfig) {
+        _uiState.update { it.copy(settings = it.settings.copy(lyricsBehavior = behavior)) }
+        viewModelScope.launch { settingsRepo.setLyricsBehavior(behavior) }
+    }
+
+    fun setLyricsOffsetMs(offsetMs: Int) {
+        val clamped = offsetMs.coerceIn(-5_000, 5_000)
+        _uiState.update { it.copy(settings = it.settings.copy(lyricsOffsetMs = clamped)) }
+        viewModelScope.launch { settingsRepo.setLyricsOffsetMs(clamped) }
+    }
+
+    fun setAddonSources(config: AddonSourcesConfig) {
+        val norm = config.normalized()
+        _uiState.update { it.copy(settings = it.settings.copy(addonSources = norm)) }
+        viewModelScope.launch { settingsRepo.setAddonSources(norm) }
+    }
+
+    fun moveAddonSource(id: String, delta: Int) {
+        setAddonSources(_uiState.value.settings.addonSources.moveSource(id, delta))
+    }
+
+    fun toggleAddonSource(id: String, enabled: Boolean) {
+        setAddonSources(_uiState.value.settings.addonSources.setSourceEnabled(id, enabled))
+    }
+
+    fun addAddonSourceByUrl(rawUrl: String): AddonSourceEntry? {
+        val entry = AddonSourceManager.parseAndDescribeAddonUrl(rawUrl) ?: return null
+        val next = _uiState.value.settings.addonSources.addOrUpdateSource(entry)
+        setAddonSources(next)
+        setTransientStatus("Added source: ${entry.name}")
+        return entry
+    }
+
+    fun removeAddonSource(id: String) {
+        setAddonSources(_uiState.value.settings.addonSources.removeSource(id))
+    }
+
+    fun probeAddonSource(entry: AddonSourceEntry, onResult: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            val res = AddonSourceManager.probeAddonMetadata(entry)
+            val msg = res.fold(
+                onSuccess = { "${entry.name}: $it" },
+                onFailure = { "${entry.name} unreachable: ${it.message ?: "error"}" },
+            )
+            onResult(msg)
+            setTransientStatus(msg)
+        }
+    }
+
+    fun setAppThemeStyle(style: AppThemeStyle) {
+        viewModelScope.launch { settingsRepo.setAppThemeStyle(style) }
     }
 
     fun setLyricsAnimationStyle(style: LyricsAnimationStyle) {

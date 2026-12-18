@@ -181,6 +181,8 @@ fun LibraryScreen(
         newCoverBytes: ByteArray?,
         newCoverUrl: String?,
     ) -> Unit = { _, _, _, _, _, _ -> },
+    pendingLibraryJump: Pair<LibraryCategory, String>? = null,
+    onConsumePendingLibraryJump: () -> Unit = {},
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf(LibraryCategory.SONGS) }
     var sortDescending by rememberSaveable { mutableStateOf(false) }
@@ -191,6 +193,16 @@ fun LibraryScreen(
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var activeDrillDownId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(pendingLibraryJump) {
+        val jump = pendingLibraryJump ?: return@LaunchedEffect
+        selectedCategory = jump.first
+        searchQuery = jump.second
+        searchExpanded = jump.second.isNotBlank()
+        activeDrillDownId = null
+        activeIndex = 0
+        onConsumePendingLibraryJump()
+    }
     var actionTargetTrack by remember { mutableStateOf<LibraryTrack?>(null) }
     var actionTargetFromPlaylistId by remember { mutableStateOf<String?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
@@ -1195,6 +1207,14 @@ fun LibraryScreen(
                 onOpenEq = {
                     showInfoForTrack = null
                     onNavigateEq()
+                },
+                onViewLocalMetadata = { cat, query ->
+                    showInfoForTrack = null
+                    selectedCategory = cat
+                    searchQuery = query
+                    searchExpanded = query.isNotBlank()
+                    activeDrillDownId = null
+                    activeIndex = 0
                 },
             )
         }

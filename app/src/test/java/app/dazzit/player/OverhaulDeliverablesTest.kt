@@ -173,6 +173,9 @@ class OverhaulDeliverablesTest {
             ProvideDazzitAdaptive {
                 DazzitTheme(darkTheme = true, motionConfig = DazzitMotionConfig(enabled = false)) {
                     AudioPipelineLiveVisualizers(
+                        track = null,
+                        positionMs = 0L,
+                        durationMs = 0L,
                         isPlaying = true,
                         accent = androidx.compose.ui.graphics.Color(0xFF00E5FF),
                     )
@@ -184,6 +187,7 @@ class OverhaulDeliverablesTest {
         assertTrue(hasTestTag(vizView, "pipeline_clip_indicator"))
         assertTrue(hasTestTag(vizView, "pipeline_spectrum_analyzer"))
         assertTrue(hasTestTag(vizView, "pipeline_hf_cutoff_badge"))
+        assertTrue(hasTestTag(vizView, "pipeline_static_spectrogram"))
 
         // 2. Player UI Studio renders transition selector & per-UI artwork opacity slider (Vinyl)
         val studioView = ComposeView(activity)

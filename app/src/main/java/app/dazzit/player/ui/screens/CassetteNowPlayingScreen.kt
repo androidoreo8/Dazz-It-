@@ -91,6 +91,7 @@ import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.PlaybackMode
+import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.LocalSharedPlayerTransition
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -164,6 +165,8 @@ fun CassetteNowPlayingScreen(
     onRefreshLyrics: () -> Unit = {},
     onSearchLyricsWithMetadata: ((String, String, String) -> Unit)? = null,
     onToggleAutoRomanize: () -> Unit = {},
+    onAdjustLyricsOffsetMs: ((Int) -> Unit)? = null,
+    onViewLocalMetadata: ((LibraryCategory, String) -> Unit)? = null,
     onPlayFromUpNext: (Int) -> Unit = {},
     onRemoveFromUpNext: (Int) -> Unit = {},
     onMoveUpNext: (Int, Int) -> Unit = { _, _ -> },
@@ -891,6 +894,8 @@ fun CassetteNowPlayingScreen(
         onRefreshLyrics = onRefreshLyrics,
         onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
         onToggleAutoRomanize = onToggleAutoRomanize,
+        onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
+        onViewLocalMetadata = onViewLocalMetadata,
         onPlayFromUpNext = onPlayFromUpNext,
         onRemoveFromUpNext = onRemoveFromUpNext,
         onMoveUpNext = onMoveUpNext,

@@ -26,10 +26,15 @@ import app.dazzit.player.data.UsbPolicy
 import app.dazzit.player.data.UsbRelease
 import android.os.SystemClock
 import app.dazzit.player.core.dsp.DitherMode
+import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.PcmDither
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PeqProcessor
 import app.dazzit.player.core.dsp.TpdfDitherState
+import app.dazzit.player.core.dsp.TubeAmpProcessor
+import app.dazzit.player.core.dsp.TubeAmpSettings
+import app.dazzit.player.core.dsp.Tuning432Processor
+import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.core.usb.UsbDirectStreamSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -72,7 +77,10 @@ class LocalAudioEngine(
     private val isPausedFlag = AtomicBoolean(false)
     private val stopRequested = AtomicBoolean(false)
     private val eqPresetRef = AtomicReference<PeqPreset?>(null)
-    private val ditherModeRef = AtomicReference(DitherMode.AUTO)
+    private val ditherModeRef = AtomicReference(DitherMode.OFF)
+    private val ditherSettingsRef = AtomicReference(DitherSettings())
+    private val tuning432Ref = AtomicReference(Tuning432Settings())
+    private val tubeAmpRef = AtomicReference(TubeAmpSettings())
     private val volumeRef = AtomicReference(0.68f)
     private val duckGainTargetRef = AtomicReference(1.0f)
     private val seekRequestMs = AtomicReference<Long?>(null)
@@ -220,6 +228,20 @@ class LocalAudioEngine(
 
     fun setDitherMode(mode: DitherMode) {
         ditherModeRef.set(mode)
+        ditherSettingsRef.set(DitherSettings.fromLegacyMode(mode, shape = ditherSettingsRef.get().shape))
+    }
+
+    fun setDitherSettings(settings: DitherSettings) {
+        ditherSettingsRef.set(settings)
+        ditherModeRef.set(settings.toLegacyMode())
+    }
+
+    fun setTuning432(settings: Tuning432Settings) {
+        tuning432Ref.set(settings)
+    }
+
+    fun setTubeAmp(settings: TubeAmpSettings) {
+        tubeAmpRef.set(settings.clamped())
     }
 
     fun setVolume(volume01: Float) {
@@ -417,17 +439,30 @@ class LocalAudioEngine(
                 var lastEqRef: PeqPreset? = eqPresetRef.get()
                 var peqProcessor: PeqProcessor? = lastEqRef?.takeIf { PeqEngine.changesAudio(it) }
                     ?.let { PeqProcessor(it, sampleRate, channels) }
+                var lastTubeRef: TubeAmpSettings = tubeAmpRef.get()
+                var tubeAmpProcessor: TubeAmpProcessor? = lastTubeRef.takeIf { it.isAudiblyChanging() }
+                    ?.let { TubeAmpProcessor(it, sampleRate, channels) }
+                var tuning432Processor = Tuning432Processor(sampleRate, channels)
+                var tuningProcessorSr = sampleRate
+                var tuningProcessorCh = channels
+                var lastAppliedVarispeedRate: Int? = null
                 var activeBitPerfectReported: Boolean? = null
                 var ditherStates: Array<TpdfDitherState> = PcmDither.buildChannelStates(channels)
                 var ditherByteBuf = ByteArray(0)
+
+                fun isAnyAudiophileDspActive(): Boolean {
+                    val ds = ditherSettingsRef.get()
+                    if (PcmDither.isAudiblyChanging(ds) || PcmDither.isAudiblyChanging(ditherModeRef.get())) return true
+                    if (tuning432Ref.get().enabled) return true
+                    if (tubeAmpRef.get().isAudiblyChanging()) return true
+                    return eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } == true
+                }
 
                 fun canUseTierABitPerfect(sr: Int, ch: Int, decodedEnc: Int): Boolean {
                     tierABitPerfectEncoding ?: return false
                     if (sr != tierASampleRate || ch != tierAChannels) return false
                     if (decodedEnc == AndroidFormat.ENCODING_PCM_FLOAT) return false
-                    if (PcmDither.isAudiblyChanging(ditherModeRef.get())) return false
-                    val eqChanges = eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } == true
-                    if (eqChanges) return false
+                    if (isAnyAudiophileDspActive()) return false
                     val volBypassed = volumeRef.get() >= 0.995f && duckGainTargetRef.get() >= 0.995f
                     if (!volBypassed) return false
                     return fadeInMs <= 0L
@@ -441,7 +476,7 @@ class LocalAudioEngine(
                         else -> 16
                     }
                     val targetBits = PcmDither.resolveTargetBitDepth(
-                        mode = ditherModeRef.get(),
+                        settings = ditherSettingsRef.get(),
                         sourceBitDepth = srcBits,
                         dspActive = dspOrGainActive,
                     ) ?: return AndroidFormat.ENCODING_PCM_FLOAT
@@ -646,8 +681,7 @@ class LocalAudioEngine(
                                     resolvedUsbSink.isNativeTransportActive &&
                                     resolvedUsbSink.clockLockedRateHz == sampleRate &&
                                     pcmEncoding != AndroidFormat.ENCODING_PCM_FLOAT &&
-                                    !PcmDither.isAudiblyChanging(ditherModeRef.get()) &&
-                                    (eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } != true) &&
+                                    !isAnyAudiophileDspActive() &&
                                     effFadeInMs <= 0L
                                 val wroteUsbDirect = if (canBypassDspForUsb) {
                                     resolvedUsbSink!!.writeDecodedPcm(outBuf, bufferInfo.size, pcmEncoding)
@@ -703,8 +737,24 @@ class LocalAudioEngine(
                                         peqProcessor = currentEq?.takeIf { PeqEngine.changesAudio(it) }
                                             ?.let { PeqProcessor(it, sampleRate, channels) }
                                     }
+                                    val currentTube = tubeAmpRef.get()
+                                    if (currentTube != lastTubeRef) {
+                                        lastTubeRef = currentTube
+                                        tubeAmpProcessor = currentTube.takeIf { it.isAudiblyChanging() }
+                                            ?.let { TubeAmpProcessor(it, sampleRate, channels) }
+                                    }
+                                    if (tuningProcessorSr != sampleRate || tuningProcessorCh != channels) {
+                                        tuning432Processor = Tuning432Processor(sampleRate, channels)
+                                        tuningProcessorSr = sampleRate
+                                        tuningProcessorCh = channels
+                                    }
+                                    val currentTuning = tuning432Ref.get()
                                     val eqActive = peqProcessor != null
                                     peqProcessor?.processInterleaved(floatSamples)
+                                    tubeAmpProcessor?.processInterleaved(floatSamples)
+                                    if (currentTuning.enabled && !currentTuning.speedChangeEnabled) {
+                                        tuning432Processor.processPitchShiftInPlace(floatSamples)
+                                    }
 
                                     val fadeInFrames = ((effFadeInMs / 1000.0) * sampleRate).toLong().coerceAtLeast(1L)
                                     val fadeInEnv = if (effFadeInMs > 0L && playedFrames < fadeInFrames) {
@@ -728,11 +778,14 @@ class LocalAudioEngine(
                                         channels = channels,
                                     )
 
+                                    val currentDither = ditherSettingsRef.get()
+                                    val dspOrGainActive = eqActive || gainActive ||
+                                        (tubeAmpProcessor != null) || currentTuning.enabled
                                     val outEnc = resolveDitherOutputEncoding(
                                         sr = sampleRate,
                                         ch = channels,
                                         decodedEnc = pcmEncoding,
-                                        dspOrGainActive = eqActive || gainActive,
+                                        dspOrGainActive = dspOrGainActive,
                                     )
                                     val outTrack = ensureAudioTrack(
                                         sampleRate,
@@ -740,6 +793,15 @@ class LocalAudioEngine(
                                         outEnc,
                                         bitPerfectMode = false,
                                     )
+                                    val desiredVarispeedRate = if (currentTuning.enabled && currentTuning.speedChangeEnabled) {
+                                        Tuning432Processor.varispeedSampleRateHz(sampleRate)
+                                    } else {
+                                        sampleRate
+                                    }
+                                    if (lastAppliedVarispeedRate != desiredVarispeedRate) {
+                                        runCatching { outTrack.setPlaybackRate(desiredVarispeedRate) }
+                                        lastAppliedVarispeedRate = desiredVarispeedRate
+                                    }
                                     playedFrames += (floatSamples.size / channels.coerceAtLeast(1))
                                     when (outEnc) {
                                         AndroidFormat.ENCODING_PCM_16BIT -> {
@@ -751,6 +813,7 @@ class LocalAudioEngine(
                                                 channels = channels,
                                                 channelStates = ditherStates,
                                                 outBytes = ditherByteBuf,
+                                                shape = currentDither.shape,
                                             )
                                             outTrack.write(ditherByteBuf, 0, writtenBytes, AudioTrack.WRITE_BLOCKING)
                                         }
@@ -763,6 +826,7 @@ class LocalAudioEngine(
                                                 channels = channels,
                                                 channelStates = ditherStates,
                                                 outBytes = ditherByteBuf,
+                                                shape = currentDither.shape,
                                             )
                                             outTrack.write(ditherByteBuf, 0, writtenBytes, AudioTrack.WRITE_BLOCKING)
                                         }
@@ -888,6 +952,11 @@ class LocalAudioEngine(
                 filter ?: DsdFilter(dsd.sampleRateHz.toUInt(), channels.toUByte()).also { filter = it }
             var lastEqRef: PeqPreset? = eqPresetRef.get()
             var peqProcessor: PeqProcessor? = null
+            var lastDsdTubeRef: TubeAmpSettings = tubeAmpRef.get()
+            var dsdTubeProcessor: TubeAmpProcessor? = null
+            var dsdTuningProcessor: Tuning432Processor? = null
+            var dsdTuningSr = 0
+            var dsdLastVarispeedRate: Int? = null
             var ditherStates = PcmDither.buildChannelStates(channels)
             var outByteBuf = ByteArray(0)
             var dopOddMarker = false
@@ -937,14 +1006,18 @@ class LocalAudioEngine(
                 check(channels == 2) { "Native DSD requires stereo." }
             }
             var tryDirect = directDsd && channels == 2 && dsdOutputMode != DsdOutputMode.PCM_DECIMATE
-            fun unchanged() = volumeRef.get() == 1f && duckGainTargetRef.get() == 1f &&
-                !PcmDither.isAudiblyChanging(ditherModeRef.get()) &&
-                eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } != true
+            fun nonPcmDspActive(): Boolean =
+                PcmDither.isAudiblyChanging(ditherSettingsRef.get()) ||
+                    PcmDither.isAudiblyChanging(ditherModeRef.get()) ||
+                    tuning432Ref.get().enabled ||
+                    tubeAmpRef.get().isAudiblyChanging() ||
+                    eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } == true
+
+            fun unchanged() = volumeRef.get() == 1f && duckGainTargetRef.get() == 1f && !nonPcmDspActive()
 
             fun dopPathAvailableNow(): Pair<Boolean, Int> {
                 if (!dopConfirmed || dsdOutputMode == DsdOutputMode.PCM_DECIMATE) return false to 0
-                if (PcmDither.isAudiblyChanging(ditherModeRef.get())) return false to 0
-                if (eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } == true) return false to 0
+                if (nonPcmDspActive()) return false to 0
                 val usbOk = usbDirectSink != null &&
                     usbDirectSink.isNativeTransportActive &&
                     usbDirectSink.clockLockedRateHz == dopRate
@@ -1080,7 +1153,22 @@ class LocalAudioEngine(
                         peqProcessor = currentEq?.takeIf { PeqEngine.changesAudio(it) }
                             ?.let { PeqProcessor(it, outRate, channels) }
                     }
+                    val curTube = tubeAmpRef.get()
+                    if (curTube != lastDsdTubeRef || (dsdTubeProcessor == null && curTube.isAudiblyChanging())) {
+                        lastDsdTubeRef = curTube
+                        dsdTubeProcessor = curTube.takeIf { it.isAudiblyChanging() }
+                            ?.let { TubeAmpProcessor(it, outRate, channels) }
+                    }
+                    if (dsdTuningSr != outRate || dsdTuningProcessor == null) {
+                        dsdTuningSr = outRate
+                        dsdTuningProcessor = Tuning432Processor(outRate, channels)
+                    }
+                    val curTuning = tuning432Ref.get()
                     peqProcessor?.processInterleaved(floatSamples)
+                    dsdTubeProcessor?.processInterleaved(floatSamples)
+                    if (curTuning.enabled && !curTuning.speedChangeEnabled) {
+                        dsdTuningProcessor?.processPitchShiftInPlace(floatSamples)
+                    }
 
                     val fadeInFrames = ((fadeInMs / 1000.0) * outRate).toLong().coerceAtLeast(1L)
                     val fadeInEnv = if (fadeInMs > 0L && playedDecimFrames < fadeInFrames) {
@@ -1095,8 +1183,9 @@ class LocalAudioEngine(
                     }
                     playedDecimFrames += (floatSamples.size / channels)
 
+                    val curDither = ditherSettingsRef.get()
                     val targetBits = PcmDither.resolveTargetBitDepth(
-                        mode = ditherModeRef.get(),
+                        settings = curDither,
                         sourceBitDepth = 24,
                         dspActive = true,
                     )
@@ -1125,7 +1214,17 @@ class LocalAudioEngine(
                     } ?: run {
                         track?.stop()
                         track?.release()
+                        dsdLastVarispeedRate = null
                         buildTrack(outRate, outEnc).also { track = it }
+                    }
+                    val desiredDsdRate = if (curTuning.enabled && curTuning.speedChangeEnabled) {
+                        Tuning432Processor.varispeedSampleRateHz(outRate)
+                    } else {
+                        outRate
+                    }
+                    if (dsdLastVarispeedRate != desiredDsdRate) {
+                        runCatching { outTrack.setPlaybackRate(desiredDsdRate) }
+                        dsdLastVarispeedRate = desiredDsdRate
                     }
                     when (outEnc) {
                         AndroidFormat.ENCODING_PCM_16BIT -> {
@@ -1137,6 +1236,7 @@ class LocalAudioEngine(
                                 channels = channels,
                                 channelStates = ditherStates,
                                 outBytes = outByteBuf,
+                                shape = curDither.shape,
                             )
                             outTrack.write(outByteBuf, 0, written, AudioTrack.WRITE_BLOCKING)
                         }
@@ -1149,6 +1249,7 @@ class LocalAudioEngine(
                                 channels = channels,
                                 channelStates = ditherStates,
                                 outBytes = outByteBuf,
+                                shape = curDither.shape,
                             )
                             outTrack.write(outByteBuf, 0, written, AudioTrack.WRITE_BLOCKING)
                         }

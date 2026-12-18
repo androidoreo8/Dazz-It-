@@ -488,15 +488,16 @@ object LiveAudioTelemetryBus {
         }
     }
 
-    private fun mapToLogBins(
+    internal fun mapToLogBins(
         magDb: FloatArray,
         sampleRateHz: Int,
         binCount: Int,
         minFreqHz: Float,
         maxFreqHz: Float,
+        fftSize: Int = FFT_SIZE,
     ): List<Float> {
         val half = magDb.size - 1
-        val freqPerBin = sampleRateHz.toFloat() / FFT_SIZE.toFloat()
+        val freqPerBin = sampleRateHz.toFloat() / fftSize.toFloat()
         val logMin = ln(minFreqHz.toDouble())
         val logMax = ln(max(maxFreqHz, minFreqHz * 2f).toDouble())
         val logSpan = logMax - logMin
@@ -504,22 +505,35 @@ object LiveAudioTelemetryBus {
         return List(binCount) { b ->
             val f0 = kotlin.math.exp(logMin + logSpan * (b.toDouble() / binCount)).toFloat()
             val f1 = kotlin.math.exp(logMin + logSpan * ((b + 1).toDouble() / binCount)).toFloat()
-            val kStart = (f0 / freqPerBin).toInt().coerceIn(1, half)
-            val kEnd = max(kStart, (f1 / freqPerBin).toInt().coerceIn(1, half))
-            var best = LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB
-            for (k in kStart..kEnd) {
-                if (magDb[k] > best) best = magDb[k]
+            val k0 = (f0 / freqPerBin).coerceIn(1f, half.toFloat())
+            val k1 = (f1 / freqPerBin).coerceIn(k0, half.toFloat())
+            if (k1 - k0 < 1.15f) {
+                // Smoothly interpolate across adjacent FFT bins at low frequencies so the bass
+                // slope renders as a continuous studio curve instead of flat blocky staircases.
+                val kMid = ((k0 + k1) * 0.5f).coerceIn(1f, half.toFloat())
+                val lo = kMid.toInt().coerceIn(1, half)
+                val hi = (lo + 1).coerceIn(1, half)
+                val frac = (kMid - lo).coerceIn(0f, 1f)
+                magDb[lo] * (1f - frac) + magDb[hi] * frac
+            } else {
+                val kStart = k0.toInt().coerceIn(1, half)
+                val kEnd = max(kStart, kotlin.math.ceil(k1.toDouble()).toInt().coerceIn(1, half))
+                var best = LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB
+                for (k in kStart..kEnd) {
+                    if (magDb[k] > best) best = magDb[k]
+                }
+                best
             }
-            best
         }
     }
 
-    private fun estimateHighFrequencyCutoff(
+    internal fun estimateHighFrequencyCutoff(
         magDb: FloatArray,
         sampleRateHz: Int,
+        fftSize: Int = FFT_SIZE,
     ): Float? {
         val half = magDb.size - 1
-        val freqPerBin = sampleRateHz.toFloat() / FFT_SIZE.toFloat()
+        val freqPerBin = sampleRateHz.toFloat() / fftSize.toFloat()
         if (freqPerBin <= 0f) return null
 
         val refStart = (300f / freqPerBin).toInt().coerceIn(1, half)

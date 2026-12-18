@@ -16,9 +16,14 @@ import app.dazzit.player.core.PeqPreset
 import app.dazzit.player.core.Verification
 import app.dazzit.player.core.VolumeMode
 import app.dazzit.player.core.dsp.DitherMode
+import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.PcmDither
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PeqProcessor
+import app.dazzit.player.core.dsp.TubeAmpProcessor
+import app.dazzit.player.core.dsp.TubeAmpSettings
+import app.dazzit.player.core.dsp.Tuning432Processor
+import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.stream.Bpa1IncomingTrack
 import app.dazzit.player.stream.Bpa1Protocol
 import app.dazzit.player.stream.Bpa1RingSession
@@ -67,7 +72,10 @@ class PcmReceiverOutput(
     private val paused = AtomicBoolean(false)
     private val eofSignaled = AtomicBoolean(false)
     private val eqPresetRef = AtomicReference<PeqPreset?>(null)
-    private val ditherModeRef = AtomicReference(DitherMode.AUTO)
+    private val ditherModeRef = AtomicReference(DitherMode.OFF)
+    private val ditherSettingsRef = AtomicReference(DitherSettings())
+    private val tuning432Ref = AtomicReference(Tuning432Settings())
+    private val tubeAmpRef = AtomicReference(TubeAmpSettings())
 
     private var consumerThread: Thread? = null
     private var tierABitPerfectEnabled = true
@@ -80,12 +88,18 @@ class PcmReceiverOutput(
         usbTakeoverEnabled: Boolean,
         eqPreset: PeqPreset?,
         ditherMode: DitherMode,
+        ditherSettings: DitherSettings = DitherSettings.fromLegacyMode(ditherMode),
+        tuning432: Tuning432Settings = Tuning432Settings(),
+        tubeAmp: TubeAmpSettings = TubeAmpSettings(),
     ) {
         this.tierABitPerfectEnabled = tierABitPerfectEnabled
         this.tierBUsbExclusiveEnabled = tierBUsbExclusiveEnabled
         this.usbTakeoverEnabled = usbTakeoverEnabled
         eqPresetRef.set(eqPreset)
         ditherModeRef.set(ditherMode)
+        ditherSettingsRef.set(ditherSettings)
+        tuning432Ref.set(tuning432)
+        tubeAmpRef.set(tubeAmp.clamped())
     }
 
     fun startTrack(
@@ -106,7 +120,10 @@ class PcmReceiverOutput(
         running.set(true)
 
         val dspActive = (eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } == true) ||
-            PcmDither.isAudiblyChanging(ditherModeRef.get())
+            PcmDither.isAudiblyChanging(ditherSettingsRef.get()) ||
+            PcmDither.isAudiblyChanging(ditherModeRef.get()) ||
+            tuning432Ref.get().enabled ||
+            tubeAmpRef.get().isAudiblyChanging()
 
         val thread = Thread({
             runOutputLoop(track = track, session = session, allowDirectPaths = !dspActive, cb = callbacks)
@@ -248,6 +265,11 @@ class PcmReceiverOutput(
             var peqRefSnapshot: PeqPreset? = eqPresetRef.get()
             var peqProc: PeqProcessor? = peqRefSnapshot?.takeIf { PeqEngine.changesAudio(it) }
                 ?.let { PeqProcessor(it, format.sampleRate, ch) }
+            var tubeRefSnapshot: TubeAmpSettings = tubeAmpRef.get()
+            var tubeProc: TubeAmpProcessor? = tubeRefSnapshot.takeIf { it.isAudiblyChanging() }
+                ?.let { TubeAmpProcessor(it, format.sampleRate, ch) }
+            val tuning432Proc = Tuning432Processor(format.sampleRate, ch)
+            var lastVarispeedRate: Int? = null
             var ditherStates = PcmDither.buildChannelStates(ch)
             var outByteBuf = ByteArray(0)
 
@@ -294,7 +316,19 @@ class PcmReceiverOutput(
                     peqProc = curEq?.takeIf { PeqEngine.changesAudio(it) }
                         ?.let { PeqProcessor(it, format.sampleRate, ch) }
                 }
-                val dspNowActive = (peqProc != null) || PcmDither.isAudiblyChanging(ditherModeRef.get())
+                val curTube = tubeAmpRef.get()
+                if (curTube != tubeRefSnapshot) {
+                    tubeRefSnapshot = curTube
+                    tubeProc = curTube.takeIf { it.isAudiblyChanging() }
+                        ?.let { TubeAmpProcessor(it, format.sampleRate, ch) }
+                }
+                val curTuning = tuning432Ref.get()
+                val curDither = ditherSettingsRef.get()
+                val dspNowActive = (peqProc != null) ||
+                    PcmDither.isAudiblyChanging(curDither) ||
+                    PcmDither.isAudiblyChanging(ditherModeRef.get()) ||
+                    curTuning.enabled ||
+                    (tubeProc != null)
 
                 var wroteViaUsb = false
                 val activeUsb = usbSink?.takeIf { it.isNativeTransportActive }
@@ -344,9 +378,22 @@ class PcmReceiverOutput(
                     }
                     val outTrack = audioTrack ?: createAudioTrack(format.sampleRate, ch, audioTrackEncoding)
                         .also { audioTrack = it }
+                    val desiredVarispeedRate = if (curTuning.enabled && curTuning.speedChangeEnabled) {
+                        Tuning432Processor.varispeedSampleRateHz(format.sampleRate)
+                    } else {
+                        format.sampleRate
+                    }
+                    if (lastVarispeedRate != desiredVarispeedRate) {
+                        runCatching { outTrack.setPlaybackRate(desiredVarispeedRate) }
+                        lastVarispeedRate = desiredVarispeedRate
+                    }
                     if (dspNowActive) {
                         val floats = FloatArray(samples.size) { i -> samples[i].toFloat() / 2147483648f }
                         peqProc?.processInterleaved(floats)
+                        tubeProc?.processInterleaved(floats)
+                        if (curTuning.enabled && !curTuning.speedChangeEnabled) {
+                            tuning432Proc.processPitchShiftInPlace(floats)
+                        }
                         LiveAudioTelemetryBus.pushInterleavedFloat(floats, floats.size, format.sampleRate, ch)
                         when (audioTrackEncoding) {
                             AndroidFormat.ENCODING_PCM_FLOAT -> {
@@ -361,6 +408,7 @@ class PcmReceiverOutput(
                                     channels = ch,
                                     channelStates = ditherStates,
                                     outBytes = outByteBuf,
+                                    shape = curDither.shape,
                                 )
                                 outTrack.write(outByteBuf, 0, written, AudioTrack.WRITE_BLOCKING)
                             }
@@ -373,6 +421,7 @@ class PcmReceiverOutput(
                                     channels = ch,
                                     channelStates = ditherStates,
                                     outBytes = outByteBuf,
+                                    shape = curDither.shape,
                                 )
                                 outTrack.write(outByteBuf, 0, written, AudioTrack.WRITE_BLOCKING)
                             }

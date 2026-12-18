@@ -117,17 +117,17 @@ class PlayerPrecisionAndSpotifyTest {
 
     @Test
     fun allSixPlayerConfigsSupportStageOnlyUiSizeAndUiScaleDefaults() {
-        assertEquals(1.0f, DefaultPlayerConfig().uiSize, 0.001f)
+        assertEquals(0.75f, DefaultPlayerConfig().uiSize, 0.001f)
         assertEquals(1.0f, DefaultPlayerConfig().uiScale, 0.001f)
-        assertEquals(1.0f, CoverFlowPlayerConfig().uiSize, 0.001f)
+        assertEquals(0.75f, CoverFlowPlayerConfig().uiSize, 0.001f)
         assertEquals(1.0f, CoverFlowPlayerConfig().uiScale, 0.001f)
-        assertEquals(1.0f, CassettePlayerConfig().uiSize, 0.001f)
+        assertEquals(0.75f, CassettePlayerConfig().uiSize, 0.001f)
         assertEquals(1.0f, CassettePlayerConfig().uiScale, 0.001f)
-        assertEquals(1.0f, VinylPlayerConfig().uiSize, 0.001f)
+        assertEquals(0.75f, VinylPlayerConfig().uiSize, 0.001f)
         assertEquals(1.0f, VinylPlayerConfig().uiScale, 0.001f)
-        assertEquals(1.0f, CdPlayerConfig().uiSize, 0.001f)
+        assertEquals(0.75f, CdPlayerConfig().uiSize, 0.001f)
         assertEquals(1.0f, CdPlayerConfig().uiScale, 0.001f)
-        assertEquals(1.0f, CdTrayPlayerConfig().uiSize, 0.001f)
+        assertEquals(0.75f, CdTrayPlayerConfig().uiSize, 0.001f)
         assertEquals(1.0f, CdTrayPlayerConfig().uiScale, 0.001f)
     }
 

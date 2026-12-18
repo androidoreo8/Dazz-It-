@@ -1,8 +1,11 @@
 package app.dazzit.player.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -37,6 +40,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Check
@@ -45,16 +49,22 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -84,9 +94,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -100,6 +112,7 @@ import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.FidelityStatusPill
+import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.formatDurationMs
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -700,15 +713,64 @@ private fun magneticSnapProgress(raw: Float): Float {
     return raw.coerceIn(0f, 1f)
 }
 
+private enum class MetadataPopupKind(
+    val label: String,
+    val libraryCategory: LibraryCategory,
+    val localActionLabel: String,
+    val youtubeActionLabel: String,
+) {
+    TITLE(
+        label = "Title",
+        libraryCategory = LibraryCategory.SONGS,
+        localActionLabel = "See Song in Local Library",
+        youtubeActionLabel = "Open Song on YouTube Music",
+    ),
+    ARTIST(
+        label = "Artist",
+        libraryCategory = LibraryCategory.ARTISTS,
+        localActionLabel = "See Artist in Local Library",
+        youtubeActionLabel = "Open Artist on YouTube Music",
+    ),
+    ALBUM(
+        label = "Album",
+        libraryCategory = LibraryCategory.ALBUMS,
+        localActionLabel = "See Album in Local Library",
+        youtubeActionLabel = "Open Album on YouTube Music",
+    ),
+    LOCATION(
+        label = "Location",
+        libraryCategory = LibraryCategory.FOLDERS,
+        localActionLabel = "Open Folder in Local Library",
+        youtubeActionLabel = "Open on YouTube Music",
+    ),
+}
+
+private data class MetadataPopupSelection(
+    val kind: MetadataPopupKind,
+    val displayValue: String,
+    val searchQuery: String,
+    val youtubeUrl: String,
+)
+
+private data class StreamInfoRowItem(
+    val label: String,
+    val value: String,
+    val testTag: String? = null,
+    val onClick: (() -> Unit)? = null,
+)
+
 @Composable
 fun FileInfoSheet(
     uiState: DazzitUiState,
     onOpenProbe: () -> Unit,
     onOpenEq: () -> Unit,
+    onViewLocalMetadata: ((LibraryCategory, String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val track = uiState.activeTrack
     val facts: OutputFacts? = uiState.outputFacts
+    val dspExtras = uiState.dspExtras()
     val flacReport = remember(track?.id, track?.uri, track?.codec, track?.bitrateKbps, track?.durationMs) {
         AudioAnalysisEngine.analyzeFlacGenuineness(context, track)
     }
@@ -720,16 +782,170 @@ fun FileInfoSheet(
         uiState.outputStatus,
         uiState.eqEnabled,
         uiState.eqPreset,
-        uiState.settings.graphicEqEnabled,
-        uiState.settings.graphicEqBandsDb,
-        uiState.settings.toneEnabled,
-        uiState.settings.bassDb,
-        uiState.settings.trebleDb,
-        uiState.settings.ditherMode,
+        dspExtras,
         uiState.streamBufferMs,
         uiState.streamUnderruns,
     ) {
         AudioAnalysisEngine.analyzeMastering(track, uiState)
+    }
+
+    var activePopup by remember { mutableStateOf<MetadataPopupSelection?>(null) }
+
+    fun openMetadataPopup(kind: MetadataPopupKind) {
+        val t = track ?: return
+        val rawValue = when (kind) {
+            MetadataPopupKind.TITLE -> t.title.ifBlank { "Untitled" }
+            MetadataPopupKind.ARTIST -> t.artist.ifBlank { "Unknown Artist" }
+            MetadataPopupKind.ALBUM -> t.album.ifBlank { "Unknown Album" }
+            MetadataPopupKind.LOCATION -> when {
+                t.isReferenceTone -> "Internal Reference"
+                t.uri != null -> t.uri.toString()
+                t.videoId != null -> "YouTube (${t.videoId})"
+                else -> "Local Library"
+            }
+        }
+        val folderHint = t.uri?.lastPathSegment
+            ?.substringBeforeLast('/', "")
+            ?.substringAfterLast('/')
+            ?.takeIf { it.isNotBlank() }
+        val localQuery = when (kind) {
+            MetadataPopupKind.TITLE -> t.title
+            MetadataPopupKind.ARTIST -> t.artist
+            MetadataPopupKind.ALBUM -> t.album
+            MetadataPopupKind.LOCATION -> folderHint ?: t.title
+        }.trim()
+        val ytUrl = when {
+            kind == MetadataPopupKind.LOCATION && !t.videoId.isNullOrBlank() ->
+                "https://music.youtube.com/watch?v=${Uri.encode(t.videoId)}"
+            kind == MetadataPopupKind.ARTIST ->
+                "https://music.youtube.com/search?q=${Uri.encode(t.artist)}"
+            kind == MetadataPopupKind.ALBUM ->
+                "https://music.youtube.com/search?q=${Uri.encode(listOf(t.artist, t.album).filter { it.isNotBlank() }.joinToString(" "))}"
+            else ->
+                "https://music.youtube.com/search?q=${Uri.encode(listOf(t.title, t.artist).filter { it.isNotBlank() }.joinToString(" "))}"
+        }
+        activePopup = MetadataPopupSelection(
+            kind = kind,
+            displayValue = rawValue,
+            searchQuery = localQuery,
+            youtubeUrl = ytUrl,
+        )
+    }
+
+    val locationSummary = track?.let {
+        when {
+            it.isReferenceTone -> "Reference"
+            it.uri != null -> it.uri.lastPathSegment ?: it.uri.toString()
+            it.videoId != null -> "YT ${it.videoId}"
+            else -> "Local"
+        }
+    } ?: "—"
+
+    val playbackItems = remember(track, facts, uiState.streamBufferMs, uiState.streamUnderruns, uiState.eqEnabled, uiState.eqPreset) {
+        buildList {
+            add(
+                StreamInfoRowItem(
+                    label = "Title",
+                    value = track?.title?.ifBlank { "Untitled" } ?: "None",
+                    testTag = "stream_info_meta_title",
+                    onClick = if (track != null) ({ openMetadataPopup(MetadataPopupKind.TITLE) }) else null,
+                ),
+            )
+            add(
+                StreamInfoRowItem(
+                    label = "Artist",
+                    value = track?.artist?.ifBlank { "—" } ?: "—",
+                    testTag = "stream_info_meta_artist",
+                    onClick = if (track != null) ({ openMetadataPopup(MetadataPopupKind.ARTIST) }) else null,
+                ),
+            )
+            add(
+                StreamInfoRowItem(
+                    label = "Album",
+                    value = track?.album?.ifBlank { "—" } ?: "—",
+                    testTag = "stream_info_meta_album",
+                    onClick = if (track != null) ({ openMetadataPopup(MetadataPopupKind.ALBUM) }) else null,
+                ),
+            )
+            add(
+                StreamInfoRowItem(
+                    label = "Location",
+                    value = locationSummary,
+                    testTag = "stream_info_meta_location",
+                    onClick = if (track != null) ({ openMetadataPopup(MetadataPopupKind.LOCATION) }) else null,
+                ),
+            )
+            add(
+                StreamInfoRowItem(
+                    label = "Source",
+                    value = when {
+                        track == null -> "Idle"
+                        track.videoId != null -> "Stream"
+                        track.isReferenceTone -> "Reference"
+                        else -> "Local File"
+                    },
+                ),
+            )
+            add(StreamInfoRowItem("Format", track?.let { "${it.codec.name} · ${it.format.formatted()}" } ?: "—"))
+            add(StreamInfoRowItem("Bitrate", track?.let { "${it.bitrateKbps} kbps" } ?: "—"))
+            add(StreamInfoRowItem("Duration", track?.let { formatDurationMs(it.durationMs) } ?: "—"))
+            add(StreamInfoRowItem("Sink", facts?.deviceType?.name ?: "Auto"))
+            add(StreamInfoRowItem("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT"))
+            add(StreamInfoRowItem("Buffer", "${uiState.streamBufferMs} ms · ${uiState.streamUnderruns} xrun"))
+            add(StreamInfoRowItem("EQ", if (uiState.eqEnabled) "Active" else "Off"))
+        }
+    }
+
+    val flacItems = remember(flacReport) {
+        buildList {
+            flacReport.md5Verified?.let {
+                add(StreamInfoRowItem("MD5", if (it) "Verified" else "Zeroed"))
+            }
+            flacReport.compressionPercent?.let { pct ->
+                add(StreamInfoRowItem("Density", "$pct% (${flacReport.rawPcmKbps ?: 0} kbps PCM)"))
+            }
+            if (flacReport.headerSampleRateHz != null && flacReport.headerBitsPerSample != null) {
+                add(StreamInfoRowItem("Header", "${flacReport.headerBitsPerSample}b / ${flacReport.headerSampleRateHz / 1000} kHz"))
+            }
+            flacReport.details.forEachIndexed { idx, detail ->
+                add(StreamInfoRowItem("Check ${idx + 1}", conciseAnalysisDetail(detail)))
+            }
+        }
+    }
+
+    val dsdItems = remember(dsdReport) {
+        buildList {
+            add(StreamInfoRowItem("Container", conciseAnalysisDetail(dsdReport.containerFormat)))
+            add(StreamInfoRowItem("PDM Tier", conciseAnalysisDetail(dsdReport.rateTier)))
+            add(StreamInfoRowItem("Transport", conciseAnalysisDetail(dsdReport.transportPath)))
+            dsdReport.details.forEachIndexed { idx, detail ->
+                add(StreamInfoRowItem("Note ${idx + 1}", conciseAnalysisDetail(detail)))
+            }
+        }
+    }
+
+    val masteringItems = remember(masteringReport, track, uiState.settings.ditherSettings, uiState.settings.tuning432, uiState.settings.tubeAmp) {
+        buildList {
+            add(StreamInfoRowItem("Nyquist", "${String.format("%.1f", masteringReport.nyquistKhz)} kHz"))
+            add(StreamInfoRowItem("Floor", "${String.format("%.1f", masteringReport.dynamicFloorDb)} dBFS"))
+            add(StreamInfoRowItem("Headroom", conciseAnalysisDetail(masteringReport.clippingRisk)))
+            add(StreamInfoRowItem("Bandwidth", conciseAnalysisDetail(masteringReport.bandwidthProfile)))
+            add(
+                StreamInfoRowItem(
+                    "Dither",
+                    if (uiState.settings.ditherSettings.enabled) uiState.settings.ditherSettings.shape.title else "Off",
+                ),
+            )
+            add(
+                StreamInfoRowItem(
+                    "Tuning",
+                    if (uiState.settings.tuning432.enabled) "432 Hz" else "440 Hz",
+                ),
+            )
+            if (uiState.settings.tubeAmp.enabled) {
+                add(StreamInfoRowItem("Tube Amp", uiState.settings.tubeAmp.topology.title))
+            }
+        }
     }
 
     Column(
@@ -739,7 +955,7 @@ fun FileInfoSheet(
             .padding(horizontal = 24.dp, vertical = 16.dp)
             .navigationBarsPadding()
             .testTag("stream_info_sheet"),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -748,7 +964,7 @@ fun FileInfoSheet(
         ) {
             Text(
                 text = "Stream Info",
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
             )
             FidelityStatusPill(status = uiState.outputStatus)
@@ -757,108 +973,52 @@ fun FileInfoSheet(
         if (track != null) {
             val player = playerModel()
             TextButton(onClick = player::switchSource) {
-                Text(if (track.videoId == null) "Switch to Stream" else "Switch to Library")
+                Text(
+                    text = if (track.videoId == null) "Switch to Stream" else "Switch to Library",
+                    style = MaterialTheme.typography.titleSmall,
+                )
             }
         }
 
-        // 1. Stream, File & Playback Analysis
-        AnalysisSectionCard(
-            title = "STREAM · FILE · PLAYBACK ANALYSIS",
+        // 1. Stream & File (Title, Artist, Album, Location clickable + expandable remainder)
+        ExpandableAnalysisSectionCard(
+            title = "Stream & File",
             verdict = uiState.playbackState.describe(),
             isHighlighted = true,
+            items = playbackItems,
+            sectionKey = "playback",
             testTag = "stream_info_playback_card",
-        ) {
-            InfoRow("Title", track?.title ?: "None")
-            InfoRow("Artist", track?.artist ?: "—")
-            InfoRow("Album", track?.album ?: "—")
-            InfoRow(
-                "Source",
-                when {
-                    track == null -> "Idle"
-                    track.videoId != null -> "InnerTube / NewPipe Stream"
-                    track.isReferenceTone -> "Internal Reference"
-                    else -> "Local Audio File"
-                },
-            )
-            InfoRow("Codec", track?.codec?.name ?: "—")
-            InfoRow("Format", track?.format?.formatted() ?: "—")
-            InfoRow("Bitrate", track?.let { "${it.bitrateKbps} kbps" } ?: "—")
-            InfoRow("Duration", track?.let { formatDurationMs(it.durationMs) } ?: "—")
-            InfoRow(
-                "Location",
-                track?.let {
-                    when {
-                        it.isReferenceTone -> "Internal Reference"
-                        it.uri != null -> it.uri.lastPathSegment ?: it.uri.toString()
-                        it.videoId != null -> "YouTube (${it.videoId})"
-                        else -> "Local"
-                    }
-                } ?: "—",
-            )
-            InfoRow("Output Sink", facts?.deviceType?.name ?: "Unprobed")
-            InfoRow("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT")
-            InfoRow("Buffer", "${uiState.streamBufferMs} ms · ${uiState.streamUnderruns} underruns")
-            InfoRow("EQ", if (uiState.eqEnabled) uiState.eqPreset.name else "Off")
-        }
+        )
 
-        // 2. FLAC Genuineness Analysis
-        AnalysisSectionCard(
-            title = "FLAC GENUINENESS ANALYSIS",
+        // 2. FLAC
+        ExpandableAnalysisSectionCard(
+            title = "FLAC",
             verdict = flacReport.verdict,
             isHighlighted = flacReport.isGenuineFlac,
+            items = flacItems,
+            sectionKey = "flac",
             testTag = "stream_info_flac_card",
-        ) {
-            flacReport.md5Verified?.let {
-                InfoRow("Audio MD5", if (it) "Present" else "Zeroed")
-            }
-            flacReport.compressionPercent?.let { pct ->
-                InfoRow("PCM Density", "$pct% (${flacReport.rawPcmKbps ?: 0} kbps raw)")
-            }
-            flacReport.details.forEach { detail ->
-                Text(
-                    text = "• $detail",
-                    style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        )
 
-        // 3. DSD Genuineness Analysis
-        AnalysisSectionCard(
-            title = "DSD GENUINENESS ANALYSIS",
+        // 3. DSD
+        ExpandableAnalysisSectionCard(
+            title = "DSD",
             verdict = dsdReport.verdict,
             isHighlighted = dsdReport.isGenuineDsd,
+            items = dsdItems,
+            sectionKey = "dsd",
             testTag = "stream_info_dsd_card",
-        ) {
-            InfoRow("Container", dsdReport.containerFormat)
-            InfoRow("PDM Tier", dsdReport.rateTier)
-            InfoRow("Transport", dsdReport.transportPath)
-            dsdReport.details.forEach { detail ->
-                Text(
-                    text = "• $detail",
-                    style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        )
 
-        // 4. Mastering Analysis
-        AnalysisSectionCard(
-            title = "MASTERING ANALYSIS",
+        // 4. Mastering
+        ExpandableAnalysisSectionCard(
+            title = "Mastering",
             verdict = masteringReport.integrityVerdict,
             isHighlighted = track != null,
+            items = masteringItems,
+            sectionKey = "mastering",
             testTag = "stream_info_mastering_card",
-        ) {
-            InfoRow("Bandwidth", masteringReport.bandwidthProfile)
-            InfoRow("Headroom", masteringReport.clippingRisk)
-            masteringReport.details.forEach { detail ->
-                Text(
-                    text = "• $detail",
-                    style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        )
 
         Row(
             modifier = Modifier
@@ -869,6 +1029,7 @@ fun FileInfoSheet(
             Surface(
                 modifier = Modifier
                     .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable(onClick = onOpenEq),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -876,7 +1037,7 @@ fun FileInfoSheet(
             ) {
                 Text(
                     text = "Parametric EQ",
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(vertical = 14.dp),
@@ -885,6 +1046,7 @@ fun FileInfoSheet(
             Surface(
                 modifier = Modifier
                     .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable(onClick = onOpenProbe),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -892,7 +1054,7 @@ fun FileInfoSheet(
             ) {
                 Text(
                     text = "DAC Probe",
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.secondary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(vertical = 14.dp),
@@ -900,17 +1062,157 @@ fun FileInfoSheet(
             }
         }
     }
+
+    val popup = activePopup
+    if (popup != null) {
+        AlertDialog(
+            onDismissRequest = { activePopup = null },
+            modifier = Modifier.testTag("stream_info_meta_popup"),
+            title = {
+                Text(
+                    text = "${popup.kind.label} Action",
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = popup.displayValue,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (onViewLocalMetadata != null) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    activePopup = null
+                                    onViewLocalMetadata(popup.kind.libraryCategory, popup.searchQuery)
+                                }
+                                .testTag("stream_info_popup_local"),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.LibraryMusic,
+                                    contentDescription = popup.kind.localActionLabel,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                                Text(
+                                    text = popup.kind.localActionLabel,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                activePopup = null
+                                runCatching {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(popup.youtubeUrl)).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(intent)
+                                }
+                            }
+                            .testTag("stream_info_popup_ytmusic"),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = popup.kind.youtubeActionLabel,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = popup.kind.youtubeActionLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    if (popup.kind == MetadataPopupKind.LOCATION) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    clipboard.setText(AnnotatedString(popup.displayValue))
+                                    activePopup = null
+                                }
+                                .testTag("stream_info_popup_copy"),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ContentCopy,
+                                    contentDescription = "Copy location",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = "Copy Location",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { activePopup = null }) {
+                    Text("Close")
+                }
+            },
+        )
+    }
+}
+
+private fun conciseAnalysisDetail(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.length <= 44) return trimmed
+    return trimmed.substringBefore(" —").substringBefore(";").take(44).trimEnd()
 }
 
 @Composable
-private fun AnalysisSectionCard(
+private fun ExpandableAnalysisSectionCard(
     title: String,
     verdict: String,
     isHighlighted: Boolean,
+    items: List<StreamInfoRowItem>,
+    sectionKey: String,
     testTag: String,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val accent = if (isHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    var expanded by remember(sectionKey) { mutableStateOf(false) }
+    val visibleItems = if (expanded || items.size <= 4) items else items.take(4)
+    val hiddenCount = (items.size - 4).coerceAtLeast(0)
+
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -918,16 +1220,17 @@ private fun AnalysisSectionCard(
             .fillMaxWidth()
             .border(
                 1.dp,
-                if (isHighlighted) accent.copy(alpha = 0.28f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                if (isHighlighted) accent.copy(alpha = 0.28f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                 RoundedCornerShape(16.dp),
             )
+            .animateContentSize()
             .testTag(testTag),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -936,7 +1239,7 @@ private fun AnalysisSectionCard(
             ) {
                 Text(
                     text = title,
-                    style = MonoSmStyle,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = accent,
                     modifier = Modifier.weight(1f),
                 )
@@ -944,43 +1247,118 @@ private fun AnalysisSectionCard(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .background(accent.copy(alpha = 0.14f))
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Text(
                         text = verdict,
-                        style = MonoSmStyle,
+                        style = MaterialTheme.typography.labelMedium,
                         color = accent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            content()
+
+            visibleItems.forEach { item ->
+                InfoRow(item = item)
+            }
+
+            if (hiddenCount > 0) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f))
+                        .clickable { expanded = !expanded }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("stream_info_show_more_$sectionKey"),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (expanded) "Show Less" else "Show More ($hiddenCount)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Icon(
+                        imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = if (expanded) "Show Less" else "Show More",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 4.dp).size(20.dp),
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun InfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style = MonoMdStyle,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f),
-        )
+private fun InfoRow(item: StreamInfoRowItem) {
+    val clickAction = item.onClick
+    if (clickAction != null) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = clickAction)
+                .let { mod -> if (item.testTag != null) mod.testTag(item.testTag) else mod },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = item.label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = item.value,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.Outlined.ChevronRight,
+                    contentDescription = "Inspect ${item.label}",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = item.label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = item.value,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 

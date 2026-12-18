@@ -122,7 +122,10 @@ object XmbAudioPipelineTelemetry {
         val dspDetail = when {
             uiState.settings.graphicEqEnabled && dspActive -> "10-GEQ 32f"
             uiState.eqEnabled && dspActive -> "PEQ 32f"
+            uiState.settings.tuning432.enabled && dspActive -> "432Hz 32f"
+            uiState.settings.tubeAmp.enabled && dspActive -> "Tube 32f"
             uiState.settings.toneEnabled && dspActive -> "Tone 32f"
+            uiState.settings.ditherSettings.enabled && dspActive -> "Dither"
             else -> "32f Bypass"
         }
         val dspSecondary = buildString {
@@ -136,7 +139,18 @@ object XmbAudioPipelineTelemetry {
             if (uiState.settings.toneEnabled) {
                 append(" · Bass ${String.format(Locale.US, "%+.1f", uiState.settings.bassDb)} / Treble ${String.format(Locale.US, "%+.1f", uiState.settings.trebleDb)}")
             }
-            append(" · Dither ${uiState.settings.ditherMode.title}")
+            if (uiState.settings.tuning432.enabled) {
+                append(if (uiState.settings.tuning432.speedChangeEnabled) " · 432Hz Varispeed" else " · 432Hz Pitch")
+            }
+            if (uiState.settings.tubeAmp.enabled) {
+                append(" · ${uiState.settings.tubeAmp.topology.title}")
+            }
+            val ditherLabel = if (uiState.settings.ditherSettings.enabled) {
+                "${uiState.settings.ditherSettings.shape.title} ${uiState.settings.ditherSettings.bitDepth.title}"
+            } else {
+                "Off"
+            }
+            append(" · Dither $ditherLabel")
         }
 
         val facts = uiState.outputFacts
@@ -239,6 +253,9 @@ fun XmbAudioPipelineSheet(
         uiState.settings.bassDb,
         uiState.settings.trebleDb,
         uiState.settings.ditherMode,
+        uiState.settings.ditherSettings,
+        uiState.settings.tuning432,
+        uiState.settings.tubeAmp,
         uiState.outputFacts,
         uiState.outputStatus,
         uiState.usbDacName,
@@ -265,6 +282,9 @@ fun XmbAudioPipelineSheet(
         uiState.settings.toneEnabled,
         uiState.settings.bassDb,
         uiState.settings.trebleDb,
+        uiState.settings.ditherSettings,
+        uiState.settings.tuning432,
+        uiState.settings.tubeAmp,
         uiState.volume,
         uiState.settings.tierBUsbExclusiveEnabled,
         uiState.directDsdPath,
@@ -380,8 +400,11 @@ fun XmbAudioPipelineSheet(
                 }
             }
 
-            // Real-time Stereo dBFS Level Meter + Logarithmic FFT Frequency Spectrum Analyzer
+            // Real-time Stereo dBFS Level Meter + 160-Band Thermal Live Spectrograph + Static Track Spectrogram
             AudioPipelineLiveVisualizers(
+                track = uiState.activeTrack,
+                positionMs = uiState.positionMs,
+                durationMs = uiState.durationMs,
                 isPlaying = uiState.isPlaying,
                 accent = accent,
             )
