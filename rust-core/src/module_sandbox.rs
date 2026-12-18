@@ -424,9 +424,7 @@ pub fn evaluate_redirect(req: &ModuleRedirectRequest) -> ModuleRedirectDecision 
             };
         }
 
-        if req.has_request_body
-            || (orig_method_upper != "GET" && orig_method_upper != "HEAD")
-        {
+        if req.has_request_body || (orig_method_upper != "GET" && orig_method_upper != "HEAD") {
             return ModuleRedirectDecision {
                 allowed: false,
                 resolved_url,
@@ -556,7 +554,8 @@ fn classify_ipv6(bytes: [u8; 16]) -> Option<&'static str> {
         return Some("multicast IPv6 range (ff00::/8)");
     }
     // IPv4-mapped (::ffff:a.b.c.d) or IPv4-compatible (::a.b.c.d)
-    let is_v4_mapped = bytes[..10].iter().all(|&b| b == 0) && bytes[10] == 0xff && bytes[11] == 0xff;
+    let is_v4_mapped =
+        bytes[..10].iter().all(|&b| b == 0) && bytes[10] == 0xff && bytes[11] == 0xff;
     let is_v4_compat = bytes[..12].iter().all(|&b| b == 0);
     if is_v4_mapped || is_v4_compat {
         let embedded = [bytes[12], bytes[13], bytes[14], bytes[15]];
@@ -1073,8 +1072,7 @@ mod tests {
 
         // User-approved fallback is ignored when manifest declares domains;
         // allowing `example.com` does NOT permit `sub.example.com`.
-        let sub_blocked =
-            evaluate_module_url(&policy, "https://sub.example.com/track", &[], false);
+        let sub_blocked = evaluate_module_url(&policy, "https://sub.example.com/track", &[], false);
         assert!(!sub_blocked.allowed);
         assert_eq!(sub_blocked.block_code, ModuleBlockCode::HostNotAllowlisted);
     }
@@ -1117,8 +1115,12 @@ mod tests {
         // Local server toggle permits HTTP & private/loopback when explicitly enabled.
         let mut local_ok_policy = policy.clone();
         local_ok_policy.allow_local_http = true;
-        let dec =
-            evaluate_module_url(&local_ok_policy, "http://192.168.1.50:8080/track", &[], false);
+        let dec = evaluate_module_url(
+            &local_ok_policy,
+            "http://192.168.1.50:8080/track",
+            &[],
+            false,
+        );
         assert!(dec.allowed);
         // Public hosts still require HTTPS even when local HTTP toggle is enabled.
         let public_http =
@@ -1213,7 +1215,8 @@ mod tests {
                 "metadata": "/api/meta"
             }
         }"#;
-        let parsed = parse_and_validate_manifest(json, "https://mod.acme.org/manifest.json").unwrap();
+        let parsed =
+            parse_and_validate_manifest(json, "https://mod.acme.org/manifest.json").unwrap();
         assert_eq!(parsed.id, "acme-audio");
         assert_eq!(parsed.origin_host, "mod.acme.org");
         assert!(parsed.has_declared_domains);
