@@ -717,10 +717,9 @@ fn parse_url_parts(raw: &str) -> Option<ParsedUrl> {
         let after_bracket = &host_port[close + 1..];
         let port = if after_bracket.is_empty() {
             default_port
-        } else if let Some(port_str) = after_bracket.strip_prefix(':') {
-            port_str.parse::<u16>().ok()?
         } else {
-            return None;
+            let port_str = after_bracket.strip_prefix(':')?;
+            port_str.parse::<u16>().ok()?
         };
         (host_slice.to_string(), port)
     } else if let Some(colon) = host_port.rfind(':') {
