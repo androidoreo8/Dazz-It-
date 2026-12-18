@@ -384,8 +384,6 @@ class PlayerOverhaulAndLyricsTest {
                         onResetWall3DConfig = {},
                         onUpdateCoverFlowConfig = {},
                         onResetCoverFlowConfig = {},
-                        onUpdateBookSpreadConfig = {},
-                        onResetBookSpreadConfig = {},
                         onSetLibraryUiSoundsEnabled = {},
                         onSetLibraryUiSoundChannel = {},
                         onSetUiSoundPreset = {},

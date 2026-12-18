@@ -1,11 +1,13 @@
 package app.dazzit.player.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +32,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.components.BatchActionPopupHost
+import app.dazzit.player.ui.components.BatchSelectionFloatingBar
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.SpotlightContextMenuHost
 import app.dazzit.player.ui.components.SpotlightMenuTarget
@@ -39,6 +43,7 @@ import app.dazzit.player.ui.components.StitchPrimaryNavBar
 import app.dazzit.player.ui.components.StitchPrimaryNavRail
 import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
 import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
+import app.dazzit.player.ui.components.rememberBatchTrackSelectionState
 import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
@@ -75,6 +80,13 @@ fun HomeScreen(
     val imeVisible = rememberIsImeVisible()
     var isSearchFocused by remember { mutableStateOf(false) }
     var spotlightTarget by remember { mutableStateOf<SpotlightMenuTarget?>(null) }
+    val batchSelection = rememberBatchTrackSelectionState()
+    var homeFeedTracks by remember { mutableStateOf<List<LibraryTrack>>(emptyList()) }
+
+    BackHandler(enabled = batchSelection.isActive && !batchSelection.isMenuOpen) {
+        batchSelection.clear()
+    }
+
     val hideBottomChromeForKeyboard = imeVisible && isSearchFocused
     val canMorphMiniplayer = uiState.isMiniplayerVisible && !adaptive.useNavigationRail && !hideBottomChromeForKeyboard
     val collapseFraction by animateFloatAsState(
@@ -103,6 +115,7 @@ fun HomeScreen(
                 onStartRadio = extraActions.onStartTrackRadio,
                 onOpenArtist = extraActions.onOpenArtist,
                 onOpenAlbum = extraActions.onOpenAlbum,
+                onDownload = vm::downloadStreamTrack,
                 onShare = extraActions.onShareTrack,
             ),
         )
@@ -113,132 +126,158 @@ fun HomeScreen(
         onDismiss = { spotlightTarget = null },
         modifier = Modifier.fillMaxSize(),
     ) {
-    Row(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Transparent),
-    ) {
-        if (adaptive.useNavigationRail) {
-            StitchPrimaryNavRail(
-                activeTab = PrimaryNavTab.HOME,
-                onSelectTab = onNavigateTab,
-                onOpenNowPlaying = onOpenNowPlaying,
-            )
-        }
-
-        BoxWithConstraints(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxSize()
-                .background(Color.Transparent),
-        ) {
-            // Extend Recommendation Card to 65% of the screen height.
-            val heroCardHeight = (maxHeight * 0.65f).coerceAtLeast(260.dp)
-
-            Column(
+        Box(modifier = Modifier.fillMaxSize()) {
+            Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = adaptive.contentMaxWidth)
-                    .align(Alignment.Center),
-                verticalArrangement = Arrangement.SpaceBetween,
+                    .background(Color.Transparent),
             ) {
-                MusicHomeFeedList(
-                    uiState = uiState,
-                    feedState = feedState,
-                    halfScreenHeroHeight = heroCardHeight,
-                    horizontalPadding = hPad,
-                    onSelectTrack = onSelectTrack,
-                    onEnqueueTrack = onEnqueueTrack,
-                    onLongPressTrack = openHomeSpotlight,
-                    onRecap = onRecap,
-                    onShareRecap = onShareRecap,
-                    onOpenCookieLogin = onOpenCookieLogin,
-                    onNavigateLibrary = { onNavigateTab(PrimaryNavTab.LIBRARY) },
-                    onOpenArtist = extraActions.onOpenArtist,
-                    onOpenRadio = onOpenRadio,
+                if (adaptive.useNavigationRail) {
+                    StitchPrimaryNavRail(
+                        activeTab = PrimaryNavTab.HOME,
+                        onSelectTab = onNavigateTab,
+                        onOpenNowPlaying = onOpenNowPlaying,
+                    )
+                }
+
+                BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                        .nestedScroll(collapseState.nestedScrollConnection),
-                )
-
-                // Bottom OneUI Thumb Zone: Search Bar lifts cleanly above keyboard while hiding bottom chrome
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.90f))
-                        .oneUiImeSearchDockPadding(imeVisible = hideBottomChromeForKeyboard)
-                        .padding(horizontal = hPad)
-                        .padding(
-                            top = if (adaptive.isTinyScreen) 6.dp else 8.dp,
-                            bottom = if (hideBottomChromeForKeyboard) 8.dp else adaptive.footerBottomPadding,
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                        .fillMaxSize()
+                        .background(Color.Transparent),
                 ) {
-                    MusicHomeBottomThumbDock(
-                        feedState = feedState,
-                        uiState = uiState,
-                        isFocused = isSearchFocused,
-                        onFocusChanged = { isSearchFocused = it },
-                        onOpenExplore = onOpenExplore,
-                        onQuickPickArtist = extraActions.onOpenArtist,
-                    )
-                    if (!hideBottomChromeForKeyboard) {
-                        Spacer(modifier = Modifier.height(adaptive.footerSpacing))
-                    }
+                    // Extend Recommendation Card to 65% of the screen height (strictly preserved).
+                    val heroCardHeight = (maxHeight * 0.65f).coerceAtLeast(260.dp)
 
-                    AnimatedVisibility(
-                        visible = uiState.isMiniplayerVisible && !hideBottomChromeForKeyboard,
-                        enter = motion.expandVerticalEnter(),
-                        exit = motion.shrinkVerticalExit() +
-                            if (motion.enabled) slideOutVertically(motion.tweenSpec(220)) { -it / 2 } else ExitTransition.None,
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = adaptive.contentMaxWidth)
+                            .align(Alignment.Center),
+                        verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        StitchCollapsibleMiniplayerSlot(
-                            collapseFraction = collapseFraction,
-                            bottomGap = adaptive.footerSpacing,
-                        ) {
-                            StitchMiniplayerCard(
-                                track = activeOrFirst,
-                                isPlaying = uiState.isPlaying,
-                                onOpenNowPlaying = onOpenNowPlaying,
-                                onSkipNext = onSkipNext,
-                                onSkipPrevious = onSkipPrevious,
-                                onShufflePlay = onShufflePlay,
-                                onTogglePlayPause = onTogglePlayPause,
-                                onDismissMiniplayer = onDismissMiniplayer,
-                                positionMs = uiState.positionMs,
-                                durationMs = uiState.durationMs,
-                                onSeekTo = onSeekTo,
-                                ownerTab = PrimaryNavTab.HOME,
-                                shareTransitionEnabled = collapseFraction < 0.5f,
-                            )
-                        }
-                    }
-
-                    if (!adaptive.useNavigationRail && !hideBottomChromeForKeyboard) {
-                        StitchPrimaryNavBar(
-                            activeTab = PrimaryNavTab.HOME,
-                            onSelectTab = onNavigateTab,
-                            onOpenNowPlaying = onOpenNowPlaying,
-                            previousTab = uiState.previousNavTab,
-                            hideStatusBar = uiState.settings.hideStatusBar,
-                            batteryBarEnabled = uiState.settings.batteryBarIndicatorEnabled,
-                            collapseFraction = collapseFraction,
-                            collapsedMiniplayerVisible = uiState.isMiniplayerVisible,
-                            miniplayerTrack = activeOrFirst,
-                            isPlaying = uiState.isPlaying,
-                            positionMs = uiState.positionMs,
-                            durationMs = uiState.durationMs,
-                            onSeekTo = onSeekTo,
-                            onSkipNext = onSkipNext,
-                            onSkipPrevious = onSkipPrevious,
-                            onShufflePlay = onShufflePlay,
-                            onTogglePlayPause = onTogglePlayPause,
+                        MusicHomeFeedList(
+                            uiState = uiState,
+                            feedState = feedState,
+                            halfScreenHeroHeight = heroCardHeight,
+                            horizontalPadding = hPad,
+                            onSelectTrack = onSelectTrack,
+                            onEnqueueTrack = onEnqueueTrack,
+                            onLongPressTrack = openHomeSpotlight,
+                            onRecap = onRecap,
+                            onShareRecap = onShareRecap,
+                            onOpenCookieLogin = onOpenCookieLogin,
+                            onNavigateLibrary = { onNavigateTab(PrimaryNavTab.LIBRARY) },
+                            onOpenArtist = extraActions.onOpenArtist,
+                            onOpenRadio = onOpenRadio,
+                            batchSelection = batchSelection,
+                            onDisplayedSongsChanged = { homeFeedTracks = it },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .nestedScroll(collapseState.nestedScrollConnection),
                         )
+
+                        // Bottom OneUI Thumb Zone: Search Bar lifts cleanly above keyboard while hiding bottom chrome
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.90f))
+                                .oneUiImeSearchDockPadding(imeVisible = hideBottomChromeForKeyboard)
+                                .padding(horizontal = hPad)
+                                .padding(
+                                    top = if (adaptive.isTinyScreen) 6.dp else 8.dp,
+                                    bottom = if (hideBottomChromeForKeyboard) 8.dp else adaptive.footerBottomPadding,
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(0.dp),
+                        ) {
+                            if (batchSelection.isActive) {
+                                BatchSelectionFloatingBar(
+                                    selectedCount = batchSelection.count,
+                                    totalCount = homeFeedTracks.size,
+                                    onSelectAll = { batchSelection.selectAll(homeFeedTracks) },
+                                    onClear = { batchSelection.clear() },
+                                    onOpenBatchMenu = { batchSelection.isMenuOpen = true },
+                                    modifier = Modifier.padding(bottom = 8.dp),
+                                )
+                            } else {
+                                MusicHomeBottomThumbDock(
+                                    feedState = feedState,
+                                    uiState = uiState,
+                                    isFocused = isSearchFocused,
+                                    onFocusChanged = { isSearchFocused = it },
+                                    onOpenExplore = onOpenExplore,
+                                    onQuickPickArtist = extraActions.onOpenArtist,
+                                )
+                            }
+                            if (!hideBottomChromeForKeyboard) {
+                                Spacer(modifier = Modifier.height(adaptive.footerSpacing))
+                            }
+
+                            AnimatedVisibility(
+                                visible = uiState.isMiniplayerVisible && !hideBottomChromeForKeyboard && !batchSelection.isActive,
+                                enter = motion.expandVerticalEnter(),
+                                exit = motion.shrinkVerticalExit() +
+                                    if (motion.enabled) slideOutVertically(motion.tweenSpec(220)) { -it / 2 } else ExitTransition.None,
+                            ) {
+                                StitchCollapsibleMiniplayerSlot(
+                                    collapseFraction = collapseFraction,
+                                    bottomGap = adaptive.footerSpacing,
+                                ) {
+                                    StitchMiniplayerCard(
+                                        track = activeOrFirst,
+                                        isPlaying = uiState.isPlaying,
+                                        onOpenNowPlaying = onOpenNowPlaying,
+                                        onSkipNext = onSkipNext,
+                                        onSkipPrevious = onSkipPrevious,
+                                        onShufflePlay = onShufflePlay,
+                                        onTogglePlayPause = onTogglePlayPause,
+                                        onDismissMiniplayer = onDismissMiniplayer,
+                                        positionMs = uiState.positionMs,
+                                        durationMs = uiState.durationMs,
+                                        onSeekTo = onSeekTo,
+                                        ownerTab = PrimaryNavTab.HOME,
+                                        shareTransitionEnabled = collapseFraction < 0.5f,
+                                    )
+                                }
+                            }
+
+                            if (!adaptive.useNavigationRail && !hideBottomChromeForKeyboard) {
+                                StitchPrimaryNavBar(
+                                    activeTab = PrimaryNavTab.HOME,
+                                    onSelectTab = onNavigateTab,
+                                    onOpenNowPlaying = onOpenNowPlaying,
+                                    previousTab = uiState.previousNavTab,
+                                    hideStatusBar = uiState.settings.hideStatusBar,
+                                    batteryBarEnabled = uiState.settings.batteryBarIndicatorEnabled,
+                                    collapseFraction = collapseFraction,
+                                    collapsedMiniplayerVisible = uiState.isMiniplayerVisible,
+                                    miniplayerTrack = activeOrFirst,
+                                    isPlaying = uiState.isPlaying,
+                                    positionMs = uiState.positionMs,
+                                    durationMs = uiState.durationMs,
+                                    onSeekTo = onSeekTo,
+                                    onSkipNext = onSkipNext,
+                                    onSkipPrevious = onSkipPrevious,
+                                    onShufflePlay = onShufflePlay,
+                                    onTogglePlayPause = onTogglePlayPause,
+                                )
+                            }
+                        }
                     }
                 }
             }
+
+            BatchActionPopupHost(
+                selectionState = batchSelection,
+                allTracks = homeFeedTracks,
+                customPlaylists = uiState.customPlaylists,
+                onAddToPlaylist = vm::batchAddTracksToPlaylist,
+                onCreatePlaylist = { name, tracks -> vm.createPlaylist(name, tracks) },
+                onAddToLibrarySaved = vm::batchSaveTracksToLibrary,
+                onAddToLikes = vm::batchLikeTracks,
+                onDownloadTracks = vm::batchDownloadTracks,
+            )
         }
-    }
     }
 }

@@ -143,9 +143,12 @@ object UiSoundEngine {
     }
 
     fun init(context: Context, channel: UiSoundOutputChannel = UiSoundOutputChannel.NOTIFICATION_SYSTEM) {
-        val app = context.applicationContext
+        val app = context.applicationContext ?: context
         appContext = app
-        ensurePool(app, channel)
+        if (pools.containsKey(channel)) return
+        kotlin.concurrent.thread(start = true, isDaemon = true, name = "dazzit-ui-sfx-init") {
+            runCatching { ensurePool(app, channel) }
+        }
     }
 
     private fun ensurePool(context: Context, channel: UiSoundOutputChannel): SoundPool? {

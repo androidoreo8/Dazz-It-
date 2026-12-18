@@ -84,20 +84,7 @@ internal class EncryptedSpotifySessionStore(context: Context) : SpotifySessionSt
     private var memoryFallback: SpotifySession? = null
 
     private val encryptedPrefs: SharedPreferences? by lazy {
-        try {
-            val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
-            EncryptedSharedPreferences.create(
-                "spotify_session_secure",
-                masterKeyAlias,
-                appContext,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
-        } catch (_: GeneralSecurityException) {
-            null
-        } catch (_: Exception) {
-            null
-        }
+        app.dazzit.player.data.SecurePrefsFactory.openOrNull(appContext, "spotify_session_secure")
     }
 
     override val isSecureStorageAvailable: Boolean

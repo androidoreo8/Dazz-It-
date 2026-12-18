@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Radio
@@ -91,6 +92,7 @@ fun buildStandardTrackSpotlightActions(
     onOpenArtist: ((String) -> Unit)? = null,
     onOpenAlbum: ((String, String) -> Unit)? = null,
     onShare: ((LibraryTrack) -> Unit)? = null,
+    onDownload: ((LibraryTrack) -> Unit)? = null,
     onRepairMetadata: ((LibraryTrack) -> Unit)? = null,
     onRemove: ((LibraryTrack) -> Unit)? = null,
 ): List<SpotlightMenuAction> = buildList {
@@ -159,6 +161,24 @@ fun buildStandardTrackSpotlightActions(
                 label = "Album",
                 icon = Icons.Outlined.Album,
                 onClick = { onOpenAlbum(track.album, track.artist) },
+            ),
+        )
+    }
+    val isStreamTrack = !track.isReferenceTone && (
+        !track.videoId.isNullOrBlank() ||
+            track.id.startsWith("yt:") ||
+            track.id.startsWith("spotify:") ||
+            track.uri == null ||
+            track.uri.scheme.equals("http", ignoreCase = true) ||
+            track.uri.scheme.equals("https", ignoreCase = true)
+        )
+    if (onDownload != null && isStreamTrack) {
+        add(
+            SpotlightMenuAction(
+                id = "download_stream",
+                label = "Download (Highest Quality)",
+                icon = Icons.Outlined.Download,
+                onClick = { onDownload(track) },
             ),
         )
     }

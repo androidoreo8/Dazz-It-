@@ -806,9 +806,26 @@ fun rememberPlayerArtworkSharedModifier(
 }
 
 /**
+ * Pure predicate deciding when Refined Z-Index Morph foreground hardware layers should hoist
+ * into the root shared-transition overlay.
+ *
+ * Hoisting is ONLY permitted during active expansion (`isExpanded && isTransitionActive`).
+ * On collapse (`!isExpanded`), returning false keeps hardware overlays strictly inside the
+ * clipping player container so no transparent outlines drift toward the bottom-right corner.
+ */
+fun shouldHoistPlayerOverlayZ(
+    transitionStyle: MiniplayerTransitionStyle,
+    isExpanded: Boolean,
+    isTransitionActive: Boolean,
+): Boolean = transitionStyle == MiniplayerTransitionStyle.REFINED_Z_INDEX &&
+    isExpanded &&
+    isTransitionActive
+
+/**
  * In Refined Z-Index Morph mode, elevates foreground hardware overlays (CD clamping ring,
  * smoked lid/glass, Vinyl spindle & tonearm, Cassette window/reels) above the morphing
- * shared `player_artwork` (zIndex 1f) so the artwork glides strictly behind deck layers.
+ * shared `player_artwork` (zIndex 1f) while expanding so artwork glides behind deck layers,
+ * and drops back into the clipped container immediately on collapse so zero ghost outlines remain.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -819,8 +836,18 @@ fun rememberPlayerOverlayZModifier(
 ): Modifier {
     if (sharedCtx == null || animatedVisibilityScope == null) return Modifier
     if (sharedCtx.transitionStyle != MiniplayerTransitionStyle.REFINED_Z_INDEX) return Modifier
+    if (!sharedCtx.isExpanded) return Modifier
     return with(sharedCtx.sharedTransitionScope) {
-        Modifier.renderInSharedTransitionScopeOverlay(zIndexInOverlay = zIndex)
+        Modifier.renderInSharedTransitionScopeOverlay(
+            renderInOverlay = {
+                shouldHoistPlayerOverlayZ(
+                    transitionStyle = sharedCtx.transitionStyle,
+                    isExpanded = sharedCtx.isExpanded,
+                    isTransitionActive = isTransitionActive,
+                )
+            },
+            zIndexInOverlay = zIndex,
+        )
     }
 }
 

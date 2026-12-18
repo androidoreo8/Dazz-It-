@@ -2,29 +2,33 @@ package app.dazzit.player.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 
-private val listeningStatsDataStores = WeakHashMap<Context, DataStore<Preferences>>()
+private val listeningStatsDataStores = ConcurrentHashMap<String, DataStore<Preferences>>()
 
 private val Context.listeningStatsDataStore: DataStore<Preferences>
     get() {
         val appCtx = applicationContext ?: this
-        return synchronized(listeningStatsDataStores) {
-            listeningStatsDataStores.getOrPut(appCtx) {
-                PreferenceDataStoreFactory.create(
-                    produceFile = { appCtx.preferencesDataStoreFile("dazzit_listening_stats") },
-                )
-            }
+        val file = appCtx.preferencesDataStoreFile("dazzit_listening_stats")
+        val key = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+        return listeningStatsDataStores.getOrPut(key) {
+            PreferenceDataStoreFactory.create(
+                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                produceFile = { file },
+            )
         }
     }
 
@@ -312,7 +316,9 @@ class ListeningStatsRepository(private val context: Context) {
         encodeDefaults = true
     }
 
-    val statsFlow: Flow<ListeningStatsData> = context.listeningStatsDataStore.data.map { prefs ->
+    val statsFlow: Flow<ListeningStatsData> = context.listeningStatsDataStore.data
+        .catch { emit(emptyPreferences()) }
+        .map { prefs ->
         val raw = prefs[Keys.STATS_JSON]
         if (raw.isNullOrBlank()) {
             ListeningStatsData()

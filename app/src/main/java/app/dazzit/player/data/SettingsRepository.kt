@@ -3,10 +3,12 @@ package app.dazzit.player.data
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -20,11 +22,12 @@ import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.integrations.DiscordPresenceConfig
 import app.dazzit.player.integrations.ScrobbleConfig
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
 data class DeviceEqBinding(
@@ -160,19 +163,39 @@ data class LyricsProvidersConfig(
     fun enabledCount(): Int = orderedEnabledIds().size
 }
 
-private val dazzitSettingsDataStores = WeakHashMap<Context, DataStore<Preferences>>()
+private val dazzitSettingsDataStores = ConcurrentHashMap<String, DataStore<Preferences>>()
 
 private val Context.dazzitDataStore: DataStore<Preferences>
     get() {
         val appCtx = applicationContext ?: this
-        return synchronized(dazzitSettingsDataStores) {
-            dazzitSettingsDataStores.getOrPut(appCtx) {
-                PreferenceDataStoreFactory.create(
-                    produceFile = { appCtx.preferencesDataStoreFile("dazzit_settings") },
-                )
-            }
+        val file = appCtx.preferencesDataStoreFile("dazzit_settings")
+        val key = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+        return dazzitSettingsDataStores.getOrPut(key) {
+            PreferenceDataStoreFactory.create(
+                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                produceFile = { file },
+            )
         }
     }
+
+enum class StorageVisibilityMode(
+    val title: String,
+    val subtitle: String,
+) {
+    HIDDEN_APP_DATA(
+        title = "Hidden (App Data)",
+        subtitle = "Private to Dazzit — hidden from system media scanners",
+    ),
+    PUBLIC_STORAGE(
+        title = "Shown in Storage",
+        subtitle = "Visible in Music/Dazzit or your selected device folder",
+    );
+
+    companion object {
+        fun fromStoredName(raw: String?): StorageVisibilityMode =
+            entries.firstOrNull { it.name == raw } ?: HIDDEN_APP_DATA
+    }
+}
 
 /**
  * Selectable library UI interfaces over one shared data layer.
@@ -206,10 +229,6 @@ enum class LibraryTheme(
     COVER_FLOW(
         title = "Cover Flow",
         subtitle = "Album carousel",
-    ),
-    PHYSICAL_BOOK(
-        title = "Book Spread",
-        subtitle = "Flipping pages",
     );
 
     companion object {
@@ -217,6 +236,7 @@ enum class LibraryTheme(
             return when (raw) {
                 null -> DEFAULT
                 "FLICK_XMB" -> DEFAULT
+                "PHYSICAL_BOOK" -> DEFAULT
                 "WATCH_GRID" -> CLUSTER
                 "JRIVER_DPAD" -> WALL_3D
                 else -> entries.firstOrNull { it.name == raw } ?: DEFAULT
@@ -550,7 +570,6 @@ data class UserSettings(
     val doorFlipConfig: DoorFlipConfig = DoorFlipConfig(),
     val wall3DConfig: Wall3DConfig = Wall3DConfig(),
     val coverFlowConfig: CoverFlowConfig = CoverFlowConfig(),
-    val bookSpreadConfig: BookSpreadConfig = BookSpreadConfig(),
     val defaultPlayerConfig: DefaultPlayerConfig = DefaultPlayerConfig(),
     val coverFlowPlayerConfig: CoverFlowPlayerConfig = CoverFlowPlayerConfig(),
     val cassettePlayerConfig: CassettePlayerConfig = CassettePlayerConfig(),
@@ -609,7 +628,15 @@ data class UserSettings(
     val spotifyCanvasEnabled: Boolean = true,
     val spotifyCanvasMatchAllTracks: Boolean = true,
     val spotifyCanvasOpacity: Float = 0.45f,
-    val spotifyAutoSyncPlaylists: Boolean = true,
+    val spotifyAutoSyncPlaylists: Boolean = false,
+    val youtubeMusicAutoSyncPlaylists: Boolean = false,
+    val showAudioCodecBadge: Boolean = false,
+    val storageVisibilityMode: StorageVisibilityMode = StorageVisibilityMode.HIDDEN_APP_DATA,
+    val customDownloadFolderUri: String? = null,
+    val customCacheFolderUri: String? = null,
+    val downloadIncludeArt: Boolean = true,
+    val downloadIncludeMetadata: Boolean = true,
+    val downloadIncludeLyrics: Boolean = true,
     val playerDockActionIds: List<String> = PlayerDockAction.DEFAULT_IDS,
     val queueAutoContinueEnabled: Boolean = true,
     val recentSearches: List<String> = emptyList(),
@@ -674,7 +701,6 @@ class SettingsRepository(private val context: Context) {
         val DOOR_FLIP_CONFIG_JSON = stringPreferencesKey("door_flip_config_json")
         val WALL_3D_CONFIG_JSON = stringPreferencesKey("wall_3d_config_json")
         val COVER_FLOW_CONFIG_JSON = stringPreferencesKey("cover_flow_config_json")
-        val BOOK_SPREAD_CONFIG_JSON = stringPreferencesKey("book_spread_config_json")
         val DEFAULT_PLAYER_CONFIG_JSON = stringPreferencesKey("default_player_config_json")
         val COVERFLOW_PLAYER_CONFIG_JSON = stringPreferencesKey("coverflow_player_config_json")
         val CASSETTE_PLAYER_CONFIG_JSON = stringPreferencesKey("cassette_player_config_json")
@@ -741,9 +767,19 @@ class SettingsRepository(private val context: Context) {
         val PLAYER_DOCK_ACTIONS_JSON = stringPreferencesKey("player_dock_actions_json")
         val QUEUE_AUTO_CONTINUE_ENABLED = booleanPreferencesKey("queue_auto_continue_enabled")
         val RECENT_SEARCHES_JSON = stringPreferencesKey("recent_searches_json")
+        val YOUTUBE_MUSIC_AUTO_SYNC_PLAYLISTS = booleanPreferencesKey("youtube_music_auto_sync_playlists")
+        val SHOW_AUDIO_CODEC_BADGE = booleanPreferencesKey("show_audio_codec_badge")
+        val STORAGE_VISIBILITY_MODE = stringPreferencesKey("storage_visibility_mode")
+        val CUSTOM_DOWNLOAD_FOLDER_URI = stringPreferencesKey("custom_download_folder_uri")
+        val CUSTOM_CACHE_FOLDER_URI = stringPreferencesKey("custom_cache_folder_uri")
+        val DOWNLOAD_INCLUDE_ART = booleanPreferencesKey("download_include_art")
+        val DOWNLOAD_INCLUDE_METADATA = booleanPreferencesKey("download_include_metadata")
+        val DOWNLOAD_INCLUDE_LYRICS = booleanPreferencesKey("download_include_lyrics")
     }
 
-    val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data.map { prefs ->
+    val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data
+        .catch { emit(emptyPreferences()) }
+        .map { prefs ->
         val libraryTheme = LibraryTheme.fromStoredName(prefs[Keys.LIBRARY_THEME])
         val defaultLibraryStyle = DefaultLibraryStyle.fromStoredName(prefs[Keys.DEFAULT_LIBRARY_STYLE])
         val seekbarName = prefs[Keys.SEEKBAR_STYLE] ?: SeekbarStyle.CENTERED_WAVE.name
@@ -803,7 +839,6 @@ class SettingsRepository(private val context: Context) {
             doorFlipConfig = decodeOrDefault(prefs[Keys.DOOR_FLIP_CONFIG_JSON]) { DoorFlipConfig() }.clamped(),
             wall3DConfig = decodeOrDefault(prefs[Keys.WALL_3D_CONFIG_JSON]) { Wall3DConfig() }.clamped(),
             coverFlowConfig = decodeOrDefault(prefs[Keys.COVER_FLOW_CONFIG_JSON]) { CoverFlowConfig() }.clamped(),
-            bookSpreadConfig = decodeOrDefault(prefs[Keys.BOOK_SPREAD_CONFIG_JSON]) { BookSpreadConfig() }.clamped(),
             defaultPlayerConfig = decodeOrDefault(prefs[Keys.DEFAULT_PLAYER_CONFIG_JSON]) { DefaultPlayerConfig() }.clamped(),
             coverFlowPlayerConfig = decodeOrDefault(prefs[Keys.COVERFLOW_PLAYER_CONFIG_JSON]) { CoverFlowPlayerConfig() }.clamped(),
             cassettePlayerConfig = decodeOrDefault(prefs[Keys.CASSETTE_PLAYER_CONFIG_JSON]) { CassettePlayerConfig() }.clamped(),
@@ -894,7 +929,15 @@ class SettingsRepository(private val context: Context) {
             spotifyCanvasEnabled = prefs[Keys.SPOTIFY_CANVAS_ENABLED] ?: true,
             spotifyCanvasMatchAllTracks = prefs[Keys.SPOTIFY_CANVAS_MATCH_ALL_TRACKS] ?: true,
             spotifyCanvasOpacity = (prefs[Keys.SPOTIFY_CANVAS_OPACITY] ?: 0.45f).coerceIn(0.10f, 0.90f),
-            spotifyAutoSyncPlaylists = prefs[Keys.SPOTIFY_AUTO_SYNC_PLAYLISTS] ?: true,
+            spotifyAutoSyncPlaylists = prefs[Keys.SPOTIFY_AUTO_SYNC_PLAYLISTS] ?: false,
+            youtubeMusicAutoSyncPlaylists = prefs[Keys.YOUTUBE_MUSIC_AUTO_SYNC_PLAYLISTS] ?: false,
+            showAudioCodecBadge = prefs[Keys.SHOW_AUDIO_CODEC_BADGE] ?: false,
+            storageVisibilityMode = StorageVisibilityMode.fromStoredName(prefs[Keys.STORAGE_VISIBILITY_MODE]),
+            customDownloadFolderUri = prefs[Keys.CUSTOM_DOWNLOAD_FOLDER_URI]?.takeIf { it.isNotBlank() },
+            customCacheFolderUri = prefs[Keys.CUSTOM_CACHE_FOLDER_URI]?.takeIf { it.isNotBlank() },
+            downloadIncludeArt = prefs[Keys.DOWNLOAD_INCLUDE_ART] ?: true,
+            downloadIncludeMetadata = prefs[Keys.DOWNLOAD_INCLUDE_METADATA] ?: true,
+            downloadIncludeLyrics = prefs[Keys.DOWNLOAD_INCLUDE_LYRICS] ?: true,
             playerDockActionIds = PlayerDockAction.normalizeDockIds(
                 decodeOrDefault(prefs[Keys.PLAYER_DOCK_ACTIONS_JSON]) { PlayerDockAction.DEFAULT_IDS },
             ),
@@ -1125,19 +1168,12 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    suspend fun setBookSpreadConfig(config: BookSpreadConfig) {
-        context.dazzitDataStore.edit { prefs ->
-            prefs[Keys.BOOK_SPREAD_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
-        }
-    }
-
     suspend fun resetArcConfig() = setArcConfig(ArcLibraryConfig())
     suspend fun resetCardDeckConfig() = setCardDeckConfig(CardDeckConfig())
     suspend fun resetClusterConfig() = setClusterConfig(ClusterConfig())
     suspend fun resetDoorFlipConfig() = setDoorFlipConfig(DoorFlipConfig())
     suspend fun resetWall3DConfig() = setWall3DConfig(Wall3DConfig())
     suspend fun resetCoverFlowConfig() = setCoverFlowConfig(CoverFlowConfig())
-    suspend fun resetBookSpreadConfig() = setBookSpreadConfig(BookSpreadConfig())
 
     suspend fun setDefaultPlayerConfig(config: DefaultPlayerConfig) {
         context.dazzitDataStore.edit { prefs ->
@@ -1382,6 +1418,15 @@ class SettingsRepository(private val context: Context) {
         return nowLiked
     }
 
+    suspend fun addLikedTracks(trackIds: Collection<String>) {
+        if (trackIds.isEmpty()) return
+        context.dazzitDataStore.edit { prefs ->
+            val current = decodeOrDefault(prefs[Keys.LIKED_TRACK_IDS_JSON]) { emptyList<String>() }.toMutableSet()
+            current.addAll(trackIds)
+            prefs[Keys.LIKED_TRACK_IDS_JSON] = ConfigJson.encodeToString(current.toList())
+        }
+    }
+
     suspend fun setOnlineMetadataAndArtEnabled(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs ->
             prefs[Keys.ONLINE_METADATA_AND_ART_ENABLED] = enabled
@@ -1509,5 +1554,43 @@ class SettingsRepository(private val context: Context) {
         context.dazzitDataStore.edit { prefs ->
             prefs[Keys.RECENT_SEARCHES_JSON] = ConfigJson.encodeToString(cleaned)
         }
+    }
+
+    suspend fun setShowAudioCodecBadge(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.SHOW_AUDIO_CODEC_BADGE] = enabled }
+    }
+
+    suspend fun setStorageVisibilityMode(mode: StorageVisibilityMode) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.STORAGE_VISIBILITY_MODE] = mode.name }
+    }
+
+    suspend fun setCustomDownloadFolderUri(uri: String?) {
+        context.dazzitDataStore.edit { prefs ->
+            if (uri.isNullOrBlank()) prefs.remove(Keys.CUSTOM_DOWNLOAD_FOLDER_URI)
+            else prefs[Keys.CUSTOM_DOWNLOAD_FOLDER_URI] = uri
+        }
+    }
+
+    suspend fun setCustomCacheFolderUri(uri: String?) {
+        context.dazzitDataStore.edit { prefs ->
+            if (uri.isNullOrBlank()) prefs.remove(Keys.CUSTOM_CACHE_FOLDER_URI)
+            else prefs[Keys.CUSTOM_CACHE_FOLDER_URI] = uri
+        }
+    }
+
+    suspend fun setDownloadIncludeArt(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.DOWNLOAD_INCLUDE_ART] = enabled }
+    }
+
+    suspend fun setDownloadIncludeMetadata(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.DOWNLOAD_INCLUDE_METADATA] = enabled }
+    }
+
+    suspend fun setDownloadIncludeLyrics(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.DOWNLOAD_INCLUDE_LYRICS] = enabled }
+    }
+
+    suspend fun setYoutubeMusicAutoSyncPlaylists(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.YOUTUBE_MUSIC_AUTO_SYNC_PLAYLISTS] = enabled }
     }
 }

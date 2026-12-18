@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.Color
 import app.dazzit.player.core.dsp.DspChainComposer
 import app.dazzit.player.core.dsp.DspToneAndGraphicState
 import app.dazzit.player.data.AlbumGrouping
-import app.dazzit.player.data.BookSpreadConfig
 import app.dazzit.player.data.CassettePlayerConfig
 import app.dazzit.player.data.CdPlayerConfig
 import app.dazzit.player.data.CdTrayPlayerConfig
@@ -235,17 +234,8 @@ class ExperienceOverhaulTests {
     }
 
     @Test
-    fun bookSpreadConfigAndViewModelEqMutualExclusionHold() {
-        val clamped = BookSpreadConfig(
-            pageTurnSpeed = 3.0f,
-            zoomDepth = 0.5f,
-            showTrackNumber = false,
-        ).clamped()
-        assertEquals(1.45f, clamped.pageTurnSpeed, 0.001f)
-        assertEquals(1.06f, clamped.zoomDepth, 0.001f)
-        assertFalse(clamped.showTrackNumber)
-        assertEquals("Book Spread", LibraryTheme.PHYSICAL_BOOK.title)
-        assertEquals(LibraryTheme.PHYSICAL_BOOK, LibraryTheme.fromStoredName("PHYSICAL_BOOK"))
+    fun legacyBookSpreadMigratesAndViewModelEqMutualExclusionHold() {
+        assertEquals(LibraryTheme.DEFAULT, LibraryTheme.fromStoredName("PHYSICAL_BOOK"))
 
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = DazzitViewModel(app)
@@ -907,15 +897,7 @@ class ExperienceOverhaulTests {
     }
 
     @Test
-    fun bookSpreadMidTurnMaintainsHandDraggedPaperCurvatureAndScrollbarPrioritizesEnglishAtoZ() {
-        // Book spread at turnT = 0.5 must NOT flatten into a rigid 90-deg board
-        val halfTurn = computePaperCurveSlices(turnT = 0.5f, pageWidthPx = 240f, cameraDistPx = 1450f, sliceCount = 18)
-        assertEquals(18, halfTurn.size)
-        val minDeg = halfTurn.minOf { it.angleDeg }
-        val maxDeg = halfTurn.maxOf { it.angleDeg }
-        assertTrue("Paper should bow smoothly across slices at mid-turn, not flatten (span=${maxDeg - minDeg})", maxDeg - minDeg > 15f)
-        assertTrue("Lifted paper belly should rise upward across the spread", halfTurn[halfTurn.size / 2].liftYDp < -15f)
-
+    fun scrollbarPrioritizesEnglishAtoZ() {
         // Scrollbar strictly prioritizes English A..Z even with many leading/trailing non-English chars
         val mixedLetters = listOf('#', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'あ', 'か', 'さ', 'た', '나', '다', 'Ω')
         val visible = sampleAlphabetLetters(mixedLetters, maxVisible = 26)
@@ -2019,8 +2001,6 @@ class ExperienceOverhaulTests {
                         onResetWall3DConfig = {},
                         onUpdateCoverFlowConfig = { libStudioSettings = libStudioSettings.copy(coverFlowConfig = it) },
                         onResetCoverFlowConfig = {},
-                        onUpdateBookSpreadConfig = { libStudioSettings = libStudioSettings.copy(bookSpreadConfig = it) },
-                        onResetBookSpreadConfig = {},
                         onSetLibraryUiSoundsEnabled = { libStudioSettings = libStudioSettings.copy(libraryUiSoundsEnabled = it) },
                         onSetLibraryUiSoundChannel = { libStudioSettings = libStudioSettings.copy(libraryUiSoundChannel = it) },
                         onSetUiSoundPreset = { libStudioSettings = libStudioSettings.copy(uiSoundPreset = it) },

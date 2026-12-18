@@ -3,7 +3,6 @@ package app.dazzit.player
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.data.ArcLibraryConfig
 import app.dazzit.player.data.ArtResolution
-import app.dazzit.player.data.BookSpreadConfig
 import app.dazzit.player.data.CardDeckConfig
 import app.dazzit.player.data.ClusterConfig
 import app.dazzit.player.data.CoverFlowConfig
@@ -159,7 +158,6 @@ class CrateDiggingAndPolishTest {
         assertEquals(ArtResolution.FULL, DoorFlipConfig().artResolution)
         assertEquals(ArtResolution.FULL, Wall3DConfig().artResolution)
         assertEquals(ArtResolution.FULL, CoverFlowConfig().artResolution)
-        assertEquals(ArtResolution.FULL, BookSpreadConfig().artResolution)
         assertEquals(0, ArtResolution.FULL.maxDimPx)
 
         assertFalse(ArcLibraryConfig().showArcPath)
@@ -183,12 +181,9 @@ class CrateDiggingAndPolishTest {
     }
 
     @Test
-    fun bookSpreadDefaultSlicesAreThirtyAndSmoothlyCurved() {
-        val slices = computePaperCurveSlices(turnT = 0.5f, pageWidthPx = 280f, cameraDistPx = 1450f)
-        assertEquals(30, slices.size)
-        val angleSpan = slices.maxOf { it.angleDeg } - slices.minOf { it.angleDeg }
-        assertTrue("Expected smooth curved bow > 15 deg, got $angleSpan", angleSpan > 15f)
-        assertTrue(slices[slices.size / 2].liftYDp < -15f)
+    fun legacyPhysicalBookThemeMigratesSafelyToDefault() {
+        assertEquals(LibraryTheme.DEFAULT, LibraryTheme.fromStoredName("PHYSICAL_BOOK"))
+        assertFalse(LibraryTheme.entries.any { it.name == "PHYSICAL_BOOK" })
     }
 
     @Test

@@ -199,6 +199,101 @@ internal class SpotifyManager(
         }
     }
 
+    fun exportLocalPlaylists(
+        playlistsToExport: List<app.dazzit.player.data.CustomPlaylist>,
+        trackLookup: Map<String, app.dazzit.player.ui.LibraryTrack>,
+        onCompleted: ((PlaylistSyncReport) -> Unit)? = null,
+    ) {
+        if (!isSignedIn || isSyncing) return
+        val attempt = generation
+        isSyncing = true
+        error = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val authed = ensureValidTokens()
+                        ?: throw IllegalStateException("Spotify session unavailable")
+                    val access = authed.accessToken
+                        ?: throw IllegalStateException("Spotify access token unavailable")
+                    val userId = authed.userId?.takeIf { it.isNotBlank() }
+                        ?: SpotifyClient.fetchUserProfile(access, authed.clientToken).userId
+                        ?: throw IllegalStateException("Spotify user ID unavailable")
+                    val remoteList = runCatching {
+                        SpotifyClient.fetchUserPlaylistsAndTracks(access, authed.clientToken)
+                    }.getOrDefault(playlists)
+                    val remoteByName = remoteList
+                        .filter { !it.isLikedSongs }
+                        .associateBy { YoutubeMusicPlaylistSync.normalizePlaylistKey(it.name) }
+
+                    var exportedPlaylists = 0
+                    var exportedTracks = 0
+                    for (pl in playlistsToExport) {
+                        val tracks = pl.trackIds.mapNotNull { trackLookup[it] }
+                        if (tracks.isEmpty()) continue
+                        val resolvedIds = tracks.mapNotNull { t ->
+                            if (t.id.startsWith("spotify:")) {
+                                t.id.removePrefix("spotify:")
+                            } else {
+                                runCatching {
+                                    SpotifyClient.searchTrackId(access, authed.clientToken, t.title, t.artist)
+                                }.getOrNull()
+                            }
+                        }
+                        if (resolvedIds.isEmpty()) continue
+                        val existing = remoteByName[YoutubeMusicPlaylistSync.normalizePlaylistKey(pl.name)]
+                        val targetPlaylistId = existing?.id
+                            ?: SpotifyClient.createPlaylist(access, authed.clientToken, userId, pl.name)
+                            ?: continue
+                        val existingIds = existing?.tracks?.map { it.spotifyId }?.toSet().orEmpty()
+                        val urisToAdd = SpotifyClient.planExportSpotifyUris(resolvedIds, existingIds)
+                        if (urisToAdd.isNotEmpty()) {
+                            val added = SpotifyClient.addTracksToPlaylist(
+                                accessToken = access,
+                                clientToken = authed.clientToken,
+                                playlistId = targetPlaylistId,
+                                trackUris = urisToAdd,
+                            )
+                            if (added > 0) {
+                                exportedPlaylists++
+                                exportedTracks += added
+                            }
+                        }
+                    }
+                    val summary = if (exportedTracks > 0) {
+                        "Exported $exportedTracks track(s) across $exportedPlaylists Spotify playlist(s)."
+                    } else {
+                        "Spotify playlists are already up to date."
+                    }
+                    PlaylistSyncReport(
+                        provider = "Spotify",
+                        exportedPlaylists = exportedPlaylists,
+                        exportedTracks = exportedTracks,
+                        summary = summary,
+                    )
+                }
+            }
+            if (generation != attempt) return@launch
+            isSyncing = false
+            result.onSuccess { report ->
+                lastSyncEpochMs = System.currentTimeMillis()
+                error = null
+                onCompleted?.invoke(report)
+            }.onFailure { err ->
+                error = if (err is SpotifySessionExpiredException) {
+                    "Spotify session expired — please sign in again."
+                } else {
+                    err.message?.take(120) ?: "Spotify export failed."
+                }
+                onCompleted?.invoke(
+                    PlaylistSyncReport(
+                        provider = "Spotify",
+                        summary = error ?: "Spotify export failed.",
+                    ),
+                )
+            }
+        }
+    }
+
     /**
      * Resolves a validated Spotify Canvas MP4 URL for either a Spotify track ID or a
      * local/YouTube track matched by title & artist.

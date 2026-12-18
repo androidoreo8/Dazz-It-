@@ -79,7 +79,7 @@ private fun fetch(
     }
 }
 
-private fun request(
+internal fun request(
     endpoint: String,
     args: JSONObject,
     session: InnerTubeSession? = null,
@@ -97,7 +97,7 @@ private fun request(
     )
 }
 
-private fun objects(value: Any?): Sequence<JSONObject> = sequence {
+internal fun objects(value: Any?): Sequence<JSONObject> = sequence {
     when (value) {
         is JSONObject -> {
             yield(value)
@@ -128,7 +128,7 @@ private fun song(id: String, title: String, artist: String, album: String, ms: L
     )
 }
 
-private fun parseTrackNodes(data: JSONObject): List<LibraryTrack> {
+internal fun parseTrackNodes(data: JSONObject): List<LibraryTrack> {
     return objects(data).mapNotNull { node ->
         val row = node.optJSONObject("musicResponsiveListItemRenderer")
             ?: node.optJSONObject("musicTwoRowItemRenderer") ?: return@mapNotNull null

@@ -53,7 +53,6 @@ import app.dazzit.player.data.AddonSourceEntry
 import app.dazzit.player.data.AddonSourcesConfig
 import app.dazzit.player.data.AppThemeStyle
 import app.dazzit.player.data.ArcLibraryConfig
-import app.dazzit.player.data.BookSpreadConfig
 import app.dazzit.player.data.CardDeckConfig
 import app.dazzit.player.data.ClusterConfig
 import app.dazzit.player.data.CoverFlowConfig
@@ -285,6 +284,11 @@ data class DazzitUiState(
     val moduleSecurity: ModuleSecuritySnapshot = ModuleSecuritySnapshot(),
     val scrobbleStatus: ScrobbleStatusSnapshot = ScrobbleStatusSnapshot(),
     val discordStatus: DiscordStatusSnapshot = DiscordStatusSnapshot(),
+    val storageSummary: app.dazzit.player.hardware.StorageLocationsSummary? = null,
+    val activeDownloadLabel: String? = null,
+    val isSyncingYoutubePlaylists: Boolean = false,
+    val lastYoutubeSyncSummary: String? = null,
+    val lastSpotifySyncSummary: String? = null,
 ) {
     fun dspExtras(): DspToneAndGraphicState = DspToneAndGraphicState(
         graphicEqEnabled = settings.graphicEqEnabled,
@@ -525,6 +529,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     internal val muzoConnect = app.dazzit.player.stream.MuzoConnect(application, viewModelScope)
     internal val spotify = app.dazzit.player.stream.SpotifyManager(application, viewModelScope)
     val songs = SongCache(application) { refreshSavedSongCount() }
+    private val exploreSearchController = ExploreSearchSessionController()
+    val exploreSearchState: StateFlow<ExploreSearchSessionState> = exploreSearchController.state
+    private var exploreSearchJob: Job? = null
     private val _uiState = MutableStateFlow(
         DazzitUiState(
             streaming = songs.settings,
@@ -842,25 +849,33 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         Bpa1ReceiverServer(context = getApplication(), listener = receiverListener)
     }
 
+    private val startupExceptionHandler = kotlinx.coroutines.CoroutineExceptionHandler { _, _ ->
+        // Never allow a non-fatal startup background failure to crash the app during splash.
+        if (!settingsReady) settingsReady = true
+        if (!libraryIndexReady) libraryIndexReady = true
+        if (!playlistsReady) playlistsReady = true
+        markStartupComponentReady()
+    }
+
     init {
-        corePlayer.setObserver(observer)
-        UiSoundEngine.init(application)
-        PlaybackSessionBridge.registerTransport(sessionTransport)
-        audioManager.registerAudioDeviceCallback(audioDeviceCallback, mainHandler)
-        refreshActiveOutputDevice(autoApplyEq = false)
-        usbProbe.startHotPlugMonitor()
+        runCatching { corePlayer.setObserver(observer) }
+        runCatching { UiSoundEngine.init(application) }
+        runCatching { PlaybackSessionBridge.registerTransport(sessionTransport) }
+        runCatching { audioManager.registerAudioDeviceCallback(audioDeviceCallback, mainHandler) }
+        runCatching { refreshActiveOutputDevice(autoApplyEq = false) }
+        runCatching { usbProbe.startHotPlugMonitor() }
         initialUsbScanDone = true
-        refreshSavedSongCount()
-        restoreLastPlaybackCheckpointIfNeeded()
-        if (musicLogin.isSignedIn) {
-            refreshYoutubeLikedTracks()
+        runCatching { refreshSavedSongCount() }
+        runCatching { restoreLastPlaybackCheckpointIfNeeded() }
+        if (runCatching { musicLogin.isSignedIn }.getOrDefault(false)) {
+            runCatching { refreshYoutubeLikedTracks() }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(startupExceptionHandler) {
             receiverServer.snapshot.collect { snap ->
                 _uiState.update { it.copy(receiverSnapshot = snap) }
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(startupExceptionHandler) {
             settingsRepo.settingsFlow.collect { settings ->
                 PerformanceTelemetry.setEnabled(settings.performanceTelemetryEnabled)
                 settings.customLrcUris.forEach { (id, uriStr) ->
@@ -870,8 +885,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 settings.addonSources.normalized().sources.forEach { src ->
                     moduleSecurityRepo.ensureModuleRegistered(src.id, src.url)
                 }
-                scrobbleManager.updateConfig(settings.scrobbleConfig)
-                discordClient.updateConfig(settings.discordPresenceConfig)
+                runCatching { scrobbleManager.updateConfig(settings.scrobbleConfig) }
+                runCatching { discordClient.updateConfig(settings.discordPresenceConfig) }
                 _uiState.update { it.copy(settings = settings) }
                 localEngine.usbPolicy = settings.usbPolicy
                 if (!settingsReady) {
@@ -879,8 +894,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     configureUsbLaunch(settings.usbPolicy.autoOpen)
                     maybePromptForUsb()
                     markStartupComponentReady()
-                    if (spotify.isSignedIn && settings.spotifyAutoSyncPlaylists) {
+                    if (runCatching { spotify.isSignedIn }.getOrDefault(false) && settings.spotifyAutoSyncPlaylists) {
                         syncSpotifyAccount(silent = true)
+                    }
+                    if (runCatching { musicLogin.isSignedIn }.getOrDefault(false) && settings.youtubeMusicAutoSyncPlaylists) {
+                        syncYoutubeMusicPlaylists(silent = true)
                     }
                 }
                 syncDspChain(settings = settings)
@@ -890,28 +908,28 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(startupExceptionHandler) {
             moduleSecurityRepo.snapshot.collect { snap ->
                 _uiState.update { it.copy(moduleSecurity = snap) }
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(startupExceptionHandler) {
             scrobbleManager.status.collect { scrobbleSnap ->
                 _uiState.update { it.copy(scrobbleStatus = scrobbleSnap) }
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(startupExceptionHandler) {
             discordClient.status.collect { discordSnap ->
                 _uiState.update { it.copy(discordStatus = discordSnap) }
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(startupExceptionHandler) {
             statsRepo.statsFlow.collect { stats ->
                 _uiState.update { it.copy(dazzWazzItSummary = computeDazzWazzItSummary(stats)) }
             }
         }
-        viewModelScope.launch {
-            val loaded = libraryIndexRepo.load()
+        viewModelScope.launch(startupExceptionHandler) {
+            val loaded = runCatching { libraryIndexRepo.load() }.getOrDefault(LibraryIndexState())
             indexState = loaded
             val restoredTracks = loaded.tracks.map { it.toLibraryTrack() }
             libraryIndexReady = true
@@ -927,8 +945,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             }
             maybeRunScheduledRescan()
         }
-        viewModelScope.launch {
-            val loadedPlaylists = playlistRepo.load()
+        viewModelScope.launch(startupExceptionHandler) {
+            val loadedPlaylists = runCatching { playlistRepo.load() }.getOrDefault(emptyList())
             playlistsReady = true
             _uiState.update {
                 it.copy(
@@ -937,10 +955,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(startupExceptionHandler) {
             while (true) {
                 delay(15 * 60 * 1000L)
-                maybeRunScheduledRescan()
+                runCatching { maybeRunScheduledRescan() }
             }
         }
     }
@@ -1197,8 +1215,27 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun refreshSavedSongCount() {
         viewModelScope.launch {
-            val saved = withContext(Dispatchers.IO) { runCatching { songs.saved() }.getOrDefault(emptyList()) }
-            _uiState.update { it.copy(savedSongCount = saved.size, savedTracks = saved) }
+            val app = getApplication<Application>()
+            val settingsSnapshot = _uiState.value.settings
+            val (saved, summary) = withContext(Dispatchers.IO) {
+                val cached = runCatching { songs.saved() }.getOrDefault(emptyList())
+                val downloaded = runCatching {
+                    app.dazzit.player.hardware.StreamDownloadManager.loadHiddenDownloadedTracks(app)
+                }.getOrDefault(emptyList())
+                val merged = (downloaded + cached).distinctBy { it.videoId ?: it.id }
+                val storage = runCatching {
+                    app.dazzit.player.hardware.StreamDownloadManager.inspectStorageLocations(app, settingsSnapshot)
+                }.getOrNull()
+                merged to storage
+            }
+            _uiState.update { state ->
+                val combinedSaved = (saved + state.savedTracks).distinctBy { it.videoId ?: it.id }
+                state.copy(
+                    savedSongCount = combinedSaved.size,
+                    savedTracks = combinedSaved,
+                    storageSummary = summary ?: state.storageSummary,
+                )
+            }
         }
     }
 
@@ -3842,17 +3879,6 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun setBookSpreadConfig(config: BookSpreadConfig) {
-        viewModelScope.launch { settingsRepo.setBookSpreadConfig(config) }
-    }
-
-    fun resetBookSpreadConfig() {
-        viewModelScope.launch {
-            settingsRepo.resetBookSpreadConfig()
-            _uiState.update { it.copy(transientStatus = "Book Spread settings reset") }
-        }
-    }
-
     fun setDefaultPlayerConfig(config: app.dazzit.player.data.DefaultPlayerConfig) {
         val safe = config.clamped()
         _uiState.update { it.copy(settings = it.settings.copy(defaultPlayerConfig = safe)) }
@@ -5260,13 +5286,31 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         spotify.syncAccountAndPlaylists { synced ->
-            _uiState.update { it.copy(spotifyPlaylists = synced) }
+            mergeImportedPlaylistsIntoLocal(
+                imported = synced.map { pl ->
+                    Triple(
+                        "spotify_${pl.id}",
+                        pl.name,
+                        pl.tracks.map { it.toLibraryTrack() },
+                    )
+                },
+            )
+            val trackCount = synced.sumOf { it.tracks.size }
+            val summary = "Imported ${synced.size} Spotify playlist(s) ($trackCount tracks)"
+            _uiState.update {
+                it.copy(
+                    spotifyPlaylists = synced,
+                    lastSpotifySyncSummary = summary,
+                )
+            }
             if (!silent) {
-                val trackCount = synced.sumOf { it.tracks.size }
-                setTransientStatus("Synced ${synced.size} Spotify playlists ($trackCount tracks)")
+                setTransientStatus(summary)
             }
             if (_uiState.value.activeSpotifyCanvasUrl == null) {
                 resolveSpotifyCanvasForTrack(_uiState.value.activeTrack)
+            }
+            if (_uiState.value.settings.spotifyAutoSyncPlaylists) {
+                exportPlaylistsToSpotify(silent = true)
             }
         }
     }
@@ -5537,6 +5581,435 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
             }
+        }
+    }
+
+    // ---- Persistent Explore Search Session ----
+
+    fun adoptExploreInitialQuery(initialQuery: String) {
+        val queryToFetch = exploreSearchController.adoptInitialQuery(initialQuery)
+        if (queryToFetch != null) {
+            runExploreRemoteSearch(queryToFetch)
+        }
+    }
+
+    fun updateExploreDraft(draft: String) {
+        exploreSearchController.updateDraft(draft)
+    }
+
+    fun submitExploreQuery(raw: String, forceRefresh: Boolean = false) {
+        val clean = raw.trim()
+        if (clean.isNotBlank()) {
+            addRecentSearch(clean)
+        }
+        val queryToFetch = exploreSearchController.submitQuery(clean, forceRefresh = forceRefresh)
+        if (queryToFetch != null) {
+            runExploreRemoteSearch(queryToFetch)
+        }
+    }
+
+    fun updateExploreScroll(index: Int, offset: Int) {
+        exploreSearchController.updateScrollPosition(index, offset)
+    }
+
+    fun clearExploreSearch() {
+        exploreSearchJob?.cancel()
+        exploreSearchController.clearSearch()
+    }
+
+    private fun runExploreRemoteSearch(query: String) {
+        exploreSearchJob?.cancel()
+        exploreSearchJob = viewModelScope.launch(Dispatchers.IO) {
+            val fetched = runCatching { catalogue(query, musicLogin.session) }.getOrNull()
+            if (fetched != null) {
+                exploreSearchController.recordRemoteResults(query, fetched)
+            } else {
+                exploreSearchController.markSearchFailed(query)
+            }
+        }
+    }
+
+    // ---- Optional Audio Codec Badge & Storage/Download Preferences ----
+
+    fun setShowAudioCodecBadge(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(showAudioCodecBadge = enabled)) }
+        viewModelScope.launch { settingsRepo.setShowAudioCodecBadge(enabled) }
+    }
+
+    fun setStorageVisibilityMode(mode: app.dazzit.player.data.StorageVisibilityMode) {
+        _uiState.update { it.copy(settings = it.settings.copy(storageVisibilityMode = mode)) }
+        viewModelScope.launch {
+            settingsRepo.setStorageVisibilityMode(mode)
+            refreshStorageSummary()
+        }
+    }
+
+    fun setCustomDownloadFolderUri(uri: Uri?) {
+        if (uri != null) takePersistablePermission(uri)
+        val raw = uri?.toString()
+        _uiState.update {
+            it.copy(
+                settings = it.settings.copy(
+                    customDownloadFolderUri = raw,
+                    storageVisibilityMode = if (raw != null) {
+                        app.dazzit.player.data.StorageVisibilityMode.PUBLIC_STORAGE
+                    } else {
+                        it.settings.storageVisibilityMode
+                    },
+                ),
+            )
+        }
+        viewModelScope.launch {
+            settingsRepo.setCustomDownloadFolderUri(raw)
+            if (raw != null) {
+                settingsRepo.setStorageVisibilityMode(app.dazzit.player.data.StorageVisibilityMode.PUBLIC_STORAGE)
+            }
+            refreshStorageSummary()
+        }
+    }
+
+    fun setCustomCacheFolderUri(uri: Uri?) {
+        if (uri != null) takePersistablePermission(uri)
+        val raw = uri?.toString()
+        _uiState.update { it.copy(settings = it.settings.copy(customCacheFolderUri = raw)) }
+        viewModelScope.launch {
+            settingsRepo.setCustomCacheFolderUri(raw)
+            refreshStorageSummary()
+        }
+    }
+
+    fun setDownloadIncludeArt(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(downloadIncludeArt = enabled)) }
+        viewModelScope.launch { settingsRepo.setDownloadIncludeArt(enabled) }
+    }
+
+    fun setDownloadIncludeMetadata(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(downloadIncludeMetadata = enabled)) }
+        viewModelScope.launch { settingsRepo.setDownloadIncludeMetadata(enabled) }
+    }
+
+    fun setDownloadIncludeLyrics(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(downloadIncludeLyrics = enabled)) }
+        viewModelScope.launch { settingsRepo.setDownloadIncludeLyrics(enabled) }
+    }
+
+    fun refreshStorageSummary() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val summary = runCatching {
+                app.dazzit.player.hardware.StreamDownloadManager.inspectStorageLocations(
+                    context = app,
+                    settings = _uiState.value.settings,
+                )
+            }.getOrNull() ?: return@launch
+            _uiState.update { it.copy(storageSummary = summary) }
+        }
+    }
+
+    fun clearStreamCacheStorage() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { app.dazzit.player.hardware.StreamDownloadManager.clearCachedSongs(songs) }
+            refreshSavedSongCount()
+            refreshStorageSummary()
+            withContext(Dispatchers.Main) {
+                setTransientStatus("Cleared cached streams")
+            }
+        }
+    }
+
+    fun downloadStreamTrack(track: LibraryTrack) {
+        batchDownloadTracks(listOf(track))
+    }
+
+    fun batchDownloadTracks(tracks: List<LibraryTrack>) {
+        val targets = tracks.filter { !it.isReferenceTone }.distinctBy { it.videoId ?: it.id }
+        if (targets.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            var okCount = 0
+            var lastMessage = ""
+            targets.forEachIndexed { idx, track ->
+                withContext(Dispatchers.Main) {
+                    _uiState.update {
+                        it.copy(
+                            activeDownloadLabel = if (targets.size == 1) {
+                                "Downloading ${track.title}…"
+                            } else {
+                                "Downloading ${idx + 1}/${targets.size} · ${track.title}"
+                            },
+                            transientStatus = if (idx == 0) "Downloading ${track.title} (Max Quality)…" else it.transientStatus,
+                        )
+                    }
+                }
+                val result = app.dazzit.player.hardware.StreamDownloadManager.downloadTrack(
+                    context = app,
+                    track = track,
+                    settings = _uiState.value.settings,
+                    streamSettings = songs.settings,
+                    innerTubeSession = musicLogin.session,
+                    securityRepository = moduleSecurityRepo,
+                )
+                lastMessage = result.message
+                if (result.succeeded && result.savedTrack != null) {
+                    okCount++
+                    val saved = result.savedTrack
+                    _uiState.update { state ->
+                        val updatedQueue = (listOf(saved) + state.queue).distinctBy { it.id }
+                        val updatedSaved = (listOf(saved) + state.savedTracks).distinctBy { it.videoId ?: it.id }
+                        state.copy(
+                            queue = updatedQueue,
+                            savedTracks = updatedSaved,
+                            savedSongCount = updatedSaved.size,
+                        )
+                    }
+                }
+            }
+            refreshStorageSummary()
+            withContext(Dispatchers.Main) {
+                _uiState.update {
+                    it.copy(
+                        activeDownloadLabel = null,
+                        transientStatus = if (targets.size == 1) {
+                            lastMessage
+                        } else {
+                            "Downloaded $okCount/${targets.size} track(s) in max quality"
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    // ---- Batch Selection Actions ----
+
+    fun batchAddTracksToPlaylist(playlistId: String, tracks: List<LibraryTrack>) {
+        if (tracks.isEmpty()) return
+        _uiState.update { state ->
+            val mergedQueue = (state.queue + tracks).distinctBy { it.id }
+            val updated = state.customPlaylists.map { pl ->
+                if (pl.id != playlistId) {
+                    pl
+                } else {
+                    val mergedIds = (pl.trackIds + tracks.map { it.id }).distinct()
+                    pl.copy(trackIds = mergedIds)
+                }
+            }
+            statsPersistScope.launch { playlistRepo.save(updated) }
+            val plName = updated.firstOrNull { it.id == playlistId }?.name ?: "Playlist"
+            state.copy(
+                queue = mergedQueue,
+                customPlaylists = updated,
+                transientStatus = "Added ${tracks.size} track(s) to $plName",
+            )
+        }
+    }
+
+    fun batchSaveTracksToLibrary(tracks: List<LibraryTrack>) {
+        val valid = tracks.filter { !it.isReferenceTone }
+        if (valid.isEmpty()) return
+        _uiState.update { state ->
+            val mergedSaved = (valid + state.savedTracks).distinctBy { it.videoId ?: it.id }
+            val mergedQueue = (state.queue + valid).distinctBy { it.id }
+            state.copy(
+                queue = mergedQueue,
+                savedTracks = mergedSaved,
+                savedSongCount = mergedSaved.size,
+                transientStatus = "Saved ${valid.size} track(s) to Library",
+            )
+        }
+    }
+
+    fun batchLikeTracks(tracks: List<LibraryTrack>) {
+        val valid = tracks.filter { !it.isReferenceTone }
+        if (valid.isEmpty()) return
+        val ids = valid.map { it.id }
+        _uiState.update { state ->
+            val mergedLikes = state.settings.likedTrackIds + ids
+            val mergedQueue = (state.queue + valid).distinctBy { it.id }
+            state.copy(
+                queue = mergedQueue,
+                settings = state.settings.copy(likedTrackIds = mergedLikes),
+                transientStatus = "Liked ${valid.size} track(s)",
+            )
+        }
+        viewModelScope.launch {
+            runCatching { settingsRepo.addLikedTracks(ids) }
+        }
+    }
+
+    // ---- Two-Way YouTube Music & Spotify Playlist Sync & Auto-Sync ----
+
+    fun setYoutubeMusicAutoSyncPlaylists(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(youtubeMusicAutoSyncPlaylists = enabled)) }
+        viewModelScope.launch { settingsRepo.setYoutubeMusicAutoSyncPlaylists(enabled) }
+        if (enabled && musicLogin.isSignedIn) {
+            syncYoutubeMusicPlaylists(silent = true)
+        }
+    }
+
+    fun syncYoutubeMusicPlaylists(silent: Boolean = false) {
+        val session = musicLogin.session
+        if (session == null || !session.hasValidAuth) {
+            if (!silent) setTransientStatus("Sign into YouTube Music first")
+            return
+        }
+        if (_uiState.value.isSyncingYoutubePlaylists) return
+        _uiState.update { it.copy(isSyncingYoutubePlaylists = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val imported = app.dazzit.player.stream.YoutubeMusicPlaylistSync.importPlaylists(session)
+                mergeImportedPlaylistsIntoLocal(
+                    imported = imported.map { pl -> Triple("ytm_${pl.id}", pl.name, pl.tracks) },
+                )
+                val importedTracks = imported.sumOf { it.tracks.size }
+                val exportReport = if (_uiState.value.settings.youtubeMusicAutoSyncPlaylists) {
+                    val stateSnap = _uiState.value
+                    val lookup = buildAllTracksLookup(stateSnap)
+                    app.dazzit.player.stream.YoutubeMusicPlaylistSync.exportPlaylists(
+                        session = session,
+                        playlists = stateSnap.customPlaylists,
+                        trackLookup = lookup,
+                    )
+                } else {
+                    null
+                }
+                buildString {
+                    append("Imported ${imported.size} YTM playlist(s) ($importedTracks tracks)")
+                    if (exportReport != null && exportReport.exportedTracks > 0) {
+                        append(" · Exported ${exportReport.exportedTracks}")
+                    }
+                }
+            }
+            withContext(Dispatchers.Main) {
+                result.onSuccess { summary ->
+                    _uiState.update {
+                        it.copy(
+                            isSyncingYoutubePlaylists = false,
+                            lastYoutubeSyncSummary = summary,
+                            transientStatus = if (!silent) summary else it.transientStatus,
+                        )
+                    }
+                }.onFailure { err ->
+                    val msg = "YouTube Music sync failed: ${err.message?.take(80) ?: "error"}"
+                    _uiState.update {
+                        it.copy(
+                            isSyncingYoutubePlaylists = false,
+                            lastYoutubeSyncSummary = msg,
+                            transientStatus = if (!silent) msg else it.transientStatus,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun exportPlaylistsToYoutubeMusic(silent: Boolean = false) {
+        val session = musicLogin.session
+        if (session == null || !session.hasValidAuth) {
+            if (!silent) setTransientStatus("Sign into YouTube Music first")
+            return
+        }
+        if (_uiState.value.isSyncingYoutubePlaylists) return
+        _uiState.update { it.copy(isSyncingYoutubePlaylists = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val stateSnap = _uiState.value
+            val lookup = buildAllTracksLookup(stateSnap)
+            val result = runCatching {
+                app.dazzit.player.stream.YoutubeMusicPlaylistSync.exportPlaylists(
+                    session = session,
+                    playlists = stateSnap.customPlaylists,
+                    trackLookup = lookup,
+                )
+            }
+            withContext(Dispatchers.Main) {
+                result.onSuccess { report ->
+                    _uiState.update {
+                        it.copy(
+                            isSyncingYoutubePlaylists = false,
+                            lastYoutubeSyncSummary = report.summary,
+                            transientStatus = if (!silent) report.summary else it.transientStatus,
+                        )
+                    }
+                }.onFailure { err ->
+                    val msg = "YouTube Music export failed: ${err.message?.take(80) ?: "error"}"
+                    _uiState.update {
+                        it.copy(
+                            isSyncingYoutubePlaylists = false,
+                            lastYoutubeSyncSummary = msg,
+                            transientStatus = if (!silent) msg else it.transientStatus,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun exportPlaylistsToSpotify(silent: Boolean = false) {
+        if (!spotify.isSignedIn) {
+            if (!silent) setTransientStatus("Connect Spotify first")
+            return
+        }
+        val stateSnap = _uiState.value
+        val lookup = buildAllTracksLookup(stateSnap)
+        spotify.exportLocalPlaylists(
+            playlistsToExport = stateSnap.customPlaylists,
+            trackLookup = lookup,
+        ) { report ->
+            _uiState.update {
+                it.copy(
+                    lastSpotifySyncSummary = report.summary,
+                    transientStatus = if (!silent) report.summary else it.transientStatus,
+                )
+            }
+        }
+    }
+
+    private fun buildAllTracksLookup(state: DazzitUiState): Map<String, LibraryTrack> {
+        val map = LinkedHashMap<String, LibraryTrack>()
+        (state.queue + state.savedTracks + state.youtubeLikedTracks + state.spotifyPlaylists.flatMap { pl -> pl.tracks.map { it.toLibraryTrack() } })
+            .forEach { t -> map.putIfAbsent(t.id, t) }
+        return map
+    }
+
+    private fun mergeImportedPlaylistsIntoLocal(
+        imported: List<Triple<String, String, List<LibraryTrack>>>,
+    ) {
+        if (imported.isEmpty()) return
+        _uiState.update { state ->
+            val importedTracks = imported.flatMap { it.third }
+            val mergedQueue = (state.queue + importedTracks).distinctBy { it.id }
+            val existingByName = state.customPlaylists.associateBy {
+                app.dazzit.player.stream.YoutubeMusicPlaylistSync.normalizePlaylistKey(it.name)
+            }.toMutableMap()
+            val updatedList = state.customPlaylists.toMutableList()
+            for ((stableId, name, tracks) in imported) {
+                if (name.isBlank() || tracks.isEmpty()) continue
+                val key = app.dazzit.player.stream.YoutubeMusicPlaylistSync.normalizePlaylistKey(name)
+                val incomingIds = tracks.map { it.id }
+                val existing = existingByName[key]
+                if (existing != null) {
+                    val idx = updatedList.indexOfFirst { it.id == existing.id }
+                    if (idx >= 0) {
+                        val mergedIds = (existing.trackIds + incomingIds).distinct()
+                        val updatedPl = existing.copy(trackIds = mergedIds)
+                        updatedList[idx] = updatedPl
+                        existingByName[key] = updatedPl
+                    }
+                } else {
+                    val created = CustomPlaylist(
+                        id = stableId,
+                        name = name,
+                        trackIds = incomingIds.distinct(),
+                    )
+                    updatedList += created
+                    existingByName[key] = created
+                }
+            }
+            statsPersistScope.launch { playlistRepo.save(updatedList) }
+            state.copy(
+                queue = mergedQueue,
+                customPlaylists = updatedList,
+            )
         }
     }
 }

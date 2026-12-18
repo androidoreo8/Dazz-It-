@@ -127,20 +127,7 @@ class EncryptedScrobbleStore(context: Context) {
     private val appContext = context.applicationContext
 
     private val encryptedPrefs: SharedPreferences? by lazy {
-        try {
-            val masterKey = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
-            EncryptedSharedPreferences.create(
-                "dazzit_scrobble_secrets",
-                masterKey,
-                appContext,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
-        } catch (_: GeneralSecurityException) {
-            null
-        } catch (_: Exception) {
-            null
-        }
+        app.dazzit.player.data.SecurePrefsFactory.openOrNull(appContext, "dazzit_scrobble_secrets")
     }
 
     private val queuePrefs: SharedPreferences =

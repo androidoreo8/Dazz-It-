@@ -222,20 +222,7 @@ internal class EncryptedInnerTubeSessionStore(context: Context) : InnerTubeSessi
     private var memoryFallback: InnerTubeSession? = null
 
     private val encryptedPrefs: SharedPreferences? by lazy {
-        try {
-            val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
-            EncryptedSharedPreferences.create(
-                "innertube_cookie_secure",
-                masterKeyAlias,
-                appContext,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
-        } catch (_: GeneralSecurityException) {
-            null
-        } catch (_: Exception) {
-            null
-        }
+        app.dazzit.player.data.SecurePrefsFactory.openOrNull(appContext, "innertube_cookie_secure")
     }
 
     override val isSecureStorageAvailable: Boolean

@@ -151,7 +151,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.data.ArcLibraryConfig
-import app.dazzit.player.data.BookSpreadConfig
 import app.dazzit.player.data.CardDeckConfig
 import app.dazzit.player.data.ClusterConfig
 import app.dazzit.player.data.CoverFlowConfig
@@ -243,6 +242,7 @@ fun SettingsScreen(
     onSetFadeGhostOpacity: (Boolean) -> Unit,
     onSetShowRemainingTime: (Boolean) -> Unit,
     onSetShowArtworkWaveOverlay: (Boolean) -> Unit,
+    onSetShowAudioCodecBadge: (Boolean) -> Unit = {},
     onSetPlayerNavButtonTarget: (PlayerNavButtonTarget) -> Unit,
     onSelectSettingsCategory: (SettingsCategory) -> Unit = {},
     onSetStartupPageMode: (StartupPageMode) -> Unit = {},
@@ -277,8 +277,6 @@ fun SettingsScreen(
     onResetWall3DConfig: () -> Unit = {},
     onUpdateCoverFlowConfig: (CoverFlowConfig) -> Unit = {},
     onResetCoverFlowConfig: () -> Unit = {},
-    onUpdateBookSpreadConfig: (BookSpreadConfig) -> Unit = {},
-    onResetBookSpreadConfig: () -> Unit = {},
     onSetUiSoundsEnabled: (Boolean) -> Unit = {},
     onSetLibraryUiSoundChannel: (UiSoundOutputChannel) -> Unit = {},
     onSetPlayerUiSoundsEnabled: (Boolean) -> Unit = {},
@@ -555,6 +553,7 @@ fun SettingsScreen(
                                     if (matches("remaining", "time", "wave", "center player")) {
                                         SettingsSwitchRow(Icons.Outlined.Schedule, "Remaining Time", settings.showRemainingTime, "settings_search_remaining_time", onSetShowRemainingTime)
                                         SettingsSwitchRow(Icons.Outlined.Waves, "Wave Overlay", settings.showArtworkWaveOverlay, "settings_search_wave_overlay", onSetShowArtworkWaveOverlay)
+                                        SettingsSwitchRow(Icons.Outlined.Verified, "Audio Codec Logo", settings.showAudioCodecBadge, "settings_search_audio_codec_badge", onSetShowAudioCodecBadge)
                                         PlayerNavTargetRow(settings.playerNavButtonTarget, onSetPlayerNavButtonTarget)
                                     }
                                 }
@@ -1072,6 +1071,53 @@ fun SettingsScreen(
                                         tag = "settings_wave_overlay_toggle",
                                         onToggle = onSetShowArtworkWaveOverlay,
                                     )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Verified,
+                                        title = "Audio Codec Logo",
+                                        checked = settings.showAudioCodecBadge,
+                                        tag = "settings_audio_codec_badge_toggle",
+                                        onToggle = onSetShowAudioCodecBadge,
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        app.dazzit.player.ui.components.AudioCodecLogoBadge(
+                                            spec = app.dazzit.player.ui.components.AudioCodecBadgeSpec(
+                                                kind = app.dazzit.player.ui.components.AudioCodecBadgeKind.HI_RES_GOLD,
+                                                primaryLabel = "Hi-Res",
+                                                secondaryLabel = "24/96k",
+                                                contentDescription = "Hi-Res preview",
+                                            ),
+                                        )
+                                        app.dazzit.player.ui.components.AudioCodecLogoBadge(
+                                            spec = app.dazzit.player.ui.components.AudioCodecBadgeSpec(
+                                                kind = app.dazzit.player.ui.components.AudioCodecBadgeKind.DSD,
+                                                primaryLabel = "DSD",
+                                                secondaryLabel = "128",
+                                                contentDescription = "DSD preview",
+                                            ),
+                                        )
+                                        app.dazzit.player.ui.components.AudioCodecLogoBadge(
+                                            spec = app.dazzit.player.ui.components.AudioCodecBadgeSpec(
+                                                kind = app.dazzit.player.ui.components.AudioCodecBadgeKind.MQA,
+                                                primaryLabel = "MQA",
+                                                secondaryLabel = "96k",
+                                                contentDescription = "MQA preview",
+                                            ),
+                                        )
+                                        app.dazzit.player.ui.components.AudioCodecLogoBadge(
+                                            spec = app.dazzit.player.ui.components.AudioCodecBadgeSpec(
+                                                kind = app.dazzit.player.ui.components.AudioCodecBadgeKind.FLAC,
+                                                primaryLabel = "FLAC",
+                                                secondaryLabel = "16/44.1k",
+                                                contentDescription = "FLAC preview",
+                                            ),
+                                        )
+                                    }
                                     PlayerNavTargetRow(
                                         selected = settings.playerNavButtonTarget,
                                         onSelect = onSetPlayerNavButtonTarget,

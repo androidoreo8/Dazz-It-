@@ -98,7 +98,7 @@ import app.dazzit.player.ui.PlaybackMode
 import app.dazzit.player.ui.components.AmbientAlbumMeshBackdrop
 import app.dazzit.player.ui.components.BottomLyricsCaptionStrip
 import app.dazzit.player.ui.components.CanvasLyricsStage
-import app.dazzit.player.ui.components.FidelityStatusPill
+import app.dazzit.player.ui.components.FidelityStatusWithCodecBadge
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.SpotifyCanvasBackdrop
@@ -413,11 +413,11 @@ internal fun AnalogNowPlayingShell(
                                     .padding(horizontal = hPad, vertical = 6.dp)
                                     .zIndex(2f),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalAlignment = Alignment.Top,
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(48.dp)
                                         .applePressScale(0.90f)
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
@@ -431,8 +431,10 @@ internal fun AnalogNowPlayingShell(
                                         tint = MaterialTheme.colorScheme.onSurface,
                                     )
                                 }
-                                FidelityStatusPill(
+                                FidelityStatusWithCodecBadge(
                                     status = uiState.outputStatus,
+                                    track = activeTrack,
+                                    showCodecBadge = settings.showAudioCodecBadge,
                                     onClick = { showInfoSheet = true },
                                 )
                             }
@@ -488,8 +490,10 @@ internal fun AnalogNowPlayingShell(
                             onToggleAutoRomanize = onToggleAutoRomanize,
                             onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
                             headerTrailing = {
-                                FidelityStatusPill(
+                                FidelityStatusWithCodecBadge(
                                     status = uiState.outputStatus,
+                                    track = activeTrack,
+                                    showCodecBadge = settings.showAudioCodecBadge,
                                     onClick = { showInfoSheet = true },
                                 )
                             },
@@ -859,6 +863,7 @@ internal fun AnalogNowPlayingShell(
                         cb(cat, query)
                     }
                 },
+                onDismiss = { showInfoSheet = false },
             )
         }
     }

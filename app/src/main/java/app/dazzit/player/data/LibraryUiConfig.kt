@@ -297,18 +297,3 @@ data class CoverFlowConfig(
         reflectionAlpha = reflectionAlpha.coerceIn(0f, 0.70f),
     )
 }
-
-@Serializable
-data class BookSpreadConfig(
-    val pageTurnSpeed: Float = 1.0f,
-    val zoomDepth: Float = 1.18f,
-    val showTrackNumber: Boolean = true,
-    val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
-    val artResolution: ArtResolution = ArtResolution.FULL,
-) {
-    fun clamped(): BookSpreadConfig = copy(
-        pageTurnSpeed = pageTurnSpeed.coerceIn(0.65f, 1.45f),
-        zoomDepth = zoomDepth.coerceIn(1.06f, 1.34f),
-    )
-}
-

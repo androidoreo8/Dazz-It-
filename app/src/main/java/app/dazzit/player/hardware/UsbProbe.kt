@@ -137,22 +137,26 @@ class UsbProbe(
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }
-        if (Build.VERSION.SDK_INT >= 33) {
-            ctx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            ctx.registerReceiver(receiver, filter)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                ctx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                ctx.registerReceiver(receiver, filter)
+            }
+            registered = true
         }
-        registered = true
     }
 
     fun startHotPlugMonitor() {
         ensureReceiverRegistered()
         val mgr = usb ?: return
-        val dev = mgr.deviceList.values.firstOrNull { isAudio(it) }
-        if (dev != null) {
-            val info = tryReadInfoIfPermitted(dev)
-            onHotPlugChange?.invoke(true, dev.productName ?: dev.deviceName, info)
+        runCatching {
+            val dev = mgr.deviceList.values.firstOrNull { isAudio(it) }
+            if (dev != null) {
+                val info = tryReadInfoIfPermitted(dev)
+                onHotPlugChange?.invoke(true, dev.productName ?: dev.deviceName, info)
+            }
         }
     }
 

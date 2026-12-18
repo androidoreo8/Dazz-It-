@@ -367,6 +367,7 @@ fun LibraryScreen(
                 onStartRadio = extraActions.onStartTrackRadio,
                 onOpenArtist = extraActions.onOpenArtist,
                 onOpenAlbum = extraActions.onOpenAlbum,
+                onDownload = extraActions.onDownloadTrack,
                 onShare = extraActions.onShareTrack,
                 onRepairMetadata = { t ->
                     onClearPickedRepairCover()
@@ -687,7 +688,6 @@ fun LibraryScreen(
                                             LibraryTheme.DOOR_FLIP -> uiState.settings.doorFlipConfig.artResolution.maxDimPx
                                             LibraryTheme.WALL_3D -> uiState.settings.wall3DConfig.artResolution.maxDimPx
                                             LibraryTheme.COVER_FLOW -> uiState.settings.coverFlowConfig.artResolution.maxDimPx
-                                            LibraryTheme.PHYSICAL_BOOK -> uiState.settings.bookSpreadConfig.artResolution.maxDimPx
                                         }
 
                                         LaunchedEffect(currentTheme, categoryState, safeIdx, catItems.size, prewarmDim) {
@@ -774,19 +774,6 @@ fun LibraryScreen(
                                             LibraryTheme.COVER_FLOW -> CoverFlowLibraryStage(
                                                 scrollMode = scrollMode,
                                                 config = uiState.settings.coverFlowConfig,
-                                                items = catItems,
-                                                activeIndex = safeIdx,
-                                                firstTapInstaPlay = firstTapInstaPlay,
-                                                onActiveIndexChange = handleSelectionChanged,
-                                                onActivateItem = handleItemActivated,
-                                                onHeaderReadout = { headerReadout = it },
-                                                onLiveScrollPos = { liveScrollPos = it },
-                                                onLongPressItem = openSpotlightForItem,
-                                            )
-
-                                            LibraryTheme.PHYSICAL_BOOK -> BookSpreadLibraryStage(
-                                                scrollMode = scrollMode,
-                                                config = uiState.settings.bookSpreadConfig,
                                                 items = catItems,
                                                 activeIndex = safeIdx,
                                                 firstTapInstaPlay = firstTapInstaPlay,
@@ -1335,6 +1322,7 @@ fun LibraryScreen(
                     activeDrillDownId = null
                     activeIndex = 0
                 },
+                onDismiss = { showInfoForTrack = null },
             )
         }
     }

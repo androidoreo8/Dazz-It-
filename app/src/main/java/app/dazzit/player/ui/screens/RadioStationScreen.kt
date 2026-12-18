@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,6 +23,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
@@ -51,11 +54,17 @@ import app.dazzit.player.stream.catalogue
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
+import androidx.compose.ui.graphics.Color
+import app.dazzit.player.ui.components.BatchActionPopupHost
+import app.dazzit.player.ui.components.BatchSelectionCheckBadge
+import app.dazzit.player.ui.components.BatchSelectionFloatingBar
 import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.SpotlightContextMenuHost
 import app.dazzit.player.ui.components.SpotlightMenuTarget
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
+import app.dazzit.player.ui.components.dragSlideBatchSelection
+import app.dazzit.player.ui.components.rememberBatchTrackSelectionState
 import app.dazzit.player.ui.theme.AlbumCoverShape
 import app.dazzit.player.ui.theme.EditorialDisplayFontFamily
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
@@ -156,9 +165,18 @@ fun RadioStationScreen(
                 onStartRadio = extraActions.onStartTrackRadio,
                 onOpenArtist = onOpenArtist,
                 onOpenAlbum = onOpenAlbum,
+                onDownload = vm::downloadStreamTrack,
                 onShare = onShareTrack,
             ),
         )
+    }
+
+    val listState = rememberLazyListState()
+    val batchSelection = rememberBatchTrackSelectionState()
+    val stationTracks = remember(stationQueue) { stationQueue.map { it.first } }
+
+    BackHandler(enabled = batchSelection.isActive && !batchSelection.isMenuOpen) {
+        batchSelection.clear()
     }
 
     SpotlightContextMenuHost(
@@ -173,11 +191,24 @@ fun RadioStationScreen(
                 .testTag("radio_station_screen"),
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = adaptive.contentMaxWidth)
-                    .align(Alignment.TopCenter),
-                contentPadding = PaddingValues(bottom = 32.dp),
+                    .align(Alignment.TopCenter)
+                    .dragSlideBatchSelection(
+                        listState = listState,
+                        orderedTracks = stationTracks,
+                        selectionState = batchSelection,
+                        keyToTrackId = { key ->
+                            val s = key as? String ?: return@dragSlideBatchSelection null
+                            if (!s.startsWith("rad_")) return@dragSlideBatchSelection null
+                            val idx = s.substringAfterLast('_').toIntOrNull() ?: return@dragSlideBatchSelection null
+                            stationTracks.getOrNull(idx)?.id
+                        },
+                        onSingleLongPress = openSpotlight,
+                    ),
+                contentPadding = PaddingValues(bottom = if (batchSelection.isActive) 112.dp else 32.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item(key = "radio_top_bar") {
@@ -315,19 +346,42 @@ fun RadioStationScreen(
                     }
                 } else {
                     itemsIndexed(stationQueue, key = { idx, pair -> "rad_${pair.first.id}_$idx" }) { idx, (track, isDiscovery) ->
+                        val isSelected = batchSelection.isSelected(track.id)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(horizontal = (hPad - 6.dp).coerceAtLeast(6.dp))
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
+                                    else Color.Transparent,
+                                )
                                 .defaultMinSize(minHeight = 58.dp)
                                 .combinedClickable(
-                                    onClick = { onPlayTrackList(stationQueue.map { it.first }, idx, false) },
-                                    onLongClick = { openSpotlight(track) },
+                                    onClick = {
+                                        if (batchSelection.isActive) {
+                                            batchSelection.toggle(track.id)
+                                        } else {
+                                            onPlayTrackList(stationTracks, idx, false)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (batchSelection.isActive) {
+                                            batchSelection.toggle(track.id)
+                                        } else {
+                                            openSpotlight(track)
+                                        }
+                                    },
                                 )
-                                .padding(horizontal = hPad, vertical = 6.dp)
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
                                 .testTag("radio_queue_row_$idx"),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            BatchSelectionCheckBadge(
+                                selected = isSelected,
+                                visible = batchSelection.isActive,
+                            )
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
@@ -389,6 +443,29 @@ fun RadioStationScreen(
                     Spacer(modifier = Modifier.navigationBarsPadding().height(16.dp))
                 }
             }
+
+            BatchSelectionFloatingBar(
+                selectedCount = batchSelection.count,
+                totalCount = stationTracks.size,
+                onSelectAll = { batchSelection.selectAll(stationTracks) },
+                onClear = { batchSelection.clear() },
+                onOpenBatchMenu = { batchSelection.isMenuOpen = true },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = hPad, vertical = 14.dp),
+            )
+
+            BatchActionPopupHost(
+                selectionState = batchSelection,
+                allTracks = stationTracks,
+                customPlaylists = uiState.customPlaylists,
+                onAddToPlaylist = vm::batchAddTracksToPlaylist,
+                onCreatePlaylist = onCreatePlaylist,
+                onAddToLibrarySaved = vm::batchSaveTracksToLibrary,
+                onAddToLikes = vm::batchLikeTracks,
+                onDownloadTracks = vm::batchDownloadTracks,
+            )
         }
     }
 }

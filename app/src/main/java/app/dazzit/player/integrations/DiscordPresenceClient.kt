@@ -186,20 +186,7 @@ class EncryptedDiscordTokenStore(context: Context) {
     private var memoryToken: String? = null
 
     private val encryptedPrefs: SharedPreferences? by lazy {
-        try {
-            val masterKey = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
-            EncryptedSharedPreferences.create(
-                "dazzit_discord_secure",
-                masterKey,
-                appContext,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
-        } catch (_: GeneralSecurityException) {
-            null
-        } catch (_: Exception) {
-            null
-        }
+        app.dazzit.player.data.SecurePrefsFactory.openOrNull(appContext, "dazzit_discord_secure")
     }
 
     fun loadToken(): String? {

@@ -70,7 +70,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.ArcLibraryConfig
-import app.dazzit.player.data.BookSpreadConfig
 import app.dazzit.player.data.CardDeckConfig
 import app.dazzit.player.data.ClusterConfig
 import app.dazzit.player.data.CoverFlowConfig
@@ -113,8 +112,6 @@ fun LibraryUiStudioScreen(
     onResetWall3DConfig: () -> Unit,
     onUpdateCoverFlowConfig: (CoverFlowConfig) -> Unit,
     onResetCoverFlowConfig: () -> Unit,
-    onUpdateBookSpreadConfig: (BookSpreadConfig) -> Unit,
-    onResetBookSpreadConfig: () -> Unit,
     onSetLibraryUiSoundsEnabled: (Boolean) -> Unit,
     onSetLibraryUiSoundChannel: (UiSoundOutputChannel) -> Unit,
     onSetUiSoundPreset: (UiSoundPreset) -> Unit,
@@ -133,7 +130,6 @@ fun LibraryUiStudioScreen(
             LibraryTheme.DOOR_FLIP -> onResetDoorFlipConfig()
             LibraryTheme.WALL_3D -> onResetWall3DConfig()
             LibraryTheme.COVER_FLOW -> onResetCoverFlowConfig()
-            LibraryTheme.PHYSICAL_BOOK -> onResetBookSpreadConfig()
         }
     }
 
@@ -214,7 +210,6 @@ fun LibraryUiStudioScreen(
                         LibraryTheme.DOOR_FLIP -> Icons.Outlined.DoorSliding
                         LibraryTheme.WALL_3D -> Icons.Outlined.ViewInAr
                         LibraryTheme.COVER_FLOW -> Icons.Outlined.ViewCarousel
-                        LibraryTheme.PHYSICAL_BOOK -> Icons.Outlined.MenuBook
                     }
                     Surface(
                         modifier = Modifier
@@ -339,11 +334,6 @@ fun LibraryUiStudioScreen(
                                     config = settings.coverFlowConfig,
                                     onUpdateConfig = onUpdateCoverFlowConfig,
                                     onReset = onResetCoverFlowConfig,
-                                )
-                                LibraryTheme.PHYSICAL_BOOK -> BookSpreadCustomizationPanel(
-                                    config = settings.bookSpreadConfig,
-                                    onUpdateConfig = onUpdateBookSpreadConfig,
-                                    onReset = onResetBookSpreadConfig,
                                 )
                             }
                         }
@@ -726,59 +716,6 @@ private fun LibraryUiLivePreviewCard(
                                                 ),
                                         )
                                     }
-                                }
-                            }
-                        }
-                    }
-
-                    LibraryTheme.PHYSICAL_BOOK -> {
-                        val cfg = settings.bookSpreadConfig
-                        Row(
-                            modifier = Modifier
-                                .graphicsLayer {
-                                    val s = (cfg.zoomDepth * 0.85f).coerceIn(0.88f, 1.12f)
-                                    scaleX = s
-                                    scaleY = s
-                                }
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colorScheme.surfaceContainerHighest)
-                                .border(1.dp, colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                                .padding(8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 82.dp, height = 112.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(colorScheme.primaryContainer),
-                            ) {
-                                StitchTrackArtwork(
-                                    uri = trackUri,
-                                    contentDescription = "Book spread left page",
-                                    maxDimPx = 200,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                            Column(
-                                modifier = Modifier
-                                    .size(width = 88.dp, height = 112.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(colorScheme.surfaceContainerLow)
-                                    .padding(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                repeat(4) { lineIdx ->
-                                    Text(
-                                        text = if (cfg.showTrackNumber) {
-                                            "0${lineIdx + 1} · Track"
-                                        } else {
-                                            "Track ${lineIdx + 1}"
-                                        },
-                                        style = MonoSmStyle,
-                                        color = if (lineIdx == previewIndex % 4) colorScheme.primary else colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
                                 }
                             }
                         }

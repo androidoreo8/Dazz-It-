@@ -116,7 +116,7 @@ import app.dazzit.player.ui.components.AmbientAlbumMeshBackdrop
 import app.dazzit.player.ui.components.BottomLyricsCaptionStrip
 import app.dazzit.player.ui.components.CanvasLyricsStage
 import app.dazzit.player.ui.components.EmbeddedArtCache
-import app.dazzit.player.ui.components.FidelityStatusPill
+import app.dazzit.player.ui.components.FidelityStatusWithCodecBadge
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.LocalSharedPlayerTransition
 import app.dazzit.player.ui.components.PaintDropletArtworkSplashReveal
@@ -502,6 +502,18 @@ fun XmbNowPlayingScreen(
                                 )
                             }
 
+                            FidelityStatusWithCodecBadge(
+                                status = uiState.outputStatus,
+                                track = activeTrack,
+                                showCodecBadge = settings.showAudioCodecBadge,
+                                onClick = { showInfoSheet = true },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .statusBarsPadding()
+                                    .padding(horizontal = hPad, vertical = 10.dp)
+                                    .graphicsLayer { alpha = actionDockAlpha },
+                            )
+
                             // Subtle 2-line synced lyric preview anchored cleanly in the gradient fade
                             BottomLyricsCaptionStrip(
                                 lyrics = uiState.activeLyrics,
@@ -544,8 +556,10 @@ fun XmbNowPlayingScreen(
                             onToggleAutoRomanize = onToggleAutoRomanize,
                             onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
                             headerTrailing = {
-                                FidelityStatusPill(
+                                FidelityStatusWithCodecBadge(
                                     status = uiState.outputStatus,
+                                    track = activeTrack,
+                                    showCodecBadge = settings.showAudioCodecBadge,
                                     onClick = { showInfoSheet = true },
                                 )
                             },
@@ -1004,6 +1018,7 @@ fun XmbNowPlayingScreen(
                         cb(cat, query)
                     }
                 },
+                onDismiss = { showInfoSheet = false },
             )
         }
     }

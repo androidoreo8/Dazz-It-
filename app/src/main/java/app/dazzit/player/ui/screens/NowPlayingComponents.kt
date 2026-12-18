@@ -142,6 +142,8 @@ data class PlayerExtraActions(
     val onStartTrackRadio: (LibraryTrack?) -> Unit = {},
     val onOpenArtist: (String) -> Unit = {},
     val onOpenAlbum: (String, String) -> Unit = { _, _ -> },
+    val onOpenExploreQuery: (String) -> Unit = {},
+    val onDownloadTrack: (LibraryTrack) -> Unit = {},
     val onPlayNext: (LibraryTrack) -> Unit = {},
     val onSetSleepTimerMinutes: (Int?) -> Unit = {},
     val onToggleQueueAutoContinue: (Boolean) -> Unit = {},
@@ -820,9 +822,11 @@ fun FileInfoSheet(
     onOpenProbe: () -> Unit,
     onOpenEq: () -> Unit,
     onViewLocalMetadata: ((LibraryCategory, String) -> Unit)? = null,
+    onDismiss: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val extraActions = LocalPlayerExtraActions.current
     val track = uiState.activeTrack
     val facts: OutputFacts? = uiState.outputFacts
     val dspExtras = uiState.dspExtras()
@@ -1177,11 +1181,32 @@ fun FileInfoSheet(
                             .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 activePopup = null
-                                runCatching {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(popup.youtubeUrl)).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                onDismiss()
+                                val artistName = (track?.artist ?: "").trim()
+                                val albumName = (track?.album ?: "").trim()
+                                val titleName = (track?.title ?: "").trim()
+                                when (popup.kind) {
+                                    MetadataPopupKind.ARTIST -> {
+                                        val target = popup.searchQuery.ifBlank { artistName }
+                                        if (target.isNotBlank()) extraActions.onOpenArtist(target)
                                     }
-                                    context.startActivity(intent)
+                                    MetadataPopupKind.ALBUM -> {
+                                        val targetAlbum = popup.searchQuery.ifBlank { albumName }
+                                        if (targetAlbum.isNotBlank()) {
+                                            extraActions.onOpenAlbum(targetAlbum, artistName)
+                                        } else if (artistName.isNotBlank()) {
+                                            extraActions.onOpenArtist(artistName)
+                                        }
+                                    }
+                                    MetadataPopupKind.TITLE, MetadataPopupKind.LOCATION -> {
+                                        val searchTerm = listOf(titleName, artistName)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(" ")
+                                            .ifBlank { popup.searchQuery }
+                                        if (searchTerm.isNotBlank()) {
+                                            extraActions.onOpenExploreQuery(searchTerm)
+                                        }
+                                    }
                                 }
                             }
                             .testTag("stream_info_popup_ytmusic"),
@@ -1194,7 +1219,11 @@ fun FileInfoSheet(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                imageVector = when (popup.kind) {
+                                    MetadataPopupKind.ARTIST -> Icons.Outlined.Person
+                                    MetadataPopupKind.ALBUM -> Icons.Outlined.Album
+                                    else -> Icons.Outlined.LibraryMusic
+                                },
                                 contentDescription = popup.kind.youtubeActionLabel,
                                 tint = MaterialTheme.colorScheme.primary,
                             )

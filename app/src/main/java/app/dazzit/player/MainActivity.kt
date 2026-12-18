@@ -693,6 +693,13 @@ class MainActivity : ComponentActivity() {
                                     navController.navigate(AlbumDetailRoute(albumTitle = album, artistName = artist))
                                 }
                             },
+                            onOpenExploreQuery = { query ->
+                                if (query.isNotBlank()) {
+                                    isPlayerExpanded = false
+                                    navController.navigate(ExploreSearchRoute(initialQuery = query))
+                                }
+                            },
+                            onDownloadTrack = { track -> vm.downloadStreamTrack(track) },
                             onPlayNext = { track -> vm.playNext(track) },
                             onSetSleepTimerMinutes = { minutes -> vm.setSleepTimerMinutes(minutes) },
                             onToggleQueueAutoContinue = { enabled -> vm.setQueueAutoContinueEnabled(enabled) },
@@ -1150,6 +1157,7 @@ class MainActivity : ComponentActivity() {
                                 onSetFadeGhostOpacity = vm::setFadeGhostOpacity,
                                 onSetShowRemainingTime = vm::setShowRemainingTime,
                                 onSetShowArtworkWaveOverlay = vm::setShowArtworkWaveOverlay,
+                                onSetShowAudioCodecBadge = vm::setShowAudioCodecBadge,
                                 onSetPlayerNavButtonTarget = vm::setPlayerNavButtonTarget,
                                 onSelectSettingsCategory = vm::setLastSettingsCategory,
                                 onSetStartupPageMode = vm::setStartupPageMode,
@@ -1184,8 +1192,6 @@ class MainActivity : ComponentActivity() {
                                 onResetWall3DConfig = vm::resetWall3DConfig,
                                 onUpdateCoverFlowConfig = vm::setCoverFlowConfig,
                                 onResetCoverFlowConfig = vm::resetCoverFlowConfig,
-                                onUpdateBookSpreadConfig = vm::setBookSpreadConfig,
-                                onResetBookSpreadConfig = vm::resetBookSpreadConfig,
                                 onSetUiSoundsEnabled = vm::setLibraryUiSoundsEnabled,
                                 onSetLibraryUiSoundChannel = vm::setLibraryUiSoundChannel,
                                 onSetPlayerUiSoundsEnabled = vm::setPlayerUiSoundsEnabled,
@@ -1482,8 +1488,6 @@ class MainActivity : ComponentActivity() {
                                 onResetWall3DConfig = vm::resetWall3DConfig,
                                 onUpdateCoverFlowConfig = vm::setCoverFlowConfig,
                                 onResetCoverFlowConfig = vm::resetCoverFlowConfig,
-                                onUpdateBookSpreadConfig = vm::setBookSpreadConfig,
-                                onResetBookSpreadConfig = vm::resetBookSpreadConfig,
                                 onSetLibraryUiSoundsEnabled = vm::setLibraryUiSoundsEnabled,
                                 onSetLibraryUiSoundChannel = vm::setLibraryUiSoundChannel,
                                 onSetUiSoundPreset = vm::setUiSoundPreset,

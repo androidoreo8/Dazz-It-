@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Exclude hardware-Keystore-encrypted preference files so reinstalls never restore unreadable ciphertexts -->
+    <exclude domain="sharedpref" path="innertube_cookie_secure.xml" />
+    <exclude domain="sharedpref" path="spotify_session_secure.xml" />
+    <exclude domain="sharedpref" path="muzo_connect_secure.xml" />
+    <exclude domain="sharedpref" path="dazzit_discord_secure.xml" />
+    <exclude domain="sharedpref" path="dazzit_scrobble_secrets.xml" />
+</full-backup-content>

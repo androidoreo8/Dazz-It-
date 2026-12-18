@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,9 +25,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,23 +47,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.dazzit.player.stream.catalogue
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.components.AudioCodecLogoBadge
+import app.dazzit.player.ui.components.BatchActionPopupHost
+import app.dazzit.player.ui.components.BatchSelectionCheckBadge
+import app.dazzit.player.ui.components.BatchSelectionFloatingBar
 import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.SpotlightContextMenuHost
 import app.dazzit.player.ui.components.SpotlightMenuTarget
 import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
+import app.dazzit.player.ui.components.dragSlideBatchSelection
 import app.dazzit.player.ui.components.formatDurationMs
+import app.dazzit.player.ui.components.rememberBatchTrackSelectionState
+import app.dazzit.player.ui.components.resolveAudioCodecBadge
 import app.dazzit.player.ui.theme.AlbumCoverShape
 import app.dazzit.player.ui.theme.EditorialDisplayFontFamily
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
@@ -97,6 +116,13 @@ fun AlbumDetailScreen(
     var isLoading by remember(albumTitle, artistName) { mutableStateOf(true) }
     var spotlightTarget by remember { mutableStateOf<SpotlightMenuTarget?>(null) }
 
+    val listState = rememberLazyListState()
+    val batchSelection = rememberBatchTrackSelectionState()
+
+    BackHandler(enabled = batchSelection.isActive && !batchSelection.isMenuOpen) {
+        batchSelection.clear()
+    }
+
     val localTracks = remember(albumTitle, artistName, uiState.queue, uiState.savedTracks) {
         (uiState.queue + uiState.savedTracks)
             .filter {
@@ -122,6 +148,8 @@ fun AlbumDetailScreen(
     }
     val lead = tracks.firstOrNull()
     val effectiveArtist = artistName.ifBlank { lead?.artist.orEmpty() }
+    val totalDurationMs = remember(tracks) { tracks.sumOf { it.durationMs.coerceAtLeast(0L) } }
+    val leadCodecSpec = remember(lead) { resolveAudioCodecBadge(lead) }
 
     // Interactive "Sonic DNA" metadata pills
     val sonicDnaPills = remember(lead, effectiveArtist, albumTitle) {
@@ -156,6 +184,7 @@ fun AlbumDetailScreen(
                 onStartRadio = extraActions.onStartTrackRadio,
                 onOpenArtist = onOpenArtist,
                 onOpenAlbum = onOpenAlbum,
+                onDownload = vm::downloadStreamTrack,
                 onShare = onShareTrack,
             ),
         )
@@ -173,166 +202,291 @@ fun AlbumDetailScreen(
                 .testTag("album_detail_screen"),
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = adaptive.contentMaxWidth)
-                    .align(Alignment.TopCenter),
-                contentPadding = PaddingValues(bottom = 32.dp),
+                    .align(Alignment.TopCenter)
+                    .dragSlideBatchSelection(
+                        listState = listState,
+                        orderedTracks = tracks,
+                        selectionState = batchSelection,
+                        keyToTrackId = { key ->
+                            val s = key as? String ?: return@dragSlideBatchSelection null
+                            if (!s.startsWith("alb_t_")) return@dragSlideBatchSelection null
+                            val idxStr = s.substringAfterLast('_')
+                            val idx = idxStr.toIntOrNull()
+                            if (idx != null) tracks.getOrNull(idx)?.id else null
+                        },
+                        onSingleLongPress = openSpotlight,
+                    ),
+                contentPadding = PaddingValues(bottom = if (batchSelection.isActive) 112.dp else 36.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                item(key = "album_top_bar") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = hPad, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier.testTag("album_back_btn"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = "Back",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                }
-
-                // Apple Music-inspired sharp-cornered (0.dp) Album Cover Header
+                // Full-bleed Ambient Cover Glow Masthead + Sharp Sleeve + Pressing Spec Strip
                 item(key = "album_header") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = hPad),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        // Ambient blurred cover backdrop melting into surface
                         Box(
                             modifier = Modifier
-                                .size(228.dp)
-                                .clip(AlbumCoverShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), AlbumCoverShape)
-                                .combinedClickable(
-                                    onClick = { if (tracks.isNotEmpty()) onPlayTrackList(tracks, 0, false) },
-                                    onLongClick = { lead?.let(openSpotlight) },
-                                )
-                                .testTag("album_sharp_cover"),
+                                .matchParentSize()
+                                .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)),
                         ) {
                             val coverUrl = lead?.coverUrl.orEmpty()
                             if (coverUrl.isNotBlank()) {
                                 AsyncImage(
                                     model = upgradeYouTubeArtworkUrl(coverUrl),
-                                    contentDescription = albumTitle,
+                                    contentDescription = null,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                StitchTrackArtwork(
-                                    uri = lead?.uri,
-                                    contentDescription = albumTitle,
-                                    maxDimPx = 0,
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .blur(34.dp)
+                                        .alpha(0.34f),
                                 )
                             }
-                        }
-
-                        Text(
-                            text = albumTitle,
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontFamily = EditorialDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("album_header_title"),
-                        )
-
-                        if (effectiveArtist.isNotBlank()) {
-                            Text(
-                                text = effectiveArtist,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary,
+                            XmbSilkWaveBackdrop(
+                                modifier = Modifier.fillMaxSize(),
+                                alpha = 0.20f,
+                                phaseOffset = 2.2f,
+                            )
+                            Box(
                                 modifier = Modifier
-                                    .clip(MetaPillShape)
-                                    .clickable { onOpenArtist(effectiveArtist) }
-                                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                                    .testTag("album_header_artist_link"),
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0.0f to MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                            0.55f to MaterialTheme.colorScheme.surface.copy(alpha = 0.60f),
+                                            1.0f to MaterialTheme.colorScheme.surface,
+                                        ),
+                                    ),
                             )
                         }
 
-                        // Primary Play & Shuffle controls (only 2 clean buttons per Hick's Law)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = hPad)
+                                .padding(top = 8.dp, bottom = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            Surface(
-                                shape = MetaPillShape,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .applePressScale(0.95f)
-                                    .clip(MetaPillShape)
-                                    .clickable(enabled = tracks.isNotEmpty()) {
-                                        onPlayTrackList(tracks, 0, false)
-                                    }
-                                    .testTag("album_play_btn"),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                                    modifier = Modifier.border(
+                                        0.75.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                        CircleShape,
+                                    ),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = "Play album",
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(20.dp),
+                                    IconButton(
+                                        onClick = onBack,
+                                        modifier = Modifier.testTag("album_back_btn"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                            contentDescription = "Back",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "ALBUM RELEASE",
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Spacer(Modifier.size(48.dp))
+                            }
+
+                            // Sharp-cornered (0.dp) vinyl/album sleeve with elevated gallery shadow
+                            Box(
+                                modifier = Modifier
+                                    .size(232.dp)
+                                    .shadow(22.dp, AlbumCoverShape, clip = false)
+                                    .clip(AlbumCoverShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .border(0.85.dp, Color.White.copy(alpha = 0.16f), AlbumCoverShape)
+                                    .combinedClickable(
+                                        onClick = { if (tracks.isNotEmpty()) onPlayTrackList(tracks, 0, false) },
+                                        onLongClick = { lead?.let(openSpotlight) },
                                     )
-                                    Spacer(Modifier.size(6.dp))
-                                    Text(
-                                        text = "Play",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onPrimary,
+                                    .testTag("album_sharp_cover"),
+                            ) {
+                                val coverUrl = lead?.coverUrl.orEmpty()
+                                if (coverUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = upgradeYouTubeArtworkUrl(coverUrl),
+                                        contentDescription = albumTitle,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    StitchTrackArtwork(
+                                        uri = lead?.uri,
+                                        contentDescription = albumTitle,
+                                        maxDimPx = 0,
+                                        modifier = Modifier.fillMaxSize(),
                                     )
                                 }
                             }
-                            Surface(
-                                shape = MetaPillShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .applePressScale(0.95f)
-                                    .clip(MetaPillShape)
-                                    .clickable(enabled = tracks.isNotEmpty()) {
-                                        onPlayTrackList(tracks, 0, true)
-                                    }
-                                    .testTag("album_shuffle_btn"),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically,
+
+                            Text(
+                                text = albumTitle,
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontFamily = EditorialDisplayFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("album_header_title"),
+                            )
+
+                            if (effectiveArtist.isNotBlank()) {
+                                Text(
+                                    text = effectiveArtist,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(MetaPillShape)
+                                        .clickable { onOpenArtist(effectiveArtist) }
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                                        .testTag("album_header_artist_link"),
+                                )
+                            }
+
+                            // Hi-Fi Audiophile Pressing Spec Strip
+                            if (tracks.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(
+                                            0.75.dp,
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                            RoundedCornerShape(14.dp),
+                                        )
+                                        .testTag("album_pressing_spec_strip"),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Shuffle,
-                                        contentDescription = "Shuffle album",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    Spacer(Modifier.size(6.dp))
-                                    Text(
-                                        text = "Shuffle",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            leadCodecSpec?.let { spec ->
+                                                AudioCodecLogoBadge(spec = spec)
+                                            }
+                                            Text(
+                                                text = buildString {
+                                                    append("${tracks.size} ${if (tracks.size == 1) "track" else "tracks"}")
+                                                    if (totalDurationMs > 0L) {
+                                                        append(" · ${formatDurationMs(totalDurationMs)}")
+                                                    }
+                                                },
+                                                style = MonoSmStyle,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        val rate = lead?.format?.sampleRate ?: 0
+                                        val bits = lead?.format?.bitDepth ?: 0
+                                        if (rate > 0 && bits > 0) {
+                                            Text(
+                                                text = "$bits-bit / ${rate / 1000}kHz",
+                                                style = MonoSmStyle,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Primary Play & Shuffle controls
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Surface(
+                                    shape = MetaPillShape,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .applePressScale(0.95f)
+                                        .clip(MetaPillShape)
+                                        .clickable(enabled = tracks.isNotEmpty()) {
+                                            onPlayTrackList(tracks, 0, false)
+                                        }
+                                        .testTag("album_play_btn"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PlayArrow,
+                                            contentDescription = "Play album",
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Spacer(Modifier.size(6.dp))
+                                        Text(
+                                            text = "Play",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = MetaPillShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .border(
+                                            0.75.dp,
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                            MetaPillShape,
+                                        )
+                                        .applePressScale(0.95f)
+                                        .clip(MetaPillShape)
+                                        .clickable(enabled = tracks.isNotEmpty()) {
+                                            onPlayTrackList(tracks, 0, true)
+                                        }
+                                        .testTag("album_shuffle_btn"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Shuffle,
+                                            contentDescription = "Shuffle album",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Spacer(Modifier.size(6.dp))
+                                        Text(
+                                            text = "Shuffle",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -348,7 +502,7 @@ fun AlbumDetailScreen(
                         items(sonicDnaPills, key = { it.first }) { (label, query) ->
                             Surface(
                                 shape = MetaPillShape,
-                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
                                     .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), MetaPillShape)
@@ -374,7 +528,9 @@ fun AlbumDetailScreen(
                 if (isLoading && tracks.isEmpty()) {
                     item(key = "album_loading") {
                         Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 28.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             QuestLoadingIndicator(modifier = Modifier.size(32.dp))
@@ -382,31 +538,68 @@ fun AlbumDetailScreen(
                     }
                 } else {
                     itemsIndexed(tracks, key = { idx, t -> "alb_t_${t.id}_$idx" }) { idx, track ->
+                        val isCurrent = uiState.activeTrack?.id == track.id
+                        val isSelected = batchSelection.isSelected(track.id)
+                        val rowBg = when {
+                            isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
+                            isCurrent -> MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                            else -> Color.Transparent
+                        }
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 56.dp)
+                                    .padding(horizontal = (hPad - 6.dp).coerceAtLeast(6.dp))
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(rowBg)
+                                    .defaultMinSize(minHeight = 58.dp)
                                     .combinedClickable(
-                                        onClick = { onPlayTrackList(tracks, idx, false) },
-                                        onLongClick = { openSpotlight(track) },
+                                        onClick = {
+                                            if (batchSelection.isActive) {
+                                                batchSelection.toggle(track.id)
+                                            } else {
+                                                onPlayTrackList(tracks, idx, false)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            if (batchSelection.isActive) {
+                                                batchSelection.toggle(track.id)
+                                            } else {
+                                                openSpotlight(track)
+                                            }
+                                        },
                                     )
-                                    .padding(horizontal = hPad, vertical = 10.dp)
+                                    .padding(horizontal = 10.dp, vertical = 10.dp)
                                     .testTag("album_track_row_$idx"),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Text(
-                                    text = "${idx + 1}",
-                                    style = MonoSmStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.widthIn(min = 22.dp),
+                                BatchSelectionCheckBadge(
+                                    selected = isSelected,
+                                    visible = batchSelection.isActive,
                                 )
+                                if (isCurrent) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.GraphicEq,
+                                        contentDescription = "Now playing",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                } else {
+                                    Text(
+                                        text = "${idx + 1}".padStart(2, '0'),
+                                        style = MonoSmStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.widthIn(min = 24.dp),
+                                    )
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = track.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                        ),
+                                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -420,6 +613,13 @@ fun AlbumDetailScreen(
                                         )
                                     }
                                 }
+                                if (track.codec.isLossless()) {
+                                    Text(
+                                        text = track.codec.name,
+                                        style = MonoSmStyle.copy(fontSize = 9.sp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                                 if (track.durationMs > 0L) {
                                     Text(
                                         text = formatDurationMs(track.durationMs),
@@ -430,22 +630,27 @@ fun AlbumDetailScreen(
                             }
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = hPad),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
                                 thickness = 0.5.dp,
                             )
                         }
                     }
                 }
 
-                // "After This Album" 2-Card Footer
+                // "After This Album" 2-Card Editorial Footer
                 item(key = "after_this_album") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = hPad)
                             .padding(top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        Text(
+                            text = "KEEP THE SESSION GOING",
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                         Text(
                             text = "After This Album",
                             style = MaterialTheme.typography.titleLarge.copy(
@@ -461,12 +666,20 @@ fun AlbumDetailScreen(
                             AfterAlbumCard(
                                 kicker = "NEXT IN THIS ERA",
                                 title = "$effectiveArtist Essentials",
+                                coverUrl = lead?.coverUrl.orEmpty(),
+                                tintStart = Color(0xFF202A44),
+                                tintEnd = Color(0xFF101522),
                                 onClick = { onOpenExploreQuery("$effectiveArtist era essentials") },
-                                modifier = Modifier.weight(1f).testTag("after_album_era_card"),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("after_album_era_card"),
                             )
                             AfterAlbumCard(
                                 kicker = "IF YOU LOVED THIS",
                                 title = "Related Mix",
+                                coverUrl = tracks.lastOrNull()?.coverUrl.orEmpty(),
+                                tintStart = Color(0xFF332036),
+                                tintEnd = Color(0xFF190F1B),
                                 onClick = {
                                     if (lead != null) {
                                         extraActions.onStartTrackRadio(lead)
@@ -474,7 +687,9 @@ fun AlbumDetailScreen(
                                         onOpenExploreQuery("$albumTitle similar")
                                     }
                                 },
-                                modifier = Modifier.weight(1f).testTag("after_album_related_card"),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("after_album_related_card"),
                             )
                         }
                     }
@@ -484,6 +699,29 @@ fun AlbumDetailScreen(
                     Spacer(modifier = Modifier.navigationBarsPadding().height(16.dp))
                 }
             }
+
+            BatchSelectionFloatingBar(
+                selectedCount = batchSelection.count,
+                totalCount = tracks.size,
+                onSelectAll = { batchSelection.selectAll(tracks) },
+                onClear = { batchSelection.clear() },
+                onOpenBatchMenu = { batchSelection.isMenuOpen = true },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = hPad, vertical = 14.dp),
+            )
+
+            BatchActionPopupHost(
+                selectionState = batchSelection,
+                allTracks = tracks,
+                customPlaylists = uiState.customPlaylists,
+                onAddToPlaylist = vm::batchAddTracksToPlaylist,
+                onCreatePlaylist = onCreatePlaylist,
+                onAddToLibrarySaved = vm::batchSaveTracksToLibrary,
+                onAddToLikes = vm::batchLikeTracks,
+                onDownloadTracks = vm::batchDownloadTracks,
+            )
         }
     }
 }
@@ -492,36 +730,60 @@ fun AlbumDetailScreen(
 private fun AfterAlbumCard(
     kicker: String,
     title: String,
+    coverUrl: String,
+    tintStart: Color,
+    tintEnd: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
         shape = MixCardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = Color.Transparent,
         modifier = modifier
-            .defaultMinSize(minHeight = 88.dp)
-            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), MixCardShape)
+            .defaultMinSize(minHeight = 96.dp)
+            .border(0.8.dp, Color.White.copy(alpha = 0.14f), MixCardShape)
             .applePressScale(0.96f)
             .clip(MixCardShape)
             .clickable(onClick = onClick),
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.linearGradient(listOf(tintStart, tintEnd))),
         ) {
-            Text(
-                text = kicker,
-                style = MonoSmStyle,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (coverUrl.isNotBlank()) {
+                AsyncImage(
+                    model = upgradeYouTubeArtworkUrl(coverUrl),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .alpha(0.24f),
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = kicker,
+                    style = MonoSmStyle,
+                    color = Color.White.copy(alpha = 0.78f),
+                    maxLines = 1,
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = EditorialDisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

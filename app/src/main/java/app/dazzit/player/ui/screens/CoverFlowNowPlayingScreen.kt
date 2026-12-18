@@ -107,7 +107,7 @@ import app.dazzit.player.ui.components.AmbientAlbumMeshBackdrop
 import app.dazzit.player.ui.components.BottomLyricsCaptionStrip
 import app.dazzit.player.ui.components.CanvasLyricsStage
 import app.dazzit.player.ui.components.CoverFlowCarousel
-import app.dazzit.player.ui.components.FidelityStatusPill
+import app.dazzit.player.ui.components.FidelityStatusWithCodecBadge
 import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.LocalSharedPlayerTransition
@@ -415,9 +415,11 @@ fun CoverFlowNowPlayingScreen(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FidelityStatusPill(
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                    FidelityStatusWithCodecBadge(
                         status = uiState.outputStatus,
+                        track = activeTrack,
+                        showCodecBadge = settings.showAudioCodecBadge,
                         onClick = { showInfoSheet = true },
                     )
                     if (!adaptive.isTinyScreen) {
@@ -796,6 +798,7 @@ fun CoverFlowNowPlayingScreen(
                         cb(cat, query)
                     }
                 },
+                onDismiss = { showInfoSheet = false },
             )
         }
     }
@@ -1025,8 +1028,10 @@ private fun CoverFlowStageBody(
                 onToggleAutoRomanize = onToggleAutoRomanize,
                 onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
                 headerTrailing = {
-                    FidelityStatusPill(
+                    FidelityStatusWithCodecBadge(
                         status = uiState.outputStatus,
+                        track = uiState.activeTrack ?: uiState.queue.firstOrNull(),
+                        showCodecBadge = settings.showAudioCodecBadge,
                         onClick = onOpenInfo,
                     )
                 },

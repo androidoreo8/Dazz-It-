@@ -38,7 +38,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.ArcLibraryConfig
 import app.dazzit.player.data.ArtResolution
-import app.dazzit.player.data.BookSpreadConfig
 import app.dazzit.player.data.CardDeckConfig
 import app.dazzit.player.data.CardGradientStyle
 import app.dazzit.player.data.ClusterConfig
@@ -805,49 +804,6 @@ internal fun CoverFlowCustomizationPanel(
         onSelect = { onUpdateConfig(config.copy(artResolution = it)) },
     )
     ResetConfigButton(tag = "coverflow_reset_button", onClick = onReset)
-}
-
-@Composable
-fun BookSpreadCustomizationPanel(
-    config: BookSpreadConfig,
-    onUpdateConfig: (BookSpreadConfig) -> Unit,
-    onReset: () -> Unit,
-) {
-    ConfigFloatSlider(
-        label = "Turn Speed",
-        valueText = String.format(Locale.US, "%.2f×", config.pageTurnSpeed),
-        value = config.pageTurnSpeed,
-        range = 0.65f..1.45f,
-        step = 0.05f,
-        tag = "book_turn_speed_slider",
-        onValueChange = { onUpdateConfig(config.copy(pageTurnSpeed = it)) },
-    )
-    ConfigFloatSlider(
-        label = "Page Zoom",
-        valueText = String.format(Locale.US, "%.2f×", config.zoomDepth),
-        value = config.zoomDepth,
-        range = 1.06f..1.34f,
-        step = 0.02f,
-        tag = "book_zoom_depth_slider",
-        onValueChange = { onUpdateConfig(config.copy(zoomDepth = it)) },
-    )
-    CompactToggleRow(
-        label = "Page Numbers",
-        checked = config.showTrackNumber,
-        tag = "book_page_numbers_toggle",
-        onToggle = { onUpdateConfig(config.copy(showTrackNumber = it)) },
-    )
-    GradientPickerSection(
-        selected = config.gradientStyle,
-        prefixTag = "book_grad",
-        onSelect = { onUpdateConfig(config.copy(gradientStyle = it)) },
-    )
-    ArtResolutionPickerSection(
-        selected = config.artResolution,
-        prefixTag = "book_res",
-        onSelect = { onUpdateConfig(config.copy(artResolution = it)) },
-    )
-    ResetConfigButton(tag = "book_reset_button", onClick = onReset)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

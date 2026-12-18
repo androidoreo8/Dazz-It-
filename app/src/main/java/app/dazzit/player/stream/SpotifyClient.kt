@@ -645,6 +645,63 @@ internal object SpotifyClient {
         return null
     }
 
+    internal fun planExportSpotifyUris(
+        candidateTrackIds: List<String>,
+        existingTrackIds: Set<String>,
+    ): List<String> {
+        val seen = existingTrackIds.toMutableSet()
+        val uris = mutableListOf<String>()
+        for (raw in candidateTrackIds) {
+            val clean = raw.substringAfterLast(':').filter { it.isLetterOrDigit() }
+            if (clean.isNotEmpty() && seen.add(clean)) {
+                uris += "spotify:track:$clean"
+            }
+        }
+        return uris
+    }
+
+    fun createPlaylist(
+        accessToken: String,
+        clientToken: String?,
+        userId: String,
+        name: String,
+        description: String = "Synced from Dazzit",
+    ): String? {
+        val safeUser = URLEncoder.encode(userId.trim(), "UTF-8")
+        if (safeUser.isBlank()) return null
+        val payload = JSONObject()
+            .put("name", name.trim().ifBlank { "Dazzit Playlist" })
+            .put("description", description)
+            .put("public", false)
+        val resp = openJsonPost(
+            rawUrl = "https://api.spotify.com/v1/users/$safeUser/playlists",
+            body = payload.toString(),
+            headers = buildSpotifyAuthHeaders(accessToken, clientToken),
+        )
+        return resp.optString("id").trim().takeIf { it.isNotEmpty() }
+    }
+
+    fun addTracksToPlaylist(
+        accessToken: String,
+        clientToken: String?,
+        playlistId: String,
+        trackUris: List<String>,
+    ): Int {
+        val safeId = playlistId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+        if (safeId.isEmpty() || trackUris.isEmpty()) return 0
+        var added = 0
+        trackUris.chunked(100).forEach { chunk ->
+            val arr = JSONArray().apply { chunk.forEach { put(it) } }
+            openJsonPost(
+                rawUrl = "https://api.spotify.com/v1/playlists/$safeId/tracks",
+                body = JSONObject().put("uris", arr).toString(),
+                headers = buildSpotifyAuthHeaders(accessToken, clientToken),
+            )
+            added += chunk.size
+        }
+        return added
+    }
+
     private fun normalizeForMatch(raw: String): String =
         raw.lowercase(Locale.US)
             .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ")

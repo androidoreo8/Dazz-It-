@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +26,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
@@ -44,22 +48,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.dazzit.player.stream.catalogue
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.components.AudioCodecLogoBadge
+import app.dazzit.player.ui.components.BatchActionPopupHost
+import app.dazzit.player.ui.components.BatchSelectionCheckBadge
+import app.dazzit.player.ui.components.BatchSelectionFloatingBar
 import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.SpotlightContextMenuHost
 import app.dazzit.player.ui.components.SpotlightMenuTarget
 import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
+import app.dazzit.player.ui.components.dragSlideBatchSelection
 import app.dazzit.player.ui.components.formatDurationMs
+import app.dazzit.player.ui.components.rememberBatchTrackSelectionState
+import app.dazzit.player.ui.components.resolveAudioCodecBadge
 import app.dazzit.player.ui.theme.AlbumCoverShape
 import app.dazzit.player.ui.theme.ArtistAvatarShape
 import app.dazzit.player.ui.theme.EditorialDisplayFontFamily
@@ -105,6 +122,13 @@ fun ArtistDetailScreen(
     var selectedSegment by remember(artistName) { mutableIntStateOf(0) }
     var spotlightTarget by remember { mutableStateOf<SpotlightMenuTarget?>(null) }
 
+    val listState = rememberLazyListState()
+    val batchSelection = rememberBatchTrackSelectionState()
+
+    BackHandler(enabled = batchSelection.isActive && !batchSelection.isMenuOpen) {
+        batchSelection.clear()
+    }
+
     val cloudTracks = remember(artistName, uiState.queue, uiState.savedTracks) {
         (uiState.queue + uiState.savedTracks)
             .filter { !it.isReferenceTone && it.artist.contains(artistName, ignoreCase = true) }
@@ -124,6 +148,13 @@ fun ArtistDetailScreen(
         (cloudTracks + remoteTracks).distinctBy { it.videoId ?: "${it.title.lowercase()}|${it.artist.lowercase()}" }
     }
     val heroTrack = allArtistTracks.firstOrNull()
+    val bestSourceTrack = remember(allArtistTracks) {
+        allArtistTracks.maxByOrNull {
+            val base = if (it.codec.isDsd()) 4_000_000 else if (it.codec.isLossless()) 2_000_000 else 500_000
+            base + it.format.sampleRate
+        }
+    }
+    val bestCodecBadge = remember(bestSourceTrack) { resolveAudioCodecBadge(bestSourceTrack) }
 
     val albums = remember(allArtistTracks) {
         allArtistTracks
@@ -142,6 +173,17 @@ fun ArtistDetailScreen(
             .filter { it.isNotBlank() && !it.equals(artistName, ignoreCase = true) }
             .distinct()
             .take(10)
+    }
+
+    val visibleBatchTracks = remember(selectedSegment, singles, allArtistTracks) {
+        when (ArtistDiscogSegment.entries[selectedSegment]) {
+            ArtistDiscogSegment.SINGLES -> {
+                val list = singles.ifEmpty { allArtistTracks.map { it.title to listOf(it) } }
+                list.map { it.second.first() }
+            }
+            ArtistDiscogSegment.APPEARS -> allArtistTracks
+            else -> allArtistTracks
+        }
     }
 
     val openSpotlight: (LibraryTrack) -> Unit = { track ->
@@ -164,6 +206,7 @@ fun ArtistDetailScreen(
                 onStartRadio = extraActions.onStartTrackRadio,
                 onOpenArtist = onOpenArtist,
                 onOpenAlbum = onOpenAlbum,
+                onDownload = vm::downloadStreamTrack,
                 onShare = onShareTrack,
             ),
         )
@@ -181,87 +224,178 @@ fun ArtistDetailScreen(
                 .testTag("artist_detail_screen"),
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = adaptive.contentMaxWidth)
-                    .align(Alignment.TopCenter),
-                contentPadding = PaddingValues(bottom = 32.dp),
+                    .align(Alignment.TopCenter)
+                    .dragSlideBatchSelection(
+                        listState = listState,
+                        orderedTracks = visibleBatchTracks,
+                        selectionState = batchSelection,
+                        keyToTrackId = { key ->
+                            val s = key as? String ?: return@dragSlideBatchSelection null
+                            when {
+                                s.startsWith("app_") -> s.removePrefix("app_")
+                                s.startsWith("sgl_id_") -> s.removePrefix("sgl_id_")
+                                else -> null
+                            }
+                        },
+                        onSingleLongPress = openSpotlight,
+                    ),
+                contentPadding = PaddingValues(bottom = if (batchSelection.isActive) 112.dp else 36.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                // Top Back Bar
-                item(key = "artist_top_bar") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = hPad, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier.testTag("artist_back_btn"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = "Back",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                }
-
-                // Split Editorial Header: Circle Artist Imagery + Display Serif + Primary Radio CTA + In Your Cloud Badge
+                // Full-bleed Editorial Magazine + Hi-Fi Audiophile Artist Masthead
                 item(key = "artist_editorial_header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = hPad),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        // Ambient blurred artwork wash + smooth gradient fade into surface
                         Box(
                             modifier = Modifier
-                                .size(116.dp)
-                                .clip(ArtistAvatarShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), ArtistAvatarShape),
+                                .matchParentSize()
+                                .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)),
                         ) {
                             val coverUrl = heroTrack?.coverUrl.orEmpty()
                             if (coverUrl.isNotBlank()) {
                                 AsyncImage(
                                     model = upgradeYouTubeArtworkUrl(coverUrl),
-                                    contentDescription = artistName,
+                                    contentDescription = null,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                StitchTrackArtwork(
-                                    uri = heroTrack?.uri,
-                                    contentDescription = artistName,
-                                    maxDimPx = 0,
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .blur(32.dp)
+                                        .alpha(0.32f),
                                 )
                             }
+                            XmbSilkWaveBackdrop(
+                                modifier = Modifier.fillMaxSize(),
+                                alpha = 0.24f,
+                                phaseOffset = 1.1f,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0.0f to MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                            0.6f to MaterialTheme.colorScheme.surface.copy(alpha = 0.62f),
+                                            1.0f to MaterialTheme.colorScheme.surface,
+                                        ),
+                                    ),
+                            )
                         }
 
                         Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = hPad)
+                                .padding(top = 8.dp, bottom = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
-                            Text(
-                                text = artistName,
-                                style = MaterialTheme.typography.headlineLarge.copy(
-                                    fontFamily = EditorialDisplayFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("artist_header_name"),
-                            )
-
+                            // Top navigation row
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                                    modifier = Modifier.border(
+                                        0.75.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                        CircleShape,
+                                    ),
+                                ) {
+                                    IconButton(
+                                        onClick = onBack,
+                                        modifier = Modifier.testTag("artist_back_btn"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                            contentDescription = "Back",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                                bestCodecBadge?.let { spec ->
+                                    AudioCodecLogoBadge(spec = spec)
+                                }
+                            }
+
+                            // Portrait + Editorial Display Serif Title + Catalog Spec
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(116.dp)
+                                        .clip(ArtistAvatarShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .border(
+                                            1.5.dp,
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                            ArtistAvatarShape,
+                                        ),
+                                ) {
+                                    val coverUrl = heroTrack?.coverUrl.orEmpty()
+                                    if (coverUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = upgradeYouTubeArtworkUrl(coverUrl),
+                                            contentDescription = artistName,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        StitchTrackArtwork(
+                                            uri = heroTrack?.uri,
+                                            contentDescription = artistName,
+                                            maxDimPx = 0,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = "FEATURED ARTIST",
+                                        style = MonoSmStyle,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(
+                                        text = artistName,
+                                        style = MaterialTheme.typography.headlineLarge.copy(
+                                            fontFamily = EditorialDisplayFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("artist_header_name"),
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append("${fullAlbums.size} releases")
+                                            if (allArtistTracks.isNotEmpty()) {
+                                                append(" · ${allArtistTracks.size} tracks")
+                                            }
+                                        },
+                                        style = MonoSmStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+
+                            // Action Bar: Play Top + Artist Radio + In Your Cloud Badge
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Surface(
@@ -293,14 +427,50 @@ fun ArtistDetailScreen(
                                     }
                                 }
 
+                                if (heroTrack != null) {
+                                    Surface(
+                                        shape = MetaPillShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .border(
+                                                0.75.dp,
+                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                                MetaPillShape,
+                                            )
+                                            .applePressScale(0.94f)
+                                            .clip(MetaPillShape)
+                                            .clickable { vm.playTrackList(allArtistTracks, 0, false) }
+                                            .testTag("artist_play_all_cta"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.PlayArrow,
+                                                contentDescription = "Play artist catalog",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Text(
+                                                text = "Play Top",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
+                                    }
+                                }
+
                                 if (cloudTracks.isNotEmpty()) {
                                     Surface(
                                         shape = MetaPillShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
                                         modifier = Modifier.testTag("artist_in_cloud_badge"),
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         ) {
@@ -311,7 +481,7 @@ fun ArtistDetailScreen(
                                                 modifier = Modifier.size(14.dp),
                                             )
                                             Text(
-                                                text = "${cloudTracks.size} in Cloud",
+                                                text = "${cloudTracks.size} saved",
                                                 style = MonoSmStyle,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                             )
@@ -323,7 +493,7 @@ fun ArtistDetailScreen(
                     }
                 }
 
-                // "Start Here" 3-Card Spotlight (Essential Album, Signature Track, Deep Cut)
+                // "Start Here" 3-Card Magazine Spotlight (Essential Album, Signature Track, Deep Cut)
                 if (allArtistTracks.isNotEmpty()) {
                     val essentialAlbum = fullAlbums.firstOrNull()
                     val signatureTrack = allArtistTracks.firstOrNull()
@@ -331,15 +501,21 @@ fun ArtistDetailScreen(
 
                     item(key = "artist_start_here") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = "Start Here",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = EditorialDisplayFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = hPad),
-                            )
+                            Column(modifier = Modifier.padding(horizontal = hPad)) {
+                                Text(
+                                    text = "EDITORIAL LISTENING GUIDE",
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = "Start Here",
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = EditorialDisplayFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = hPad),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -349,6 +525,7 @@ fun ArtistDetailScreen(
                                         StartHereSpotlightCard(
                                             kicker = "ESSENTIAL",
                                             title = essentialAlbum.first,
+                                            subtitle = "${essentialAlbum.second.size} tracks",
                                             track = essentialAlbum.second.first(),
                                             shape = AlbumCoverShape,
                                             onClick = { onOpenAlbum(essentialAlbum.first, artistName) },
@@ -362,6 +539,7 @@ fun ArtistDetailScreen(
                                         StartHereSpotlightCard(
                                             kicker = "SIGNATURE",
                                             title = signatureTrack.title,
+                                            subtitle = signatureTrack.album.ifBlank { artistName },
                                             track = signatureTrack,
                                             shape = MixCardShape,
                                             onClick = { onSelectTrack(signatureTrack) },
@@ -375,6 +553,7 @@ fun ArtistDetailScreen(
                                         StartHereSpotlightCard(
                                             kicker = "DEEP CUT",
                                             title = deepCutTrack.title,
+                                            subtitle = deepCutTrack.album.ifBlank { "Archive pick" },
                                             track = deepCutTrack,
                                             shape = MixCardShape,
                                             onClick = { onSelectTrack(deepCutTrack) },
@@ -398,11 +577,19 @@ fun ArtistDetailScreen(
                             val active = idx == selectedSegment
                             Surface(
                                 shape = MetaPillShape,
-                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
+                                    .border(
+                                        width = if (active) 0.dp else 0.75.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                        shape = MetaPillShape,
+                                    )
                                     .clip(MetaPillShape)
-                                    .clickable { selectedSegment = idx }
+                                    .clickable {
+                                        batchSelection.clear()
+                                        selectedSegment = idx
+                                    }
                                     .testTag("artist_segment_${seg.name.lowercase()}"),
                             ) {
                                 Box(
@@ -449,24 +636,44 @@ fun ArtistDetailScreen(
 
                         ArtistDiscogSegment.SINGLES -> {
                             val list = singles.ifEmpty { allArtistTracks.map { it.title to listOf(it) } }
-                            items(list, key = { "sgl_${it.first}_${it.second.first().id}" }) { (title, tracks) ->
+                            items(list, key = { "sgl_id_${it.second.first().id}" }) { (_, tracks) ->
                                 val lead = tracks.first()
+                                val isSelected = batchSelection.isSelected(lead.id)
                                 DiscographyTrackRow(
                                     track = lead,
+                                    isCurrent = uiState.activeTrack?.id == lead.id,
+                                    isSelected = isSelected,
+                                    batchMode = batchSelection.isActive,
                                     horizontalPadding = hPad,
-                                    onClick = { onSelectTrack(lead) },
-                                    onLongClick = { openSpotlight(lead) },
+                                    onClick = {
+                                        if (batchSelection.isActive) batchSelection.toggle(lead.id)
+                                        else onSelectTrack(lead)
+                                    },
+                                    onLongClick = {
+                                        if (batchSelection.isActive) batchSelection.toggle(lead.id)
+                                        else openSpotlight(lead)
+                                    },
                                 )
                             }
                         }
 
                         ArtistDiscogSegment.APPEARS -> {
                             items(allArtistTracks, key = { "app_${it.id}" }) { track ->
+                                val isSelected = batchSelection.isSelected(track.id)
                                 DiscographyTrackRow(
                                     track = track,
+                                    isCurrent = uiState.activeTrack?.id == track.id,
+                                    isSelected = isSelected,
+                                    batchMode = batchSelection.isActive,
                                     horizontalPadding = hPad,
-                                    onClick = { onSelectTrack(track) },
-                                    onLongClick = { openSpotlight(track) },
+                                    onClick = {
+                                        if (batchSelection.isActive) batchSelection.toggle(track.id)
+                                        else onSelectTrack(track)
+                                    },
+                                    onLongClick = {
+                                        if (batchSelection.isActive) batchSelection.toggle(track.id)
+                                        else openSpotlight(track)
+                                    },
                                 )
                             }
                         }
@@ -483,7 +690,8 @@ fun ArtistDetailScreen(
                                         }
                                         Column(
                                             modifier = Modifier
-                                                .width(96.dp)
+                                                .width(102.dp)
+                                                .applePressScale(0.95f)
                                                 .clickable { onOpenArtist(other) }
                                                 .testTag("similar_artist_$other"),
                                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -491,9 +699,14 @@ fun ArtistDetailScreen(
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(84.dp)
+                                                    .size(88.dp)
                                                     .clip(ArtistAvatarShape)
-                                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                                    .border(
+                                                        1.dp,
+                                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                                        ArtistAvatarShape,
+                                                    ),
                                             ) {
                                                 val url = sample?.coverUrl.orEmpty()
                                                 if (url.isNotBlank()) {
@@ -514,7 +727,7 @@ fun ArtistDetailScreen(
                                             }
                                             Text(
                                                 text = other,
-                                                style = MaterialTheme.typography.labelMedium,
+                                                style = MaterialTheme.typography.labelLarge,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
@@ -531,6 +744,29 @@ fun ArtistDetailScreen(
                     Spacer(modifier = Modifier.navigationBarsPadding().height(16.dp))
                 }
             }
+
+            BatchSelectionFloatingBar(
+                selectedCount = batchSelection.count,
+                totalCount = visibleBatchTracks.size,
+                onSelectAll = { batchSelection.selectAll(visibleBatchTracks) },
+                onClear = { batchSelection.clear() },
+                onOpenBatchMenu = { batchSelection.isMenuOpen = true },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = hPad, vertical = 14.dp),
+            )
+
+            BatchActionPopupHost(
+                selectionState = batchSelection,
+                allTracks = visibleBatchTracks,
+                customPlaylists = uiState.customPlaylists,
+                onAddToPlaylist = vm::batchAddTracksToPlaylist,
+                onCreatePlaylist = onCreatePlaylist,
+                onAddToLibrarySaved = vm::batchSaveTracksToLibrary,
+                onAddToLikes = vm::batchLikeTracks,
+                onDownloadTracks = vm::batchDownloadTracks,
+            )
         }
     }
 }
@@ -540,71 +776,109 @@ fun ArtistDetailScreen(
 private fun StartHereSpotlightCard(
     kicker: String,
     title: String,
+    subtitle: String,
     track: LibraryTrack,
     shape: androidx.compose.ui.graphics.Shape,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     tag: String,
 ) {
-    Column(
+    Surface(
+        shape = MixCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
-            .width(156.dp)
+            .width(168.dp)
+            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), MixCardShape)
             .applePressScale(0.96f)
+            .clip(MixCardShape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .testTag(tag),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(156.dp)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (track.coverUrl.isNotBlank()) {
-                AsyncImage(
-                    model = upgradeYouTubeArtworkUrl(track.coverUrl),
-                    contentDescription = title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                StitchTrackArtwork(
-                    uri = track.uri,
-                    contentDescription = title,
-                    maxDimPx = 0,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(10.dp)
-                    .size(34.dp)
-                    .clip(ArtistAvatarShape)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .height(148.dp)
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             ) {
-                Icon(
-                    imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = "Play $title",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
+                if (track.coverUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = upgradeYouTubeArtworkUrl(track.coverUrl),
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    StitchTrackArtwork(
+                        uri = track.uri,
+                        contentDescription = title,
+                        maxDimPx = 0,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.65f to Color.Black.copy(alpha = 0.18f),
+                                1.0f to Color.Black.copy(alpha = 0.56f),
+                            ),
+                        ),
+                )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color.Black.copy(alpha = 0.68f),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp),
+                ) {
+                    Text(
+                        text = kicker,
+                        style = MonoSmStyle.copy(fontSize = 9.sp),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .size(34.dp)
+                        .clip(ArtistAvatarShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = "Play $title",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        Text(
-            text = kicker,
-            style = MonoSmStyle,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-        )
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -618,50 +892,63 @@ private fun DiscographyAlbumRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    Row(
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 64.dp)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = horizontalPadding, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = horizontalPadding)
+            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(56.dp)
-                .clip(AlbumCoverShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 72.dp)
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (leadTrack.coverUrl.isNotBlank()) {
-                AsyncImage(
-                    model = upgradeYouTubeArtworkUrl(leadTrack.coverUrl),
-                    contentDescription = title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(AlbumCoverShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            ) {
+                if (leadTrack.coverUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = upgradeYouTubeArtworkUrl(leadTrack.coverUrl),
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    StitchTrackArtwork(
+                        uri = leadTrack.uri,
+                        contentDescription = title,
+                        maxDimPx = 0,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            } else {
-                StitchTrackArtwork(
-                    uri = leadTrack.uri,
-                    contentDescription = title,
-                    maxDimPx = 0,
-                    modifier = Modifier.fillMaxSize(),
+                Text(
+                    text = "$count ${if (count == 1) "track" else "tracks"} · ${leadTrack.codec.name}",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "$count ${if (count == 1) "track" else "tracks"}",
-                style = MonoSmStyle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
@@ -670,19 +957,31 @@ private fun DiscographyAlbumRow(
 @Composable
 private fun DiscographyTrackRow(
     track: LibraryTrack,
+    isCurrent: Boolean,
+    isSelected: Boolean,
+    batchMode: Boolean,
     horizontalPadding: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
+    val bg = when {
+        isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
+        isCurrent -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)
+        else -> Color.Transparent
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 58.dp)
+            .padding(horizontal = (horizontalPadding - 6.dp).coerceAtLeast(6.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .defaultMinSize(minHeight = 60.dp)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = horizontalPadding, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        BatchSelectionCheckBadge(selected = isSelected, visible = batchMode)
         Box(
             modifier = Modifier
                 .size(48.dp)
@@ -708,8 +1007,10 @@ private fun DiscographyTrackRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                ),
+                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -721,12 +1022,22 @@ private fun DiscographyTrackRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (track.durationMs > 0L) {
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
-                text = formatDurationMs(track.durationMs),
-                style = MonoSmStyle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = track.codec.name,
+                style = MonoSmStyle.copy(fontSize = 9.sp),
+                color = if (track.codec.isLossless()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (track.durationMs > 0L) {
+                Text(
+                    text = formatDurationMs(track.durationMs),
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
