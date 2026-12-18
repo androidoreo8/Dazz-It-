@@ -241,3 +241,89 @@ class Bpa1StreamSession(
     fun reset(startingSequence: UInt?) = Unit
     override fun close() = Unit
 }
+
+enum class ModuleBlockCode {
+    NONE,
+    INVALID_URL,
+    UNSUPPORTED_SCHEME,
+    HTTPS_REQUIRED,
+    HTTPS_DOWNGRADE,
+    SSRF_BLOCKED,
+    HOST_NOT_ALLOWLISTED,
+    CROSS_ORIGIN_BODY_REFUSED,
+}
+
+data class WebModuleResourcesParsed(
+    val search: String?,
+    val stream: String?,
+    val lyrics: String?,
+    val metadata: String?,
+)
+
+data class WebModuleManifestParsed(
+    val id: String,
+    val name: String,
+    val version: String,
+    val originHost: String,
+    val resources: WebModuleResourcesParsed,
+    val hasDeclaredDomains: Boolean,
+    val domains: List<String>,
+)
+
+data class ModuleSandboxPolicy(
+    val originHost: String,
+    val hasDeclaredDomains: Boolean,
+    val declaredDomains: List<String>,
+    val userApprovedHosts: List<String>,
+    val allowLocalHttp: Boolean,
+)
+
+data class ModuleUrlDecision(
+    val allowed: Boolean,
+    val scheme: String,
+    val host: String,
+    val path: String,
+    val effectivePort: UShort,
+    val blockCode: ModuleBlockCode,
+    val reason: String,
+)
+
+data class ModuleRedirectRequest(
+    val policy: ModuleSandboxPolicy,
+    val originalUrl: String,
+    val statusCode: UShort,
+    val locationHeader: String,
+    val originalMethod: String,
+    val hasRequestBody: Boolean,
+    val headerNames: List<String>,
+    val resolvedTargetIps: List<String>,
+)
+
+data class ModuleRedirectDecision(
+    val allowed: Boolean,
+    val resolvedUrl: String,
+    val host: String,
+    val path: String,
+    val crossOrigin: Boolean,
+    val nextMethod: String,
+    val dropRequestBody: Boolean,
+    val retainedHeaders: List<String>,
+    val blockCode: ModuleBlockCode,
+    val reason: String,
+)
+
+fun validateModuleDeclaredDomain(domain: String): String = missingNativeCore()
+
+fun parseWebModuleManifest(manifestJson: String, originUrl: String): WebModuleManifestParsed =
+    missingNativeCore()
+
+fun evaluateModuleUrlGuard(
+    policy: ModuleSandboxPolicy,
+    targetUrl: String,
+    resolvedIps: List<String>,
+    isRedirectFromHttps: Boolean,
+): ModuleUrlDecision = missingNativeCore()
+
+fun evaluateModuleRedirectGuard(req: ModuleRedirectRequest): ModuleRedirectDecision =
+    missingNativeCore()
+

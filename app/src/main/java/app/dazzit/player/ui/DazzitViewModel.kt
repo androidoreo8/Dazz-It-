@@ -76,6 +76,15 @@ import app.dazzit.player.data.LyricsProvidersConfig
 import app.dazzit.player.data.LyricsSaveDestination
 import app.dazzit.player.data.LyricsWindowStyle
 import app.dazzit.player.data.ModeSwipeAction
+import app.dazzit.player.data.ModuleSecurityRepository
+import app.dazzit.player.data.ModuleSecuritySnapshot
+import app.dazzit.player.integrations.DiscordPresenceClient
+import app.dazzit.player.integrations.DiscordPresenceConfig
+import app.dazzit.player.integrations.DiscordStatusSnapshot
+import app.dazzit.player.integrations.ScrobbleConfig
+import app.dazzit.player.integrations.ScrobbleManager
+import app.dazzit.player.integrations.ScrobbleServiceType
+import app.dazzit.player.integrations.ScrobbleStatusSnapshot
 import app.dazzit.player.data.PerformanceTelemetry
 import app.dazzit.player.data.PersistedLibraryTrack
 import app.dazzit.player.data.PlaySwipeAction
@@ -273,6 +282,9 @@ data class DazzitUiState(
     val activeSpotifyCanvasUrl: String? = null,
     val spotifyPlaylists: List<SpotifySyncedPlaylist> = emptyList(),
     val sleepTimerRemainingMinutes: Int? = null,
+    val moduleSecurity: ModuleSecuritySnapshot = ModuleSecuritySnapshot(),
+    val scrobbleStatus: ScrobbleStatusSnapshot = ScrobbleStatusSnapshot(),
+    val discordStatus: DiscordStatusSnapshot = DiscordStatusSnapshot(),
 ) {
     fun dspExtras(): DspToneAndGraphicState = DspToneAndGraphicState(
         graphicEqEnabled = settings.graphicEqEnabled,
@@ -306,6 +318,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private val statsRepo = ListeningStatsRepository(application)
     private val libraryIndexRepo = LibraryIndexRepository(application)
     private val playlistRepo = PlaylistRepository(application)
+    private val moduleSecurityRepo = ModuleSecurityRepository(application)
+    private val scrobbleManager = ScrobbleManager(application)
+    private val discordClient = DiscordPresenceClient(application)
     private val scanMutex = Mutex()
     private var scanJob: Job? = null
     private var lyricsJob: Job? = null
@@ -663,6 +678,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     }
 
                     override fun onPlaybackPosition(positionMs: Long, durationMs: Long) {
+                        val active = _uiState.value.activeTrack
+                        if (active != null && active.id.startsWith("peer:")) {
+                            scrobbleManager.onPositionProgress(active, positionMs, durationMs)
+                        }
                         val playingState = PlaybackState.Playing(positionMs, durationMs)
                         corePlayer.updatePlaybackState(playingState)
                         _uiState.update { cur ->
@@ -696,6 +715,18 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                                 cur
                             }
                         }
+                        val activePeer = _uiState.value.activeTrack
+                        if (activePeer != null && activePeer.id.startsWith("peer:")) {
+                            if (primed) {
+                                scrobbleManager.onTrackSelected(activePeer, track.durationMs)
+                            }
+                            discordClient.onPlaybackChanged(
+                                track = activePeer,
+                                playing = primed,
+                                posMs = _uiState.value.positionMs,
+                                durMs = track.durationMs,
+                            )
+                        }
                     }
 
                     override fun onError(message: String) {
@@ -719,6 +750,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             val paused = PlaybackState.Paused(_uiState.value.positionMs)
             corePlayer.updatePlaybackState(paused)
             _uiState.update { it.copy(isPlaying = false, playbackState = paused) }
+            discordClient.onPlaybackChanged(
+                track = _uiState.value.activeTrack,
+                playing = false,
+                posMs = _uiState.value.positionMs,
+                durMs = _uiState.value.durationMs,
+            )
         }
 
         override fun onResume() {
@@ -726,6 +763,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             val resumed = PlaybackState.Playing(_uiState.value.positionMs, _uiState.value.durationMs)
             corePlayer.updatePlaybackState(resumed)
             _uiState.update { it.copy(isPlaying = true, playbackState = resumed) }
+            discordClient.onPlaybackChanged(
+                track = _uiState.value.activeTrack,
+                playing = true,
+                posMs = _uiState.value.positionMs,
+                durMs = _uiState.value.durationMs,
+            )
         }
 
         override fun onFlush() {
@@ -755,6 +798,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     cur
                 }
             }
+            discordClient.onPlaybackChanged(
+                track = _uiState.value.activeTrack,
+                playing = false,
+                posMs = 0L,
+                durMs = _uiState.value.durationMs,
+            )
         }
 
         override fun onPeerDisconnected(reason: String?) {
@@ -774,6 +823,14 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 } else {
                     cur.copy(transientStatus = reason ?: cur.transientStatus)
                 }
+            }
+            if (wasPeerTrack) {
+                discordClient.onPlaybackChanged(
+                    track = _uiState.value.activeTrack,
+                    playing = false,
+                    posMs = _uiState.value.positionMs,
+                    durMs = _uiState.value.durationMs,
+                )
             }
         }
 
@@ -809,6 +866,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 settings.customLrcUris.forEach { (id, uriStr) ->
                     runCatching { Uri.parse(uriStr) }.getOrNull()?.let { customLrcUris[id] = it }
                 }
+                moduleSecurityRepo.allowLocalHttp = settings.allowLocalHttpForModules
+                settings.addonSources.normalized().sources.forEach { src ->
+                    moduleSecurityRepo.ensureModuleRegistered(src.id, src.url)
+                }
+                scrobbleManager.updateConfig(settings.scrobbleConfig)
+                discordClient.updateConfig(settings.discordPresenceConfig)
                 _uiState.update { it.copy(settings = settings) }
                 localEngine.usbPolicy = settings.usbPolicy
                 if (!settingsReady) {
@@ -825,6 +888,21 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 if (lastAppliedDeviceType == null && settings.autoSwitchEqByDevice) {
                     applyDeviceEqBindingIfPresent(devType, settings)
                 }
+            }
+        }
+        viewModelScope.launch {
+            moduleSecurityRepo.snapshot.collect { snap ->
+                _uiState.update { it.copy(moduleSecurity = snap) }
+            }
+        }
+        viewModelScope.launch {
+            scrobbleManager.status.collect { scrobbleSnap ->
+                _uiState.update { it.copy(scrobbleStatus = scrobbleSnap) }
+            }
+        }
+        viewModelScope.launch {
+            discordClient.status.collect { discordSnap ->
+                _uiState.update { it.copy(discordStatus = discordSnap) }
             }
         }
         viewModelScope.launch {
@@ -876,6 +954,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     override fun onCleared() {
         persistPlaybackCheckpoint(force = true)
         flushListeningBuffer()
+        discordClient.disconnect()
         PlaybackSessionBridge.registerTransport(null)
         PlaybackSessionBridge.stopService(getApplication())
         runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
@@ -994,6 +1073,13 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
         appendProbeLog("Gapless transition -> ${nextTrack.title} (${nextTrack.format.formatted()})")
+        scrobbleManager.onTrackSelected(nextTrack, effectiveDur)
+        discordClient.onPlaybackChanged(
+            track = nextTrack,
+            playing = true,
+            posMs = 0L,
+            durMs = effectiveDur,
+        )
         resolveLyricsForTrack(nextTrack)
         resolveSpotifyCanvasForTrack(nextTrack)
         syncMediaSession(force = true)
@@ -1209,6 +1295,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             val resumedState = PlaybackState.Playing(st.positionMs, st.durationMs)
             corePlayer.updatePlaybackState(resumedState)
             _uiState.update { it.copy(isPlaying = true, playbackState = resumedState) }
+            if (st.positionMs == 0L) scrobbleManager.onTrackSelected(track, st.durationMs)
+            discordClient.onPlaybackChanged(track, playing = true, posMs = st.positionMs, durMs = st.durationMs)
             syncMediaSession(force = true)
             return
         }
@@ -1222,6 +1310,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     playbackState = playingState,
                 )
             }
+            if (st.positionMs == 0L) scrobbleManager.onTrackSelected(track, st.durationMs)
+            discordClient.onPlaybackChanged(track, playing = true, posMs = st.positionMs, durMs = st.durationMs)
             syncMediaSession(force = true)
         } else {
             selectTrackAndPlay(track, recordInHistory = false, bypassMechanicalGate = true)
@@ -1635,6 +1725,15 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     playbackState = initialPlaybackState,
                 )
             }
+            if (!shouldGatePlayback) {
+                scrobbleManager.onTrackSelected(track, track.durationMs)
+            }
+            discordClient.onPlaybackChanged(
+                track = track,
+                playing = !shouldGatePlayback,
+                posMs = 0L,
+                durMs = track.durationMs,
+            )
             syncMediaSession(force = true)
             val current = _uiState.value
             val isDsd = track.codec.isDsd() && track.format.bitDepth == 1
@@ -1840,6 +1939,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     val effectiveDur = if (dur > 0) dur else currentActive.durationMs
                     val liveSt = _uiState.value
                     if (liveSt.isPlaying && !liveSt.isMechanicalGatePending) {
+                        scrobbleManager.onPositionProgress(currentActive, pos, effectiveDur)
                         val posState = PlaybackState.Playing(pos, effectiveDur)
                         corePlayer.updatePlaybackState(posState)
                         _uiState.update {
@@ -2702,6 +2802,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                         playbackState = pausedState,
                     )
                 }
+                discordClient.onPlaybackChanged(track, playing = false, posMs = state.positionMs, durMs = state.durationMs)
                 syncMediaSession(force = true)
                 return
             }
@@ -2717,6 +2818,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     playbackState = PlaybackState.Paused(it.positionMs),
                 )
             }
+            discordClient.onPlaybackChanged(track, playing = false, posMs = state.positionMs, durMs = state.durationMs)
             syncMediaSession(force = true)
             persistPlaybackCheckpoint(force = true)
             return
@@ -2757,6 +2859,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     playbackState = resumedState,
                 )
             }
+            discordClient.onPlaybackChanged(track, playing = true, posMs = state.positionMs, durMs = state.durationMs)
             syncMediaSession(force = true)
             return
         }
@@ -2771,6 +2874,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     playbackState = PlaybackState.Playing(it.positionMs, it.durationMs),
                 )
             }
+            discordClient.onPlaybackChanged(track, playing = true, posMs = state.positionMs, durMs = state.durationMs)
             syncMediaSession(force = true)
         } else {
             selectTrackAndPlay(track, recordInHistory = false, bypassMechanicalGate = bypassMechanicalGate)
@@ -3002,6 +3106,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 transientStatus = "Stopped",
             )
         }
+        discordClient.onPlaybackChanged(
+            track = _uiState.value.activeTrack,
+            playing = false,
+            posMs = 0L,
+            durMs = _uiState.value.durationMs,
+        )
         PlaybackSessionBridge.stopService(getApplication())
     }
 
@@ -4037,6 +4147,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     fun setAddonSources(config: AddonSourcesConfig) {
         val norm = config.normalized()
         _uiState.update { it.copy(settings = it.settings.copy(addonSources = norm)) }
+        norm.sources.forEach { src -> moduleSecurityRepo.ensureModuleRegistered(src.id, src.url) }
         viewModelScope.launch { settingsRepo.setAddonSources(norm) }
     }
 
@@ -4048,28 +4159,171 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         setAddonSources(_uiState.value.settings.addonSources.setSourceEnabled(id, enabled))
     }
 
+    fun setAllowLocalHttpForModules(enabled: Boolean) {
+        moduleSecurityRepo.allowLocalHttp = enabled
+        _uiState.update { it.copy(settings = it.settings.copy(allowLocalHttpForModules = enabled)) }
+        viewModelScope.launch { settingsRepo.setAllowLocalHttpForModules(enabled) }
+    }
+
     fun addAddonSourceByUrl(rawUrl: String): AddonSourceEntry? {
-        val entry = AddonSourceManager.parseAndDescribeAddonUrl(rawUrl) ?: return null
+        val allowLocal = _uiState.value.settings.allowLocalHttpForModules
+        val entry = AddonSourceManager.parseAndDescribeAddonUrl(rawUrl, allowLocalHttp = allowLocal)
+            ?: return null
         val next = _uiState.value.settings.addonSources.addOrUpdateSource(entry)
         setAddonSources(next)
-        setTransientStatus("Added source: ${entry.name}")
+        setTransientStatus("Added module: ${entry.name}")
         return entry
+    }
+
+    fun installWebModuleByUrl(rawUrl: String, onResult: (Result<AddonSourceEntry>) -> Unit = {}) {
+        val allowLocal = _uiState.value.settings.allowLocalHttpForModules
+        viewModelScope.launch {
+            val res = AddonSourceManager.fetchAndInstallWebModule(
+                rawUrl = rawUrl,
+                securityRepository = moduleSecurityRepo,
+                allowLocalHttp = allowLocal,
+            )
+            res.onSuccess { entry ->
+                val next = _uiState.value.settings.addonSources.addOrUpdateSource(entry)
+                setAddonSources(next)
+                setTransientStatus("Installed Web Module: ${entry.name}")
+            }.onFailure { err ->
+                setTransientStatus(err.message ?: "Module blocked or unreachable")
+            }
+            onResult(res)
+        }
     }
 
     fun removeAddonSource(id: String) {
         setAddonSources(_uiState.value.settings.addonSources.removeSource(id))
+        moduleSecurityRepo.removeModule(id)
     }
 
     fun probeAddonSource(entry: AddonSourceEntry, onResult: (String) -> Unit = {}) {
         viewModelScope.launch {
-            val res = AddonSourceManager.probeAddonMetadata(entry)
+            val res = AddonSourceManager.probeAddonMetadata(
+                entry = entry,
+                securityRepository = moduleSecurityRepo,
+            )
             val msg = res.fold(
                 onSuccess = { "${entry.name}: $it" },
-                onFailure = { "${entry.name} unreachable: ${it.message ?: "error"}" },
+                onFailure = { "${entry.name}: ${it.message ?: "error"}" },
             )
             onResult(msg)
             setTransientStatus(msg)
         }
+    }
+
+    fun setModuleHostAllowed(moduleId: String, hostname: String, allowed: Boolean): Boolean {
+        val updated = moduleSecurityRepo.setHostAllowed(moduleId, hostname, allowed)
+        if (!updated) {
+            setTransientStatus("Declared manifest hosts cannot be modified at runtime")
+        }
+        return updated
+    }
+
+    fun clearModuleAuditLog(moduleId: String) {
+        moduleSecurityRepo.clearAuditLog(moduleId)
+        setTransientStatus("Module network log cleared")
+    }
+
+    // ---- Scrobbling (Last.fm / Libre.fm / ListenBrainz) ----
+
+    fun setScrobbleConfig(config: ScrobbleConfig) {
+        val clamped = config.clamped()
+        scrobbleManager.updateConfig(clamped)
+        _uiState.update { it.copy(settings = it.settings.copy(scrobbleConfig = clamped)) }
+        viewModelScope.launch { settingsRepo.setScrobbleConfig(clamped) }
+    }
+
+    fun connectAudioscrobbler(
+        service: ScrobbleServiceType,
+        username: String,
+        password: String,
+        apiKey: String,
+        apiSecret: String,
+        onResult: (Result<String>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val res = scrobbleManager.connectAudioscrobblerWithCredentials(
+                service = service,
+                username = username,
+                password = password,
+                apiKey = apiKey,
+                apiSecret = apiSecret,
+            )
+            res.onSuccess { user ->
+                val cur = _uiState.value.settings.scrobbleConfig
+                val next = when (service) {
+                    ScrobbleServiceType.LAST_FM -> cur.copy(lastFmEnabled = true)
+                    ScrobbleServiceType.LIBRE_FM -> cur.copy(libreFmEnabled = true)
+                    ScrobbleServiceType.LISTENBRAINZ -> cur
+                }
+                setScrobbleConfig(next)
+                setTransientStatus("Connected ${service.displayName} as $user")
+            }.onFailure { err ->
+                setTransientStatus(err.message ?: "${service.displayName} sign-in failed")
+            }
+            onResult(res)
+        }
+    }
+
+    fun connectListenBrainz(token: String, onResult: (Result<String>) -> Unit = {}) {
+        viewModelScope.launch {
+            val res = scrobbleManager.connectListenBrainzToken(token)
+            res.onSuccess { user ->
+                setScrobbleConfig(_uiState.value.settings.scrobbleConfig.copy(listenBrainzEnabled = true))
+                setTransientStatus("Connected ListenBrainz as $user")
+            }.onFailure { err ->
+                setTransientStatus(err.message ?: "ListenBrainz token validation failed")
+            }
+            onResult(res)
+        }
+    }
+
+    fun disconnectScrobbleService(service: ScrobbleServiceType) {
+        scrobbleManager.disconnectService(service)
+        val cur = _uiState.value.settings.scrobbleConfig
+        val next = when (service) {
+            ScrobbleServiceType.LAST_FM -> cur.copy(lastFmEnabled = false)
+            ScrobbleServiceType.LIBRE_FM -> cur.copy(libreFmEnabled = false)
+            ScrobbleServiceType.LISTENBRAINZ -> cur.copy(listenBrainzEnabled = false)
+        }
+        setScrobbleConfig(next)
+        setTransientStatus("Disconnected ${service.displayName}")
+    }
+
+    fun flushScrobbleQueue() {
+        viewModelScope.launch {
+            val flushed = scrobbleManager.flushOfflineQueue()
+            setTransientStatus(
+                if (flushed > 0) "Synced $flushed queued scrobble(s)"
+                else "Scrobble queue checked (${_uiState.value.scrobbleStatus.queuedCount} pending)",
+            )
+        }
+    }
+
+    // ---- Discord Custom Rich Presence ----
+
+    fun setDiscordPresenceConfig(config: DiscordPresenceConfig) {
+        discordClient.updateConfig(config)
+        _uiState.update { it.copy(settings = it.settings.copy(discordPresenceConfig = config)) }
+        viewModelScope.launch { settingsRepo.setDiscordPresenceConfig(config) }
+    }
+
+    fun setDiscordGatewayToken(token: String) {
+        discordClient.setToken(token)
+        val current = _uiState.value.settings.discordPresenceConfig
+        if (token.isNotBlank() && !current.enabled) {
+            setDiscordPresenceConfig(current.copy(enabled = true))
+        }
+        setTransientStatus(if (token.isNotBlank()) "Discord Gateway token saved securely" else "Discord token cleared")
+    }
+
+    fun disconnectDiscord() {
+        discordClient.clearToken()
+        setDiscordPresenceConfig(_uiState.value.settings.discordPresenceConfig.copy(enabled = false))
+        setTransientStatus("Discord Rich Presence disconnected")
     }
 
     fun setAppThemeStyle(style: AppThemeStyle) {

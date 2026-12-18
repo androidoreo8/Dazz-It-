@@ -1087,3 +1087,119 @@ impl LocalCheck {
 mod direct_dsd;
 
 mod dsd_filter;
+
+// ---------------------------------------------------------------------
+// Web Module Sandbox & URL Guard (deterministic across Rust & Kotlin)
+// ---------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ModuleBlockCode {
+    None,
+    InvalidUrl,
+    UnsupportedScheme,
+    HttpsRequired,
+    HttpsDowngrade,
+    SsrfBlocked,
+    HostNotAllowlisted,
+    CrossOriginBodyRefused,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WebModuleResourcesParsed {
+    pub search: Option<String>,
+    pub stream: Option<String>,
+    pub lyrics: Option<String>,
+    pub metadata: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WebModuleManifestParsed {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub origin_host: String,
+    pub resources: WebModuleResourcesParsed,
+    pub has_declared_domains: bool,
+    pub domains: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ModuleSandboxPolicy {
+    pub origin_host: String,
+    pub has_declared_domains: bool,
+    pub declared_domains: Vec<String>,
+    pub user_approved_hosts: Vec<String>,
+    pub allow_local_http: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ModuleUrlDecision {
+    pub allowed: bool,
+    pub scheme: String,
+    pub host: String,
+    pub path: String,
+    pub effective_port: u16,
+    pub block_code: ModuleBlockCode,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ModuleRedirectRequest {
+    pub policy: ModuleSandboxPolicy,
+    pub original_url: String,
+    pub status_code: u16,
+    pub location_header: String,
+    pub original_method: String,
+    pub has_request_body: bool,
+    pub header_names: Vec<String>,
+    pub resolved_target_ips: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ModuleRedirectDecision {
+    pub allowed: bool,
+    pub resolved_url: String,
+    pub host: String,
+    pub path: String,
+    pub cross_origin: bool,
+    pub next_method: String,
+    pub drop_request_body: bool,
+    pub retained_headers: Vec<String>,
+    pub block_code: ModuleBlockCode,
+    pub reason: String,
+}
+
+#[uniffi::export]
+pub fn validate_module_declared_domain(domain: String) -> Result<String, PlayerError> {
+    crate::module_sandbox::validate_declared_domain(&domain)
+        .map_err(|msg| PlayerError::Extractor { msg })
+}
+
+#[uniffi::export]
+pub fn parse_web_module_manifest(
+    manifest_json: String,
+    origin_url: String,
+) -> Result<WebModuleManifestParsed, PlayerError> {
+    crate::module_sandbox::parse_and_validate_manifest(&manifest_json, &origin_url)
+        .map_err(|msg| PlayerError::Extractor { msg })
+}
+
+#[uniffi::export]
+pub fn evaluate_module_url_guard(
+    policy: ModuleSandboxPolicy,
+    target_url: String,
+    resolved_ips: Vec<String>,
+    is_redirect_from_https: bool,
+) -> ModuleUrlDecision {
+    crate::module_sandbox::evaluate_module_url(
+        &policy,
+        &target_url,
+        &resolved_ips,
+        is_redirect_from_https,
+    )
+}
+
+#[uniffi::export]
+pub fn evaluate_module_redirect_guard(req: ModuleRedirectRequest) -> ModuleRedirectDecision {
+    crate::module_sandbox::evaluate_redirect(&req)
+}

@@ -119,6 +119,7 @@ import app.dazzit.player.ui.screens.InnerTubeLoginScreen
 import app.dazzit.player.ui.screens.LibraryScreen
 import app.dazzit.player.ui.screens.LibraryUiStudioScreen
 import app.dazzit.player.ui.screens.LocalPlayerExtraActions
+import app.dazzit.player.ui.screens.ModuleDetailsScreen
 import app.dazzit.player.ui.screens.PeqScreen
 import app.dazzit.player.ui.screens.PlayerExtraActions
 import app.dazzit.player.ui.screens.PlayerUiStudioScreen
@@ -186,6 +187,9 @@ data class ExploreSearchRoute(val initialQuery: String = "")
 
 @Serializable
 data class RadioStationRoute(val seedTitle: String, val seedArtist: String = "")
+
+@Serializable
+data class ModuleDetailsRoute(val moduleId: String)
 
 class MainActivity : ComponentActivity() {
 
@@ -1253,6 +1257,10 @@ class MainActivity : ComponentActivity() {
                                         navController.navigate(SpotifyLoginRoute)
                                     }
                                 },
+                                onSetAllowLocalHttpForModules = vm::setAllowLocalHttpForModules,
+                                onOpenModuleDetails = { moduleId ->
+                                    navController.navigate(ModuleDetailsRoute(moduleId))
+                                },
                                 onTogglePlayPause = { vm.togglePlayPause() },
                                 onSkipNext = { vm.skipNext() },
                                 onSkipPrevious = { vm.skipPrevious() },
@@ -1580,6 +1588,37 @@ class MainActivity : ComponentActivity() {
                                 onShareTrack = { vm.shareTrack(it) },
                                 onAddTrackToPlaylist = vm::addTrackToPlaylist,
                                 onCreatePlaylist = vm::createPlaylist,
+                            )
+                        }
+
+                        composable<ModuleDetailsRoute>(
+                            enterTransition = { motion.pushEnter(fromRight = true) },
+                            exitTransition = { motion.pushExit(toLeft = true) },
+                            popEnterTransition = { motion.pushEnter(fromRight = false) },
+                            popExitTransition = { motion.pushExit(toLeft = false) },
+                        ) { entry ->
+                            val route = entry.toRoute<ModuleDetailsRoute>()
+                            val moduleEntry = uiState.settings.addonSources.normalized()
+                                .sources.firstOrNull { it.id == route.moduleId }
+                            val securityState = uiState.moduleSecurity.modules[route.moduleId]
+                            val auditLogs = uiState.moduleSecurity.auditLogs[route.moduleId].orEmpty()
+                            BackHandler { navController.popBackStack() }
+                            ModuleDetailsScreen(
+                                moduleId = route.moduleId,
+                                entry = moduleEntry,
+                                securityState = securityState,
+                                auditLogs = auditLogs,
+                                allowLocalHttp = uiState.settings.allowLocalHttpForModules,
+                                onBack = { navController.popBackStack() },
+                                onToggleHostAllowed = { hostname, allowed ->
+                                    vm.setModuleHostAllowed(route.moduleId, hostname, allowed)
+                                },
+                                onClearAuditLog = { vm.clearModuleAuditLog(route.moduleId) },
+                                onProbeEndpoint = {
+                                    if (moduleEntry != null) {
+                                        vm.probeAddonSource(moduleEntry)
+                                    }
+                                },
                             )
                         }
                     }

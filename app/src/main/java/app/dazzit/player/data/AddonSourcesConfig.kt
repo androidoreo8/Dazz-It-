@@ -13,6 +13,7 @@ enum class AddonSourceKind(
     MUZO_DATA("Muzo Data"),
     GITHUB_MANIFEST("GitHub Repo"),
     WEB_API("Web / JSON API"),
+    WEB_MODULE("Web Module"),
 }
 
 @Serializable
@@ -25,6 +26,13 @@ data class AddonSourceEntry(
     val builtIn: Boolean = false,
     val description: String = "",
     val apiEndpointHint: String? = null,
+    val manifestVersion: String? = null,
+    val originHost: String? = null,
+    val declaredDomains: List<String>? = null,
+    val searchEndpoint: String? = null,
+    val streamEndpoint: String? = null,
+    val lyricsEndpoint: String? = null,
+    val metadataEndpoint: String? = null,
 )
 
 @Serializable

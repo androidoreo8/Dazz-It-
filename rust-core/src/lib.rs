@@ -7,6 +7,7 @@ pub mod dsp;
 pub mod engine;
 pub mod fidelity;
 mod local;
+pub mod module_sandbox;
 pub mod stream;
 pub mod usb;
 

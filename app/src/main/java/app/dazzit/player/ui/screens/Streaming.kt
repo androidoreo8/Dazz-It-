@@ -54,15 +54,20 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SwitchAccount
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -106,6 +111,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -113,11 +119,17 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.dazzit.player.R
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.data.AddonSourceEntry
 import app.dazzit.player.data.AddonSourceKind
 import app.dazzit.player.data.AddonSourcesConfig
 import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.data.formatWrappedDuration
+import app.dazzit.player.integrations.DiscordConnectionState
+import app.dazzit.player.integrations.DiscordOnlineStatus
+import app.dazzit.player.integrations.DiscordPresenceProtocol
+import app.dazzit.player.integrations.ScrobbleServiceType
 import app.dazzit.player.hardware.AddonSourceManager
 import app.dazzit.player.stream.CacheMode
 import app.dazzit.player.stream.HomeCardSlide
@@ -1630,6 +1642,7 @@ internal fun StreamingSettings(
     options: StreamSettings,
     report: String,
     onOpenSpotifyLogin: () -> Unit = {},
+    onOpenModuleDetails: (String) -> Unit = {},
 ) {
     val vm = playerModel()
     val clampedBufSec = options.clampedBufferSeconds()
@@ -1638,9 +1651,12 @@ internal fun StreamingSettings(
             vm = vm,
             onOpenSpotifyLogin = onOpenSpotifyLogin,
         )
+        ScrobblingCard(vm = vm)
+        DiscordRichPresenceCard(vm = vm)
         AddonSourcesCard(
             vm = vm,
             muzo = vm.muzoConnect,
+            onOpenModuleDetails = onOpenModuleDetails,
         )
         Text("Playback Buffer", style = MaterialTheme.typography.titleMedium)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1727,6 +1743,7 @@ internal fun StreamingSettings(
 private fun AddonSourcesCard(
     vm: DazzitViewModel,
     muzo: MuzoConnect,
+    onOpenModuleDetails: (String) -> Unit = {},
 ) {
     val uiState by vm.uiState.collectAsStateWithLifecycle()
     val addonConfig = remember(uiState.settings.addonSources) {
@@ -1736,7 +1753,28 @@ private fun AddonSourcesCard(
     val enabledCount = sources.count { it.enabled }
     var urlDraft by rememberSaveable { mutableStateOf("") }
     var urlError by remember { mutableStateOf<String?>(null) }
+    var isInstalling by remember { mutableStateOf(false) }
     val probeStatusMap = remember { mutableStateMapOf<String, String>() }
+
+    fun submitInstallModule() {
+        if (isInstalling) return
+        val candidate = urlDraft.trim()
+        if (candidate.isBlank()) {
+            urlError = "Enter a valid HTTPS manifest.json or catalog URL"
+            return
+        }
+        isInstalling = true
+        urlError = null
+        vm.installWebModuleByUrl(candidate) { res ->
+            isInstalling = false
+            res.onSuccess {
+                urlDraft = ""
+                urlError = null
+            }.onFailure { err ->
+                urlError = err.message ?: "Blocked by sandbox or unreachable"
+            }
+        }
+    }
 
     OutlinedCard(
         modifier = Modifier
@@ -1754,16 +1792,16 @@ private fun AddonSourcesCard(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Extension,
-                    contentDescription = "Addon Sources",
+                    contentDescription = "Web Modules",
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "Addon Sources",
+                        text = "Web Modules",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Streaming & metadata add-ons",
+                        text = "Sandboxed catalog & metadata extensions",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1782,6 +1820,14 @@ private fun AddonSourcesCard(
             sources.forEachIndexed { index, entry ->
                 val isFirst = index == 0
                 val isLast = index == sources.lastIndex
+                val securityState = uiState.moduleSecurity.modules[entry.id]
+                val hasDeclared = securityState?.hasDeclaredDomains ?: (entry.declaredDomains != null)
+                val securityBadge = when {
+                    hasDeclared -> "Declared Allowlist"
+                    securityState?.userApprovedHosts?.isNotEmpty() == true ->
+                        "${securityState.userApprovedHosts.size} Fallback Hosts"
+                    else -> "Origin-Only"
+                }
                 val cardBg = if (entry.enabled) {
                     MaterialTheme.colorScheme.surfaceContainerLow
                 } else {
@@ -1851,8 +1897,15 @@ private fun AddonSourcesCard(
                                 )
                             }
                             Text(
-                                text = "${entry.kind.label} · ${entry.url}",
+                                text = "${entry.kind.label} · $securityBadge",
                                 style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = entry.url,
+                                style = MonoSmStyle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1890,6 +1943,18 @@ private fun AddonSourcesCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         OutlinedButton(
+                            onClick = { onOpenModuleDetails(entry.id) },
+                            modifier = Modifier.testTag("web_module_details_${entry.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Shield,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Module Details")
+                        }
+                        OutlinedButton(
                             onClick = {
                                 probeStatusMap[entry.id] = "Checking endpoint…"
                                 vm.probeAddonSource(entry) { status ->
@@ -1904,20 +1969,18 @@ private fun AddonSourcesCard(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("Check Endpoint")
+                            Text("Check")
                         }
                         if (!entry.builtIn) {
-                            TextButton(
+                            IconButton(
                                 onClick = { vm.removeAddonSource(entry.id) },
                                 modifier = Modifier.testTag("addon_source_remove_${entry.id}"),
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.DeleteOutline,
                                     contentDescription = "Remove ${entry.name}",
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
-                                Spacer(Modifier.width(4.dp))
-                                Text("Remove")
                             }
                         }
                     }
@@ -1930,8 +1993,40 @@ private fun AddonSourcesCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Security,
+                    contentDescription = "Local HTTP policy",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Allow HTTP for local servers",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = "Permit RFC1918/loopback HTTP only; public hosts always require HTTPS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = uiState.settings.allowLocalHttpForModules,
+                    onCheckedChange = vm::setAllowLocalHttpForModules,
+                    modifier = Modifier.testTag("streaming_allow_local_http_toggle"),
+                )
+            }
+
             Text(
-                text = "Add Addon by URL",
+                text = "Add Web Module by URL",
                 style = MaterialTheme.typography.titleSmall,
             )
             Row(
@@ -1947,7 +2042,7 @@ private fun AddonSourcesCard(
                     },
                     placeholder = {
                         Text(
-                            text = "https://flacdownloader.com/ or github.com/monochrome-music/monochrome",
+                            text = "https://example.com/manifest.json or catalog URL",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1958,45 +2053,599 @@ private fun AddonSourcesCard(
                         { Text(msg, color = MaterialTheme.colorScheme.error) }
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            val added = vm.addAddonSourceByUrl(urlDraft)
-                            if (added != null) {
-                                urlDraft = ""
-                                urlError = null
-                            } else {
-                                urlError = "Enter a valid http(s) catalog or GitHub repo URL"
-                            }
-                        },
-                    ),
+                    keyboardActions = KeyboardActions(onDone = { submitInstallModule() }),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("addon_source_url_input"),
                 )
                 Button(
-                    onClick = {
-                        val added = vm.addAddonSourceByUrl(urlDraft)
-                        if (added != null) {
-                            urlDraft = ""
-                            urlError = null
-                        } else {
-                            urlError = "Enter a valid http(s) catalog or GitHub repo URL"
-                        }
-                    },
+                    onClick = ::submitInstallModule,
+                    enabled = !isInstalling,
                     modifier = Modifier
                         .padding(top = 4.dp)
                         .testTag("addon_source_add_button"),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add")
+                    if (isInstalling) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add")
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ScrobblingCard(vm: DazzitViewModel) {
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
+    val config = uiState.settings.scrobbleConfig
+    val status = uiState.scrobbleStatus
+
+    var activeLoginService by remember { mutableStateOf<ScrobbleServiceType?>(null) }
+    var authUsername by rememberSaveable { mutableStateOf("") }
+    var authPassword by rememberSaveable { mutableStateOf("") }
+    var authApiKey by rememberSaveable { mutableStateOf("") }
+    var authApiSecret by rememberSaveable { mutableStateOf("") }
+    var listenBrainzToken by rememberSaveable { mutableStateOf("") }
+    var authError by remember { mutableStateOf<String?>(null) }
+    var authBusy by remember { mutableStateOf(false) }
+
+    OutlinedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_scrobbling_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Radio,
+                    contentDescription = "Scrobbling",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Scrobbling",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "Last.fm, Libre.fm & ListenBrainz",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (status.queuedCount > 0) {
+                    AssistChip(
+                        onClick = vm::flushScrobbleQueue,
+                        label = {
+                            Text(
+                                text = "${status.queuedCount} queued",
+                                style = MonoSmStyle,
+                            )
+                        },
+                        modifier = Modifier.testTag("scrobble_flush_queue_button"),
+                    )
+                }
+            }
+
+            ScrobbleServiceType.entries.forEach { service ->
+                val account = status.accounts[service]
+                val enabled = config.isServiceEnabled(service)
+                val connected = account?.connected == true
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("scrobble_service_row_${service.name.lowercase()}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = service.displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = if (connected) {
+                                "Signed in as ${account?.username ?: "User"}"
+                            } else {
+                                "Not connected"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        account?.lastError?.takeIf { it.isNotBlank() }?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (connected) {
+                        TextButton(
+                            onClick = { vm.disconnectScrobbleService(service) },
+                            modifier = Modifier.testTag("scrobble_disconnect_${service.name.lowercase()}"),
+                        ) {
+                            Text("Sign Out")
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = {
+                                authUsername = ""
+                                authPassword = ""
+                                authApiKey = ""
+                                authApiSecret = ""
+                                listenBrainzToken = ""
+                                authError = null
+                                activeLoginService = service
+                            },
+                            modifier = Modifier.testTag("scrobble_connect_${service.name.lowercase()}"),
+                        ) {
+                            Text("Connect")
+                        }
+                    }
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = { checked ->
+                            val next = when (service) {
+                                ScrobbleServiceType.LAST_FM -> config.copy(lastFmEnabled = checked)
+                                ScrobbleServiceType.LIBRE_FM -> config.copy(libreFmEnabled = checked)
+                                ScrobbleServiceType.LISTENBRAINZ -> config.copy(listenBrainzEnabled = checked)
+                            }
+                            vm.setScrobbleConfig(next)
+                        },
+                        modifier = Modifier.testTag("scrobble_toggle_${service.name.lowercase()}"),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Send Now Playing",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = config.sendNowPlaying,
+                    onCheckedChange = { vm.setScrobbleConfig(config.copy(sendNowPlaying = it)) },
+                    modifier = Modifier.testTag("scrobble_now_playing_toggle"),
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Scrobble Threshold",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = "${config.thresholdPercent}% (max 4m cap)",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("scrobble_threshold_value"),
+                    )
+                }
+                Slider(
+                    value = config.thresholdPercent.toFloat(),
+                    onValueChange = { raw ->
+                        val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(25, 90)
+                        vm.setScrobbleConfig(config.copy(thresholdPercent = snapped))
+                    },
+                    valueRange = 25f..90f,
+                    steps = 12,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("scrobble_threshold_slider"),
+                )
+            }
+
+            status.lastScrobbleMessage?.takeIf { it.isNotBlank() }?.let { msg ->
+                Text(
+                    text = msg,
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+
+    activeLoginService?.let { service ->
+        AlertDialog(
+            onDismissRequest = { if (!authBusy) activeLoginService = null },
+            title = { Text("Connect ${service.displayName}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (service == ScrobbleServiceType.LISTENBRAINZ) {
+                        OutlinedTextField(
+                            value = listenBrainzToken,
+                            onValueChange = { listenBrainzToken = it; authError = null },
+                            label = { Text("ListenBrainz User Token") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("listenbrainz_token_input"),
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = authUsername,
+                            onValueChange = { authUsername = it; authError = null },
+                            label = { Text("Username") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = authPassword,
+                            onValueChange = { authPassword = it; authError = null },
+                            label = { Text("Password") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = authApiKey,
+                            onValueChange = { authApiKey = it; authError = null },
+                            label = { Text("API Key") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = authApiSecret,
+                            onValueChange = { authApiSecret = it; authError = null },
+                            label = { Text("Shared Secret") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    authError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !authBusy,
+                    onClick = {
+                        authBusy = true
+                        authError = null
+                        if (service == ScrobbleServiceType.LISTENBRAINZ) {
+                            vm.connectListenBrainz(listenBrainzToken) { res ->
+                                authBusy = false
+                                res.onSuccess { activeLoginService = null }
+                                    .onFailure { authError = it.message ?: "Validation failed" }
+                            }
+                        } else {
+                            vm.connectAudioscrobbler(
+                                service = service,
+                                username = authUsername,
+                                password = authPassword,
+                                apiKey = authApiKey,
+                                apiSecret = authApiSecret,
+                            ) { res ->
+                                authBusy = false
+                                res.onSuccess { activeLoginService = null }
+                                    .onFailure { authError = it.message ?: "Sign-in failed" }
+                            }
+                        }
+                    },
+                ) {
+                    Text(if (authBusy) "Connecting…" else "Connect")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !authBusy,
+                    onClick = { activeLoginService = null },
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DiscordRichPresenceCard(vm: DazzitViewModel) {
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
+    val config = uiState.settings.discordPresenceConfig
+    val status = uiState.discordStatus
+    var showTokenDialog by remember { mutableStateOf(false) }
+    var tokenDraft by remember { mutableStateOf("") }
+
+    val previewTrack = uiState.activeTrack ?: remember {
+        app.dazzit.player.ui.LibraryTrack(
+            id = "preview_sample",
+            title = "Midnight Hi-Res",
+            artist = "Reference Artist",
+            album = "Master Session",
+            codec = LocalCodec.FLAC,
+            format = AudioFormat(96_000, 24, 2),
+            durationMs = 240_000L,
+            bitrateKbps = 4608,
+        )
+    }
+    val previewDetails = remember(config.detailsTemplate, previewTrack) {
+        DiscordPresenceProtocol.formatTemplate(config.detailsTemplate, previewTrack)
+    }
+    val previewState = remember(config.stateTemplate, previewTrack) {
+        DiscordPresenceProtocol.formatTemplate(config.stateTemplate, previewTrack)
+    }
+    val previewBadge = remember(config.largeTextTemplate, previewTrack) {
+        DiscordPresenceProtocol.formatTemplate(config.largeTextTemplate, previewTrack)
+    }
+
+    OutlinedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_discord_rp_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Sync,
+                    contentDescription = "Discord Rich Presence",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Discord Rich Presence",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = when (status.connectionState) {
+                            DiscordConnectionState.CONNECTED ->
+                                "Connected${status.discordUsername?.let { " · $it" } ?: ""} · ${status.activeStatusLabel}"
+                            else -> "${status.connectionState.label}${if (!status.hasToken) " · No token" else ""}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (status.connectionState == DiscordConnectionState.CONNECTED) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+                Switch(
+                    checked = config.enabled,
+                    onCheckedChange = { vm.setDiscordPresenceConfig(config.copy(enabled = it)) },
+                    modifier = Modifier.testTag("discord_rp_toggle"),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        tokenDraft = ""
+                        showTokenDialog = true
+                    },
+                    modifier = Modifier.testTag("discord_rp_token_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Key,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (status.hasToken) "Update Token" else "Set Gateway Token")
+                }
+                if (status.hasToken) {
+                    TextButton(
+                        onClick = vm::disconnectDiscord,
+                        modifier = Modifier.testTag("discord_rp_disconnect_button"),
+                    ) {
+                        Text("Disconnect")
+                    }
+                }
+            }
+
+            status.lastError?.takeIf { it.isNotBlank() }?.let { err ->
+                Text(
+                    text = err,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            // Live Presence Preview
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(12.dp)
+                    .testTag("discord_rp_preview_box"),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = "LISTENING TO ${config.appName.ifBlank { "DAZZ IT!" }.uppercase()}",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = previewDetails.ifBlank { previewTrack.title },
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = previewState.ifBlank { previewTrack.artist },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (config.showCodecBadge && previewBadge.isNotBlank()) {
+                    Text(
+                        text = previewBadge,
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = config.detailsTemplate,
+                onValueChange = { vm.setDiscordPresenceConfig(config.copy(detailsTemplate = it)) },
+                label = { Text("Details Line Template") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("discord_rp_details_input"),
+            )
+            OutlinedTextField(
+                value = config.stateTemplate,
+                onValueChange = { vm.setDiscordPresenceConfig(config.copy(stateTemplate = it)) },
+                label = { Text("State Line Template") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("discord_rp_state_input"),
+            )
+            OutlinedTextField(
+                value = config.largeTextTemplate,
+                onValueChange = { vm.setDiscordPresenceConfig(config.copy(largeTextTemplate = it)) },
+                label = { Text("Codec / Album Hover Text") },
+                supportingText = { Text("Tokens: {title} {artist} {album} {codec} {sampleRate} {bitDepth}") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("discord_rp_badge_input"),
+            )
+
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("Show Track Timestamps", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = config.showTimestamps,
+                    onCheckedChange = { vm.setDiscordPresenceConfig(config.copy(showTimestamps = it)) },
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("Show Codec / Hi-Res Badge", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = config.showCodecBadge,
+                    onCheckedChange = { vm.setDiscordPresenceConfig(config.copy(showCodecBadge = it)) },
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("Clear Activity When Paused", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = config.clearActivityOnPause,
+                    onCheckedChange = { vm.setDiscordPresenceConfig(config.copy(clearActivityOnPause = it)) },
+                )
+            }
+
+            Text("Auto-Status While Playing", style = MaterialTheme.typography.labelLarge)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(DiscordOnlineStatus.entries) { st ->
+                    FilterChip(
+                        selected = config.playingStatus == st,
+                        onClick = { vm.setDiscordPresenceConfig(config.copy(playingStatus = st)) },
+                        label = { Text(st.label) },
+                        modifier = Modifier.testTag("discord_playing_status_${st.name.lowercase()}"),
+                    )
+                }
+            }
+
+            Text("Auto-Status While Paused / Idle", style = MaterialTheme.typography.labelLarge)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(DiscordOnlineStatus.entries) { st ->
+                    FilterChip(
+                        selected = config.pausedStatus == st,
+                        onClick = { vm.setDiscordPresenceConfig(config.copy(pausedStatus = st)) },
+                        label = { Text(st.label) },
+                        modifier = Modifier.testTag("discord_paused_status_${st.name.lowercase()}"),
+                    )
+                }
+            }
+        }
+    }
+
+    if (showTokenDialog) {
+        AlertDialog(
+            onDismissRequest = { showTokenDialog = false },
+            title = { Text("Discord Gateway Token") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Stored hardware-encrypted on this device and used only for Discord Gateway v10 presence updates.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = tokenDraft,
+                        onValueChange = { tokenDraft = it },
+                        label = { Text("Gateway Token") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("discord_token_dialog_input"),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.setDiscordGatewayToken(tokenDraft)
+                        showTokenDialog = false
+                    },
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTokenDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }
 

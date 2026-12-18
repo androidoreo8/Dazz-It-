@@ -78,6 +78,7 @@ import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material.icons.outlined.SlowMotionVideo
 import androidx.compose.material.icons.outlined.Speed
@@ -345,6 +346,8 @@ fun SettingsScreen(
     onOpenPlayerUiStudio: () -> Unit = {},
     onOpenLibraryUiStudio: () -> Unit = {},
     onOpenSpotifyLogin: () -> Unit = {},
+    onSetAllowLocalHttpForModules: (Boolean) -> Unit = {},
+    onOpenModuleDetails: (String) -> Unit = {},
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -598,14 +601,19 @@ fun SettingsScreen(
                         }
 
                         // STREAMING
-                        if (matches("stream", "youtube", "opus", "stats", "merge", "recently added", "limit", "spotify", "canvas", "sp_dc", "playlist", "sync", "client-token", "pathfinder", "canvaz", "addon", "monochrome", "muzo", "flacdownloader", "github", "source")) {
+                        if (matches("stream", "youtube", "opus", "stats", "merge", "recently added", "limit", "spotify", "canvas", "sp_dc", "playlist", "sync", "client-token", "pathfinder", "canvaz", "addon", "web module", "module", "manifest", "allowlist", "sandbox", "http", "local server", "monochrome", "muzo", "flacdownloader", "github", "source", "scrobble", "last.fm", "libre.fm", "listenbrainz", "discord", "rich presence")) {
                             matchCount++
                             item(key = "srch_streaming") {
                                 SectionHeader("Streaming")
                                 Spacer(Modifier.height(6.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (matches("stream", "youtube", "opus", "spotify", "canvas", "sp_dc", "playlist", "sync", "client-token", "pathfinder", "canvaz", "addon", "monochrome", "muzo", "flacdownloader", "github", "source")) {
-                                        StreamingSettings(uiState.streaming, uiState.opusReport, onOpenSpotifyLogin)
+                                    if (matches("stream", "youtube", "opus", "spotify", "canvas", "sp_dc", "playlist", "sync", "client-token", "pathfinder", "canvaz", "addon", "web module", "module", "manifest", "allowlist", "sandbox", "http", "local server", "monochrome", "muzo", "flacdownloader", "github", "source", "scrobble", "last.fm", "libre.fm", "listenbrainz", "discord", "rich presence")) {
+                                        StreamingSettings(
+                                            options = uiState.streaming,
+                                            report = uiState.opusReport,
+                                            onOpenSpotifyLogin = onOpenSpotifyLogin,
+                                            onOpenModuleDetails = onOpenModuleDetails,
+                                        )
                                     }
                                     SettingsSwitchRow(Icons.AutoMirrored.Outlined.CompareArrows, "Merge Stats", settings.mergeListeningStats, "settings_search_merge_stats", onSetMergeListeningStats)
                                     SettingsNavRow(Icons.Outlined.Schedule, "Streaming Recently Added Limit", "${settings.streamingRecentlyAddedLimit} tracks", { editingRecentLimitKind = RecentLimitKind.STREAMING }, "settings_search_streaming_limit")
@@ -712,12 +720,13 @@ fun SettingsScreen(
                         }
 
                         // ADVANCED
-                        if (matches("update", "dark", "theme", "telemetry", "diagnostic", "report", "memory", "fps", "jank", "metadata", "cover", "duplicate", "enrich", "batch")) {
+                        if (matches("update", "dark", "theme", "telemetry", "diagnostic", "report", "memory", "fps", "jank", "metadata", "cover", "duplicate", "enrich", "batch", "security", "privacy", "http", "local server", "sandbox", "ssrf")) {
                             matchCount++
                             item(key = "srch_advanced") {
                                 SectionHeader("Advanced & Diagnostics")
                                 Spacer(Modifier.height(6.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SettingsSwitchRow(Icons.Outlined.Security, "Allow HTTP for local servers", settings.allowLocalHttpForModules, "settings_search_allow_local_http", onSetAllowLocalHttpForModules)
                                     SettingsSwitchRow(Icons.Outlined.DarkMode, "Dark Surface", settings.darkTheme, "settings_search_dark_theme", onToggleDarkTheme)
                                     SettingsSwitchRow(Icons.Outlined.CloudDownload, "Update Pill Preview", uiState.appUpdate.updateAvailable, "settings_search_app_update", onPreviewAppUpdate)
                                     SettingsSwitchRow(Icons.Outlined.Analytics, "Performance Telemetry", settings.performanceTelemetryEnabled, "settings_search_telemetry", onSetPerformanceTelemetryEnabled)
@@ -1162,7 +1171,14 @@ fun SettingsScreen(
                         }
 
                         SettingsCategory.STREAMING -> {
-                            item { StreamingSettings(uiState.streaming, uiState.opusReport, onOpenSpotifyLogin) }
+                            item {
+                                StreamingSettings(
+                                    options = uiState.streaming,
+                                    report = uiState.opusReport,
+                                    onOpenSpotifyLogin = onOpenSpotifyLogin,
+                                    onOpenModuleDetails = onOpenModuleDetails,
+                                )
+                            }
                             item(key = "grp_stream_stats") {
                                 SettingsSubmenuGroupCard(
                                     title = "Listening Stats",
@@ -1546,6 +1562,33 @@ fun SettingsScreen(
                                     tag = "settings_preview_app_update_toggle",
                                     onToggle = onPreviewAppUpdate,
                                 )
+                            }
+                            item(key = "grp_security_privacy") {
+                                SettingsSubmenuGroupCard(
+                                    title = "Security & Privacy",
+                                    valueBadge = if (settings.allowLocalHttpForModules) "Local HTTP On" else "HTTPS Only",
+                                    icon = Icons.Outlined.Security,
+                                    selected = selectedSubmenuId == "security_privacy",
+                                    expanded = expandedSubmenuId == "security_privacy",
+                                    tag = "settings_group_security_privacy",
+                                    onClick = { handleSubmenuTap("security_privacy") },
+                                ) {
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Security,
+                                        title = "Allow HTTP for local servers",
+                                        checked = settings.allowLocalHttpForModules,
+                                        tag = "settings_allow_local_http_toggle",
+                                        onToggle = onSetAllowLocalHttpForModules,
+                                    )
+                                    FactLine(
+                                        "Module Sandbox",
+                                        if (settings.allowLocalHttpForModules) {
+                                            "Local RFC1918/loopback HTTP permitted; public hosts still enforce HTTPS"
+                                        } else {
+                                            "Strict HTTPS only · loopback/RFC1918/link-local blocked"
+                                        },
+                                    )
+                                }
                             }
                             item(key = "grp_appearance_status") {
                                 SettingsSubmenuGroupCard(

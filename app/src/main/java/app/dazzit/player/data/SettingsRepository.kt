@@ -17,6 +17,8 @@ import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.DspToneAndGraphicState
 import app.dazzit.player.core.dsp.TubeAmpSettings
 import app.dazzit.player.core.dsp.Tuning432Settings
+import app.dazzit.player.integrations.DiscordPresenceConfig
+import app.dazzit.player.integrations.ScrobbleConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -601,6 +603,9 @@ data class UserSettings(
     val lyricsSaveDestination: LyricsSaveDestination = LyricsSaveDestination.SEPARATE_LRC,
     val lyricsProviders: LyricsProvidersConfig = LyricsProvidersConfig(),
     val addonSources: AddonSourcesConfig = AddonSourcesConfig(),
+    val allowLocalHttpForModules: Boolean = false,
+    val scrobbleConfig: ScrobbleConfig = ScrobbleConfig(),
+    val discordPresenceConfig: DiscordPresenceConfig = DiscordPresenceConfig(),
     val spotifyCanvasEnabled: Boolean = true,
     val spotifyCanvasMatchAllTracks: Boolean = true,
     val spotifyCanvasOpacity: Float = 0.45f,
@@ -726,6 +731,9 @@ class SettingsRepository(private val context: Context) {
         val LYRICS_BEHAVIOR_JSON = stringPreferencesKey("lyrics_behavior_json")
         val LYRICS_OFFSET_MS = intPreferencesKey("lyrics_offset_ms")
         val ADDON_SOURCES_JSON = stringPreferencesKey("addon_sources_json")
+        val ALLOW_LOCAL_HTTP_FOR_MODULES = booleanPreferencesKey("allow_local_http_for_modules")
+        val SCROBBLE_CONFIG_JSON = stringPreferencesKey("scrobble_config_json")
+        val DISCORD_PRESENCE_CONFIG_JSON = stringPreferencesKey("discord_presence_config_json")
         val DITHER_SETTINGS_JSON = stringPreferencesKey("dither_settings_json")
         val TUNING_432_JSON = stringPreferencesKey("tuning_432_json")
         val TUBE_AMP_JSON = stringPreferencesKey("tube_amp_json")
@@ -880,6 +888,9 @@ class SettingsRepository(private val context: Context) {
             lyricsSaveDestination = LyricsSaveDestination.fromStoredName(prefs[Keys.LYRICS_SAVE_DESTINATION]),
             lyricsProviders = decodeOrDefault(prefs[Keys.LYRICS_PROVIDERS_JSON]) { LyricsProvidersConfig() }.normalized(),
             addonSources = decodeOrDefault(prefs[Keys.ADDON_SOURCES_JSON]) { AddonSourcesConfig() }.normalized(),
+            allowLocalHttpForModules = prefs[Keys.ALLOW_LOCAL_HTTP_FOR_MODULES] ?: false,
+            scrobbleConfig = decodeOrDefault(prefs[Keys.SCROBBLE_CONFIG_JSON]) { ScrobbleConfig() }.clamped(),
+            discordPresenceConfig = decodeOrDefault(prefs[Keys.DISCORD_PRESENCE_CONFIG_JSON]) { DiscordPresenceConfig() },
             spotifyCanvasEnabled = prefs[Keys.SPOTIFY_CANVAS_ENABLED] ?: true,
             spotifyCanvasMatchAllTracks = prefs[Keys.SPOTIFY_CANVAS_MATCH_ALL_TRACKS] ?: true,
             spotifyCanvasOpacity = (prefs[Keys.SPOTIFY_CANVAS_OPACITY] ?: 0.45f).coerceIn(0.10f, 0.90f),
@@ -1434,6 +1445,24 @@ class SettingsRepository(private val context: Context) {
     suspend fun setAddonSources(config: AddonSourcesConfig) {
         context.dazzitDataStore.edit { prefs ->
             prefs[Keys.ADDON_SOURCES_JSON] = ConfigJson.encodeToString(config.normalized())
+        }
+    }
+
+    suspend fun setAllowLocalHttpForModules(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.ALLOW_LOCAL_HTTP_FOR_MODULES] = enabled
+        }
+    }
+
+    suspend fun setScrobbleConfig(config: ScrobbleConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.SCROBBLE_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
+    suspend fun setDiscordPresenceConfig(config: DiscordPresenceConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.DISCORD_PRESENCE_CONFIG_JSON] = ConfigJson.encodeToString(config)
         }
     }
 
