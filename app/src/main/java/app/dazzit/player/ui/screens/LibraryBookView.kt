@@ -3,9 +3,10 @@ package app.dazzit.player.ui.screens
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,25 +98,24 @@ internal fun computePaperCurveSlices(
     turnT: Float,
     pageWidthPx: Float,
     cameraDistPx: Float,
-    sliceCount: Int = 10,
+    sliceCount: Int = 30,
 ): List<PaperCurveSlice> {
     if (sliceCount <= 0 || pageWidthPx <= 0f) return emptyList()
     val t = turnT.coerceIn(0f, 1f)
     val stripW = pageWidthPx / sliceCount.toFloat()
-    val peelWave = sin(2.0 * PI * t.toDouble()).toFloat() * 0.26f
+    val peelWave = sin(2.0 * PI * t.toDouble()).toFloat() * 0.22f
     val archLift = sin(PI * t.toDouble()).toFloat()
-    val safeCam = cameraDistPx.coerceAtLeast(pageWidthPx * 2f)
+    val safeCam = cameraDistPx.coerceAtLeast(pageWidthPx * 2.6f)
 
     var curX = 0f
     var curZ = 0f
     val out = ArrayList<PaperCurveSlice>(sliceCount)
     for (s in 0 until sliceCount) {
         val u = (s + 0.5f) / sliceCount.toFloat()
-        // Outer edge lifts ahead on peel (t < 0.5) and settles softly last (t > 0.5),
-        // while dragBelly maintains a smooth convex-concave paper bow right through t = 0.5.
-        val edgeCurlFactor = 0.25f + 0.75f * u
-        val dragBelly = archLift * 0.115f * sin(PI * (u - 0.12f)).toFloat()
-        val stripT = (t + peelWave * (edgeCurlFactor - 0.15f) + dragBelly).coerceIn(0f, 1f)
+        // Smooth C2-continuous cylindrical bow along the curling paper sheet.
+        val edgeCurlFactor = 0.18f + 0.82f * sin(PI * 0.5 * u.toDouble()).toFloat()
+        val dragBelly = archLift * 0.145f * sin(PI * u.toDouble()).toFloat()
+        val stripT = (t + peelWave * (edgeCurlFactor - 0.20f) + dragBelly).coerceIn(0f, 1f)
         val angleDeg = 180f * stripT
         val thetaRad = (angleDeg * PI / 180.0)
         val dx = (cos(thetaRad) * stripW).toFloat()
@@ -125,16 +125,16 @@ internal fun computePaperCurveSlices(
         curX += dx
         curZ += dz
 
-        val persp = (safeCam / (safeCam - centerZ)).coerceIn(0.84f, 1.20f)
+        val persp = (safeCam / (safeCam - centerZ)).coerceIn(0.88f, 1.15f)
         val showingBack = angleDeg > 90f
-        val bellyCurve = sin(PI * (u * 0.84f).toDouble()).toFloat()
-        val liftYDp = -archLift * (5.5f + 13.5f * bellyCurve + 5.0f * u)
+        val bellyCurve = sin(PI * u.toDouble()).toFloat()
+        val liftYDp = -archLift * (4.5f + 13.5f * bellyCurve)
         val shade = if (!showingBack) {
-            (sin(thetaRad).toFloat() * 0.18f * (1f - 0.32f * u)).coerceIn(0f, 0.24f)
+            (sin(thetaRad).toFloat() * 0.17f * (1f - 0.30f * u)).coerceIn(0f, 0.22f)
         } else {
-            (sin(thetaRad).toFloat() * 0.16f * (0.38f + 0.62f * u)).coerceIn(0f, 0.22f)
+            (sin(thetaRad).toFloat() * 0.15f * (0.35f + 0.65f * u)).coerceIn(0f, 0.20f)
         }
-        val highlight = (archLift * sin(PI * u.toDouble()).toFloat() * 0.16f).coerceIn(0f, 0.18f)
+        val highlight = (archLift * sin(PI * u.toDouble()).toFloat() * 0.14f).coerceIn(0f, 0.16f)
         out.add(
             PaperCurveSlice(
                 index = s,
@@ -158,7 +158,10 @@ private class HorizontalPaperStripShape(
 ) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val left = (size.width * sliceIndex) / sliceCount.toFloat()
-        val right = (size.width * (sliceIndex + 1)) / sliceCount.toFloat()
+        val rawRight = (size.width * (sliceIndex + 1)) / sliceCount.toFloat()
+        // Slight subpixel overlap bleed fuses adjacent paper strips cleanly with zero hairline seams.
+        val bleedPx = if (sliceIndex < sliceCount - 1) 1.5f else 0f
+        val right = (rawRight + bleedPx).coerceAtMost(size.width)
         return Outline.Rectangle(Rect(left = left, top = 0f, right = right, bottom = size.height))
     }
 }
@@ -180,6 +183,7 @@ fun BookSpreadLibraryStage(
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onHeaderReadout: (String?) -> Unit,
     onLiveScrollPos: ((Float) -> Unit)? = null,
+    onLongPressItem: ((LibraryBrowserItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) return
@@ -449,15 +453,15 @@ fun BookSpreadLibraryStage(
                     horizontalArrangement = Arrangement.spacedBy(0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // LEFT LEAF
-                    val showNextLeftUnder = inTurn && smoothTurnT >= 0.5f
-                    val visibleLeftIdx = if (showNextLeftUnder) nextLeftIdx else leftIdxNow
+                    // LEFT LEAF: Always stays pinned to leftIdxNow during the page turn so artwork never
+                    // pops or duplicates beneath the sweeping turning leaf (which reveals nextLeftIdx above).
+                    val visibleLeftIdx = leftIdxNow
                     val leftItem = items[visibleLeftIdx]
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .zIndex(if (showNextLeftUnder) 2f else 1f),
+                            .zIndex(1f),
                     ) {
                         BookLeafSurface(
                             item = leftItem,
@@ -473,7 +477,7 @@ fun BookSpreadLibraryStage(
                                     onActiveIndexChange(visibleLeftIdx)
                                     onActivateItem(leftItem)
                                 } else {
-                                    val targetSlot = if (showNextLeftUnder) ((spreadIdx + 1) * 2).toFloat() else (spreadIdx * 2).toFloat()
+                                    val targetSlot = (spreadIdx * 2).toFloat()
                                     onActiveIndexChange(visibleLeftIdx)
                                     scope.launch {
                                         if (latestMotion.enabled) {
@@ -487,6 +491,7 @@ fun BookSpreadLibraryStage(
                                     }
                                 }
                             },
+                            onLongClick = onLongPressItem?.let { cb -> { cb(leftItem) } },
                             modifier = Modifier.fillMaxSize(),
                         )
                         // Natural paper gutter curve shadow along the inner right spine edge
@@ -504,12 +509,18 @@ fun BookSpreadLibraryStage(
                                 ),
                         )
                         // Cast shadow onto the left stack as turning leaf settles down across 90deg -> 180deg
-                        if (inTurn && smoothTurnT > 0.5f) {
-                            val settleShadow = (1f - (smoothTurnT - 0.5f) * 2f).coerceIn(0f, 1f) * 0.26f
+                        if (inTurn && smoothTurnT > 0.45f) {
+                            val settleShadow = sin(((smoothTurnT - 0.45f) / 0.55f).coerceIn(0f, 1f) * PI).toFloat() * 0.26f
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = settleShadow)),
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            0.0f to Color.Transparent,
+                                            0.45f to Color.Black.copy(alpha = settleShadow * 0.55f),
+                                            1.0f to Color.Black.copy(alpha = settleShadow),
+                                        ),
+                                    ),
                             )
                         }
                     }
@@ -556,17 +567,18 @@ fun BookSpreadLibraryStage(
                                         onActiveIndexChange(nextRightIdx)
                                         onActivateItem(underRight)
                                     },
+                                    onLongClick = onLongPressItem?.let { cb -> { cb(underRight) } },
                                     modifier = Modifier.fillMaxSize(),
                                 )
                                 // Cast shadow from lifted turning page across the newly exposed right page
-                                val archShadowAlpha = (sin(PI * smoothTurnT.toDouble()).toFloat() * 0.36f).coerceIn(0f, 0.36f)
+                                val archShadowAlpha = (sin(PI * smoothTurnT.toDouble()).toFloat() * 0.34f).coerceIn(0f, 0.34f)
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .background(
                                             Brush.horizontalGradient(
-                                                0.0f to Color.Black.copy(alpha = archShadowAlpha + 0.14f),
-                                                0.55f to Color.Black.copy(alpha = archShadowAlpha * 0.65f),
+                                                0.0f to Color.Black.copy(alpha = archShadowAlpha + 0.12f),
+                                                0.55f to Color.Black.copy(alpha = archShadowAlpha * 0.60f),
                                                 1.0f to Color.Transparent,
                                             ),
                                         ),
@@ -576,7 +588,7 @@ fun BookSpreadLibraryStage(
 
                         val frontRight = items[rightIdxNow]
                         val backLeftPreview = items[nextLeftIdx]
-                        val sliceCount = 18
+                        val sliceCount = 30
                         val stripShapes = remember(sliceCount) {
                             List(sliceCount) { idx -> HorizontalPaperStripShape(idx, sliceCount) }
                         }
@@ -615,6 +627,7 @@ fun BookSpreadLibraryStage(
                                             }
                                         }
                                     },
+                                    onLongClick = onLongPressItem?.let { cb -> { cb(frontRight) } },
                                     modifier = Modifier.fillMaxSize(),
                                 )
                                 Box(
@@ -645,28 +658,24 @@ fun BookSpreadLibraryStage(
                                 val showingBack = slice.showingBack
                                 val contentSliceIdx = if (showingBack) (sliceCount - 1 - slice.index) else slice.index
                                 val origCenterU = (contentSliceIdx + 0.5f) / sliceCount.toFloat()
-                                val uNorm = (slice.index + 0.5f) / sliceCount.toFloat()
                                 val origCenterPx = origCenterU * pagePx
                                 val targetCenterPx = slice.centerX * slice.perspScale
                                 val sliceRotY = if (showingBack) (180f - slice.angleDeg) else -slice.angleDeg
-                                val handDragTiltX = turnArch * (uNorm - 0.35f) * 5.2f
-                                val handDragTwistZ = turnArch * (0.45f - uNorm) * 2.4f * (if (showingBack) -1f else 1f)
 
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .zIndex(3f + slice.centerZ / pagePx.coerceAtLeast(1f))
+                                        .zIndex(4f + slice.centerZ / pagePx.coerceAtLeast(1f))
                                         .graphicsLayer {
                                             transformOrigin = TransformOrigin(origCenterU, 0.5f)
                                             translationX = targetCenterPx - origCenterPx
                                             translationY = slice.liftYDp.dp.toPx()
                                             rotationY = sliceRotY
-                                            rotationX = handDragTiltX
-                                            rotationZ = handDragTwistZ
-                                            scaleX = slice.perspScale * 1.07f
-                                            scaleY = slice.perspScale + turnArch * 0.03f
+                                            // Keep rotationX/rotationZ at 0 across vertical slices to prevent serrated stair-step edges!
+                                            scaleX = slice.perspScale * 1.03f
+                                            scaleY = slice.perspScale
                                             cameraDistance = cameraDistPx
-                                            shadowElevation = (turnArch * 12f).dp.toPx()
+                                            shadowElevation = (turnArch * 10f).dp.toPx()
                                         }
                                         .clip(stripShapes[contentSliceIdx]),
                                 ) {
@@ -700,6 +709,12 @@ fun BookSpreadLibraryStage(
                                                 }
                                             }
                                         },
+                                        onLongClick = onLongPressItem?.let { cb ->
+                                            {
+                                                val targetItem = if (showingBack) backLeftPreview else frontRight
+                                                cb(targetItem)
+                                            }
+                                        },
                                         modifier = Modifier.fillMaxSize(),
                                     )
 
@@ -710,9 +725,9 @@ fun BookSpreadLibraryStage(
                                                 .background(
                                                     if (slice.foldHighlightAlpha > 0.02f && turnArch > 0.15f) {
                                                         Brush.horizontalGradient(
-                                                            0.0f to Color.Black.copy(alpha = slice.shadeAlpha * 0.50f),
+                                                            0.0f to Color.Black.copy(alpha = slice.shadeAlpha * 0.48f),
                                                             0.5f to Color.White.copy(alpha = slice.foldHighlightAlpha),
-                                                            1.0f to Color.Black.copy(alpha = slice.shadeAlpha * 0.42f),
+                                                            1.0f to Color.Black.copy(alpha = slice.shadeAlpha * 0.40f),
                                                         )
                                                     } else {
                                                         Brush.horizontalGradient(
@@ -733,6 +748,7 @@ fun BookSpreadLibraryStage(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BookLeafSurface(
     item: LibraryBrowserItem,
@@ -744,6 +760,7 @@ private fun BookLeafSurface(
     outlineColor: Color,
     primaryColor: Color,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val leafShape = if (isRightLeaf) {
@@ -763,7 +780,10 @@ private fun BookLeafSurface(
                 color = if (isFocused) primaryColor.copy(alpha = 0.85f) else outlineColor.copy(alpha = 0.45f),
                 shape = leafShape,
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .semantics { contentDescription = "${item.title} page $pageNumber" }
             .testTag("book_leaf_$pageNumber"),
     ) {

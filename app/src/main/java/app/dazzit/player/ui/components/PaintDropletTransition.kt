@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.MiniplayerTransitionStyle
+import app.dazzit.player.data.PlayerUiStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
@@ -81,9 +82,43 @@ class PaintDropletTransitionState {
         ),
     )
     var style by mutableStateOf(MiniplayerTransitionStyle.PAINT_DROPLET)
+    var playerUiStyle by mutableStateOf(PlayerUiStyle.DEFAULT)
+    var targetDiscAngleDeg by mutableFloatStateOf(0f)
 
     fun isDropletRevealRunning(): Boolean =
         style == MiniplayerTransitionStyle.PAINT_DROPLET && isActive && progress < 0.995f
+}
+
+/**
+ * Returns true for rotary disc Player UIs (Vinyl, CD Player, CD Tray) that perform a
+ * synchronized Rotate + Morph transition into the spinning disc.
+ */
+fun PlayerUiStyle.usesRotaryDiscMorph(): Boolean = when (this) {
+    PlayerUiStyle.VINYL,
+    PlayerUiStyle.CD_PLAYER,
+    PlayerUiStyle.CD_TRAY,
+    -> true
+    PlayerUiStyle.DEFAULT,
+    PlayerUiStyle.COVERFLOW,
+    PlayerUiStyle.CASSETTE,
+    -> false
+}
+
+/**
+ * Computes the simultaneous rotation angle (in degrees) applied during a miniplayer-to-player
+ * Rotate + Morph transition for Vinyl / CD Player / CD Tray so the artwork spins smoothly into
+ * exact rotational phase lock with [targetDiscAngleDeg] at `progress = 1f`.
+ */
+fun computeMorphDiscRotationDeg(
+    playerUiStyle: PlayerUiStyle,
+    progress: Float,
+    targetDiscAngleDeg: Float,
+): Float {
+    if (!playerUiStyle.usesRotaryDiscMorph()) return 0f
+    val p = progress.coerceIn(0f, 1f)
+    val eased = p * p * (3f - 2f * p)
+    val normalizedTarget = ((targetDiscAngleDeg % 360f) + 360f) % 360f
+    return normalizedTarget * eased
 }
 
 /**
@@ -503,15 +538,25 @@ fun PaintDropletArtworkSplashReveal(
     } else {
         smoothstep(0.62f, 0.95f, p) * clampedArtworkAlpha
     }
+    val rotarySpinInDeg = if (running && transitionState?.playerUiStyle?.usesRotaryDiscMorph() == true) {
+        // Rotate artwork smoothly into phase-locked zero relative offset as the circular disc reveals
+        val spinEase = smoothstep(0.52f, 1.0f, p)
+        -180f * (1f - spinEase)
+    } else {
+        0f
+    }
 
     Box(
         modifier = modifier.clip(clipShape),
     ) {
-        // Underlying track artwork with per-UI translucency and splash-coordinated reveal
+        // Underlying track artwork with per-UI translucency, splash-coordinated reveal, and rotary phase-in
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = artworkRevealAlpha },
+                .graphicsLayer {
+                    alpha = artworkRevealAlpha
+                    rotationZ = rotarySpinInDeg
+                },
             content = artworkContent,
         )
 
@@ -522,7 +567,11 @@ fun PaintDropletArtworkSplashReveal(
             val veilFade = (1f - smoothstep(0.72f, 0.99f, p)).coerceIn(0f, 1f)
             val rippleT = ((p - 0.52f) / 0.34f).coerceIn(0f, 1f)
 
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { rotationZ = rotarySpinInDeg * 0.65f },
+            ) {
                 val center = Offset(size.width * 0.5f, size.height * 0.5f)
                 val maxR = hypot(size.width * 0.5f, size.height * 0.5f) * 1.18f
                 val spreadR = maxR * (0.04f + 0.96f * splashT)

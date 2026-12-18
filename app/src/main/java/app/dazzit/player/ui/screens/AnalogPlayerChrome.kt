@@ -264,10 +264,19 @@ internal fun AnalogNowPlayingShell(
     )
 
     val isLiked = activeTrack != null && activeTrack.id in settings.likedTrackIds
-    val dockItems = remember(isLiked) { buildStandardPlayerDockItems(isLiked) }
+    val extraActions = LocalPlayerExtraActions.current
+    var showMoreSheet by remember { mutableStateOf(false) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
+    val dockItems = remember(settings.playerDockActionIds, isLiked, uiState.sleepTimerRemainingMinutes) {
+        buildPlayerDockItems(
+            actionIds = settings.playerDockActionIds,
+            isLiked = isLiked,
+            sleepTimerMinutes = uiState.sleepTimerRemainingMinutes,
+        )
+    }
 
-    fun executeDockAction(action: XmbDockAction) {
-        when (action.id) {
+    fun executeDockActionId(actionId: String) {
+        when (actionId) {
             "info" -> showInfoSheet = true
             "pipeline" -> showPipelineSheet = true
             "lyrics" -> onToggleLyrics()
@@ -275,8 +284,25 @@ internal fun AnalogNowPlayingShell(
             "queue" -> showQueueSheet = true
             "like" -> onToggleLikeTrack(activeTrack)
             "add_to_playlist" -> showPlaylistSheet = true
+            "share" -> extraActions.onShareTrack(activeTrack)
+            "start_radio" -> extraActions.onStartTrackRadio(activeTrack)
+            "go_to_artist" -> activeTrack?.artist?.takeIf { it.isNotBlank() }?.let { artist ->
+                extraActions.onOpenArtist(artist)
+            }
+            "go_to_album" -> activeTrack?.let { t ->
+                if (t.album.isNotBlank()) extraActions.onOpenAlbum(t.album, t.artist)
+            }
+            "play_next_queue" -> activeTrack?.let { extraActions.onPlayNext(it) }
+            "open_file" -> onOpenAudioFile()
+            "sleep_timer" -> showSleepTimerDialog = true
+            "playback_mode" -> onCyclePlaybackMode(1)
+            "smart_dj" -> showSmartDjSheet = true
+            "dac_probe" -> onNavigateProbe()
+            "settings" -> onNavigateSettings()
         }
     }
+
+    fun executeDockAction(action: XmbDockAction) = executeDockActionId(action.id)
 
     val latestShowLyrics by rememberUpdatedState(uiState.showLyrics)
     val latestOnToggleLyrics by rememberUpdatedState(onToggleLyrics)
@@ -514,22 +540,40 @@ internal fun AnalogNowPlayingShell(
                             )
                         }
                     }
-                    Text(
-                        text = activeTrack?.title ?: "No Track",
-                        style = if (isCompactVertical) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        text = activeTrack?.let { "${it.artist} — ${it.album}" } ?: "",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .pointerInput(activeTrack?.id) {
+                                detectTapGestures(
+                                    onTap = { showInfoSheet = true },
+                                    onLongPress = { showMoreSheet = true },
+                                )
+                            }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .testTag("player_title_artist_header"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(if (isCompactVertical) 2.dp else 4.dp),
+                    ) {
+                        Text(
+                            text = activeTrack?.title ?: "No Track",
+                            style = if (isCompactVertical) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = activeTrack?.let {
+                                if (it.album.isNotBlank()) "${it.artist} — ${it.album}" else it.artist
+                            } ?: "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
 
                 Column(
@@ -845,6 +889,7 @@ internal fun AnalogNowPlayingShell(
                 onMoveUpNext = onMoveUpNext,
                 onRemoveFromUpNext = onRemoveFromUpNext,
                 onClearUpNext = onClearUpNext,
+                onToggleAutoContinue = extraActions.onToggleQueueAutoContinue,
             )
         }
     }
@@ -871,5 +916,29 @@ internal fun AnalogNowPlayingShell(
                 onDismiss = { showPlaylistSheet = false },
             )
         }
+    }
+
+    if (showMoreSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showMoreSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            PlayerMoreActionsSheet(
+                track = activeTrack,
+                activeDockIds = settings.playerDockActionIds,
+                isLiked = isLiked,
+                sleepTimerMinutes = uiState.sleepTimerRemainingMinutes,
+                onExecuteAction = { action -> executeDockActionId(action.id) },
+                onDismiss = { showMoreSheet = false },
+            )
+        }
+    }
+
+    if (showSleepTimerDialog) {
+        SleepTimerDialog(
+            activeMinutes = uiState.sleepTimerRemainingMinutes,
+            onSelectMinutes = extraActions.onSetSleepTimerMinutes,
+            onDismiss = { showSleepTimerDialog = false },
+        )
     }
 }

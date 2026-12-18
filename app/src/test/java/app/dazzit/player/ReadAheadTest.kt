@@ -11,16 +11,20 @@ import org.junit.Test
 class ReadAheadTest {
     @Test fun networkSpeedControlsWindow() {
         assertEquals(CacheMode.AUTO, StreamSettings().mode)
+        assertEquals(DEFAULT_STREAM_BUFFER_SECONDS, StreamSettings().bufferSeconds)
         val auto = BufferWindow(CacheMode.AUTO, 128)
         auto.sample(64000, 500)
         assertEquals(15, auto.seconds)
         auto.sample(64000, 2000)
-        assertEquals(45, auto.seconds)
+        assertEquals(30, auto.seconds)
         auto.sample(64000, 4000)
-        assertEquals(90, auto.seconds)
-        val fixed = BufferWindow(CacheMode.AHEAD, 128)
-        fixed.sample(64000, 4000)
-        assertEquals(30, fixed.seconds)
+        assertEquals(60, auto.seconds)
+        val fixedDefault = BufferWindow(CacheMode.AHEAD, 128)
+        fixedDefault.sample(64000, 4000)
+        assertEquals(15, fixedDefault.seconds)
+        val fixedCustom = BufferWindow(CacheMode.AHEAD, 128, targetBufferSeconds = 30)
+        fixedCustom.sample(64000, 4000)
+        assertEquals(30, fixedCustom.seconds)
     }
 
     @Test(timeout = 5000) fun seekAndComplete() {

@@ -243,6 +243,9 @@ fun VinylNowPlayingScreen(
         motionSpeed = motion.speed,
     )
     val platterAngle = basePlatterAngle + motorKickDeg.value
+    androidx.compose.runtime.SideEffect {
+        sharedCtx?.onDiscAngleChanged?.invoke(platterAngle)
+    }
 
     // Physical cueing & disc-swap state
     var isTonearmLifted by remember { mutableStateOf(false) }
@@ -255,6 +258,7 @@ fun VinylNowPlayingScreen(
     var isGrooveSeeking by remember { mutableStateOf(false) }
     var grooveSeekOscTick by remember { mutableIntStateOf(0) }
     var prevObservedPositionMs by remember { mutableLongStateOf(uiState.positionMs) }
+    var isDraggingArm by remember { mutableStateOf(false) }
 
     // Disc drag / spindle-resist / swap transform state
     var isDiscHeld by remember { mutableStateOf(false) }
@@ -287,7 +291,7 @@ fun VinylNowPlayingScreen(
                 emitPlayerSfx(if (nowPlaying) PlayerUiSfx.MOTOR_RESUME else PlayerUiSfx.MOTOR_PAUSE)
             }
 
-            if (!isSwapping) {
+            if (!isSwapping && !isDraggingArm) {
                 if (!nowPlaying) {
                     // Hold current groove angle while lifting, THEN swing to clip resist (-89°), THEN snap to park (-86°)
                     val holdPct = if (latestDurationForArm > 0L) {
@@ -386,8 +390,6 @@ fun VinylNowPlayingScreen(
     val latestOnSkipNext by rememberUpdatedState(onSkipNext)
     val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
-
-    var isDraggingArm by remember { mutableStateOf(false) }
 
     fun commitPlayAfterTonearmDrop(gateToken: Long? = null) {
         suppressNextCueSfx = true
@@ -684,18 +686,28 @@ fun VinylNowPlayingScreen(
             isPlaying = uiState.isPlaying || isEngagingSwingingOverGroove,
             progress = progress,
         )
-        val settledArmAngle by animateFloatAsState(
-            targetValue = targetArmDeg,
-            animationSpec = if (motion.enabled) {
-                spring(
-                    dampingRatio = 0.82f,
-                    stiffness = Spring.StiffnessMediumLow,
+        // Single continuous Animatable prevents tonearm teleportation on finger lift/drop:
+        // dragging snaps this Animatable directly to the finger's angle, and release animates
+        // smoothly FROM that exact angle to targetArmDeg.
+        val armAngleAnim = remember { Animatable(targetArmDeg) }
+        LaunchedEffect(targetArmDeg, isDraggingArm, motion.enabled) {
+            if (isDraggingArm) return@LaunchedEffect
+            if (abs(armAngleAnim.value - targetArmDeg) < 0.05f) {
+                armAngleAnim.snapTo(targetArmDeg)
+                return@LaunchedEffect
+            }
+            if (motion.enabled) {
+                armAngleAnim.animateTo(
+                    targetValue = targetArmDeg,
+                    animationSpec = spring(
+                        dampingRatio = 0.84f,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
                 )
             } else {
-                motion.tweenSpec(1)
-            },
-            label = "vinylTonearmAngle",
-        )
+                armAngleAnim.snapTo(targetArmDeg)
+            }
+        }
         val grooveStrainDeg = discLockedResistXPx * 0.18f
         val grooveSeekJitterDeg = when (grooveSeekOscTick) {
             1 -> -0.7f
@@ -712,7 +724,7 @@ fun VinylNowPlayingScreen(
             },
             label = "vinylArmSettleBounce",
         )
-        val effectiveArmAngle = (if (isDraggingArm) draggedArmAngle else settledArmAngle) +
+        val effectiveArmAngle = (if (isDraggingArm) draggedArmAngle else armAngleAnim.value) +
             grooveStrainDeg + grooveSeekJitterDeg + armSettleBounce
         val isStylusActive = if (isDraggingArm) !isVinylTonearmParkedAngle(draggedArmAngle) else uiState.isPlaying
 
@@ -1295,6 +1307,7 @@ fun VinylNowPlayingScreen(
                                         if (!movedPastSlop && moveDist >= touchSlopPx) {
                                             movedPastSlop = true
                                             cancelEngagingPlay()
+                                            draggedArmAngle = armAngleAnim.value
                                             isDraggingArm = true
                                         }
 
@@ -1306,6 +1319,7 @@ fun VinylNowPlayingScreen(
                                             )
                                             val clamped = rawDeg.coerceIn(VINYL_ARM_DRAG_MIN, VINYL_ARM_DRAG_MAX)
                                             draggedArmAngle = clamped
+                                            scope.launch { armAngleAnim.snapTo(clamped) }
 
                                             if (isVinylTonearmParkedAngle(clamped)) {
                                                 if (latestIsPlaying && !parkedNotified) {

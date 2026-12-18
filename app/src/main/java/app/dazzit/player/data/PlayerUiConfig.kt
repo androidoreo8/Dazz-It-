@@ -14,6 +14,7 @@ data class DefaultPlayerConfig(
     val uiScale: Float = 1.0f,
     val ambientBackdropAlpha: Float = 0.72f,
     val showArtworkWaveOverlay: Boolean = true,
+    val showBackgroundArcGuide: Boolean = false,
     val showCodecBadge: Boolean = true,
     val uiSoundsEnabled: Boolean = true,
 ) {
@@ -181,3 +182,57 @@ data class CdTrayPlayerConfig(
         glassTintAlpha = glassTintAlpha.coerceIn(0.06f, 0.50f),
     )
 }
+
+/**
+ * All available actions that can be placed in the Player UI swipeable dock (XmbSwipingDock).
+ * Any action NOT placed in the active dock automatically appears in the long-press Title/Artist "More" menu.
+ */
+enum class PlayerDockAction(
+    val id: String,
+    val label: String,
+) {
+    INFO("info", "Info"),
+    PIPELINE("pipeline", "Pipeline"),
+    LYRICS("lyrics", "Lyrics"),
+    EQUALIZER("equalizer", "Equalizer"),
+    QUEUE("queue", "Queue"),
+    LIKE("like", "Like"),
+    ADD_TO_PLAYLIST("add_to_playlist", "Playlist"),
+    SHARE("share", "Share"),
+    START_RADIO("start_radio", "Radio"),
+    GO_TO_ARTIST("go_to_artist", "Artist"),
+    GO_TO_ALBUM("go_to_album", "Album"),
+    PLAY_NEXT_QUEUE("play_next_queue", "Up Next"),
+    OPEN_FILE("open_file", "Open File"),
+    SLEEP_TIMER("sleep_timer", "Sleep"),
+    PLAYBACK_MODE("playback_mode", "Mode"),
+    SMART_DJ("smart_dj", "Smart DJ"),
+    DAC_PROBE("dac_probe", "DAC Probe"),
+    SETTINGS("settings", "Settings"),
+    ;
+
+    companion object {
+        val DEFAULT_IDS: List<String> = listOf(
+            INFO.id,
+            PIPELINE.id,
+            LYRICS.id,
+            EQUALIZER.id,
+            QUEUE.id,
+            LIKE.id,
+            ADD_TO_PLAYLIST.id,
+        )
+
+        fun byId(id: String): PlayerDockAction? = entries.firstOrNull { it.id == id }
+
+        fun normalizeDockIds(raw: List<String>): List<String> {
+            val valid = raw.mapNotNull { byId(it)?.id }.distinct()
+            return valid.ifEmpty { DEFAULT_IDS }
+        }
+
+        fun complementaryMoreActions(activeDockIds: List<String>): List<PlayerDockAction> {
+            val active = normalizeDockIds(activeDockIds).toSet()
+            return entries.filter { it.id !in active }
+        }
+    }
+}
+

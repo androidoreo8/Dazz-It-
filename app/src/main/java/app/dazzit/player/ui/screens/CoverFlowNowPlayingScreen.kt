@@ -253,10 +253,19 @@ fun CoverFlowNowPlayingScreen(
     )
 
     val isLiked = activeTrack != null && activeTrack.id in settings.likedTrackIds
-    val dockItems = remember(isLiked) { buildStandardPlayerDockItems(isLiked) }
+    val extraActions = LocalPlayerExtraActions.current
+    var showMoreSheet by remember { mutableStateOf(false) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
+    val dockItems = remember(settings.playerDockActionIds, isLiked, uiState.sleepTimerRemainingMinutes) {
+        buildPlayerDockItems(
+            actionIds = settings.playerDockActionIds,
+            isLiked = isLiked,
+            sleepTimerMinutes = uiState.sleepTimerRemainingMinutes,
+        )
+    }
 
-    fun executeDockAction(action: XmbDockAction) {
-        when (action.id) {
+    fun executeDockActionId(actionId: String) {
+        when (actionId) {
             "info" -> showInfoSheet = true
             "pipeline" -> showPipelineSheet = true
             "lyrics" -> onToggleLyrics()
@@ -264,8 +273,25 @@ fun CoverFlowNowPlayingScreen(
             "queue" -> showQueueSheet = true
             "like" -> onToggleLikeTrack(activeTrack)
             "add_to_playlist" -> showPlaylistSheet = true
+            "share" -> extraActions.onShareTrack(activeTrack)
+            "start_radio" -> extraActions.onStartTrackRadio(activeTrack)
+            "go_to_artist" -> activeTrack?.artist?.takeIf { it.isNotBlank() }?.let { artist ->
+                extraActions.onOpenArtist(artist)
+            }
+            "go_to_album" -> activeTrack?.let { t ->
+                if (t.album.isNotBlank()) extraActions.onOpenAlbum(t.album, t.artist)
+            }
+            "play_next_queue" -> activeTrack?.let { extraActions.onPlayNext(it) }
+            "open_file" -> onOpenAudioFile()
+            "sleep_timer" -> showSleepTimerDialog = true
+            "playback_mode" -> onCyclePlaybackMode(1)
+            "smart_dj" -> showSmartDjSheet = true
+            "dac_probe" -> onNavigateProbe()
+            "settings" -> onNavigateSettings()
         }
     }
+
+    fun executeDockAction(action: XmbDockAction) = executeDockActionId(action.id)
 
     val carouselItems = remember(uiState.queue, activeTrack?.id) {
         val list = if (uiState.queue.isNotEmpty()) uiState.queue else listOfNotNull(activeTrack)
@@ -501,6 +527,7 @@ fun CoverFlowNowPlayingScreen(
                             textAlpha = textAlpha,
                             onOpenSmartDj = { showSmartDjSheet = true },
                             onOpenInfo = { showInfoSheet = true },
+                            onLongPressHeader = { showMoreSheet = true },
                         )
                         BottomLyricsCaptionStrip(
                             lyrics = uiState.activeLyrics,
@@ -588,6 +615,7 @@ fun CoverFlowNowPlayingScreen(
                             textAlpha = textAlpha,
                             onOpenSmartDj = { showSmartDjSheet = true },
                             onOpenInfo = { showInfoSheet = true },
+                            onLongPressHeader = { showMoreSheet = true },
                         )
                     }
 
@@ -798,6 +826,7 @@ fun CoverFlowNowPlayingScreen(
                 onMoveUpNext = onMoveUpNext,
                 onRemoveFromUpNext = onRemoveFromUpNext,
                 onClearUpNext = onClearUpNext,
+                onToggleAutoContinue = extraActions.onToggleQueueAutoContinue,
             )
         }
     }
@@ -815,6 +844,30 @@ fun CoverFlowNowPlayingScreen(
                 onDismiss = { showPlaylistSheet = false },
             )
         }
+    }
+
+    if (showMoreSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showMoreSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            PlayerMoreActionsSheet(
+                track = activeTrack,
+                activeDockIds = settings.playerDockActionIds,
+                isLiked = isLiked,
+                sleepTimerMinutes = uiState.sleepTimerRemainingMinutes,
+                onExecuteAction = { action -> executeDockActionId(action.id) },
+                onDismiss = { showMoreSheet = false },
+            )
+        }
+    }
+
+    if (showSleepTimerDialog) {
+        SleepTimerDialog(
+            activeMinutes = uiState.sleepTimerRemainingMinutes,
+            onSelectMinutes = extraActions.onSetSleepTimerMinutes,
+            onDismiss = { showSleepTimerDialog = false },
+        )
     }
 }
 
@@ -991,6 +1044,7 @@ private fun CoverFlowTrackHeader(
     textAlpha: Float,
     onOpenSmartDj: () -> Unit,
     onOpenInfo: () -> Unit,
+    onLongPressHeader: () -> Unit = {},
 ) {
     val adaptive = LocalDazzitAdaptive.current
     Column(
@@ -1020,30 +1074,45 @@ private fun CoverFlowTrackHeader(
                 )
             }
         }
-        Text(
-            text = activeTrack?.title ?: "No Track",
-            style = if (adaptive.isTinyScreen) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.clickable(onClick = onOpenInfo),
-        )
-        Text(
-            text = activeTrack?.artist ?: "",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
-        if (activeTrack != null && !adaptive.isTinyScreen) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .pointerInput(activeTrack?.id) {
+                    detectTapGestures(
+                        onTap = { onOpenInfo() },
+                        onLongPress = { onLongPressHeader() },
+                    )
+                }
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .testTag("player_title_artist_header"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
-                text = "${activeTrack.codec.name} · ${activeTrack.format.formatted()}",
-                style = MonoSmStyle,
-                color = MaterialTheme.colorScheme.primary,
+                text = activeTrack?.title ?: "No Track",
+                style = if (adaptive.isTinyScreen) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
+            Text(
+                text = activeTrack?.artist ?: "",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+            if (activeTrack != null && !adaptive.isTinyScreen) {
+                Text(
+                    text = "${activeTrack.codec.name} · ${activeTrack.format.formatted()}",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

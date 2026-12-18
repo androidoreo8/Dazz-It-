@@ -792,7 +792,7 @@ private fun LibraryUiLivePreviewCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "${theme.title} · Tap preview to interact",
+                    text = theme.title,
                     style = MonoSmStyle,
                     color = colorScheme.onSurfaceVariant,
                 )

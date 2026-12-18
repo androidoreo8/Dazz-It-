@@ -42,6 +42,7 @@ interface PlaybackSessionTransport {
     fun onFocusLost() {}
     fun onAudioFocusDuck(duck: Boolean)
     fun onBecomingNoisy()
+    fun onPersistPlaybackState() {}
 }
 
 data class MediaSessionSnapshot(
@@ -246,19 +247,31 @@ class PlaybackService : Service() {
             ACTION_STOP -> {
                 resumeOnFocusGain = false
                 abandonAudioFocus()
+                PlaybackSessionBridge.currentTransport()?.onPersistPlaybackState()
                 PlaybackSessionBridge.currentTransport()?.onStopFromSession()
                 stopPlaybackForeground()
+                return START_NOT_STICKY
             }
             else -> applySnapshot(PlaybackSessionBridge.currentSnapshot())
         }
-        return START_NOT_STICKY
+        val snap = PlaybackSessionBridge.currentSnapshot()
+        return if (snap.track != null && (snap.isPlaying || snap.isPaused)) {
+            START_STICKY
+        } else {
+            START_NOT_STICKY
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        // Persist exact last track & timestamp immediately before system may reclaim UI task.
+        PlaybackSessionBridge.currentTransport()?.onPersistPlaybackState()
         val snap = PlaybackSessionBridge.currentSnapshot()
-        if (!snap.isPlaying) {
+        if (snap.isPlaying && snap.track != null) {
+            // Keep foreground mediaPlayback service alive seamlessly when swiped from Recents.
+            publishSessionAndNotification(snap)
+        } else {
             stopPlaybackForeground()
         }
         super.onTaskRemoved(rootIntent)
@@ -300,7 +313,7 @@ class PlaybackService : Service() {
             artworkJob?.cancel()
             if (track.uri != null) {
                 artworkJob = serviceScope.launch {
-                    val bmp = ArtworkLoader.loadNotificationBitmap(applicationContext, track.uri, 384)
+                    val bmp = ArtworkLoader.loadNotificationBitmap(applicationContext, track.uri, 512)
                     if (cachedArtUriKey == uriKey) {
                         cachedArtBitmap = bmp
                         publishSessionAndNotification(PlaybackSessionBridge.currentSnapshot())

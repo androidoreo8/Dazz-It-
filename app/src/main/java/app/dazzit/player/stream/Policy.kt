@@ -6,6 +6,10 @@ import kotlin.coroutines.cancellation.CancellationException
 
 enum class Resolver { InnerTube, NewPipeExtractor }
 
+const val DEFAULT_STREAM_BUFFER_SECONDS = 15
+const val MIN_STREAM_BUFFER_SECONDS = 5
+const val MAX_STREAM_BUFFER_SECONDS = 60
+
 data class StreamSettings(
     val preferred: Resolver = Resolver.InnerTube,
     val fallback: Boolean = true,
@@ -13,7 +17,11 @@ data class StreamSettings(
     val preferLocal: Boolean = true,
     val limitGb: Int = 5,
     val mode: CacheMode = CacheMode.AUTO,
+    val bufferSeconds: Int = DEFAULT_STREAM_BUFFER_SECONDS,
 ) {
+    fun clampedBufferSeconds(): Int =
+        bufferSeconds.coerceIn(MIN_STREAM_BUFFER_SECONDS, MAX_STREAM_BUFFER_SECONDS)
+
     fun <T : Any> resolve(attempt: (Resolver) -> T): T {
         try {
             return attempt(preferred)

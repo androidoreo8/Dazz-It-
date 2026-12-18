@@ -6,9 +6,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -157,6 +159,7 @@ internal fun computeWall3DGrid(
  *   from the left edge and lifting the chosen cover toward the camera as if picked up by two
  *   invisible hands, gliding it in sync to hover on the right side of the screen.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Wall3DLibraryStage(
     scrollMode: LibraryScrollMode,
@@ -172,6 +175,7 @@ fun Wall3DLibraryStage(
     jumpIndex: Int = 0,
     jumpNonce: Int = 0,
     onLiveScrollPos: ((Float) -> Unit)? = null,
+    onLongPressItem: ((LibraryBrowserItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val safeConfig = config.clamped()
@@ -730,32 +734,34 @@ fun Wall3DLibraryStage(
                                         },
                                         shape = RoundedCornerShape(6.dp),
                                     )
-                                    .clickable(
+                                    .combinedClickable(
                                         enabled = !isPickedOverlay,
                                         onClickLabel = if (latestFirstTapInstaPlay || isSelected) {
                                             "Play ${item.title}"
                                         } else {
                                             "Select ${item.title}"
                                         },
-                                    ) {
-                                        vx = 0f
-                                        vy = 0f
-                                        oneStepTargetX = null
-                                        oneStepTargetY = null
-                                        emitUiTick()
-                                        latestOnActiveIndex(linearIdx)
-                                        if (latestFirstTapInstaPlay) {
-                                            selectedIdx = linearIdx
-                                            onActivateItem(item)
-                                        } else if (isSelected) {
-                                            onActivateItem(item)
-                                        } else {
-                                            selectedIdx = linearIdx
-                                            if (latestAutoPlay) {
-                                                onAutoPlayTrack(item.primaryTrack)
+                                        onClick = {
+                                            vx = 0f
+                                            vy = 0f
+                                            oneStepTargetX = null
+                                            oneStepTargetY = null
+                                            emitUiTick()
+                                            latestOnActiveIndex(linearIdx)
+                                            if (latestFirstTapInstaPlay) {
+                                                selectedIdx = linearIdx
+                                                onActivateItem(item)
+                                            } else if (isSelected) {
+                                                onActivateItem(item)
+                                            } else {
+                                                selectedIdx = linearIdx
+                                                if (latestAutoPlay) {
+                                                    onAutoPlayTrack(item.primaryTrack)
+                                                }
                                             }
-                                        }
-                                    }
+                                        },
+                                        onLongClick = onLongPressItem?.let { cb -> { cb(item) } },
+                                    )
                                     .testTag("wall_tile_${c}_${r}"),
                             ) {
                                 if (safeConfig.gradientStyle == CardGradientStyle.DEFAULT) {
@@ -930,17 +936,25 @@ fun Wall3DLibraryStage(
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f + 0.55f * lift),
                             shape = RoundedCornerShape(8.dp),
                         )
-                        .clickable {
-                            emitUiTick()
-                            onActivateItem(overlayItem)
-                        }
+                        .combinedClickable(
+                            onClick = {
+                                emitUiTick()
+                                onActivateItem(overlayItem)
+                            },
+                            onLongClick = onLongPressItem?.let { cb -> { cb(overlayItem) } },
+                        )
                         .testTag("wall_3d_picked_tile"),
                 ) {
+                    val hoveredResPx = if (safeConfig.artResolution.maxDimPx == 0) {
+                        0
+                    } else {
+                        max(safeConfig.artResolution.maxDimPx, 480)
+                    }
                     if (safeConfig.gradientStyle == CardGradientStyle.DEFAULT) {
                         StitchTrackArtwork(
                             uri = overlayItem.primaryTrack.uri,
                             contentDescription = "${overlayItem.title} hovered artwork",
-                            maxDimPx = max(safeConfig.artResolution.maxDimPx, 480),
+                            maxDimPx = hoveredResPx,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
@@ -949,7 +963,7 @@ fun Wall3DLibraryStage(
                             trackKey = overlayItem.id,
                             contentDescription = "${overlayItem.title} hovered artwork",
                             gradientStyle = safeConfig.gradientStyle,
-                            resolutionPx = max(safeConfig.artResolution.maxDimPx, 480),
+                            resolutionPx = hoveredResPx,
                             isHorizontalGradient = false,
                             isFocused = true,
                             shape = RoundedCornerShape(8.dp),

@@ -3,9 +3,10 @@ package app.dazzit.player.ui.screens
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -153,6 +154,7 @@ fun CardDeckLibraryStage(
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onHeaderReadout: (String?) -> Unit,
     onLiveScrollPos: ((Float) -> Unit)? = null,
+    onLongPressItem: ((LibraryBrowserItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val safeConfig = config.clamped()
@@ -398,6 +400,7 @@ fun CardDeckLibraryStage(
                         showGlow = safeConfig.showGlow && isTop && !showUnderOverlay,
                         borderColor = if (isTop) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                         onClick = { if (isTop) onActivateItem(item) },
+                        onLongClick = if (isTop) onLongPressItem?.let { cb -> { cb(item) } } else null,
                         modifier = Modifier
                             .fillMaxSize()
                             .zIndex(if (isTop) 2f else 1f)
@@ -489,6 +492,7 @@ fun CardDeckLibraryStage(
  * Finite Hexagonal Honeycomb Fisheye Cluster with zero duplicate tracks, clamped pan bounds,
  * and configurable zoom limits.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ClusterHoneycombStage(
     scrollMode: LibraryScrollMode,
@@ -500,6 +504,7 @@ fun ClusterHoneycombStage(
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onHeaderReadout: (String?) -> Unit,
     onLiveScrollPos: ((Float) -> Unit)? = null,
+    onLongPressItem: ((LibraryBrowserItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val safeConfig = config.clamped()
@@ -902,34 +907,37 @@ fun ClusterHoneycombStage(
                                     Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
                                 } else Modifier,
                             )
-                            .clickable {
-                                if (firstTapInstaPlay || isCentered) {
-                                    if (!isCentered) {
+                            .combinedClickable(
+                                onClick = {
+                                    if (firstTapInstaPlay || isCentered) {
+                                        if (!isCentered) {
+                                            onActiveIndexChange(nodeIdx)
+                                        }
+                                        onActivateItem(item)
+                                    } else {
+                                        coastJob?.cancel()
                                         onActiveIndexChange(nodeIdx)
-                                    }
-                                    onActivateItem(item)
-                                } else {
-                                    coastJob?.cancel()
-                                    onActiveIndexChange(nodeIdx)
-                                    coastJob = scope.launch {
-                                        if (motion.enabled) {
-                                            val sx = panXAnim.value
-                                            val sy = panYAnim.value
-                                            val jx = launch {
-                                                panXAnim.animateTo(-basePos.x, motion.iceGlideKeyframes(sx, -basePos.x, 460))
+                                        coastJob = scope.launch {
+                                            if (motion.enabled) {
+                                                val sx = panXAnim.value
+                                                val sy = panYAnim.value
+                                                val jx = launch {
+                                                    panXAnim.animateTo(-basePos.x, motion.iceGlideKeyframes(sx, -basePos.x, 460))
+                                                }
+                                                val jy = launch {
+                                                    panYAnim.animateTo(-basePos.y, motion.iceGlideKeyframes(sy, -basePos.y, 460))
+                                                }
+                                                jx.join()
+                                                jy.join()
+                                            } else {
+                                                panXAnim.snapTo(-basePos.x)
+                                                panYAnim.snapTo(-basePos.y)
                                             }
-                                            val jy = launch {
-                                                panYAnim.animateTo(-basePos.y, motion.iceGlideKeyframes(sy, -basePos.y, 460))
-                                            }
-                                            jx.join()
-                                            jy.join()
-                                        } else {
-                                            panXAnim.snapTo(-basePos.x)
-                                            panYAnim.snapTo(-basePos.y)
                                         }
                                     }
-                                }
-                            }
+                                },
+                                onLongClick = onLongPressItem?.let { cb -> { cb(item) } },
+                            )
                             .semantics { contentDescription = "${item.title} by ${item.subtitle}" }
                             .testTag("cluster_node_$nodeIdx"),
                     ) {
@@ -977,6 +985,7 @@ fun DoorFlipLibraryStage(
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onHeaderReadout: (String?) -> Unit,
     onLiveScrollPos: ((Float) -> Unit)? = null,
+    onLongPressItem: ((LibraryBrowserItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val safeConfig = config.clamped()
@@ -1393,6 +1402,7 @@ fun DoorFlipLibraryStage(
                                 }
                             }
                         },
+                        onLongClick = onLongPressItem?.let { cb -> { cb(item) } },
                         modifier = Modifier
                             .fillMaxSize()
                             .zIndex(20f - relNow)
@@ -1449,6 +1459,7 @@ fun DoorFlipLibraryStage(
 
 
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DeckRichCard(
     item: LibraryBrowserItem,
@@ -1457,6 +1468,7 @@ private fun DeckRichCard(
     showGlow: Boolean,
     borderColor: Color,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(16.dp)
@@ -1472,7 +1484,10 @@ private fun DeckRichCard(
                 color = borderColor,
                 shape = shape,
             )
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
     ) {
         LibraryCardArtworkLayer(
             uri = item.primaryTrack.uri,

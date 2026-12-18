@@ -87,8 +87,11 @@ import app.dazzit.player.data.LyricsBehaviorMode
 import app.dazzit.player.data.LyricsWindowStyle
 import app.dazzit.player.hardware.CjkLanguageContext
 import app.dazzit.player.hardware.LyricLine
+import app.dazzit.player.hardware.LyricsIntroQuips
 import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.hardware.LyricsRomanizer
+import app.dazzit.player.hardware.PreIntroQuip
+import app.dazzit.player.hardware.QuipRarity
 import app.dazzit.player.hardware.TrackLyrics
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -129,17 +132,25 @@ fun BottomLyricsCaptionStrip(
             album = trackAlbum,
         )
     }
-    val displayText = remember(lyrics, activeIdx, isLoading) {
+    val showPreIntro = !isLoading && LyricsIntroQuips.shouldShowPreIntroQuip(lyrics, effectivePosMs)
+    val preIntroQuip = remember(trackTitle, trackArtist, lyrics?.lines?.size) {
+        val seed = (trackTitle.hashCode().toLong() shl 32) xor
+            (trackArtist.hashCode().toLong() * 31L) xor
+            (lyrics?.lines?.size?.toLong() ?: 0L)
+        LyricsIntroQuips.pickPreIntroQuip(seed)
+    }
+    val displayText = remember(lyrics, activeIdx, isLoading, showPreIntro, preIntroQuip) {
         when {
             isLoading -> "Searching lyrics..."
             lyrics == null || lyrics.lines.isEmpty() -> null
+            showPreIntro -> preIntroQuip.text
             activeIdx >= 0 && activeIdx < lyrics.lines.size -> lyrics.lines[activeIdx].text
             !lyrics.isSynced -> lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
             else -> lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
         }
     } ?: return
     val romanized by produceState<String?>(
-        initialValue = if (!isLoading && autoRomanize) {
+        initialValue = if (!isLoading && !showPreIntro && autoRomanize) {
             LyricsRomanizer.getCached(displayText, songContext)?.takeIf { it != displayText }
         } else {
             null
@@ -148,8 +159,9 @@ fun BottomLyricsCaptionStrip(
         songContext,
         autoRomanize,
         isLoading,
+        showPreIntro,
     ) {
-        if (isLoading || !autoRomanize || !LyricsRomanizer.needsRomanization(displayText)) {
+        if (isLoading || showPreIntro || !autoRomanize || !LyricsRomanizer.needsRomanization(displayText)) {
             value = null
             return@produceState
         }
@@ -501,71 +513,91 @@ fun CanvasLyricsStage(
                     }
 
                     else -> {
+                        val showPreIntro = LyricsIntroQuips.shouldShowPreIntroQuip(lyrics, effectivePosMs)
+                        val preIntroQuip = remember(track?.id, track?.title, lyrics.lines.size) {
+                            val seed = ((track?.id ?: track?.title).orEmpty().hashCode().toLong() shl 32) xor
+                                (track?.artist.orEmpty().hashCode().toLong() * 31L) xor
+                                lyrics.lines.size.toLong()
+                            LyricsIntroQuips.pickPreIntroQuip(seed)
+                        }
                         val effectiveSingleLine = lyricsWindowStyle == LyricsWindowStyle.MINIMAL_SINGLE_LINE ||
                             lyricsBehavior.singleLineOnly ||
                             lyricsBehavior.mode == LyricsBehaviorMode.SINGLE_LINE_FOCUS
 
-                        when {
-                            lyricsWindowStyle == LyricsWindowStyle.CINEMA -> {
-                                CinemaLyricsViewport(
-                                    lyrics = lyrics,
-                                    activeLineIdx = activeLineIdx,
-                                    effectivePosMs = effectivePosMs,
-                                    fontScale = fontScale,
-                                    autoRomanize = autoRomanize,
-                                    romanizedLinesMap = romanizedLinesMap,
-                                    songLanguageContext = songLanguageContext,
-                                    behavior = lyricsBehavior,
-                                    onSeekTo = onSeekTo,
-                                )
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            when {
+                                lyricsWindowStyle == LyricsWindowStyle.CINEMA -> {
+                                    CinemaLyricsViewport(
+                                        lyrics = lyrics,
+                                        activeLineIdx = activeLineIdx,
+                                        effectivePosMs = effectivePosMs,
+                                        fontScale = fontScale,
+                                        autoRomanize = autoRomanize,
+                                        romanizedLinesMap = romanizedLinesMap,
+                                        songLanguageContext = songLanguageContext,
+                                        behavior = lyricsBehavior,
+                                        onSeekTo = onSeekTo,
+                                    )
+                                }
+
+                                lyricsWindowStyle == LyricsWindowStyle.KARAOKE_STAGE -> {
+                                    KaraokeStageViewport(
+                                        lyrics = lyrics,
+                                        activeLineIdx = activeLineIdx,
+                                        effectivePosMs = effectivePosMs,
+                                        fontScale = fontScale,
+                                        autoRomanize = autoRomanize,
+                                        romanizedLinesMap = romanizedLinesMap,
+                                        songLanguageContext = songLanguageContext,
+                                        onSeekTo = onSeekTo,
+                                    )
+                                }
+
+                                effectiveSingleLine -> {
+                                    MinimalSingleLineViewport(
+                                        lyrics = lyrics,
+                                        activeLineIdx = activeLineIdx,
+                                        effectivePosMs = effectivePosMs,
+                                        fontScale = fontScale,
+                                        style = lyricsWindowStyle,
+                                        behavior = lyricsBehavior,
+                                        autoRomanize = autoRomanize,
+                                        romanizedLinesMap = romanizedLinesMap,
+                                        songLanguageContext = songLanguageContext,
+                                    )
+                                }
+
+                                else -> {
+                                    MultiLineLyricsListViewport(
+                                        lyrics = lyrics,
+                                        listState = lyricsListState,
+                                        activeLineIdx = activeLineIdx,
+                                        effectivePosMs = effectivePosMs,
+                                        controlsVisible = controlsVisible,
+                                        windowStyle = lyricsWindowStyle,
+                                        behavior = lyricsBehavior,
+                                        animationStyle = animationStyle,
+                                        fontScale = fontScale,
+                                        centerAligned = centerAligned,
+                                        autoRomanize = autoRomanize,
+                                        romanizedLinesMap = romanizedLinesMap,
+                                        songLanguageContext = songLanguageContext,
+                                        onSeekTo = { targetMs ->
+                                            onSeekTo((targetMs - lyricsOffsetMs).coerceAtLeast(0L))
+                                        },
+                                    )
+                                }
                             }
 
-                            lyricsWindowStyle == LyricsWindowStyle.KARAOKE_STAGE -> {
-                                KaraokeStageViewport(
-                                    lyrics = lyrics,
-                                    activeLineIdx = activeLineIdx,
-                                    effectivePosMs = effectivePosMs,
-                                    fontScale = fontScale,
-                                    autoRomanize = autoRomanize,
-                                    romanizedLinesMap = romanizedLinesMap,
-                                    songLanguageContext = songLanguageContext,
-                                    onSeekTo = onSeekTo,
-                                )
-                            }
-
-                            effectiveSingleLine -> {
-                                MinimalSingleLineViewport(
-                                    lyrics = lyrics,
-                                    activeLineIdx = activeLineIdx,
-                                    effectivePosMs = effectivePosMs,
-                                    fontScale = fontScale,
-                                    style = lyricsWindowStyle,
-                                    behavior = lyricsBehavior,
-                                    autoRomanize = autoRomanize,
-                                    romanizedLinesMap = romanizedLinesMap,
-                                    songLanguageContext = songLanguageContext,
-                                )
-                            }
-
-                            else -> {
-                                MultiLineLyricsListViewport(
-                                    lyrics = lyrics,
-                                    listState = lyricsListState,
-                                    activeLineIdx = activeLineIdx,
-                                    effectivePosMs = effectivePosMs,
-                                    controlsVisible = controlsVisible,
-                                    windowStyle = lyricsWindowStyle,
-                                    behavior = lyricsBehavior,
-                                    animationStyle = animationStyle,
-                                    fontScale = fontScale,
-                                    centerAligned = centerAligned,
-                                    autoRomanize = autoRomanize,
-                                    romanizedLinesMap = romanizedLinesMap,
-                                    songLanguageContext = songLanguageContext,
-                                    onSeekTo = { targetMs ->
-                                        onSeekTo((targetMs - lyricsOffsetMs).coerceAtLeast(0L))
-                                    },
-                                )
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = showPreIntro,
+                                enter = fadeIn(motion.tweenSpec(320)),
+                                exit = fadeOut(motion.tweenSpec(260)),
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 12.dp, start = 20.dp, end = 20.dp),
+                            ) {
+                                PreIntroQuipPill(quip = preIntroQuip)
                             }
                         }
                     }
@@ -665,6 +697,57 @@ fun CanvasLyricsStage(
                 },
             )
         }
+    }
+}
+
+@Composable
+private fun PreIntroQuipPill(
+    quip: PreIntroQuip,
+    modifier: Modifier = Modifier,
+) {
+    val accent = when (quip.rarity) {
+        QuipRarity.MYTHIC -> Color(0xFFFFD166)
+        QuipRarity.EPIC -> MaterialTheme.colorScheme.tertiary
+        QuipRarity.RARE -> MaterialTheme.colorScheme.primary
+        QuipRarity.UNCOMMON -> MaterialTheme.colorScheme.secondary
+        QuipRarity.COMMON -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val container = when (quip.rarity) {
+        QuipRarity.MYTHIC -> Color(0xFF2B210B).copy(alpha = 0.88f)
+        QuipRarity.EPIC, QuipRarity.RARE -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f)
+        else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f)
+    }
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(container)
+            .border(
+                width = if (quip.rarity == QuipRarity.MYTHIC) 1.2.dp else 1.dp,
+                color = accent.copy(alpha = if (quip.rarity == QuipRarity.MYTHIC) 0.75f else 0.30f),
+                shape = RoundedCornerShape(999.dp),
+            )
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .testTag("lyrics_pre_intro_quip"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (quip.rarity == QuipRarity.MYTHIC || quip.rarity == QuipRarity.EPIC || quip.rarity == QuipRarity.RARE) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(accent),
+            )
+        }
+        Text(
+            text = quip.text,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (quip.rarity == QuipRarity.MYTHIC) FontWeight.ExtraBold else FontWeight.Medium,
+            ),
+            color = if (quip.rarity == QuipRarity.MYTHIC) accent else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

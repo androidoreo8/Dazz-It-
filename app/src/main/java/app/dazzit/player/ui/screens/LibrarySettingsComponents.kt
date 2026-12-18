@@ -307,6 +307,12 @@ internal fun ArcCustomizationPanel(
         onToggle = { onUpdateConfig(config.copy(showArcPath = it)) },
     )
     CompactToggleRow(
+        label = "Background Guide Arcs",
+        checked = config.showBackgroundGuideArcs,
+        tag = "library_studio_bg_guide_arcs_toggle",
+        onToggle = { onUpdateConfig(config.copy(showBackgroundGuideArcs = it)) },
+    )
+    CompactToggleRow(
         label = "Show Glow",
         checked = config.showGlow,
         tag = "arc_show_glow_toggle",

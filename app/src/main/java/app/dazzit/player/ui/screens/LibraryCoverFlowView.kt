@@ -40,6 +40,7 @@ fun CoverFlowLibraryStage(
     onActivateItem: (LibraryBrowserItem) -> Unit,
     onHeaderReadout: (String?) -> Unit,
     onLiveScrollPos: ((Float) -> Unit)? = null,
+    onLongPressItem: ((LibraryBrowserItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val safeConfig = config.clamped()
@@ -109,6 +110,7 @@ fun CoverFlowLibraryStage(
                 }
             },
             onLiveScrollPos = onLiveScrollPos,
+            onItemLongPress = onLongPressItem?.let { cb -> { _, item -> cb(item) } },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),

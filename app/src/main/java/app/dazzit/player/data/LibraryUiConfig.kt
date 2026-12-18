@@ -76,8 +76,9 @@ data class ArcLibraryConfig(
     val focusDepthDp: Float = 14f,
     val swipeSensitivity: Float = 0.68f,
     val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
-    val artResolution: ArtResolution = ArtResolution.BALANCED,
-    val showArcPath: Boolean = true,
+    val artResolution: ArtResolution = ArtResolution.FULL,
+    val showArcPath: Boolean = false,
+    val showBackgroundGuideArcs: Boolean = false,
     val showGlow: Boolean = true,
 ) {
     fun clamped(): ArcLibraryConfig = copy(
@@ -103,7 +104,7 @@ data class CardDeckConfig(
     val stackSpread: Float = 1.0f,
     val throwSensitivity: Float = 0.68f,
     val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
-    val artResolution: ArtResolution = ArtResolution.CRISP,
+    val artResolution: ArtResolution = ArtResolution.FULL,
     val showGlow: Boolean = true,
 ) {
     fun clamped(): CardDeckConfig = copy(
@@ -125,7 +126,7 @@ data class ClusterConfig(
     val fisheyeStrength: Float = 1.0f,
     val swipeSensitivity: Float = 0.68f,
     val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
-    val artResolution: ArtResolution = ArtResolution.BALANCED,
+    val artResolution: ArtResolution = ArtResolution.FULL,
     val showGlow: Boolean = true,
 ) {
     fun clamped(): ClusterConfig {
@@ -153,7 +154,7 @@ data class DoorFlipConfig(
     val cameraShake: Boolean = true,
     val shakeIntensity: Float = 1.0f,
     val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
-    val artResolution: ArtResolution = ArtResolution.CRISP,
+    val artResolution: ArtResolution = ArtResolution.FULL,
     val showHallwayLines: Boolean = true,
 ) {
     fun clamped(): DoorFlipConfig = copy(
@@ -255,7 +256,7 @@ data class Wall3DConfig(
     val showDetailsPanel: Boolean = true,
     val showFloorReflection: Boolean = true,
     val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
-    val artResolution: ArtResolution = ArtResolution.BALANCED,
+    val artResolution: ArtResolution = ArtResolution.FULL,
 ) {
     fun clamped(): Wall3DConfig {
         val safeMin = minZoom.coerceIn(0.25f, 1.0f)
@@ -285,7 +286,7 @@ data class CoverFlowConfig(
     val showReflection: Boolean = true,
     val showTrackMetadata: Boolean = true,
     val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
-    val artResolution: ArtResolution = ArtResolution.CRISP,
+    val artResolution: ArtResolution = ArtResolution.FULL,
     val showGlow: Boolean = true,
 ) {
     fun clamped(): CoverFlowConfig = copy(
@@ -303,7 +304,7 @@ data class BookSpreadConfig(
     val zoomDepth: Float = 1.18f,
     val showTrackNumber: Boolean = true,
     val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
-    val artResolution: ArtResolution = ArtResolution.CRISP,
+    val artResolution: ArtResolution = ArtResolution.FULL,
 ) {
     fun clamped(): BookSpreadConfig = copy(
         pageTurnSpeed = pageTurnSpeed.coerceIn(0.65f, 1.45f),

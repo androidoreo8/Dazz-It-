@@ -28,11 +28,16 @@ private fun range(url: String, start: Long, count: Int): Pair<Long, ByteArray>? 
     } finally { c.disconnect() }
 }
 
-internal fun openRanges(stream: Stream, mode: CacheMode, temp: File): ReadAhead? {
+internal fun openRanges(
+    stream: Stream,
+    mode: CacheMode,
+    temp: File,
+    targetBufferSeconds: Int = DEFAULT_STREAM_BUFFER_SECONDS,
+): ReadAhead? {
     if (mode == CacheMode.FULL) return null
     val before = System.nanoTime()
     val (length, first) = range(stream.url, 0, BLOCK) ?: return null
-    val window = BufferWindow(mode, stream.kbps)
+    val window = BufferWindow(mode, stream.kbps, targetBufferSeconds)
     window.sample(first.size, (System.nanoTime() - before) / 1_000_000)
     return ReadAhead(File(temp, "audio"), length, window, first, { start, count ->
         val response = range(stream.url, start, count)

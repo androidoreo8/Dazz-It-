@@ -1,9 +1,10 @@
 package app.dazzit.player.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +61,7 @@ import kotlin.math.sign
  * Shared 3D Cover Flow carousel with inward-angled side covers and soft floor reflections.
  * Used by both [LibraryTheme.COVER_FLOW] and [PlayerUiStyle.COVERFLOW].
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CoverFlowCarousel(
     items: List<LibraryBrowserItem>,
@@ -72,6 +74,7 @@ fun CoverFlowCarousel(
     itemTagPrefix: String = "coverflow_item",
     enableUiSoundTick: Boolean = true,
     onLiveScrollPos: ((Float) -> Unit)? = null,
+    onItemLongPress: ((Int, LibraryBrowserItem) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
     val safeConfig = config.clamped()
@@ -323,7 +326,10 @@ fun CoverFlowCarousel(
                                 },
                                 shape = shape,
                             )
-                            .clickable { onItemClick(idx, item) }
+                            .combinedClickable(
+                                onClick = { onItemClick(idx, item) },
+                                onLongClick = onItemLongPress?.let { cb -> { cb(idx, item) } },
+                            )
                             .testTag("${itemTagPrefix}_$idx"),
                     ) {
                         if (safeConfig.gradientStyle == CardGradientStyle.DEFAULT) {

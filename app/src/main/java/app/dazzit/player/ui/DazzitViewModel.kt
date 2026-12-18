@@ -272,6 +272,7 @@ data class DazzitUiState(
     val isMechanicalGatePending: Boolean = false,
     val activeSpotifyCanvasUrl: String? = null,
     val spotifyPlaylists: List<SpotifySyncedPlaylist> = emptyList(),
+    val sleepTimerRemainingMinutes: Int? = null,
 ) {
     fun dspExtras(): DspToneAndGraphicState = DspToneAndGraphicState(
         graphicEqEnabled = settings.graphicEqEnabled,
@@ -316,8 +317,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private var repairSearchJob: Job? = null
     private var autoEnrichJob: Job? = null
     private var mechanicalGateJob: Job? = null
+    private var sleepTimerJob: Job? = null
     private var nextMechanicalGateToken: Long = 1L
     private var isPlayerScreenExpanded: Boolean = false
+    private var restoredCheckpointPendingStartMs: Long? = null
+    private var lastCheckpointPersistMs: Long = 0L
     private var dismissedDiagnosticsState: DismissedDiagnosticsState =
         MetadataAndArtResolver.loadDismissedState(application)
     private val customLrcUris = mutableMapOf<String, Uri>()
@@ -495,6 +499,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     setTransientStatus("Paused · Output disconnected")
                 }
             }
+        }
+
+        override fun onPersistPlaybackState() {
+            persistPlaybackCheckpoint(force = true)
         }
     }
 
@@ -786,6 +794,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         usbProbe.startHotPlugMonitor()
         initialUsbScanDone = true
         refreshSavedSongCount()
+        restoreLastPlaybackCheckpointIfNeeded()
         if (musicLogin.isSignedIn) {
             refreshYoutubeLikedTracks()
         }
@@ -865,6 +874,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        persistPlaybackCheckpoint(force = true)
         flushListeningBuffer()
         PlaybackSessionBridge.registerTransport(null)
         PlaybackSessionBridge.stopService(getApplication())
@@ -993,6 +1003,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         if (active && !visible && !awaitingPermission) askedOnOpen = false
         visible = active
         localEngine.backgroundSince = if (active) null else android.os.SystemClock.elapsedRealtime()
+        if (!active) persistPlaybackCheckpoint(force = true)
         if (active) maybePromptForUsb()
     }
 
@@ -1249,7 +1260,19 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
         streamJob?.cancel()
         cancelMechanicalGate()
-        resumeSource = null
+        if (!switching) {
+            val pendingRestore = restoredCheckpointPendingStartMs
+            if (pendingRestore != null && _uiState.value.activeTrack?.id == track.id) {
+                resumeSource = track.id to pendingRestore
+                restoredCheckpointPendingStartMs = null
+            } else {
+                resumeSource = null
+                restoredCheckpointPendingStartMs = null
+            }
+        } else {
+            resumeSource = null
+            restoredCheckpointPendingStartMs = null
+        }
         val settings = _uiState.value.settings
         if (visible && !track.isReferenceTone && settings.tierBUsbExclusiveEnabled &&
             settings.usbPolicy.prompt == UsbPrompt.PLAYBACK &&
@@ -1827,6 +1850,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                             )
                         }
                         syncMediaSession(force = false)
+                        persistPlaybackCheckpoint(force = false)
                     } else if (effectiveDur > 0L && liveSt.durationMs != effectiveDur) {
                         _uiState.update { it.copy(durationMs = effectiveDur) }
                     }
@@ -1857,6 +1881,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             )
             resumeSource?.takeIf { it.first == track.id }?.let { seekTo(it.second) }
             resumeSource = null
+            persistPlaybackCheckpoint(force = true)
+            prefetchUpcomingStreamTrack()
         } else if (shouldGatePlayback) {
             val pausedState = PlaybackState.Paused(0L)
             corePlayer.updatePlaybackState(pausedState)
@@ -2692,6 +2718,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
             syncMediaSession(force = true)
+            persistPlaybackCheckpoint(force = true)
             return
         }
 
@@ -2734,7 +2761,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
-        if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone) {
+        if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone && restoredCheckpointPendingStartMs == null) {
             localEngine.resume()
             val resumedState = PlaybackState.Playing(state.positionMs, state.durationMs)
             corePlayer.updatePlaybackState(resumedState)
@@ -2933,9 +2960,14 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         flushListeningBuffer()
         val clamped = positionMs.coerceIn(0L, _uiState.value.durationMs.coerceAtLeast(1L))
         lastTrackedPosMs = clamped
-        localEngine.seekTo(clamped)
+        if (restoredCheckpointPendingStartMs != null) {
+            restoredCheckpointPendingStartMs = clamped
+        } else {
+            localEngine.seekTo(clamped)
+        }
         _uiState.update { it.copy(positionMs = clamped) }
         syncMediaSession(force = true)
+        persistPlaybackCheckpoint(force = true)
     }
 
     fun stopAndReset() {
@@ -5034,4 +5066,237 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(settings = it.settings.copy(spotifyAutoSyncPlaylists = enabled)) }
         viewModelScope.launch { settingsRepo.setSpotifyAutoSyncPlaylists(enabled) }
     }
+
+    // ---- Persistent Playback Checkpoint, Dock Customization, Share, Radio & Sleep Timer ----
+
+    fun persistPlaybackCheckpoint(force: Boolean = false) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && (now - lastCheckpointPersistMs) < 4_500L) return
+        val st = _uiState.value
+        val track = st.activeTrack ?: return
+        if (track.isReferenceTone || track.id.startsWith("peer:")) return
+        lastCheckpointPersistMs = now
+        val safePos = st.positionMs.coerceIn(0L, st.durationMs.coerceAtLeast(st.positionMs))
+        val checkpoint = app.dazzit.player.data.PersistedPlaybackCheckpoint(
+            id = track.id,
+            title = track.title,
+            artist = track.artist,
+            album = track.album,
+            codecName = track.codec.name,
+            sampleRate = track.format.sampleRate,
+            bitDepth = track.format.bitDepth,
+            channels = track.format.channels,
+            durationMs = st.durationMs.coerceAtLeast(track.durationMs),
+            bitrateKbps = track.bitrateKbps,
+            uriString = track.uri?.toString(),
+            videoId = track.videoId,
+            coverUrl = track.coverUrl,
+            albumArtist = track.albumArtist,
+            positionMs = safePos,
+            savedAtMs = System.currentTimeMillis(),
+        )
+        settingsRepo.savePlaybackCheckpointSync(checkpoint)
+    }
+
+    private fun restoreLastPlaybackCheckpointIfNeeded() {
+        if (_uiState.value.activeTrack != null) return
+        val saved = settingsRepo.readPlaybackCheckpointSync() ?: return
+        val codec = runCatching { LocalCodec.valueOf(saved.codecName) }.getOrDefault(LocalCodec.FLAC)
+        val uri = saved.uriString?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        if (uri == null && saved.videoId.isNullOrBlank()) return
+        val restoredTrack = LibraryTrack(
+            id = saved.id,
+            title = saved.title,
+            artist = saved.artist,
+            album = saved.album,
+            codec = codec,
+            format = AudioFormat(
+                sampleRate = saved.sampleRate.coerceAtLeast(8000),
+                bitDepth = saved.bitDepth.coerceAtLeast(1),
+                channels = saved.channels.coerceIn(1, 8),
+            ),
+            durationMs = saved.durationMs.coerceAtLeast(0L),
+            bitrateKbps = saved.bitrateKbps,
+            uri = uri,
+            videoId = saved.videoId,
+            coverUrl = upgradeYouTubeArtworkUrl(saved.coverUrl),
+            albumArtist = saved.albumArtist,
+        )
+        val restoredPos = saved.positionMs.coerceIn(0L, restoredTrack.durationMs.coerceAtLeast(saved.positionMs))
+        restoredCheckpointPendingStartMs = restoredPos
+        lastTrackedTrackId = restoredTrack.id
+        lastTrackedPosMs = restoredPos
+        val pausedState = PlaybackState.Paused(restoredPos)
+        corePlayer.updatePlaybackState(pausedState)
+        _uiState.update { st ->
+            if (st.activeTrack != null) st
+            else st.copy(
+                activeTrack = restoredTrack,
+                positionMs = restoredPos,
+                durationMs = restoredTrack.durationMs,
+                isPlaying = false,
+                playbackState = pausedState,
+                isMiniplayerVisible = true,
+            )
+        }
+        resolveLyricsForTrack(restoredTrack)
+    }
+
+    private fun prefetchUpcomingStreamTrack() {
+        val st = _uiState.value
+        val nextVideoId = st.upNextQueue.firstOrNull { !it.videoId.isNullOrBlank() }?.videoId
+            ?: st.savedTracks.firstOrNull { it.id != st.activeTrack?.id && !it.videoId.isNullOrBlank() }?.videoId
+            ?: return
+        val opts = st.streaming
+        val session = musicLogin.session
+        viewModelScope.launch(Dispatchers.IO) {
+            songs.prefetchStream(nextVideoId, opts, session)
+        }
+    }
+
+    fun setPlayerDockActionIds(ids: List<String>) {
+        val normalized = app.dazzit.player.data.PlayerDockAction.normalizeDockIds(ids)
+        _uiState.update { st ->
+            st.copy(
+                settings = st.settings.copy(playerDockActionIds = normalized),
+                xmbDockIndex = st.xmbDockIndex.coerceIn(0, (normalized.size - 1).coerceAtLeast(0)),
+            )
+        }
+        viewModelScope.launch { settingsRepo.setPlayerDockActionIds(normalized) }
+    }
+
+    fun setQueueAutoContinueEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(queueAutoContinueEnabled = enabled)) }
+        viewModelScope.launch { settingsRepo.setQueueAutoContinueEnabled(enabled) }
+    }
+
+    fun addRecentSearch(query: String) {
+        val cleaned = query.trim()
+        if (cleaned.isBlank()) return
+        val next = (listOf(cleaned) + _uiState.value.settings.recentSearches.filterNot { it.equals(cleaned, ignoreCase = true) }).take(12)
+        _uiState.update { it.copy(settings = it.settings.copy(recentSearches = next)) }
+        viewModelScope.launch { settingsRepo.setRecentSearches(next) }
+    }
+
+    fun clearRecentSearches() {
+        _uiState.update { it.copy(settings = it.settings.copy(recentSearches = emptyList())) }
+        viewModelScope.launch { settingsRepo.setRecentSearches(emptyList()) }
+    }
+
+    fun shareTrack(track: LibraryTrack?) {
+        if (track == null) return
+        val url = buildYouTubeMusicShareUrl(track)
+        val shareText = "${track.title} — ${track.artist}\n$url"
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "${track.title} — ${track.artist}")
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }
+        val chooser = Intent.createChooser(sendIntent, "Share via YouTube Music").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+            getApplication<Application>().startActivity(chooser)
+        }.onFailure {
+            setTransientStatus("Share unavailable")
+        }
+    }
+
+    fun setSleepTimerMinutes(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (minutes == null || minutes <= 0) {
+            _uiState.update { it.copy(sleepTimerRemainingMinutes = null, transientStatus = "Sleep timer off") }
+            return
+        }
+        _uiState.update { it.copy(sleepTimerRemainingMinutes = minutes, transientStatus = "Sleep timer · ${minutes}m") }
+        sleepTimerJob = viewModelScope.launch {
+            var remaining = minutes
+            while (remaining > 0) {
+                delay(60_000L)
+                remaining--
+                _uiState.update { it.copy(sleepTimerRemainingMinutes = remaining.takeIf { r -> r > 0 }) }
+            }
+            if (_uiState.value.isPlaying) {
+                togglePlayPause(bypassMechanicalGate = true)
+            }
+            _uiState.update { it.copy(sleepTimerRemainingMinutes = null, transientStatus = "Sleep timer paused playback") }
+        }
+    }
+
+    fun startTrackRadio(seedTrack: LibraryTrack, adventurousness: Float = 0.5f) {
+        val st = _uiState.value
+        val localPool = (st.queue + st.savedTracks + st.youtubeLikedTracks).distinctBy { it.id }
+        val sameArtist = localPool.filter { it.id != seedTrack.id && it.artist.equals(seedTrack.artist, ignoreCase = true) }
+        val otherTracks = localPool.filter { it.id != seedTrack.id && !it.artist.equals(seedTrack.artist, ignoreCase = true) }
+            .shuffled()
+        val familiarCount = ((1f - adventurousness.coerceIn(0f, 1f)) * 8f).toInt().coerceIn(1, 8)
+        val initialQueue = (sameArtist.take(familiarCount) + otherTracks.take(12 - familiarCount)).distinctBy { it.id }
+        _uiState.update { cur ->
+            cur.copy(
+                upNextQueue = initialQueue,
+                smartDjUpcoming = initialQueue,
+                transientStatus = "Radio · ${seedTrack.title}",
+            )
+        }
+        selectTrackAndPlay(seedTrack)
+        // Also fetch online YouTube Music discovery tracks to blend into the radio queue!
+        viewModelScope.launch(Dispatchers.IO) {
+            val online = runCatching {
+                catalogue("${seedTrack.artist} ${seedTrack.title} mix", musicLogin.session)
+            }.getOrDefault(emptyList())
+                .filter { it.id != seedTrack.id }
+                .take(10)
+            if (online.isNotEmpty()) {
+                _uiState.update { cur ->
+                    val merged = (cur.upNextQueue + online).distinctBy { it.videoId ?: it.id }.take(24)
+                    cur.copy(upNextQueue = merged, smartDjUpcoming = merged)
+                }
+            }
+        }
+    }
+
+    fun startArtistRadio(artistName: String, adventurousness: Float = 0.5f) {
+        val clean = artistName.trim()
+        if (clean.isBlank()) return
+        val st = _uiState.value
+        val localPool = (st.queue + st.savedTracks + st.youtubeLikedTracks).distinctBy { it.id }
+        val artistTracks = localPool.filter { it.artist.contains(clean, ignoreCase = true) }
+        val seed = artistTracks.firstOrNull()
+        if (seed != null) {
+            startTrackRadio(seed, adventurousness)
+        } else {
+            _uiState.update { it.copy(transientStatus = "Starting $clean Radio…") }
+            viewModelScope.launch(Dispatchers.IO) {
+                val online = runCatching { catalogue(clean, musicLogin.session) }.getOrDefault(emptyList())
+                val first = online.firstOrNull()
+                if (first != null) {
+                    withContext(Dispatchers.Main) {
+                        _uiState.update { cur ->
+                            cur.copy(upNextQueue = online.drop(1).take(16), smartDjUpcoming = online.drop(1).take(16))
+                        }
+                        selectTrackAndPlay(first)
+                    }
+                } else {
+                    withContext(Dispatchers.Main) {
+                        setTransientStatus("No tracks found for $clean")
+                    }
+                }
+            }
+        }
+    }
 }
+
+fun buildYouTubeMusicShareUrl(track: LibraryTrack): String {
+    val videoId = track.videoId?.trim()
+    if (!videoId.isNullOrBlank() && videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) {
+        return "https://music.youtube.com/watch?v=$videoId"
+    }
+    val query = listOf(track.title, track.artist)
+        .map { it.trim() }
+        .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }
+        .joinToString(" ")
+    val encoded = java.net.URLEncoder.encode(query.ifBlank { track.title }, Charsets.UTF_8.name())
+    return "https://music.youtube.com/search?q=$encoded"
+}
+

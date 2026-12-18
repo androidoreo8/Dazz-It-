@@ -35,16 +35,16 @@ val DarkError = Color(0xFFFFB4AB)
 val DarkOnError = Color(0xFF690005)
 val DarkErrorContainer = Color(0xFF93000A)
 val DarkOnErrorContainer = Color(0xFFFFDAD6)
-val DarkSurface = Color(0xFF090E12)
-val DarkSurfaceContainerLowest = Color(0xFF060A0D)
-val DarkSurfaceContainerLow = Color(0xFF10171D)
-val DarkSurfaceContainer = Color(0xFF151E25)
-val DarkSurfaceContainerHigh = Color(0xFF1E2931)
-val DarkSurfaceContainerHighest = Color(0xFF27343E)
-val DarkOnSurface = Color(0xFFE4ECEF)
-val DarkOnSurfaceVariant = Color(0xFFB7C7CC)
-val DarkOutline = Color(0xFF7D9096)
-val DarkOutlineVariant = Color(0xFF33434B)
+val DarkSurface = Color(0xFF101215)
+val DarkSurfaceContainerLowest = Color(0xFF0C0E11)
+val DarkSurfaceContainerLow = Color(0xFF16191D)
+val DarkSurfaceContainer = Color(0xFF1C2026)
+val DarkSurfaceContainerHigh = Color(0xFF232830)
+val DarkSurfaceContainerHighest = Color(0xFF2B313B)
+val DarkOnSurface = Color(0xFFECEAE4)
+val DarkOnSurfaceVariant = Color(0xFFB3B7BE)
+val DarkOutline = Color(0xFF7B828D)
+val DarkOutlineVariant = Color(0xFF343B46)
 
 val LightPrimary = Color(0xFF007B88)
 val LightOnPrimary = Color(0xFFFFFFFF)
@@ -62,16 +62,16 @@ val LightError = Color(0xFFBA1A1A)
 val LightOnError = Color(0xFFFFFFFF)
 val LightErrorContainer = Color(0xFFFFDAD6)
 val LightOnErrorContainer = Color(0xFF93000A)
-val LightSurface = Color(0xFFF0F8FB)
-val LightSurfaceContainerLowest = Color(0xFFFFFFFF)
-val LightSurfaceContainerLow = Color(0xFFE8F4F8)
-val LightSurfaceContainer = Color(0xFFDFEFF5)
-val LightSurfaceContainerHigh = Color(0xFFD5E9F1)
-val LightSurfaceContainerHighest = Color(0xFFC8E0EA)
-val LightOnSurface = Color(0xFF0E1B20)
-val LightOnSurfaceVariant = Color(0xFF354B53)
-val LightOutline = Color(0xFF5D7680)
-val LightOutlineVariant = Color(0xFFA9C5D0)
+val LightSurface = Color(0xFFF7F5F0)
+val LightSurfaceContainerLowest = Color(0xFFFCFBF8)
+val LightSurfaceContainerLow = Color(0xFFEFECE5)
+val LightSurfaceContainer = Color(0xFFE8E4DB)
+val LightSurfaceContainerHigh = Color(0xFFDFDAD0)
+val LightSurfaceContainerHighest = Color(0xFFD6D0C5)
+val LightOnSurface = Color(0xFF17181B)
+val LightOnSurfaceVariant = Color(0xFF4B4F56)
+val LightOutline = Color(0xFF767A82)
+val LightOutlineVariant = Color(0xFFC5C0B6)
 
 private val DazzitDarkColors: ColorScheme = darkColorScheme(
     primary = DarkPrimary,
@@ -154,6 +154,17 @@ val SourceCodeProFontFamily = FontFamily(
     Font(R.font.source_code_pro, FontWeight.Medium),
     Font(R.font.source_code_pro, FontWeight.SemiBold),
 )
+
+val EditorialDisplayFontFamily = FontFamily(
+    Font(R.font.playfair_display, FontWeight.Normal),
+    Font(R.font.playfair_display, FontWeight.Bold),
+)
+
+// Strict "Curated Crate-Digging" shape language tokens
+val ArtistAvatarShape = androidx.compose.foundation.shape.CircleShape
+val AlbumCoverShape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)
+val MixCardShape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+val MetaPillShape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp)
 
 val DazzitTypography = Typography(
     displayLarge = TextStyle(

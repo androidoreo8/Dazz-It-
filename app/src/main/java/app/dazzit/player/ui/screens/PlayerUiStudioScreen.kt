@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,13 +34,17 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Eject
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.LinearScale
 import androidx.compose.material.icons.outlined.PhotoSizeSelectLarge
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.TouchApp
@@ -88,6 +94,7 @@ import app.dazzit.player.data.CdTrayPlayerConfig
 import app.dazzit.player.data.CoverFlowPlayerConfig
 import app.dazzit.player.data.DefaultPlayerConfig
 import app.dazzit.player.data.MiniplayerTransitionStyle
+import app.dazzit.player.data.PlayerDockAction
 import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.data.UiSoundOutputChannel
@@ -131,6 +138,7 @@ fun PlayerUiStudioScreen(
     onResetCdPlayerConfig: () -> Unit,
     onUpdateCdTrayPlayerConfig: (CdTrayPlayerConfig) -> Unit,
     onResetCdTrayPlayerConfig: () -> Unit,
+    onSetPlayerDockActionIds: (List<String>) -> Unit = {},
 ) {
     val settings = uiState.settings
     val activeStyle = settings.playerUiStyle
@@ -191,7 +199,7 @@ fun PlayerUiStudioScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "Live preview & custom settings for ${activeStyle.title}",
+                        text = activeStyle.title,
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -332,6 +340,13 @@ fun PlayerUiStudioScreen(
                                     checked = cfg.showArtworkWaveOverlay,
                                     tag = "default_player_wave_toggle",
                                     onToggle = { onUpdateDefaultPlayerConfig(cfg.copy(showArtworkWaveOverlay = it)) },
+                                )
+                                SettingsSwitchRow(
+                                    icon = Icons.Outlined.BlurOn,
+                                    title = "Background Arc Guide",
+                                    checked = cfg.showBackgroundArcGuide,
+                                    tag = "player_studio_bg_arc_guide_toggle",
+                                    onToggle = { onUpdateDefaultPlayerConfig(cfg.copy(showBackgroundArcGuide = it)) },
                                 )
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.Tune,
@@ -805,6 +820,17 @@ fun PlayerUiStudioScreen(
                             }
                         }
                     }
+                }
+
+                // Swipe Bar Actions Customizer (shared across all 6 Player UIs)
+                item(key = "player_dock_customizer_section") {
+                    PlayerDockActionsCustomizerCard(
+                        activeIds = settings.playerDockActionIds,
+                        onUpdateIds = { next ->
+                            onSetPlayerDockActionIds(next)
+                            emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                        },
+                    )
                 }
 
                 // Global Player UI Sounds & Channel Section
@@ -1744,3 +1770,219 @@ internal fun StudioSliderCard(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlayerDockActionsCustomizerCard(
+    activeIds: List<String>,
+    onUpdateIds: (List<String>) -> Unit,
+) {
+    val normalizedIds = remember(activeIds) { PlayerDockAction.normalizeDockIds(activeIds) }
+    val activeActions = remember(normalizedIds) {
+        normalizedIds.mapNotNull { PlayerDockAction.byId(it) }
+    }
+    val availableActions = remember(normalizedIds) {
+        PlayerDockAction.complementaryMoreActions(normalizedIds)
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("player_studio_dock_customizer_card"),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Swipe Bar Actions",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "Hidden actions appear in long-press More.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                TextButton(
+                    onClick = { onUpdateIds(PlayerDockAction.DEFAULT_IDS) },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("dock_action_reset"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.RestartAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Reset")
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                activeActions.forEachIndexed { index, action ->
+                    val canMoveUp = index > 0
+                    val canMoveDown = index < activeActions.lastIndex
+                    val canRemove = activeActions.size > 1
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dock_action_active_${action.id}"),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${index + 1}",
+                                style = MonoSmStyle,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.width(22.dp),
+                            )
+                            Text(
+                                text = action.label,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = {
+                                    if (canMoveUp) {
+                                        val next = normalizedIds.toMutableList()
+                                        val item = next.removeAt(index)
+                                        next.add(index - 1, item)
+                                        onUpdateIds(next)
+                                    }
+                                },
+                                enabled = canMoveUp,
+                                modifier = Modifier.testTag("dock_action_up_${action.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ArrowUpward,
+                                    contentDescription = "Move ${action.label} up",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (canMoveDown) {
+                                        val next = normalizedIds.toMutableList()
+                                        val item = next.removeAt(index)
+                                        next.add(index + 1, item)
+                                        onUpdateIds(next)
+                                    }
+                                },
+                                enabled = canMoveDown,
+                                modifier = Modifier.testTag("dock_action_down_${action.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ArrowDownward,
+                                    contentDescription = "Move ${action.label} down",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (canRemove) {
+                                        onUpdateIds(normalizedIds.filterNot { it == action.id })
+                                    }
+                                },
+                                enabled = canRemove,
+                                modifier = Modifier.testTag("dock_action_remove_${action.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Remove,
+                                    contentDescription = "Remove ${action.label}",
+                                    tint = if (canRemove) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                    },
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (availableActions.isNotEmpty()) {
+                Text(
+                    text = "Available",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    availableActions.forEach { action ->
+                        Surface(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable {
+                                    onUpdateIds(normalizedIds + action.id)
+                                }
+                                .testTag("dock_action_add_${action.id}"),
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Add,
+                                    contentDescription = "Add ${action.label}",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = action.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

@@ -42,17 +42,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -60,9 +64,15 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -107,6 +117,7 @@ import androidx.compose.ui.unit.dp
 import app.dazzit.player.core.AudioAnalysisEngine
 import app.dazzit.player.core.OutputFacts
 import app.dazzit.player.data.CustomPlaylist
+import app.dazzit.player.data.PlayerDockAction
 import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.ui.DazzitUiState
@@ -126,25 +137,69 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
+data class PlayerExtraActions(
+    val onShareTrack: (LibraryTrack?) -> Unit = {},
+    val onStartTrackRadio: (LibraryTrack?) -> Unit = {},
+    val onOpenArtist: (String) -> Unit = {},
+    val onOpenAlbum: (String, String) -> Unit = { _, _ -> },
+    val onPlayNext: (LibraryTrack) -> Unit = {},
+    val onSetSleepTimerMinutes: (Int?) -> Unit = {},
+    val onToggleQueueAutoContinue: (Boolean) -> Unit = {},
+)
+
+val LocalPlayerExtraActions = androidx.compose.runtime.compositionLocalOf { PlayerExtraActions() }
+
 data class XmbDockAction(
     val id: String,
     val label: String,
     val icon: ImageVector,
 )
 
-fun buildStandardPlayerDockItems(isLiked: Boolean): List<XmbDockAction> = listOf(
-    XmbDockAction(id = "info", label = "Stream Info", icon = Icons.Outlined.Info),
-    XmbDockAction(id = "pipeline", label = "Pipeline", icon = Icons.Outlined.Memory),
-    XmbDockAction(id = "lyrics", label = "Lyrics", icon = Icons.Outlined.Lyrics),
-    XmbDockAction(id = "equalizer", label = "Equalizer", icon = Icons.Outlined.Tune),
-    XmbDockAction(id = "queue", label = "Queue", icon = Icons.AutoMirrored.Outlined.QueueMusic),
-    XmbDockAction(
-        id = "like",
+fun PlayerDockAction.toXmbDockAction(
+    isLiked: Boolean = false,
+    sleepTimerMinutes: Int? = null,
+): XmbDockAction = when (this) {
+    PlayerDockAction.INFO -> XmbDockAction(id, "Info", Icons.Outlined.Info)
+    PlayerDockAction.PIPELINE -> XmbDockAction(id, "Pipeline", Icons.Outlined.Memory)
+    PlayerDockAction.LYRICS -> XmbDockAction(id, "Lyrics", Icons.Outlined.Lyrics)
+    PlayerDockAction.EQUALIZER -> XmbDockAction(id, "EQ", Icons.Outlined.Tune)
+    PlayerDockAction.QUEUE -> XmbDockAction(id, "Queue", Icons.AutoMirrored.Outlined.QueueMusic)
+    PlayerDockAction.LIKE -> XmbDockAction(
+        id = id,
         label = if (isLiked) "Liked" else "Like",
         icon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-    ),
-    XmbDockAction(id = "add_to_playlist", label = "Playlist", icon = Icons.AutoMirrored.Outlined.PlaylistAdd),
-)
+    )
+    PlayerDockAction.ADD_TO_PLAYLIST -> XmbDockAction(id, "Playlist", Icons.AutoMirrored.Outlined.PlaylistAdd)
+    PlayerDockAction.SHARE -> XmbDockAction(id, "Share", Icons.Outlined.Share)
+    PlayerDockAction.START_RADIO -> XmbDockAction(id, "Radio", Icons.Outlined.Radio)
+    PlayerDockAction.GO_TO_ARTIST -> XmbDockAction(id, "Artist", Icons.Outlined.Person)
+    PlayerDockAction.GO_TO_ALBUM -> XmbDockAction(id, "Album", Icons.Outlined.Album)
+    PlayerDockAction.PLAY_NEXT_QUEUE -> XmbDockAction(id, "Play Next", Icons.AutoMirrored.Outlined.PlaylistPlay)
+    PlayerDockAction.OPEN_FILE -> XmbDockAction(id, "Open File", Icons.Outlined.FolderOpen)
+    PlayerDockAction.SLEEP_TIMER -> XmbDockAction(
+        id = id,
+        label = sleepTimerMinutes?.let { "${it}m" } ?: "Sleep",
+        icon = Icons.Outlined.Bedtime,
+    )
+    PlayerDockAction.PLAYBACK_MODE -> XmbDockAction(id, "Mode", Icons.Outlined.Repeat)
+    PlayerDockAction.SMART_DJ -> XmbDockAction(id, "Smart DJ", Icons.Outlined.AutoAwesome)
+    PlayerDockAction.DAC_PROBE -> XmbDockAction(id, "DAC", Icons.Outlined.Usb)
+    PlayerDockAction.SETTINGS -> XmbDockAction(id, "Settings", Icons.Outlined.Settings)
+}
+
+fun buildPlayerDockItems(
+    actionIds: List<String>,
+    isLiked: Boolean,
+    sleepTimerMinutes: Int? = null,
+): List<XmbDockAction> = PlayerDockAction.normalizeDockIds(actionIds).mapNotNull { id ->
+    PlayerDockAction.byId(id)?.toXmbDockAction(
+        isLiked = isLiked,
+        sleepTimerMinutes = sleepTimerMinutes,
+    )
+}
+
+fun buildStandardPlayerDockItems(isLiked: Boolean): List<XmbDockAction> =
+    buildPlayerDockItems(PlayerDockAction.DEFAULT_IDS, isLiked)
 
 /**
  * Exponential-momentum PSP-style horizontal swiping dock.
@@ -1539,9 +1594,11 @@ fun QueueSheet(
     onMoveUpNext: (Int, Int) -> Unit,
     onRemoveFromUpNext: (Int) -> Unit,
     onClearUpNext: () -> Unit,
+    onToggleAutoContinue: ((Boolean) -> Unit)? = null,
 ) {
     val active = uiState.activeTrack
     val upNext = uiState.upNextQueue
+    val autoContinueEnabled = uiState.settings.queueAutoContinueEnabled
 
     Column(
         modifier = Modifier
@@ -1566,7 +1623,7 @@ fun QueueSheet(
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Queue",
+                    text = "Up Next",
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -1578,6 +1635,47 @@ fun QueueSheet(
                 ) {
                     Text("Clear")
                 }
+            }
+        }
+
+        if (onToggleAutoContinue != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .clickable { onToggleAutoContinue(!autoContinueEnabled) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .testTag("queue_auto_continue_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Radio,
+                    contentDescription = null,
+                    tint = if (autoContinueEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Auto-Continue",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (autoContinueEnabled) "Blends cloud & discovery tracks" else "Stops when queue ends",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Switch(
+                    checked = autoContinueEnabled,
+                    onCheckedChange = onToggleAutoContinue,
+                    modifier = Modifier.testTag("queue_auto_continue_switch"),
+                )
             }
         }
 
@@ -1613,18 +1711,14 @@ fun QueueSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${active.artist} · ${active.codec.name}",
+                        text = active.artist,
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(
-                    text = formatDurationMs(active.durationMs),
-                    style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                QueueSourceBadge(isStream = active.videoId != null)
             }
         }
 
@@ -1642,7 +1736,7 @@ fun QueueSheet(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Queue empty",
+                    text = if (autoContinueEnabled) "Discovery continues automatically" else "Queue empty",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1683,19 +1777,25 @@ fun QueueSheet(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = "${track.artist} · ${formatDurationMs(track.durationMs)}",
-                                style = MonoSmStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = track.artist,
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                QueueSourceBadge(isStream = track.videoId != null)
+                            }
                         }
                         if (upNext.size > 1) {
                             IconButton(
                                 enabled = idx > 0,
                                 onClick = { onMoveUpNext(idx, idx - 1) },
-                                modifier = Modifier.size(38.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.ArrowUpward,
@@ -1708,7 +1808,6 @@ fun QueueSheet(
                             IconButton(
                                 enabled = idx < upNext.lastIndex,
                                 onClick = { onMoveUpNext(idx, idx + 1) },
-                                modifier = Modifier.size(38.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.ArrowDownward,
@@ -1721,9 +1820,7 @@ fun QueueSheet(
                         }
                         IconButton(
                             onClick = { onRemoveFromUpNext(idx) },
-                            modifier = Modifier
-                                .size(42.dp)
-                                .testTag("queue_remove_$idx"),
+                            modifier = Modifier.testTag("queue_remove_$idx"),
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,
@@ -1737,6 +1834,199 @@ fun QueueSheet(
             }
         }
     }
+}
+
+@Composable
+private fun QueueSourceBadge(isStream: Boolean) {
+    val label = if (isStream) "Discovery" else "Cloud"
+    val bg = if (isStream) {
+        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+    } else {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    }
+    val fg = if (isStream) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+    Text(
+        text = label,
+        style = MonoSmStyle,
+        color = fg,
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+    )
+}
+
+/**
+ * Clean Apple-style "More" action sheet triggered by long-pressing Title or Artist in ANY of the
+ * 6 Player UIs. Dynamically lists every [PlayerDockAction] NOT currently placed in the active
+ * swipe bar so nothing is ever duplicated or unreachable.
+ */
+@Composable
+fun PlayerMoreActionsSheet(
+    track: LibraryTrack?,
+    activeDockIds: List<String>,
+    isLiked: Boolean,
+    sleepTimerMinutes: Int?,
+    onExecuteAction: (PlayerDockAction) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val complementary = remember(activeDockIds) {
+        PlayerDockAction.complementaryMoreActions(activeDockIds)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .navigationBarsPadding()
+            .testTag("player_more_actions_sheet"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            StitchTrackArtwork(
+                uri = track?.uri,
+                contentDescription = track?.title,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(8.dp)),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track?.title ?: "More Actions",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!track?.artist.isNullOrBlank()) {
+                    Text(
+                        text = track!!.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Outlined.Close, contentDescription = "Close")
+            }
+        }
+
+        if (complementary.isEmpty()) {
+            Text(
+                text = "All actions are already in your swipe bar.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
+        } else {
+            complementary.forEach { action ->
+                val item = action.toXmbDockAction(isLiked = isLiked, sleepTimerMinutes = sleepTimerMinutes)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f))
+                        .clickable {
+                            onDismiss()
+                            onExecuteAction(action)
+                        }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag("player_more_action_${action.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Text(
+                        text = action.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (action == PlayerDockAction.SLEEP_TIMER && sleepTimerMinutes != null) {
+                        Text(
+                            text = "${sleepTimerMinutes}m",
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SleepTimerDialog(
+    activeMinutes: Int?,
+    onSelectMinutes: (Int?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val options = listOf<Int?>(null, 10, 15, 30, 45, 60)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("sleep_timer_dialog"),
+        title = { Text("Sleep Timer") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                options.forEach { mins ->
+                    val selected = activeMinutes == mins
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            )
+                            .clickable {
+                                onSelectMinutes(mins)
+                                onDismiss()
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = mins?.let { "$it min" } ?: "Off",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = "Selected",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
 }
 
 @Composable

@@ -31,10 +31,13 @@ import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.PrimaryNavTab
+import app.dazzit.player.ui.components.SpotlightContextMenuHost
+import app.dazzit.player.ui.components.SpotlightMenuTarget
 import app.dazzit.player.ui.components.StitchCollapsibleMiniplayerSlot
 import app.dazzit.player.ui.components.StitchMiniplayerCard
 import app.dazzit.player.ui.components.StitchPrimaryNavBar
 import app.dazzit.player.ui.components.StitchPrimaryNavRail
+import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
 import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
 import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
@@ -58,16 +61,20 @@ fun HomeScreen(
     onEnqueueTrack: (LibraryTrack) -> Unit,
     onOpenCookieLogin: () -> Unit = {},
     onShareRecap: () -> Unit = {},
+    onOpenExplore: (String) -> Unit = {},
+    onOpenRadio: (String, String) -> Unit = { _, _ -> },
 ) {
     val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
     val vm = playerModel()
     val feedState = rememberMusicHomeFeedState(vm)
     val motion = LocalDazzitMotion.current
     val adaptive = LocalDazzitAdaptive.current
+    val extraActions = LocalPlayerExtraActions.current
     val hPad = adaptive.horizontalPadding
     val collapseState = rememberScrollChromeCollapseState()
     val imeVisible = rememberIsImeVisible()
     var isSearchFocused by remember { mutableStateOf(false) }
+    var spotlightTarget by remember { mutableStateOf<SpotlightMenuTarget?>(null) }
     val hideBottomChromeForKeyboard = imeVisible && isSearchFocused
     val canMorphMiniplayer = uiState.isMiniplayerVisible && !adaptive.useNavigationRail && !hideBottomChromeForKeyboard
     val collapseFraction by animateFloatAsState(
@@ -76,6 +83,36 @@ fun HomeScreen(
         label = "homeCollapseFraction",
     )
 
+    val openHomeSpotlight: (LibraryTrack) -> Unit = { track ->
+        spotlightTarget = SpotlightMenuTarget(
+            track = track,
+            badge = track.codec.name,
+            actions = buildStandardTrackSpotlightActions(
+                track = track,
+                onAddToQueue = onEnqueueTrack,
+                onAddToPlaylist = { t ->
+                    val firstPl = uiState.customPlaylists.firstOrNull()
+                    if (firstPl != null) {
+                        vm.addTrackToPlaylist(firstPl.id, t)
+                    } else {
+                        vm.createPlaylist(t.title.take(24).ifBlank { "New Playlist" }, listOf(t))
+                    }
+                },
+                onPlayNext = extraActions.onPlayNext,
+                onPlayNow = onSelectTrack,
+                onStartRadio = extraActions.onStartTrackRadio,
+                onOpenArtist = extraActions.onOpenArtist,
+                onOpenAlbum = extraActions.onOpenAlbum,
+                onShare = extraActions.onShareTrack,
+            ),
+        )
+    }
+
+    SpotlightContextMenuHost(
+        target = spotlightTarget,
+        onDismiss = { spotlightTarget = null },
+        modifier = Modifier.fillMaxSize(),
+    ) {
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -112,10 +149,13 @@ fun HomeScreen(
                     horizontalPadding = hPad,
                     onSelectTrack = onSelectTrack,
                     onEnqueueTrack = onEnqueueTrack,
+                    onLongPressTrack = openHomeSpotlight,
                     onRecap = onRecap,
                     onShareRecap = onShareRecap,
                     onOpenCookieLogin = onOpenCookieLogin,
                     onNavigateLibrary = { onNavigateTab(PrimaryNavTab.LIBRARY) },
+                    onOpenArtist = extraActions.onOpenArtist,
+                    onOpenRadio = onOpenRadio,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -137,7 +177,11 @@ fun HomeScreen(
                 ) {
                     MusicHomeBottomThumbDock(
                         feedState = feedState,
+                        uiState = uiState,
+                        isFocused = isSearchFocused,
                         onFocusChanged = { isSearchFocused = it },
+                        onOpenExplore = onOpenExplore,
+                        onQuickPickArtist = extraActions.onOpenArtist,
                     )
                     if (!hideBottomChromeForKeyboard) {
                         Spacer(modifier = Modifier.height(adaptive.footerSpacing))
@@ -195,5 +239,6 @@ fun HomeScreen(
                 }
             }
         }
+    }
     }
 }

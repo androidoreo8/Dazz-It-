@@ -15,14 +15,42 @@ import org.schabi.newpipe.extractor.downloader.Response
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 
 internal fun connect(url: String): HttpURLConnection {
     require(URL(url).protocol == "https")
     return (URL(url).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 8000
-        readTimeout = 15000
+        connectTimeout = 4500
+        readTimeout = 10000
+        setRequestProperty("Connection", "keep-alive")
         setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
     }
+}
+
+private val GOOGLE_USERCONTENT_SIZE_REGEX = Regex("=w\\d+-h\\d+[^/?&]*|=s\\d+[^/?&]*")
+private val YTIMG_THUMB_REGEX = Regex("/(default|mqdefault|hqdefault|sddefault)\\.(jpg|webp)(\\?.*)?$", RegexOption.IGNORE_CASE)
+
+/**
+ * Rewrites YouTube Music / Google artwork thumbnail URLs to request maximum available resolution.
+ */
+fun upgradeYouTubeArtworkUrl(rawUrl: String): String {
+    val trimmed = rawUrl.trim()
+    if (!trimmed.startsWith("https://") && !trimmed.startsWith("http://")) return trimmed
+    val normalized = if (trimmed.startsWith("http://")) "https://${trimmed.removePrefix("http://")}" else trimmed
+    val host = runCatching { URL(normalized).host.lowercase() }.getOrDefault("")
+    if (host.endsWith("googleusercontent.com") || host.endsWith("ggpht.com")) {
+        return if (GOOGLE_USERCONTENT_SIZE_REGEX.containsMatchIn(normalized)) {
+            GOOGLE_USERCONTENT_SIZE_REGEX.replace(normalized, "=w1200-h1200-l90-rj")
+        } else if ('=' in normalized.substringAfterLast('/')) {
+            normalized.substringBeforeLast('=') + "=w1200-h1200-l90-rj"
+        } else {
+            "$normalized=w1200-h1200-l90-rj"
+        }
+    }
+    if (host.endsWith("ytimg.com")) {
+        return YTIMG_THUMB_REGEX.replace(normalized, "/maxresdefault.jpg")
+    }
+    return normalized
 }
 
 private fun fetch(
@@ -85,6 +113,7 @@ private fun duration(text: String): Long = if (text.matches(Regex("(?:[0-9]+:){1
 
 private fun song(id: String, title: String, artist: String, album: String, ms: Long, art: String): LibraryTrack? {
     if (!id.matches(Regex("[A-Za-z0-9_-]{11}")) || title.isBlank()) return null
+    val highResArt = upgradeYouTubeArtworkUrl(art)
     return LibraryTrack(
         id = "yt:$id",
         title = title,
@@ -95,7 +124,7 @@ private fun song(id: String, title: String, artist: String, album: String, ms: L
         durationMs = ms,
         bitrateKbps = 0,
         videoId = id,
-        coverUrl = art,
+        coverUrl = highResArt,
     )
 }
 
@@ -262,8 +291,33 @@ private object Pipe : Downloader() {
     }
 }
 
+private data class CachedResolvedStream(
+    val stream: Stream,
+    val expiresAtMs: Long,
+)
+
+private const val STREAM_URL_CACHE_TTL_MS = 12 * 60 * 1000L
+private val resolvedStreamCache = ConcurrentHashMap<String, CachedResolvedStream>()
+
+private val deviceSupportsOpus: Boolean by lazy {
+    runCatching {
+        MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            .findDecoderForFormat(MediaFormat.createAudioFormat("audio/opus", 48000, 2)) != null
+    }.getOrDefault(true)
+}
+
+internal fun invalidateResolvedStreamCache(id: String) {
+    resolvedStreamCache.keys.filter { it.startsWith("$id:") }.forEach { resolvedStreamCache.remove(it) }
+}
+
 internal fun resolveStream(id: String, resolver: Resolver, session: InnerTubeSession? = null): Stream {
     require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
+    val cacheKey = "$id:${resolver.name}:${session?.hasValidAuth == true}"
+    val now = System.currentTimeMillis()
+    resolvedStreamCache[cacheKey]?.let { cached ->
+        if (cached.expiresAtMs > now) return cached.stream
+        resolvedStreamCache.remove(cacheKey)
+    }
     val formats = if (resolver == Resolver.NewPipeExtractor) {
         Pipe.formats(id)
     } else {
@@ -285,11 +339,15 @@ internal fun resolveStream(id: String, resolver: Resolver, session: InnerTubeSes
             )
         }
     }
-    val opus = MediaCodecList(MediaCodecList.REGULAR_CODECS)
-        .findDecoderForFormat(MediaFormat.createAudioFormat("audio/opus", 48000, 2)) != null
-    return formats.filter {
+    val opus = deviceSupportsOpus
+    val selected = formats.filter {
         it.url.startsWith("https://") &&
             URL(it.url).host.endsWith(".googlevideo.com") &&
             (opus || it.codec != LocalCodec.OPUS)
     }.maxByOrNull { it.kbps } ?: throw IOException("No playable stream")
+    if (resolvedStreamCache.size > 48) {
+        resolvedStreamCache.entries.removeIf { it.value.expiresAtMs <= now }
+    }
+    resolvedStreamCache[cacheKey] = CachedResolvedStream(selected, now + STREAM_URL_CACHE_TTL_MS)
+    return selected
 }

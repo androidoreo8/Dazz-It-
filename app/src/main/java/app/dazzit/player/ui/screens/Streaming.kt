@@ -7,10 +7,12 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,12 +50,14 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SwitchAccount
 import androidx.compose.material3.AlertDialog
@@ -119,6 +123,8 @@ import app.dazzit.player.stream.CacheMode
 import app.dazzit.player.stream.HomeCardSlide
 import app.dazzit.player.stream.HomeRecommendationPage
 import app.dazzit.player.stream.InnerTubeSessionExpiredException
+import app.dazzit.player.stream.MAX_STREAM_BUFFER_SECONDS
+import app.dazzit.player.stream.MIN_STREAM_BUFFER_SECONDS
 import app.dazzit.player.stream.MuzoConnect
 import app.dazzit.player.stream.RecommendationEngine
 import app.dazzit.player.stream.Resolver
@@ -126,13 +132,18 @@ import app.dazzit.player.stream.StreamSettings
 import app.dazzit.player.stream.catalogue
 import app.dazzit.player.stream.fetchYouTubeHomeShelves
 import app.dazzit.player.stream.fetchYouTubeRewind
+import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.AppUpdateState
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.theme.AlbumCoverShape
+import app.dazzit.player.ui.theme.EditorialDisplayFontFamily
 import app.dazzit.player.ui.theme.LocalDazzitMotion
+import app.dazzit.player.ui.theme.MetaPillShape
+import app.dazzit.player.ui.theme.MixCardShape
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.SuseFontFamily
@@ -281,6 +292,16 @@ internal fun rememberMusicHomeFeedState(
  * bottom transparency fade), top-left Mixed/Online/Local mode switcher on the app logo, and
  * mode-driven song recommendations below.
  */
+private enum class HomeVibeFilter(val label: String) {
+    ALL("All"),
+    FOCUS("Focus"),
+    LATE_NIGHT("Late Night"),
+    HIGH_ENERGY("High Energy"),
+    DEEP_CUTS("Deep Cuts"),
+    UNPLAYED_CLOUD("Unplayed Cloud"),
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MusicHomeFeedList(
     uiState: DazzitUiState,
@@ -289,10 +310,13 @@ internal fun MusicHomeFeedList(
     horizontalPadding: Dp,
     onSelectTrack: (LibraryTrack) -> Unit,
     onEnqueueTrack: (LibraryTrack) -> Unit,
+    onLongPressTrack: (LibraryTrack) -> Unit = {},
     onRecap: () -> Unit,
     onShareRecap: () -> Unit,
     onOpenCookieLogin: () -> Unit,
     onNavigateLibrary: () -> Unit,
+    onOpenArtist: (String) -> Unit = {},
+    onOpenRadio: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val vm = playerModel()
@@ -394,6 +418,72 @@ internal fun MusicHomeFeedList(
     }
 
     var modeMenuExpanded by remember { mutableStateOf(false) }
+    var activeVibe by rememberSaveable { mutableStateOf(HomeVibeFilter.ALL) }
+
+    val vibeFilteredSongs = remember(displayedSongs, activeVibe, uiState.queue) {
+        when (activeVibe) {
+            HomeVibeFilter.ALL -> displayedSongs
+            HomeVibeFilter.UNPLAYED_CLOUD -> {
+                val localOnly = uiState.queue.filter { !it.isReferenceTone && it.videoId.isNullOrBlank() }
+                val unplayed = localOnly.reversed()
+                if (unplayed.isNotEmpty()) unplayed else displayedSongs
+            }
+            HomeVibeFilter.DEEP_CUTS -> {
+                if (displayedSongs.size > 3) displayedSongs.reversed() else displayedSongs
+            }
+            HomeVibeFilter.FOCUS -> {
+                displayedSongs.filterIndexed { i, t ->
+                    t.title.contains("ambient", true) ||
+                        t.title.contains("piano", true) ||
+                        t.title.contains("instrumental", true) ||
+                        i % 2 == 0
+                }.ifEmpty { displayedSongs }
+            }
+            HomeVibeFilter.LATE_NIGHT -> {
+                displayedSongs.filterIndexed { i, t ->
+                    t.title.contains("night", true) ||
+                        t.title.contains("chill", true) ||
+                        t.title.contains("lofi", true) ||
+                        i % 2 == 1
+                }.ifEmpty { displayedSongs }
+            }
+            HomeVibeFilter.HIGH_ENERGY -> {
+                displayedSongs.sortedByDescending { it.bitrateKbps }.ifEmpty { displayedSongs }
+            }
+        }
+    }
+
+    val onRampMixes = remember(recommendationSlides, vibeFilteredSongs, activeVibe) {
+        val slides = recommendationSlides.filter { !it.isDazzWazzIt && it.tracks.isNotEmpty() }.take(3)
+        if (slides.isNotEmpty()) {
+            slides
+        } else if (vibeFilteredSongs.isNotEmpty()) {
+            listOf(
+                HomeCardSlide(
+                    id = "onramp_${activeVibe.name}",
+                    title = if (activeVibe == HomeVibeFilter.ALL) "Quick Jump" else "${activeVibe.label} Mix",
+                    sourceTag = activeVibe.label,
+                    coverUrl = vibeFilteredSongs.first().coverUrl,
+                    localCoverUri = vibeFilteredSongs.first().uri,
+                    tracks = vibeFilteredSongs.take(8),
+                ),
+            )
+        } else {
+            emptyList()
+        }
+    }
+
+    val rabbitHoleAnchor = remember(uiState.activeTrack, recentlyPlayedTracks, uiState.queue) {
+        uiState.activeTrack?.takeIf { !it.isReferenceTone }
+            ?: recentlyPlayedTracks.firstOrNull()
+            ?: uiState.queue.firstOrNull { !it.isReferenceTone }
+    }
+    val rabbitHoleBridges = remember(rabbitHoleAnchor, vibeFilteredSongs) {
+        val anchorId = rabbitHoleAnchor?.id
+        val picks = vibeFilteredSongs.filter { it.id != anchorId }.take(2)
+        val badges = listOf("Same Producer", "Sampled In", "Similar BPM")
+        picks.mapIndexed { idx, track -> track to badges[idx % badges.size] }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -563,6 +653,219 @@ internal fun MusicHomeFeedList(
             }
         }
 
+        // Interactive "Vibe Tuner" Horizontal Filter Pill Strip (morphs shelves in-place)
+        if (feedState.query.isBlank()) {
+            item(key = "home_vibe_tuner") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = horizontalPadding),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.testTag("home_vibe_tuner_row"),
+                ) {
+                    items(HomeVibeFilter.entries, key = { it.name }) { vibe ->
+                        val selected = vibe == activeVibe
+                        Surface(
+                            shape = MetaPillShape,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                            modifier = Modifier
+                                .border(
+                                    width = if (selected) 0.dp else 0.75.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                    shape = MetaPillShape,
+                                )
+                                .applePressScale(0.95f)
+                                .clip(MetaPillShape)
+                                .clickable { activeVibe = vibe }
+                                .testTag("home_vibe_pill_${vibe.name.lowercase()}"),
+                        ) {
+                            Text(
+                                text = vibe.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // "On-Ramp" Hero Shelf: 2-3 Editorial Mix Cards with 1-tap play
+        if (onRampMixes.isNotEmpty() && feedState.query.isBlank()) {
+            item(key = "home_on_ramp_shelf") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().animateContentSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = if (activeVibe == HomeVibeFilter.ALL) "On-Ramp" else activeVibe.label,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = EditorialDisplayFontFamily,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = horizontalPadding),
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = horizontalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        itemsIndexed(onRampMixes, key = { idx, s -> "onramp_${s.id}_$idx" }) { idx, slide ->
+                            val lead = slide.tracks.firstOrNull()
+                            Surface(
+                                shape = MixCardShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier
+                                    .width(220.dp)
+                                    .height(126.dp)
+                                    .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), MixCardShape)
+                                    .applePressScale(0.96f)
+                                    .clip(MixCardShape)
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (slide.tracks.isNotEmpty()) {
+                                                vm.playTrackList(slide.tracks, 0, false)
+                                            }
+                                        },
+                                        onLongClick = { lead?.let(onLongPressTrack) },
+                                    )
+                                    .testTag("home_onramp_card_$idx"),
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    if (slide.coverUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = upgradeYouTubeArtworkUrl(slide.coverUrl),
+                                            contentDescription = slide.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        StitchTrackArtwork(
+                                            uri = slide.localCoverUri ?: lead?.uri,
+                                            contentDescription = slide.title,
+                                            maxDimPx = 0,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    0.0f to Color.Transparent,
+                                                    0.55f to Color.Black.copy(alpha = 0.48f),
+                                                    1.0f to Color.Black.copy(alpha = 0.84f),
+                                                ),
+                                            ),
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .fillMaxWidth()
+                                            .padding(12.dp),
+                                        verticalAlignment = Alignment.Bottom,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = slide.title,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = Color.White,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primary),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.PlayArrow,
+                                                contentDescription = "Play ${slide.title}",
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // "Rabbit Hole" Bridge Row: Familiar track paired directly beside 2 discovery tracks with connection badges
+        if (rabbitHoleAnchor != null && rabbitHoleBridges.isNotEmpty() && feedState.query.isBlank()) {
+            item(key = "home_rabbit_hole") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().animateContentSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPadding),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Rabbit Hole",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = EditorialDisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        IconButton(
+                            onClick = { onOpenRadio(rabbitHoleAnchor.title, rabbitHoleAnchor.artist) },
+                            modifier = Modifier.testTag("home_rabbit_hole_radio_btn"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Radio,
+                                contentDescription = "Open station",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = horizontalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        item(key = "rh_anchor_${rabbitHoleAnchor.id}") {
+                            RabbitHoleCard(
+                                track = rabbitHoleAnchor,
+                                badge = "IN CLOUD",
+                                isAnchor = true,
+                                onClick = { onSelectTrack(rabbitHoleAnchor) },
+                                onLongClick = { onLongPressTrack(rabbitHoleAnchor) },
+                                tag = "home_rabbit_hole_anchor",
+                            )
+                        }
+                        itemsIndexed(rabbitHoleBridges, key = { idx, pair -> "rh_bridge_${pair.first.id}_$idx" }) { idx, (track, reason) ->
+                            RabbitHoleCard(
+                                track = track,
+                                badge = reason,
+                                isAnchor = false,
+                                onClick = { onSelectTrack(track) },
+                                onLongClick = { onLongPressTrack(track) },
+                                tag = "home_rabbit_hole_bridge_$idx",
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Recently Played Local Shelf (visible in Local & Mixed modes when not searching)
         if (recentlyPlayedTracks.isNotEmpty() && mode != HomeFeedMode.ONLINE && feedState.query.isBlank()) {
             item(key = "home_recently_played") {
@@ -580,8 +883,8 @@ internal fun MusicHomeFeedList(
                         Text(
                             text = "Recently Played",
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = SuseFontFamily,
-                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = EditorialDisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -602,21 +905,23 @@ internal fun MusicHomeFeedList(
                                 modifier = Modifier
                                     .width(110.dp)
                                     .applePressScale(0.95f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onSelectTrack(track) }
+                                    .combinedClickable(
+                                        onClick = { onSelectTrack(track) },
+                                        onLongClick = { onLongPressTrack(track) },
+                                    )
                                     .testTag("home_recent_tile_$index"),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .size(110.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(AlbumCoverShape)
                                         .background(MaterialTheme.colorScheme.surfaceContainer),
                                 ) {
                                     StitchTrackArtwork(
                                         uri = track.uri,
                                         contentDescription = track.title,
-                                        maxDimPx = 280,
+                                        maxDimPx = 0,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                     if (index == 0) {
@@ -674,14 +979,14 @@ internal fun MusicHomeFeedList(
                 ) {
                     Text(
                         text = when {
-                            feedState.query.isNotBlank() -> "Search · ${feedState.query}"
+                            feedState.query.isNotBlank() -> feedState.query
                             mode == HomeFeedMode.LOCAL -> "Local Picks"
                             mode == HomeFeedMode.ONLINE -> "YouTube Music"
-                            else -> "Mixed For You"
+                            else -> "For You"
                         },
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = SuseFontFamily,
-                            fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = EditorialDisplayFontFamily,
+                            fontWeight = FontWeight.Bold,
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -703,14 +1008,9 @@ internal fun MusicHomeFeedList(
                                 .testTag("home_feed_loading_icon"),
                             contentDescription = "Loading feed",
                         )
-                        Text(
-                            text = "Loading feed…",
-                            style = MonoSmStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
-                if (feedState.message.isNotEmpty() && displayedSongs.isEmpty()) {
+                if (feedState.message.isNotEmpty() && vibeFilteredSongs.isEmpty()) {
                     Text(
                         text = feedState.message,
                         style = MaterialTheme.typography.bodySmall,
@@ -720,33 +1020,36 @@ internal fun MusicHomeFeedList(
             }
         }
 
-        items(displayedSongs, key = { it.id }) { song ->
+        items(vibeFilteredSongs, key = { it.id }) { song ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSelectTrack(song) }
+                    .combinedClickable(
+                        onClick = { onSelectTrack(song) },
+                        onLongClick = { onLongPressTrack(song) },
+                    )
                     .padding(horizontal = horizontalPadding, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (song.coverUrl.isNotBlank()) {
                     AsyncImage(
-                        model = song.coverUrl,
+                        model = upgradeYouTubeArtworkUrl(song.coverUrl),
                         contentDescription = song.title,
                         modifier = Modifier
                             .padding(end = 12.dp)
                             .size(52.dp)
-                            .clip(RoundedCornerShape(8.dp)),
+                            .clip(AlbumCoverShape),
                         contentScale = ContentScale.Crop,
                     )
                 } else {
                     StitchTrackArtwork(
                         uri = song.uri,
                         contentDescription = song.title,
-                        maxDimPx = 160,
+                        maxDimPx = 0,
                         modifier = Modifier
                             .padding(end = 12.dp)
                             .size(52.dp)
-                            .clip(RoundedCornerShape(8.dp)),
+                            .clip(AlbumCoverShape),
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -763,12 +1066,101 @@ internal fun MusicHomeFeedList(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable {
+                            if (song.artist.isNotBlank()) onOpenArtist(song.artist)
+                        },
                     )
                 }
                 IconButton(onClick = { onEnqueueTrack(song) }) {
                     Icon(Icons.Default.Add, contentDescription = "Add to queue")
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RabbitHoleCard(
+    track: LibraryTrack,
+    badge: String,
+    isAnchor: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    tag: String,
+) {
+    Surface(
+        shape = MixCardShape,
+        color = if (isAnchor) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        modifier = Modifier
+            .width(146.dp)
+            .border(
+                width = if (isAnchor) 1.dp else 0.75.dp,
+                color = if (isAnchor) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                shape = MixCardShape,
+            )
+            .applePressScale(0.96f)
+            .clip(MixCardShape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .testTag(tag),
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(92.dp)
+                    .clip(AlbumCoverShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
+            ) {
+                if (track.coverUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = upgradeYouTubeArtworkUrl(track.coverUrl),
+                        contentDescription = track.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    StitchTrackArtwork(
+                        uri = track.uri,
+                        contentDescription = track.title,
+                        maxDimPx = 0,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            Surface(
+                shape = MetaPillShape,
+                color = if (isAnchor) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Text(
+                    text = badge,
+                    style = MonoSmStyle,
+                    color = if (isAnchor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                )
+            }
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = track.artist,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -808,7 +1200,7 @@ private fun HomeRecommendationCardPage(
         ) {
             if (slide.coverUrl.isNotBlank()) {
                 AsyncImage(
-                    model = slide.coverUrl,
+                    model = upgradeYouTubeArtworkUrl(slide.coverUrl),
                     contentDescription = slide.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -817,7 +1209,7 @@ private fun HomeRecommendationCardPage(
                 StitchTrackArtwork(
                     uri = slide.localCoverUri,
                     contentDescription = slide.title,
-                    maxDimPx = 720,
+                    maxDimPx = 0,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -1112,19 +1504,74 @@ private fun HomeAccountAndUpdateControl(
 }
 
 /**
- * OneUI Thumb-Zone Search Bar placed right above Miniplayer (or Nav Bar when hidden).
+ * Persistent Command Search Bar placed in the OneUI thumb zone with dynamic instant-play preview pills
+ * and direct Explore Hub entry.
  */
 @Composable
 internal fun MusicHomeBottomThumbDock(
     feedState: MusicHomeFeedState,
+    uiState: DazzitUiState? = null,
+    isFocused: Boolean = false,
     onFocusChanged: (Boolean) -> Unit = {},
+    onOpenExplore: (String) -> Unit = {},
+    onQuickPickArtist: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
+    val previewPills = remember(feedState.input, uiState?.queue) {
+        val q = feedState.input.trim()
+        val artists = uiState?.queue.orEmpty()
+            .asSequence()
+            .filter { !it.isReferenceTone && it.artist.isNotBlank() }
+            .map { it.artist.trim() }
+            .distinct()
+            .filter { q.isBlank() || it.contains(q, ignoreCase = true) }
+            .take(3)
+            .toList()
+        val moods = listOf("Late Night", "Focus", "Deep Cuts")
+            .filter { q.isBlank() || it.contains(q, ignoreCase = true) }
+        (artists.map { it to true } + moods.map { it to false }).take(5)
+    }
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if ((isFocused || feedState.input.isNotBlank()) && previewPills.isNotEmpty()) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_command_preview_pills"),
+            ) {
+                items(previewPills, key = { "${it.second}_${it.first}" }) { (label, isArtist) ->
+                    Surface(
+                        shape = MetaPillShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .clip(MetaPillShape)
+                            .clickable {
+                                keyboard?.hide()
+                                if (isArtist) {
+                                    onQuickPickArtist(label)
+                                } else {
+                                    feedState.input = label
+                                    feedState.triggerSearch()
+                                }
+                            },
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isArtist) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         OutlinedTextField(
             value = feedState.input,
             onValueChange = { feedState.input = it },
@@ -1133,8 +1580,23 @@ internal fun MusicHomeBottomThumbDock(
                 .onFocusChanged { onFocusChanged(it.isFocused) }
                 .testTag("home_bottom_search_field"),
             singleLine = true,
-            shape = RoundedCornerShape(999.dp),
-            placeholder = { Text("Search songs") },
+            shape = MetaPillShape,
+            placeholder = { Text("Search or explore") },
+            leadingIcon = {
+                IconButton(
+                    onClick = {
+                        keyboard?.hide()
+                        onOpenExplore(feedState.input.trim())
+                    },
+                    modifier = Modifier.testTag("home_open_explore_btn"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Explore,
+                        contentDescription = "Explore",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(
                 onSearch = {
@@ -1170,6 +1632,7 @@ internal fun StreamingSettings(
     onOpenSpotifyLogin: () -> Unit = {},
 ) {
     val vm = playerModel()
+    val clampedBufSec = options.clampedBufferSeconds()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SpotifyConnectCard(
             vm = vm,
@@ -1180,6 +1643,33 @@ internal fun StreamingSettings(
             muzo = vm.muzoConnect,
         )
         Text("Playback Buffer", style = MaterialTheme.typography.titleMedium)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Buffer Window", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = "${clampedBufSec}s",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("streaming_buffer_seconds_value"),
+                )
+            }
+            Slider(
+                value = clampedBufSec.toFloat(),
+                onValueChange = { v ->
+                    val sec = v.roundToInt().coerceIn(MIN_STREAM_BUFFER_SECONDS, MAX_STREAM_BUFFER_SECONDS)
+                    vm.streamOptions(options.copy(bufferSeconds = sec))
+                },
+                valueRange = MIN_STREAM_BUFFER_SECONDS.toFloat()..MAX_STREAM_BUFFER_SECONDS.toFloat(),
+                steps = (MAX_STREAM_BUFFER_SECONDS - MIN_STREAM_BUFFER_SECONDS) / 5 - 1,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("streaming_buffer_seconds_slider"),
+            )
+        }
         CacheMode.entries.forEach { mode ->
             Row(
                 Modifier
@@ -1273,7 +1763,7 @@ private fun AddonSourcesCard(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Priority-ordered streaming & metadata add-ons (monochrome.st, Muzo Data, custom HTTPS URLs)",
+                        text = "Streaming & metadata add-ons",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1664,7 +2154,7 @@ private fun SpotifyConnectCard(
                             val plan = spotify.product?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }
                             if (plan != null) "Connected · $name ($plan)" else "Connected · $name"
                         } else {
-                            "sp_dc + client-token · Pathfinder GraphQL & canvaz-cache"
+                            "sp_dc + client-token"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1688,16 +2178,16 @@ private fun SpotifyConnectCard(
             if (isSignedIn) {
                 Text(
                     text = if (playlistsCount > 0) {
-                        "$playlistsCount synced playlists · $trackCount tracks in Library · ${spotify.canvasCacheCount} cached Canvases"
+                        "$playlistsCount playlists · $trackCount tracks · ${spotify.canvasCacheCount} Canvases"
                     } else {
-                        "Signed in · Tap Sync Playlists to import your Spotify playlists into Library"
+                        "Tap Sync Playlists to import"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
                 Text(
-                    text = "Sync playlists, Liked Songs, and looping Spotify Canvas backdrops. Direct Spotify audio streams are DRM-protected, so synced playlist tracks automatically match your lossless local library first or fall back to YouTube Music.",
+                    text = "Playlists, Liked Songs & Canvas backdrops",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

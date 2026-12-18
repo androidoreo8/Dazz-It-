@@ -80,6 +80,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalContext
@@ -105,18 +106,24 @@ import app.dazzit.player.ui.components.XmbPspGoWallpaper
 import app.dazzit.player.ui.components.extractPaintDropletPaletteFromBitmap
 import app.dazzit.player.ui.components.rememberXmbWaveState
 import app.dazzit.player.ui.components.usesAnalogOverlayLayers
+import app.dazzit.player.ui.screens.AlbumDetailScreen
+import app.dazzit.player.ui.screens.ArtistDetailScreen
 import app.dazzit.player.ui.screens.CassetteNowPlayingScreen
 import app.dazzit.player.ui.screens.CdPlayerNowPlayingScreen
 import app.dazzit.player.ui.screens.CdTrayNowPlayingScreen
 import app.dazzit.player.ui.screens.CoverFlowNowPlayingScreen
 import app.dazzit.player.ui.screens.DazzWazzItScreen
+import app.dazzit.player.ui.screens.ExploreSearchScreen
 import app.dazzit.player.ui.screens.HomeScreen
 import app.dazzit.player.ui.screens.InnerTubeLoginScreen
 import app.dazzit.player.ui.screens.LibraryScreen
 import app.dazzit.player.ui.screens.LibraryUiStudioScreen
+import app.dazzit.player.ui.screens.LocalPlayerExtraActions
 import app.dazzit.player.ui.screens.PeqScreen
+import app.dazzit.player.ui.screens.PlayerExtraActions
 import app.dazzit.player.ui.screens.PlayerUiStudioScreen
 import app.dazzit.player.ui.screens.ProbeScreen
+import app.dazzit.player.ui.screens.RadioStationScreen
 import app.dazzit.player.ui.screens.SettingsScreen
 import app.dazzit.player.ui.screens.SpotifyLoginScreen
 import app.dazzit.player.ui.screens.StreamReceiverScreen
@@ -167,6 +174,18 @@ object PlayerUiStudioRoute
 
 @Serializable
 object LibraryUiStudioRoute
+
+@Serializable
+data class ArtistDetailRoute(val artistName: String)
+
+@Serializable
+data class AlbumDetailRoute(val albumTitle: String, val artistName: String = "")
+
+@Serializable
+data class ExploreSearchRoute(val initialQuery: String = "")
+
+@Serializable
+data class RadioStationRoute(val seedTitle: String, val seedArtist: String = "")
 
 class MainActivity : ComponentActivity() {
 
@@ -579,6 +598,7 @@ class MainActivity : ComponentActivity() {
 
                     val paintDropletState = remember { PaintDropletTransitionState() }
                     paintDropletState.style = uiState.settings.miniplayerTransitionStyle
+                    paintDropletState.playerUiStyle = uiState.settings.playerUiStyle
                     val activityContext = LocalContext.current
                     val themePrimary = MaterialTheme.colorScheme.primary
                     val themeSecondary = MaterialTheme.colorScheme.secondary
@@ -642,13 +662,49 @@ class MainActivity : ComponentActivity() {
                         label = "playerArtworkMorphProgress",
                     )
 
+                    val playerExtraActions = remember(navController, vm) {
+                        PlayerExtraActions(
+                            onShareTrack = { track -> vm.shareTrack(track) },
+                            onStartTrackRadio = { track ->
+                                if (track != null) {
+                                    vm.startTrackRadio(track)
+                                    isPlayerExpanded = false
+                                    navController.navigate(
+                                        RadioStationRoute(
+                                            seedTitle = track.title,
+                                            seedArtist = track.artist,
+                                        ),
+                                    )
+                                }
+                            },
+                            onOpenArtist = { artist ->
+                                if (artist.isNotBlank()) {
+                                    isPlayerExpanded = false
+                                    navController.navigate(ArtistDetailRoute(artistName = artist))
+                                }
+                            },
+                            onOpenAlbum = { album, artist ->
+                                if (album.isNotBlank()) {
+                                    isPlayerExpanded = false
+                                    navController.navigate(AlbumDetailRoute(albumTitle = album, artistName = artist))
+                                }
+                            },
+                            onPlayNext = { track -> vm.playNext(track) },
+                            onSetSleepTimerMinutes = { minutes -> vm.setSleepTimerMinutes(minutes) },
+                            onToggleQueueAutoContinue = { enabled -> vm.setQueueAutoContinueEnabled(enabled) },
+                        )
+                    }
+
                     CompositionLocalProvider(
+                        LocalPlayerExtraActions provides playerExtraActions,
                         LocalSharedPlayerTransition provides SharedPlayerTransitionContext(
                             sharedTransitionScope = this@SharedTransitionLayout,
                             isExpanded = isPlayerExpanded,
                             activeSourceTab = activeTopTab,
                             playerUiStyle = uiState.settings.playerUiStyle,
                             morphProgressProvider = { playerArtworkMorphProgress },
+                            discAngleProvider = { paintDropletState.targetDiscAngleDeg },
+                            onDiscAngleChanged = { deg -> paintDropletState.targetDiscAngleDeg = deg },
                             transitionStyle = uiState.settings.miniplayerTransitionStyle,
                             paintDropletState = paintDropletState,
                             onMiniplayerArtworkBoundsChanged = { rect ->
@@ -707,6 +763,10 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onShareRecap = ::shareDazzWazzItSummary,
+                                onOpenExplore = { q -> navController.navigate(ExploreSearchRoute(initialQuery = q)) },
+                                onOpenRadio = { title, artist ->
+                                    navController.navigate(RadioStationRoute(seedTitle = title, seedArtist = artist))
+                                },
                             )
                         }
 
@@ -1387,6 +1447,7 @@ class MainActivity : ComponentActivity() {
                                 onResetCdPlayerConfig = vm::resetCdPlayerConfig,
                                 onUpdateCdTrayPlayerConfig = vm::setCdTrayPlayerConfig,
                                 onResetCdTrayPlayerConfig = vm::resetCdTrayPlayerConfig,
+                                onSetPlayerDockActionIds = vm::setPlayerDockActionIds,
                             )
                         }
 
@@ -1419,6 +1480,106 @@ class MainActivity : ComponentActivity() {
                                 onSetLibraryUiSoundChannel = vm::setLibraryUiSoundChannel,
                                 onSetUiSoundPreset = vm::setUiSoundPreset,
                                 onSetMuteUiSoundsWhilePlaying = vm::setMuteUiSoundsWhilePlaying,
+                            )
+                        }
+
+                        composable<ArtistDetailRoute>(
+                            enterTransition = { motion.pushEnter(fromRight = true) },
+                            exitTransition = { motion.pushExit(toLeft = true) },
+                            popEnterTransition = { motion.pushEnter(fromRight = false) },
+                            popExitTransition = { motion.pushExit(toLeft = false) },
+                        ) { entry ->
+                            val route = entry.toRoute<ArtistDetailRoute>()
+                            ArtistDetailScreen(
+                                artistName = route.artistName,
+                                uiState = uiState,
+                                onBack = { navController.popBackStack() },
+                                onSelectTrack = { vm.selectTrackAndPlay(it) },
+                                onEnqueueTrack = vm::enqueueTrack,
+                                onPlayNext = vm::playNext,
+                                onStartArtistRadio = { artist ->
+                                    vm.startArtistRadio(artist)
+                                    navController.navigate(RadioStationRoute(seedTitle = "$artist Radio", seedArtist = artist))
+                                },
+                                onOpenArtist = { artist -> navController.navigate(ArtistDetailRoute(artist)) },
+                                onOpenAlbum = { album, artist -> navController.navigate(AlbumDetailRoute(album, artist)) },
+                                onShareTrack = { vm.shareTrack(it) },
+                                onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                onCreatePlaylist = vm::createPlaylist,
+                            )
+                        }
+
+                        composable<AlbumDetailRoute>(
+                            enterTransition = { motion.pushEnter(fromRight = true) },
+                            exitTransition = { motion.pushExit(toLeft = true) },
+                            popEnterTransition = { motion.pushEnter(fromRight = false) },
+                            popExitTransition = { motion.pushExit(toLeft = false) },
+                        ) { entry ->
+                            val route = entry.toRoute<AlbumDetailRoute>()
+                            AlbumDetailScreen(
+                                albumTitle = route.albumTitle,
+                                artistName = route.artistName,
+                                uiState = uiState,
+                                onBack = { navController.popBackStack() },
+                                onPlayTrackList = vm::playTrackList,
+                                onSelectTrack = { vm.selectTrackAndPlay(it) },
+                                onEnqueueTrack = vm::enqueueTrack,
+                                onPlayNext = vm::playNext,
+                                onOpenArtist = { artist -> navController.navigate(ArtistDetailRoute(artist)) },
+                                onOpenAlbum = { album, artist -> navController.navigate(AlbumDetailRoute(album, artist)) },
+                                onOpenExploreQuery = { query -> navController.navigate(ExploreSearchRoute(query)) },
+                                onShareTrack = { vm.shareTrack(it) },
+                                onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                onCreatePlaylist = vm::createPlaylist,
+                            )
+                        }
+
+                        composable<ExploreSearchRoute>(
+                            enterTransition = { motion.pushEnter(fromRight = true) },
+                            exitTransition = { motion.pushExit(toLeft = true) },
+                            popEnterTransition = { motion.pushEnter(fromRight = false) },
+                            popExitTransition = { motion.pushExit(toLeft = false) },
+                        ) { entry ->
+                            val route = entry.toRoute<ExploreSearchRoute>()
+                            ExploreSearchScreen(
+                                initialQuery = route.initialQuery,
+                                uiState = uiState,
+                                onBack = { navController.popBackStack() },
+                                onSelectTrack = { vm.selectTrackAndPlay(it) },
+                                onEnqueueTrack = vm::enqueueTrack,
+                                onPlayNext = vm::playNext,
+                                onOpenArtist = { artist -> navController.navigate(ArtistDetailRoute(artist)) },
+                                onOpenAlbum = { album, artist -> navController.navigate(AlbumDetailRoute(album, artist)) },
+                                onOpenRadio = { title, artist -> navController.navigate(RadioStationRoute(title, artist)) },
+                                onShareTrack = { vm.shareTrack(it) },
+                                onRecordRecentSearch = vm::addRecentSearch,
+                                onClearRecentSearches = vm::clearRecentSearches,
+                                onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                onCreatePlaylist = vm::createPlaylist,
+                            )
+                        }
+
+                        composable<RadioStationRoute>(
+                            enterTransition = { motion.pushEnter(fromRight = true) },
+                            exitTransition = { motion.pushExit(toLeft = true) },
+                            popEnterTransition = { motion.pushEnter(fromRight = false) },
+                            popExitTransition = { motion.pushExit(toLeft = false) },
+                        ) { entry ->
+                            val route = entry.toRoute<RadioStationRoute>()
+                            RadioStationScreen(
+                                seedTitle = route.seedTitle,
+                                seedArtist = route.seedArtist,
+                                uiState = uiState,
+                                onBack = { navController.popBackStack() },
+                                onPlayTrackList = vm::playTrackList,
+                                onSelectTrack = { vm.selectTrackAndPlay(it) },
+                                onEnqueueTrack = vm::enqueueTrack,
+                                onPlayNext = vm::playNext,
+                                onOpenArtist = { artist -> navController.navigate(ArtistDetailRoute(artist)) },
+                                onOpenAlbum = { album, artist -> navController.navigate(AlbumDetailRoute(album, artist)) },
+                                onShareTrack = { vm.shareTrack(it) },
+                                onAddTrackToPlaylist = vm::addTrackToPlaylist,
+                                onCreatePlaylist = vm::createPlaylist,
                             )
                         }
                     }

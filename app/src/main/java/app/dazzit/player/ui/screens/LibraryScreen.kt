@@ -12,10 +12,12 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -112,6 +114,8 @@ import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.PlaylistNameDialog
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.QuestLoadingIndicator
+import app.dazzit.player.ui.components.SpotlightContextMenuHost
+import app.dazzit.player.ui.components.SpotlightMenuTarget
 import app.dazzit.player.ui.components.StitchCollapsibleMiniplayerSlot
 import app.dazzit.player.ui.components.StitchMiniplayerCard
 import app.dazzit.player.ui.components.StitchPrimaryNavBar
@@ -119,6 +123,7 @@ import app.dazzit.player.ui.components.StitchPrimaryNavRail
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.TrackActionsSheet
 import app.dazzit.player.ui.components.buildCategoryItems
+import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
 import app.dazzit.player.ui.components.formatDurationMs
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -343,6 +348,50 @@ fun LibraryScreen(
         label = "libraryCollapseFraction",
     )
 
+    val extraActions = LocalPlayerExtraActions.current
+    var spotlightTarget by remember { mutableStateOf<SpotlightMenuTarget?>(null) }
+    var playlistPickerTrack by remember { mutableStateOf<LibraryTrack?>(null) }
+
+    val openSpotlightForTrack: (LibraryTrack, String?, String?, String?) -> Unit = { track, titleOverride, subtitleOverride, badge ->
+        spotlightTarget = SpotlightMenuTarget(
+            track = track,
+            title = titleOverride ?: track.title,
+            subtitle = subtitleOverride ?: track.artist,
+            badge = badge ?: track.codec.name,
+            actions = buildStandardTrackSpotlightActions(
+                track = track,
+                onAddToQueue = onEnqueueTrack,
+                onAddToPlaylist = { t -> playlistPickerTrack = t },
+                onPlayNext = onPlayNext,
+                onPlayNow = onSelectTrack,
+                onStartRadio = extraActions.onStartTrackRadio,
+                onOpenArtist = extraActions.onOpenArtist,
+                onOpenAlbum = extraActions.onOpenAlbum,
+                onShare = extraActions.onShareTrack,
+                onRepairMetadata = { t ->
+                    onClearPickedRepairCover()
+                    onClearRepairSearchResults()
+                    editingRepairTrack = t
+                },
+                onRemove = onRemoveTrackFromLibrary,
+            ),
+        )
+    }
+
+    val openSpotlightForItem: (LibraryBrowserItem) -> Unit = { item ->
+        openSpotlightForTrack(
+            item.primaryTrack,
+            item.title,
+            item.subtitle,
+            item.codecLabel,
+        )
+    }
+
+    SpotlightContextMenuHost(
+        target = spotlightTarget,
+        onDismiss = { spotlightTarget = null },
+        modifier = Modifier.fillMaxSize(),
+    ) {
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -365,7 +414,10 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .background(Color.Transparent),
         ) {
-            if (currentTheme == LibraryTheme.DEFAULT && activeDrillDownItem == null) {
+            if (currentTheme == LibraryTheme.DEFAULT &&
+                activeDrillDownItem == null &&
+                uiState.settings.arcConfig.showBackgroundGuideArcs
+            ) {
                 XmbVerticalGuideArcs(
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -563,8 +615,7 @@ fun LibraryScreen(
                                 }
                             },
                             onMoreTrack = { track ->
-                                actionTargetFromPlaylistId = drillItem.customPlaylistId
-                                actionTargetTrack = track
+                                openSpotlightForTrack(track, null, null, null)
                             },
                         )
                     } else {
@@ -637,7 +688,7 @@ fun LibraryScreen(
                                             LibraryTheme.WALL_3D -> uiState.settings.wall3DConfig.artResolution.maxDimPx
                                             LibraryTheme.COVER_FLOW -> uiState.settings.coverFlowConfig.artResolution.maxDimPx
                                             LibraryTheme.PHYSICAL_BOOK -> uiState.settings.bookSpreadConfig.artResolution.maxDimPx
-                                        }.let { if (it == 0) 720 else it }
+                                        }
 
                                         LaunchedEffect(currentTheme, categoryState, safeIdx, catItems.size, prewarmDim) {
                                             if (catItems.isNotEmpty()) {
@@ -662,6 +713,7 @@ fun LibraryScreen(
                                                 onToggleSort = { sortDescending = !sortDescending },
                                                 onHeaderReadout = { headerReadout = it },
                                                 onLiveScrollPos = { liveScrollPos = it },
+                                                onLongPressItem = openSpotlightForItem,
                                             )
 
                                             LibraryTheme.CARD_DECK -> CardDeckLibraryStage(
@@ -673,6 +725,7 @@ fun LibraryScreen(
                                                 onActivateItem = handleItemActivated,
                                                 onHeaderReadout = { headerReadout = it },
                                                 onLiveScrollPos = { liveScrollPos = it },
+                                                onLongPressItem = openSpotlightForItem,
                                             )
 
                                             LibraryTheme.CLUSTER -> ClusterHoneycombStage(
@@ -685,6 +738,7 @@ fun LibraryScreen(
                                                 onActivateItem = handleItemActivated,
                                                 onHeaderReadout = { headerReadout = it },
                                                 onLiveScrollPos = { liveScrollPos = it },
+                                                onLongPressItem = openSpotlightForItem,
                                             )
 
                                             LibraryTheme.DOOR_FLIP -> DoorFlipLibraryStage(
@@ -697,6 +751,7 @@ fun LibraryScreen(
                                                 onActivateItem = handleItemActivated,
                                                 onHeaderReadout = { headerReadout = it },
                                                 onLiveScrollPos = { liveScrollPos = it },
+                                                onLongPressItem = openSpotlightForItem,
                                             )
 
                                             LibraryTheme.WALL_3D -> Wall3DLibraryStage(
@@ -713,6 +768,7 @@ fun LibraryScreen(
                                                 jumpIndex = safeIdx,
                                                 jumpNonce = wallJumpNonce,
                                                 onLiveScrollPos = { liveScrollPos = it },
+                                                onLongPressItem = openSpotlightForItem,
                                             )
 
                                             LibraryTheme.COVER_FLOW -> CoverFlowLibraryStage(
@@ -725,6 +781,7 @@ fun LibraryScreen(
                                                 onActivateItem = handleItemActivated,
                                                 onHeaderReadout = { headerReadout = it },
                                                 onLiveScrollPos = { liveScrollPos = it },
+                                                onLongPressItem = openSpotlightForItem,
                                             )
 
                                             LibraryTheme.PHYSICAL_BOOK -> BookSpreadLibraryStage(
@@ -737,6 +794,7 @@ fun LibraryScreen(
                                                 onActivateItem = handleItemActivated,
                                                 onHeaderReadout = { headerReadout = it },
                                                 onLiveScrollPos = { liveScrollPos = it },
+                                                onLongPressItem = openSpotlightForItem,
                                             )
                                         }
                                     }
@@ -1072,10 +1130,7 @@ fun LibraryScreen(
                                 val focusedItem = items.getOrNull(activeIndex.coerceIn(0, items.lastIndex))
                                 if (focusedItem != null) {
                                     IconButton(
-                                        onClick = {
-                                            actionTargetFromPlaylistId = null
-                                            actionTargetTrack = focusedItem.primaryTrack
-                                        },
+                                        onClick = { openSpotlightForItem(focusedItem) },
                                         modifier = Modifier
                                             .size(48.dp)
                                             .applePressScale(0.92f)
@@ -1109,6 +1164,70 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+    }
+
+    val pickTrack = playlistPickerTrack
+    if (pickTrack != null) {
+        AlertDialog(
+            onDismissRequest = { playlistPickerTrack = null },
+            title = { Text("Add to Playlist") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (uiState.customPlaylists.isEmpty()) {
+                        Text(
+                            text = "No playlists yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        uiState.customPlaylists.forEach { pl ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        onAddTrackToPlaylist(pl.id, pickTrack)
+                                        playlistPickerTrack = null
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = pl.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "${pl.trackIds.size}",
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onCreatePlaylist(pickTrack.title.take(24).ifBlank { "New Playlist" }, listOf(pickTrack))
+                        playlistPickerTrack = null
+                    },
+                ) {
+                    Text("New Playlist")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { playlistPickerTrack = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     if (showImportSheet) {
@@ -1274,6 +1393,7 @@ fun LibraryScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryDrillDownOverlay(
     groupItem: LibraryBrowserItem,
@@ -1469,7 +1589,10 @@ private fun LibraryDrillDownOverlay(
                                     color = if (isPlayingTrack) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
                                     shape = RoundedCornerShape(12.dp),
                                 )
-                                .clickable { onPlayTrackAt(actualIdx) }
+                                .combinedClickable(
+                                    onClick = { onPlayTrackAt(actualIdx) },
+                                    onLongClick = { onMoreTrack(track) },
+                                )
                                 .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
                                 .testTag("drilldown_track_${track.id}"),
                             verticalAlignment = Alignment.CenterVertically,

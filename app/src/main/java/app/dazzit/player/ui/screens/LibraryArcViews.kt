@@ -2,9 +2,11 @@ package app.dazzit.player.ui.screens
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -114,6 +116,7 @@ fun DefaultLibraryView(
     onToggleSort: () -> Unit,
     onHeaderReadout: (String?) -> Unit,
     onLiveScrollPos: ((Float) -> Unit)? = null,
+    onLongPressItem: ((LibraryBrowserItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val safeConfig = config.clamped()
@@ -132,6 +135,7 @@ fun DefaultLibraryView(
             onToggleSort = onToggleSort,
             onHeaderReadout = { onHeaderReadout(null) },
             onLiveScrollPos = onLiveScrollPos,
+            onLongPressItem = onLongPressItem,
             modifier = modifier,
         )
 
@@ -149,6 +153,7 @@ fun DefaultLibraryView(
             onToggleSort = onToggleSort,
             onHeaderReadout = { onHeaderReadout(null) },
             onLiveScrollPos = onLiveScrollPos,
+            onLongPressItem = onLongPressItem,
             modifier = modifier,
         )
 
@@ -166,6 +171,7 @@ fun DefaultLibraryView(
             onToggleSort = onToggleSort,
             onHeaderReadout = onHeaderReadout,
             onLiveScrollPos = onLiveScrollPos,
+            onLongPressItem = onLongPressItem,
             modifier = modifier,
         )
     }
@@ -184,6 +190,7 @@ private fun VerticalArcLibraryStage(
     onToggleSort: () -> Unit,
     onHeaderReadout: () -> Unit,
     onLiveScrollPos: ((Float) -> Unit)? = null,
+    onLongPressItem: ((LibraryBrowserItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(Unit) { onHeaderReadout() }
@@ -423,6 +430,7 @@ private fun VerticalArcLibraryStage(
                                     }
                                 }
                             },
+                            onLongClick = onLongPressItem?.let { cb -> { cb(item) } },
                             modifier = Modifier
                                 .size(targetCardW, targetCardH)
                                 .zIndex(10f - absNow)
@@ -469,6 +477,7 @@ private fun HorizontalArcLibraryStage(
     onToggleSort: () -> Unit,
     onHeaderReadout: () -> Unit,
     onLiveScrollPos: ((Float) -> Unit)? = null,
+    onLongPressItem: ((LibraryBrowserItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(Unit) { onHeaderReadout() }
@@ -733,6 +742,7 @@ private fun HorizontalArcLibraryStage(
                                     }
                                 }
                             },
+                            onLongClick = onLongPressItem?.let { cb -> { cb(item) } },
                             modifier = Modifier
                                 .size(baseW, baseH)
                                 .zIndex(10f - absNow)
@@ -784,6 +794,7 @@ private fun PovCylinderLibraryStage(
     onToggleSort: () -> Unit,
     onHeaderReadout: (String?) -> Unit,
     onLiveScrollPos: ((Float) -> Unit)? = null,
+    onLongPressItem: ((LibraryBrowserItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     // Fixed angular spacing per slot (32°..48°) guarantees airy perspective regardless of track count!
@@ -1088,6 +1099,7 @@ private fun PovCylinderLibraryStage(
                                 }
                             }
                         },
+                        onLongClick = onLongPressItem?.let { cb -> { cb(item) } },
                         modifier = Modifier
                             .size(cardW, cardH)
                             .zIndex(100f - absNow * 10f)
@@ -1124,6 +1136,7 @@ private fun PovCylinderLibraryStage(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ArcTrackCard(
     item: LibraryBrowserItem,
@@ -1135,6 +1148,7 @@ private fun ArcTrackCard(
     showGlow: Boolean,
     focusElevationDp: Float,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val shape = if (isCenter) RoundedCornerShape(14.dp) else RoundedCornerShape(10.dp)
@@ -1163,7 +1177,10 @@ private fun ArcTrackCard(
                 },
             )
             .clip(shape)
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .testTag("arc_card_${item.id}_${if (isCenter) 0 else if (isNear) 1 else 2}"),
     ) {
         LibraryCardArtworkLayer(

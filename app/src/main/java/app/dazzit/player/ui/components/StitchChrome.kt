@@ -503,7 +503,7 @@ object EmbeddedArtCache {
 
     private fun cacheKey(uri: Uri, maxDimPx: Int): String = "${uri}_$maxDimPx"
 
-    fun getCached(uri: Uri, maxDimPx: Int = 360): ImageBitmap? {
+    fun getCached(uri: Uri, maxDimPx: Int = 0): ImageBitmap? {
         val bmp = cache.get(cacheKey(uri, maxDimPx))
         if (bmp != null) PerformanceTelemetry.recordArtCacheAccess(hit = true)
         return bmp
@@ -511,19 +511,20 @@ object EmbeddedArtCache {
 
     /**
      * Returns the exact cached resolution if available, or falls back synchronously to the largest
-     * already-cached resolution for [uri] (e.g. 192px miniplayer art while 960px decodes) so
+     * already-cached resolution for [uri] (treating `0` as Full native resolution) so
      * shared-element transitions never flash the fallback placeholder.
      */
-    fun getBestCached(uri: Uri, preferredMaxDimPx: Int = 360): ImageBitmap? {
+    fun getBestCached(uri: Uri, preferredMaxDimPx: Int = 0): ImageBitmap? {
         getCached(uri, preferredMaxDimPx)?.let { return it }
         val prefix = "${uri}_"
-        var bestDim = -1
+        var bestScore = -1
         var bestBmp: ImageBitmap? = null
         cache.snapshot().forEach { (k, bmp) ->
             if (k.startsWith(prefix)) {
                 val dim = k.removePrefix(prefix).toIntOrNull() ?: 0
-                if (bestBmp == null || dim > bestDim) {
-                    bestDim = dim
+                val score = if (dim == 0) Int.MAX_VALUE else dim
+                if (bestBmp == null || score > bestScore) {
+                    bestScore = score
                     bestBmp = bmp
                 }
             }
@@ -536,7 +537,7 @@ object EmbeddedArtCache {
 
     fun isKnownMiss(uri: Uri): Boolean = misses.contains(uri.toString())
 
-    suspend fun prewarm(context: Context, uris: List<Uri?>, maxDimPx: Int = 280) {
+    suspend fun prewarm(context: Context, uris: List<Uri?>, maxDimPx: Int = 0) {
         val targets = uris.asSequence()
             .filterNotNull()
             .distinct()
@@ -553,7 +554,7 @@ object EmbeddedArtCache {
         }
     }
 
-    suspend fun load(context: Context, uri: Uri, maxDimPx: Int = 360): ImageBitmap? {
+    suspend fun load(context: Context, uri: Uri, maxDimPx: Int = 0): ImageBitmap? {
         val rawUriKey = uri.toString()
         val key = cacheKey(uri, maxDimPx)
         cache.get(key)?.let {
@@ -597,7 +598,7 @@ fun StitchTrackArtwork(
     uri: Uri?,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    maxDimPx: Int = 360,
+    maxDimPx: Int = 0,
     blurRadiusDp: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val context = LocalContext.current
@@ -678,6 +679,8 @@ data class SharedPlayerTransitionContext(
     val paintDropletState: PaintDropletTransitionState? = null,
     val onMiniplayerArtworkBoundsChanged: (Rect) -> Unit = {},
     val onPlayerArtworkBoundsChanged: (Rect) -> Unit = {},
+    val discAngleProvider: () -> Float = { 0f },
+    val onDiscAngleChanged: (Float) -> Unit = {},
 )
 
 @OptIn(ExperimentalSharedTransitionApi::class)

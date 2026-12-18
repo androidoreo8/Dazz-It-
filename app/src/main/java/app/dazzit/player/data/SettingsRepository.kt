@@ -32,6 +32,26 @@ data class DeviceEqBinding(
 )
 
 @Serializable
+data class PersistedPlaybackCheckpoint(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val codecName: String,
+    val sampleRate: Int,
+    val bitDepth: Int,
+    val channels: Int,
+    val durationMs: Long,
+    val bitrateKbps: Int,
+    val uriString: String? = null,
+    val videoId: String? = null,
+    val coverUrl: String = "",
+    val albumArtist: String = "",
+    val positionMs: Long = 0L,
+    val savedAtMs: Long = 0L,
+)
+
+@Serializable
 data class LyricsProvidersConfig(
     val lrclibEnabled: Boolean = true,
     val karalyrEnabled: Boolean = true,
@@ -585,6 +605,9 @@ data class UserSettings(
     val spotifyCanvasMatchAllTracks: Boolean = true,
     val spotifyCanvasOpacity: Float = 0.45f,
     val spotifyAutoSyncPlaylists: Boolean = true,
+    val playerDockActionIds: List<String> = PlayerDockAction.DEFAULT_IDS,
+    val queueAutoContinueEnabled: Boolean = true,
+    val recentSearches: List<String> = emptyList(),
 )
 
 private val ConfigJson = Json {
@@ -707,6 +730,9 @@ class SettingsRepository(private val context: Context) {
         val TUNING_432_JSON = stringPreferencesKey("tuning_432_json")
         val TUBE_AMP_JSON = stringPreferencesKey("tube_amp_json")
         val APP_THEME_STYLE = stringPreferencesKey("app_theme_style")
+        val PLAYER_DOCK_ACTIONS_JSON = stringPreferencesKey("player_dock_actions_json")
+        val QUEUE_AUTO_CONTINUE_ENABLED = booleanPreferencesKey("queue_auto_continue_enabled")
+        val RECENT_SEARCHES_JSON = stringPreferencesKey("recent_searches_json")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data.map { prefs ->
@@ -858,6 +884,11 @@ class SettingsRepository(private val context: Context) {
             spotifyCanvasMatchAllTracks = prefs[Keys.SPOTIFY_CANVAS_MATCH_ALL_TRACKS] ?: true,
             spotifyCanvasOpacity = (prefs[Keys.SPOTIFY_CANVAS_OPACITY] ?: 0.45f).coerceIn(0.10f, 0.90f),
             spotifyAutoSyncPlaylists = prefs[Keys.SPOTIFY_AUTO_SYNC_PLAYLISTS] ?: true,
+            playerDockActionIds = PlayerDockAction.normalizeDockIds(
+                decodeOrDefault(prefs[Keys.PLAYER_DOCK_ACTIONS_JSON]) { PlayerDockAction.DEFAULT_IDS },
+            ),
+            queueAutoContinueEnabled = prefs[Keys.QUEUE_AUTO_CONTINUE_ENABLED] ?: true,
+            recentSearches = decodeOrDefault(prefs[Keys.RECENT_SEARCHES_JSON]) { emptyList<String>() }.take(12),
         )
     }
 
@@ -949,6 +980,23 @@ class SettingsRepository(private val context: Context) {
 
     fun recordLastNavTabSync(tabName: String) {
         bootPrefs.edit().putString("last_nav_tab", tabName).apply()
+    }
+
+    fun savePlaybackCheckpointSync(checkpoint: PersistedPlaybackCheckpoint?) {
+        val editor = bootPrefs.edit()
+        if (checkpoint == null) {
+            editor.remove("last_playback_checkpoint_json")
+        } else {
+            runCatching { ConfigJson.encodeToString(checkpoint) }.getOrNull()?.let { json ->
+                editor.putString("last_playback_checkpoint_json", json)
+            }
+        }
+        editor.apply()
+    }
+
+    fun readPlaybackCheckpointSync(): PersistedPlaybackCheckpoint? {
+        val raw = bootPrefs.getString("last_playback_checkpoint_json", null) ?: return null
+        return runCatching { ConfigJson.decodeFromString<PersistedPlaybackCheckpoint>(raw) }.getOrNull()
     }
 
     suspend fun setPlayerNavButtonTarget(target: PlayerNavButtonTarget) {
@@ -1411,6 +1459,26 @@ class SettingsRepository(private val context: Context) {
     suspend fun setAppThemeStyle(style: AppThemeStyle) {
         context.dazzitDataStore.edit { prefs ->
             prefs[Keys.APP_THEME_STYLE] = style.name
+        }
+    }
+
+    suspend fun setPlayerDockActionIds(ids: List<String>) {
+        val normalized = PlayerDockAction.normalizeDockIds(ids)
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.PLAYER_DOCK_ACTIONS_JSON] = ConfigJson.encodeToString(normalized)
+        }
+    }
+
+    suspend fun setQueueAutoContinueEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.QUEUE_AUTO_CONTINUE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setRecentSearches(queries: List<String>) {
+        val cleaned = queries.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(12)
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.RECENT_SEARCHES_JSON] = ConfigJson.encodeToString(cleaned)
         }
     }
 }

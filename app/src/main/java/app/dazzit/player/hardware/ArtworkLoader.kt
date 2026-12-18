@@ -69,7 +69,7 @@ object ArtworkLoader {
     suspend fun loadBitmapWithAccent(
         context: Context,
         uri: Uri,
-        maxDimPx: Int = 360,
+        maxDimPx: Int = 0,
     ): DecodedArtwork? = withContext(Dispatchers.IO) {
         val startNs = System.nanoTime()
         if (uri.scheme == "file" && uri.lastPathSegment == "audio" && uri.path?.startsWith(context.cacheDir.path + "/songs/") == true) {
@@ -195,9 +195,10 @@ object ArtworkLoader {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val srcMax = maxOf(bounds.outWidth, bounds.outHeight)
         if (srcMax <= 0) return null
-        val sampleSize = if (maxDimPx > 0 && srcMax > maxDimPx) {
+        val effectiveLimit = if (maxDimPx > 0) maxDimPx else 2048
+        val sampleSize = if (srcMax > effectiveLimit) {
             var s = 1
-            while (srcMax / (s * 2) >= maxDimPx) {
+            while (srcMax / (s * 2) >= effectiveLimit) {
                 s *= 2
             }
             s.coerceAtLeast(2)

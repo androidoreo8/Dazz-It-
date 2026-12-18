@@ -7,25 +7,30 @@ import java.io.RandomAccessFile
 import kotlin.concurrent.thread
 
 enum class CacheMode(val label: String, val hint: String) {
-    AUTO("Auto", "Adapts buffer to connection speed."),
-    AHEAD("Ahead", "Buffers 30 seconds ahead."),
+    AUTO("Auto", "Adapts buffer up to 60s on slow links."),
+    AHEAD("Ahead", "Buffers your chosen window ahead."),
     FULL("Full Song", "Downloads full track first."),
 }
 
 internal const val BLOCK = 64 * 1024
 
-internal class BufferWindow(private val mode: CacheMode, kbps: Int) {
+internal class BufferWindow(
+    private val mode: CacheMode,
+    kbps: Int,
+    targetBufferSeconds: Int = DEFAULT_STREAM_BUFFER_SECONDS,
+) {
     private val bytesPerSecond = kbps.coerceIn(32, 1024) * 125
+    private val baseSeconds = targetBufferSeconds.coerceIn(MIN_STREAM_BUFFER_SECONDS, MAX_STREAM_BUFFER_SECONDS)
     private var speed = 0.0
     fun sample(count: Int, elapsedMs: Long) {
         val ratio = count * 1000.0 / elapsedMs.coerceAtLeast(1) / bytesPerSecond
         speed = if (speed == 0.0 || ratio < speed) ratio else 0.75 * speed + 0.25 * ratio
     }
     val seconds: Int get() = when {
-        mode == CacheMode.AHEAD -> 30
-        speed < 1.5 -> 90
-        speed < 3 -> 45
-        else -> 15
+        mode == CacheMode.AHEAD -> baseSeconds
+        speed < 1.5 -> MAX_STREAM_BUFFER_SECONDS
+        speed < 3 -> (baseSeconds * 2).coerceAtMost(MAX_STREAM_BUFFER_SECONDS)
+        else -> baseSeconds
     }
     val blocks: Int get() = (seconds * bytesPerSecond + BLOCK - 1) / BLOCK
 }

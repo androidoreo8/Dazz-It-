@@ -485,7 +485,7 @@ fun SettingsScreen(
                                     SettingsNavRow(
                                         icon = Icons.Outlined.Tune,
                                         title = "Player UI Studio",
-                                        value = "${settings.playerUiStyle.title} · Preview & Customize",
+                                        value = settings.playerUiStyle.title,
                                         onClick = onOpenPlayerUiStudio,
                                         tag = "settings_search_open_player_ui_studio",
                                     )
@@ -650,7 +650,7 @@ fun SettingsScreen(
                                 SettingsNavRow(
                                     icon = Icons.Outlined.Tune,
                                     title = "Library UI Studio",
-                                    value = "${settings.libraryTheme.title} · Preview & Customize",
+                                    value = settings.libraryTheme.title,
                                     onClick = onOpenLibraryUiStudio,
                                     tag = "settings_search_open_library_ui_studio",
                                 )
@@ -833,7 +833,7 @@ fun SettingsScreen(
                                     SettingsNavRow(
                                         icon = Icons.Outlined.Tune,
                                         title = "Player UI Studio",
-                                        value = "${settings.playerUiStyle.title} · Preview & Customize",
+                                        value = settings.playerUiStyle.title,
                                         onClick = onOpenPlayerUiStudio,
                                         tag = "settings_open_player_ui_studio",
                                     )
@@ -1350,7 +1350,7 @@ fun SettingsScreen(
                                 SettingsNavRow(
                                     icon = Icons.Outlined.Tune,
                                     title = "Library UI Studio",
-                                    value = "${settings.libraryTheme.title} · Preview & Customize",
+                                    value = settings.libraryTheme.title,
                                     onClick = onOpenLibraryUiStudio,
                                     tag = "settings_open_library_ui_studio",
                                 )

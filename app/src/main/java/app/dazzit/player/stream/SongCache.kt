@@ -29,12 +29,16 @@ class SongCache(
         mixed = prefs.getBoolean("mixed", false),
         mode = CacheMode.entries.find { it.name == prefs.getString("mode", "") } ?: CacheMode.AUTO,
         limitGb = prefs.getInt("limit", 5),
+        bufferSeconds = prefs.getInt("buffer_seconds", DEFAULT_STREAM_BUFFER_SECONDS)
+            .coerceIn(MIN_STREAM_BUFFER_SECONDS, MAX_STREAM_BUFFER_SECONDS),
     )
         set(value) {
-            field = value
-            prefs.edit().putString("resolver", value.preferred.name).putBoolean("fallback", value.fallback)
-                .putBoolean("local", value.preferLocal).putBoolean("mixed", value.mixed)
-                .putString("mode", value.mode.name).putInt("limit", value.limitGb).apply()
+            val normalized = value.copy(bufferSeconds = value.clampedBufferSeconds())
+            field = normalized
+            prefs.edit().putString("resolver", normalized.preferred.name).putBoolean("fallback", normalized.fallback)
+                .putBoolean("local", normalized.preferLocal).putBoolean("mixed", normalized.mixed)
+                .putString("mode", normalized.mode.name).putInt("limit", normalized.limitGb)
+                .putInt("buffer_seconds", normalized.bufferSeconds).apply()
         }
 
     private fun entries() = root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
@@ -58,7 +62,18 @@ class SongCache(
         return LibraryTrack("yt:" + dir.name, info.getString("title"), info.getString("artist"),
             info.getString("album"), LocalCodec.valueOf(info.getString("codec")),
             AudioFormat(info.getInt("rate"), 16, info.optInt("channels", 2)), info.getLong("duration"), info.getInt("kbps"),
-            Uri.fromFile(audio), videoId = dir.name, coverUrl = info.optString("art"))
+            Uri.fromFile(audio), videoId = dir.name, coverUrl = upgradeYouTubeArtworkUrl(info.optString("art")))
+    }
+
+    /**
+     * Warms the resolved stream URL in memory for an upcoming YouTube track so switching is near-instant.
+     */
+    internal fun prefetchStream(videoId: String, options: StreamSettings, session: InnerTubeSession? = null) {
+        if (!videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) return
+        if (runCatching { read(File(root, videoId)) }.getOrNull() != null) return
+        runCatching {
+            options.resolve { resolver -> resolveStream(videoId, resolver, session) }
+        }
     }
 
     private fun transfer(url: String, file: File, max: Long, job: CoroutineContext) {
@@ -103,7 +118,7 @@ class SongCache(
             var reader: ReadAhead? = null
             var handedOff = false
             try {
-                reader = openRanges(stream, options.mode, temp)
+                reader = openRanges(stream, options.mode, temp, options.clampedBufferSeconds())
                 if (reader == null) transfer(stream.url, File(temp, "audio"), 256_000_000, job)
                 val extractor = MediaExtractor()
                 val format = try {
@@ -113,28 +128,40 @@ class SongCache(
                         .firstOrNull { it.getString(MediaFormat.KEY_MIME) in setOf("audio/opus", "audio/mp4a-latm") }
                         ?: throw IOException("Unsupported audio")
                 } finally { extractor.release() }
-                if (track.coverUrl.isNotBlank()) {
-                    try {
-                        val host = URL(track.coverUrl).host
-                        if (host.endsWith(".ytimg.com") || host.endsWith(".googleusercontent.com") || host.endsWith(".ggpht.com"))
-                            transfer(track.coverUrl, File(temp, "cover"), 4_000_000, job)
-                    } catch (_: IOException) { File(temp, "cover").delete() }
-                }
+                val highResCoverUrl = upgradeYouTubeArtworkUrl(track.coverUrl)
                 val duration = if (format.containsKey(MediaFormat.KEY_DURATION))
                     format.getLong(MediaFormat.KEY_DURATION) / 1000L else track.durationMs
                 File(temp, "track.json").writeText(JSONObject().put("title", track.title)
-                    .put("artist", track.artist).put("album", track.album).put("art", track.coverUrl)
+                    .put("artist", track.artist).put("album", track.album).put("art", highResCoverUrl)
                     .put("duration", duration).put("rate", format.getInteger(MediaFormat.KEY_SAMPLE_RATE))
                     .put("channels", format.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
                     .put("kbps", stream.kbps).put("codec", stream.codec.name).toString())
                 job.ensureActive()
                 if (reader == null) {
+                    if (highResCoverUrl.isNotBlank()) {
+                        downloadCoverBestEffort(highResCoverUrl, File(temp, "cover"))
+                    }
                     synchronized(this) {
                         if (generation != epoch || !publish(temp, dir)) throw IOException()
                         read(dir)
                     }
                 } else {
-                    val ready = read(temp).copy(id = track.id, videoId = id)
+                    val ready = read(temp).copy(id = track.id, videoId = id, coverUrl = highResCoverUrl)
+                    if (highResCoverUrl.isNotBlank()) {
+                        // Fetch high-res cover asynchronously off the playback-start critical path!
+                        kotlin.concurrent.thread(name = "Song cover fetch", isDaemon = true) {
+                            val targetDir = if (dir.exists()) dir else temp
+                            if (targetDir.exists()) {
+                                val coverTmp = File(targetDir, ".cover.tmp")
+                                if (downloadCoverBestEffort(highResCoverUrl, coverTmp)) {
+                                    val finalTarget = File(if (dir.exists()) dir else targetDir, "cover")
+                                    runCatching { coverTmp.renameTo(finalTarget) }
+                                } else {
+                                    runCatching { coverTmp.delete() }
+                                }
+                            }
+                        }
+                    }
                     reader.commitWhenComplete {
                         synchronized(this) {
                             if (generation == epoch) publish(temp, dir)
@@ -148,6 +175,38 @@ class SongCache(
                 if (reader == null) temp.deleteRecursively()
                 else if (!handedOff) reader.close()
             }
+        }
+    }
+
+    private fun downloadCoverBestEffort(coverUrl: String, target: File): Boolean {
+        return try {
+            val host = URL(coverUrl).host.lowercase()
+            if (!host.endsWith(".ytimg.com") && !host.endsWith(".googleusercontent.com") && !host.endsWith(".ggpht.com")) {
+                return false
+            }
+            val c = connect(coverUrl)
+            try {
+                if (c.responseCode != 200 || c.contentLengthLong > 8_000_000L) return false
+                c.inputStream.use { src ->
+                    target.outputStream().use { dst ->
+                        val buf = ByteArray(32768)
+                        var total = 0L
+                        while (true) {
+                            val n = src.read(buf)
+                            if (n == -1) break
+                            total += n
+                            if (total > 8_000_000L) return false
+                            dst.write(buf, 0, n)
+                        }
+                        total > 0L
+                    }
+                }
+            } finally {
+                c.disconnect()
+            }
+        } catch (_: Exception) {
+            runCatching { target.delete() }
+            false
         }
     }
 

@@ -256,6 +256,9 @@ fun CdPlayerNowPlayingScreen(
         motionSpeed = motion.speed,
     )
     val discAngle = baseDiscAngle + motorKickDeg.value + discStrainDeg
+    androidx.compose.runtime.SideEffect {
+        sharedCtx?.onDiscAngleChanged?.invoke(discAngle)
+    }
 
     // Play optical motor spin-up / spin-down backlash on play state transitions
     LaunchedEffect(uiState.isPlaying) {
