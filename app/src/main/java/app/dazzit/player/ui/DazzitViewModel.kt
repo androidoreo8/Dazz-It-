@@ -634,6 +634,37 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private var songReader: ReadAhead? = null
+    private val catalogs by lazy {
+        app.dazzit.player.stream.CatalogAudio(moduleSecurityRepo, getApplication<Application>().cacheDir) { entry ->
+            val settings = _uiState.value.settings
+            settings.webModulesEnabled && settings.addonSources.sources.any {
+                it.enabled && it.id == entry.id && it.url == entry.url
+            }
+        }
+    }
+
+    private suspend fun refreshCatalog(entry: AddonSourceEntry): String {
+        val tracks = withContext(Dispatchers.IO) { catalogs.load(entry) }
+        val prefix = "byos:${entry.id}:"
+        _uiState.update { state ->
+            state.copy(queue = state.queue.filterNot { it.id.startsWith(prefix) } + tracks)
+        }
+        return "${tracks.size} tracks available in Library"
+    }
+
+    private fun dropCatalog(id: String) {
+        val prefix = "byos:$id:"
+        if (_uiState.value.activeTrack?.id?.startsWith(prefix) == true) stopAndReset()
+        catalogs.forget(id)
+        _uiState.update { state ->
+            state.copy(
+                queue = state.queue.filterNot { it.id.startsWith(prefix) },
+                upNextQueue = state.upNextQueue.filterNot { it.id.startsWith(prefix) },
+                smartDjUpcoming = state.smartDjUpcoming.filterNot { it.id.startsWith(prefix) },
+            )
+        }
+    }
+
     private var streamJob: Job? = null
     private var resumeSource: Pair<String, Long>? = null
 
@@ -1061,7 +1092,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         override fun peekNextCandidate(currentTrackId: String): GaplessTrackCandidate? {
             val next = peekNextAutoPlayTrack(currentTrackId) ?: return null
             val uri = next.uri ?: return null
-            if (next.isReferenceTone || next.videoId != null) return null
+            if (next.isReferenceTone || next.videoId != null || next.id.startsWith("byos:")) return null
             return GaplessTrackCandidate(
                 trackId = next.id,
                 uri = uri,
@@ -1552,6 +1583,25 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             }
             return
         }
+        if (track.id.startsWith("byos:")) {
+            streamJob = viewModelScope.launch {
+                var pending: ReadAhead? = null
+                try {
+                    val (prepared, reader) = withContext(Dispatchers.IO) {
+                        catalogs.prepare(track).also { pending = it.second }
+                    }
+                    play(prepared, reader)
+                    pending = null
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    setTransientStatus(e.message ?: "Catalog track unavailable")
+                } finally {
+                    pending?.close()
+                }
+            }
+            return
+        }
         if (track.videoId == null) return play(track)
         _uiState.update { it.copy(transientStatus = "Loading song…", smartDjActive = false) }
         streamJob = viewModelScope.launch {
@@ -1971,7 +2021,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 },
                 gaplessBridge = if (currentSettings.gaplessPlaybackEnabled &&
                     !currentSettings.playerUiStyle.isMechanicalGateStyle &&
-                    track.videoId == null
+                    track.videoId == null && !track.id.startsWith("byos:")
                 ) gaplessBridge else null,
                 streamSource = songReader?.let { RangeSource(it, true) },
                 startPositionMs = track.cueStartMs,
@@ -2419,7 +2469,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun buildPersistedFromCurrentQueue(): List<PersistedLibraryTrack> {
         val prevById = indexState.tracks.associateBy { it.id }
-        return _uiState.value.queue.map { track ->
+        return _uiState.value.queue.filterNot { it.id.startsWith("byos:") }.map { track ->
             val old = prevById[track.id]
             PersistedLibraryTrack.fromLibraryTrack(
                 track = track,
@@ -4433,6 +4483,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 transientStatus = if (enabled) "Sandboxed Web Modules enabled" else "Web Modules disabled",
             )
         }
+        if (!enabled) _uiState.value.settings.addonSources.sources
+            .filter { it.id.startsWith("catalog_") }.forEach { dropCatalog(it.id) }
         viewModelScope.launch { settingsRepo.setWebModulesEnabled(enabled) }
     }
 
@@ -4648,7 +4700,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setAddonSources(config: AddonSourcesConfig) {
         val norm = config.normalized()
+        val previous = _uiState.value.settings.addonSources.sources
         _uiState.update { it.copy(settings = it.settings.copy(addonSources = norm)) }
+        previous.filter { it.id.startsWith("catalog_") && !norm.isSourceEnabled(it.id) }
+            .forEach { dropCatalog(it.id) }
         norm.sources.forEach { src -> moduleSecurityRepo.ensureModuleRegistered(src.id, src.url) }
         viewModelScope.launch { settingsRepo.setAddonSources(norm) }
     }
@@ -4704,7 +4759,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             res.onSuccess { entry ->
                 val next = _uiState.value.settings.addonSources.addOrUpdateSource(entry)
                 setAddonSources(next)
-                setTransientStatus("Installed Web Module: ${entry.name}")
+                if (entry.id.startsWith("catalog_")) {
+                    val message = runCatching { refreshCatalog(entry) }.getOrElse { it.message ?: "Catalog unavailable" }
+                    setTransientStatus(message)
+                } else setTransientStatus("Installed Web Module: ${entry.name}")
             }.onFailure { err ->
                 setTransientStatus(err.message ?: "Module blocked or unreachable")
             }
@@ -4725,7 +4783,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         viewModelScope.launch {
-            val res = AddonSourceManager.probeAddonMetadata(
+            val res = if (entry.id.startsWith("catalog_")) runCatching { refreshCatalog(entry) }
+            else AddonSourceManager.probeAddonMetadata(
                 entry = entry,
                 securityRepository = moduleSecurityRepo,
             )

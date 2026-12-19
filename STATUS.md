@@ -2,7 +2,7 @@
 
 ## Reconciliation of #14 and #15
 
-Keep the current USB/DSD transport, streaming receiver and Gemini controls. Playback state now outlives task removal while playing. Restored the 64-band limit and native catalog, tag, LRC and EQ interfaces. The older Oboe renderer remains separate. Verify swipe-away, resume, USB handback and Squig fitting before closing the legacy PRs.
+Keep the current USB/DSD transport, streaming receiver and Gemini controls. Playback state now outlives task removal while playing. Restored the 64-band limit and native catalog, tag, LRC and EQ interfaces. Use the existing Web Modules install flow with a raw HTTPS dazzit-source.json or static M3U link. Probe reloads tracks into the session library. Range requests share the module allowlist and audit stack. The older Oboe renderer remains separate. Verify swipe-away, resume, USB handback and Squig fitting before closing the legacy PRs.
 
 *Last reviewed: 2026-12-19. One page. Update the table and the "Next steps" list whenever something is verified; move old detail into the decisions log, not into new sections.*
 
