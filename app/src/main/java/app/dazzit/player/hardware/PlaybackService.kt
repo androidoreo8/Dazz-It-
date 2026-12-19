@@ -52,7 +52,10 @@ data class MediaSessionSnapshot(
     val positionMs: Long,
     val durationMs: Long,
     val outputStatus: OutputStatus,
-)
+    val buffering: Boolean = false,
+) {
+    val needsForeground: Boolean get() = track != null && (isPlaying || (buffering && !isPaused))
+}
 
 /**
  * Coordinates DazzitViewModel playback state with the foreground PlaybackService,
@@ -91,19 +94,20 @@ object PlaybackSessionBridge {
         val service = activeService
         if (service != null) {
             service.applySnapshot(snapshot)
-        } else if (snapshot.isPlaying && snapshot.track != null) {
+        } else if (snapshot.needsForeground) {
             val intent = Intent(context, PlaybackService::class.java).apply {
                 action = PlaybackService.ACTION_SYNC
             }
             try {
                 ContextCompat.startForegroundService(context, intent)
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                android.util.Log.w("DazzItPlayback", "Media service start failed", error)
             }
         }
     }
 
     fun stopService(context: Context) {
-        latestSnapshot = latestSnapshot.copy(isPlaying = false, isPaused = false)
+        latestSnapshot = latestSnapshot.copy(isPlaying = false, isPaused = false, buffering = false)
         activeService?.stopPlaybackForeground()
             ?: runCatching { context.stopService(Intent(context, PlaybackService::class.java)) }
     }
@@ -255,7 +259,7 @@ class PlaybackService : Service() {
             else -> applySnapshot(PlaybackSessionBridge.currentSnapshot())
         }
         val snap = PlaybackSessionBridge.currentSnapshot()
-        return if (snap.track != null && (snap.isPlaying || snap.isPaused)) {
+        return if (snap.needsForeground || (snap.track != null && snap.isPaused)) {
             START_STICKY
         } else {
             START_NOT_STICKY
@@ -268,7 +272,8 @@ class PlaybackService : Service() {
         // Persist exact last track & timestamp immediately before system may reclaim UI task.
         PlaybackSessionBridge.currentTransport()?.onPersistPlaybackState()
         val snap = PlaybackSessionBridge.currentSnapshot()
-        if (snap.isPlaying && snap.track != null) {
+        android.util.Log.i("DazzItPlayback", "Task removed, active=${snap.needsForeground}, foreground=$isForegroundStarted")
+        if (snap.needsForeground) {
             // Keep foreground mediaPlayback service alive seamlessly when swiped from Recents.
             publishSessionAndNotification(snap)
         } else {
@@ -279,6 +284,7 @@ class PlaybackService : Service() {
 
     override fun onDestroy() {
         PlaybackSessionBridge.attachService(null)
+        PlaybackOwner.serviceDestroyed()
         artworkJob?.cancel()
         serviceScope.cancel()
         if (noisyRegistered) {
@@ -295,15 +301,11 @@ class PlaybackService : Service() {
 
     fun applySnapshot(snapshot: MediaSessionSnapshot) {
         val track = snapshot.track
-        if (track == null || (!snapshot.isPlaying && !snapshot.isPaused)) {
+        if (track == null || (!snapshot.needsForeground && !snapshot.isPaused)) {
             if (isForegroundStarted) {
                 stopPlaybackForeground()
             }
             return
-        }
-
-        if (snapshot.isPlaying) {
-            requestAudioFocusIfNeeded()
         }
 
         val uriKey = track.uri?.toString()
@@ -323,6 +325,7 @@ class PlaybackService : Service() {
         }
 
         publishSessionAndNotification(snapshot)
+        if (snapshot.isPlaying) requestAudioFocusIfNeeded()
     }
 
     private fun publishSessionAndNotification(snapshot: MediaSessionSnapshot) {
@@ -331,6 +334,7 @@ class PlaybackService : Service() {
         val stateCode = when {
             snapshot.isPlaying -> AndroidPlaybackState.STATE_PLAYING
             snapshot.isPaused -> AndroidPlaybackState.STATE_PAUSED
+            snapshot.buffering -> AndroidPlaybackState.STATE_BUFFERING
             else -> AndroidPlaybackState.STATE_STOPPED
         }
         val actions = AndroidPlaybackState.ACTION_PLAY or
@@ -364,7 +368,7 @@ class PlaybackService : Service() {
         mediaSession.setMetadata(metaBuilder.build())
 
         val notification = buildNotification(snapshot, track)
-        if (snapshot.isPlaying) {
+        if (snapshot.needsForeground) {
             if (!isForegroundStarted) {
                 if (Build.VERSION.SDK_INT >= 29) {
                     startForeground(
@@ -428,7 +432,7 @@ class PlaybackService : Service() {
             .setDeleteIntent(stopPending)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
-            .setOngoing(snapshot.isPlaying)
+            .setOngoing(snapshot.needsForeground)
             .addAction(
                 Notification.Action.Builder(
                     android.R.drawable.ic_media_previous,

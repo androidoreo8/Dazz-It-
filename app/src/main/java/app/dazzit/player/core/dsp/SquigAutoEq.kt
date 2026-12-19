@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
 
 /**
  * AutoEQ solver parameters initialized strictly to https://squig.link/ defaults, while allowing
- * full expansion up to 32 bands, 1 Hz – 28,000 Hz, Q 0.05 – 40.0, and ±30 dB gain.
+ * full expansion up to 64 bands, 1 Hz – 28,000 Hz, Q 0.05 – 40.0, and ±30 dB gain.
  */
 data class SquigAutoEqParams(
     val bandCount: Int = DEFAULT_BAND_COUNT,

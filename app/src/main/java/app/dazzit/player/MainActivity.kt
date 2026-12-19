@@ -5,7 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.viewModels
+import app.dazzit.player.hardware.PlaybackOwner
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -198,7 +198,12 @@ data class ModuleDetailsRoute(val moduleId: String)
 
 class MainActivity : ComponentActivity() {
 
-    private val player by viewModels<DazzitViewModel>()
+    private val player by lazy { PlaybackOwner.player(application) }
+
+    override fun onDestroy() {
+        PlaybackOwner.detach(isChangingConfigurations)
+        super.onDestroy()
+    }
 
     override fun onStart() {
         super.onStart()
@@ -230,6 +235,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        PlaybackOwner.attach()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         player.muzoConnect.handle(intent?.data)

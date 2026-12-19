@@ -31,6 +31,11 @@ object AddonSourceManager {
      * Returns null if malformed, non-HTTP(S), pointing at executable binary packages, or
      * targeting blocked local/SSRF addresses when [allowLocalHttp] is false.
      */
+    fun isStaticCatalog(url: String): Boolean {
+        val path = runCatching { URI(url).path }.getOrNull()?.lowercase(Locale.US) ?: return false
+        return path.endsWith("/dazzit-source.json") || path.endsWith(".m3u") || path.endsWith(".m3u8")
+    }
+
     fun parseAndDescribeAddonUrl(
         rawInput: String,
         allowLocalHttp: Boolean = false,
@@ -104,6 +109,17 @@ object AddonSourceManager {
             )
         }
 
+        if (isStaticCatalog(normalizedUrl)) {
+            if (parsed.scheme != "https") return null
+            val id = java.util.UUID.nameUUIDFromBytes(normalizedUrl.toByteArray())
+            return AddonSourceEntry(
+                id = "catalog_$id",
+                name = "$cleanHost · Catalog",
+                url = normalizedUrl,
+                kind = AddonSourceKind.WEB_API,
+                originHost = originHost,
+            )
+        }
         if (cleanHost == "github.com") {
             val segments = (uri.path ?: "").split('/').filter { it.isNotBlank() }
             val owner = segments.getOrNull(0)

@@ -15,7 +15,7 @@ import kotlin.math.sqrt
  * and frequency response curve calculation.
  */
 object PeqEngine {
-    const val MAX_BANDS: Int = 32
+    const val MAX_BANDS: Int = 64
     const val MIN_FREQ_HZ: Float = 1.0f
     const val MAX_FREQ_HZ: Float = 28_000.0f
     const val MIN_Q: Float = 0.05f

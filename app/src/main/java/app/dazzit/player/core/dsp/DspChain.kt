@@ -4,9 +4,11 @@ import app.dazzit.player.core.FilterKind
 import app.dazzit.player.core.PeqBand
 import app.dazzit.player.core.PeqPreset
 import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.ln
 
 /**
- * Combines Parametric EQ, 10-band ISO Graphic EQ, and Bass/Treble Tone Shelves
+ * Combines Parametric EQ, variable-band ISO Graphic EQ, and Bass/Treble Tone Shelves
  * into a unified biquad chain, frequency response curve, and fidelity truth check.
  */
 data class DspToneAndGraphicState(
@@ -23,9 +25,7 @@ data class DspToneAndGraphicState(
     val replayGain: ReplayGainSettings = ReplayGainSettings(),
 ) {
     fun normalized(): DspToneAndGraphicState {
-        val fixedBands = List(GRAPHIC_EQ_FREQS_HZ.size) { idx ->
-            (graphicEqBandsDb.getOrNull(idx) ?: 0.0f).coerceIn(-12.0f, 12.0f)
-        }
+        val fixedBands = sanitize(graphicEqBandsDb)
         return copy(
             graphicEqBandsDb = fixedBands,
             bassDb = bassDb.coerceIn(-12.0f, 12.0f),
@@ -46,6 +46,34 @@ data class DspToneAndGraphicState(
 
         val DEFAULT_GRAPHIC_GAINS: List<Float> = List(GRAPHIC_EQ_FREQS_HZ.size) { 0.0f }
 
+        fun sanitize(gains: List<Float>) = gains.take(64).map {
+            if (it.isFinite()) it.coerceIn(-12f, 12f) else 0f
+        }.ifEmpty { DEFAULT_GRAPHIC_GAINS }
+
+        fun frequencies(size: Int): List<Float> {
+            require(size in 1..64)
+            if (size == 10) return GRAPHIC_EQ_FREQS_HZ
+            if (size == 1) return listOf(1000f)
+            return List(size) { 20f * 1000f.pow((it + .5f) / size) }
+        }
+
+        fun resize(gains: List<Float>, count: Int): List<Float> {
+            val old = sanitize(gains)
+            if (old.size == count) return old
+            val hz = frequencies(old.size)
+            return frequencies(count).map { f ->
+                val hi = hz.indexOfFirst { it >= f }
+                when (hi) {
+                    -1 -> old.last()
+                    0 -> old.first()
+                    else -> {
+                        val fraction = ln(f / hz[hi - 1]) / ln(hz[hi] / hz[hi - 1])
+                        old[hi - 1] + fraction * (old[hi] - old[hi - 1])
+                    }
+                }
+            }
+        }
+
         // Pre-bundled EQ presets intentionally removed per user preference.
         val GRAPHIC_PRESETS: List<Pair<String, List<Float>>> = emptyList()
     }
@@ -58,7 +86,7 @@ object DspChainComposer {
     private const val GRAPHIC_BAND_Q = 1.414f
 
     /**
-     * Composes active Parametric EQ, 10-band Graphic EQ, and Bass/Treble Tone controls
+     * Composes active Parametric EQ, variable-band Graphic EQ, and Bass/Treble Tone controls
      * into an effective [PeqPreset] for unified curve display, headroom recommendation,
      * and real-time biquad execution. Returns null only when no EQ stages are active.
      */
@@ -77,7 +105,14 @@ object DspChainComposer {
         }
 
         if (norm.graphicEqEnabled) {
-            DspToneAndGraphicState.GRAPHIC_EQ_FREQS_HZ.forEachIndexed { idx, freq ->
+            val count = norm.graphicEqBandsDb.size
+            val ratio = 1000f.pow(1f / count)
+            val bandQ = when (count) {
+                1 -> 0.05f
+                10 -> GRAPHIC_BAND_Q
+                else -> kotlin.math.sqrt(ratio) / (ratio - 1f)
+            }
+            DspToneAndGraphicState.frequencies(count).forEachIndexed { idx, freq ->
                 val gain = norm.graphicEqBandsDb[idx]
                 if (abs(gain) > 0.01f) {
                     combinedBands += PeqBand(
@@ -85,7 +120,7 @@ object DspChainComposer {
                         kind = FilterKind.PEAKING,
                         freqHz = freq,
                         gainDb = gain,
-                        q = GRAPHIC_BAND_Q,
+                        q = bandQ,
                     )
                 }
             }
