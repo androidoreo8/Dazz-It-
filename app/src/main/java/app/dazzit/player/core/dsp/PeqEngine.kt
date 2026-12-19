@@ -16,8 +16,13 @@ import kotlin.math.sqrt
  */
 object PeqEngine {
     const val MAX_BANDS: Int = 32
+    const val MIN_FREQ_HZ: Float = 1.0f
+    const val MAX_FREQ_HZ: Float = 28_000.0f
+    const val MIN_Q: Float = 0.05f
+    const val MAX_Q: Float = 40.0f
+    const val MAX_UI_GAIN_DB: Float = 30.0f
     private const val MAX_ABS_GAIN_DB: Float = 40.0f
-    private val DEFAULT_Q: Float = (1.0 / sqrt(2.0)).toFloat()
+    val DEFAULT_Q: Float = 1.41f
 
     private fun err(msg: String): Nothing = throw DazzitException.InvalidPreset(msg)
 
@@ -89,13 +94,13 @@ object PeqEngine {
                 val gainDb = numberAfter(tokens, "Gain") ?: 0.0f
                 val q = numberAfter(tokens, "Q") ?: DEFAULT_Q
 
-                if (freqHz !in 10.0f..40_000.0f) {
+                if (freqHz !in MIN_FREQ_HZ..40_000.0f) {
                     err("line $lineno: frequency out of range")
                 }
                 if (!gainDb.isFinite() || abs(gainDb) > MAX_ABS_GAIN_DB) {
                     err("line $lineno: gain out of range")
                 }
-                if (!q.isFinite() || q !in 0.05f..100.0f) {
+                if (!q.isFinite() || q !in MIN_Q..100.0f) {
                     err("line $lineno: Q out of range")
                 }
                 if (bands.size >= MAX_BANDS) {
@@ -179,10 +184,10 @@ object PeqEngine {
     fun recommendedPreampDb(preset: PeqPreset, sampleRate: Int): Float {
         val fs = sampleRate.toDouble()
         val filters = designed(preset, fs)
-        val top = min(fs * 0.5, 20_000.0)
+        val top = min(fs * 0.495, MAX_FREQ_HZ.toDouble()).coerceAtLeast(20.0)
         var peak = 0.0
-        for (i in 0..400) {
-            val f = 20.0 * (top / 20.0).pow(i.toDouble() / 400.0)
+        for (i in 0..480) {
+            val f = 1.0 * (top / 1.0).pow(i.toDouble() / 480.0)
             var sum = 0.0
             for (b in filters) {
                 sum += b.responseDb(fs, f)

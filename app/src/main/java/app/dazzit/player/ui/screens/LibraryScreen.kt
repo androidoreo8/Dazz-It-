@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.navMorphElement
+
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -188,9 +190,14 @@ fun LibraryScreen(
     ) -> Unit = { _, _, _, _, _, _ -> },
     pendingLibraryJump: Pair<LibraryCategory, String>? = null,
     onConsumePendingLibraryJump: () -> Unit = {},
+    onSelectSortBy: (app.dazzit.player.data.LibrarySortBy) -> Unit = {},
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf(LibraryCategory.SONGS) }
     var sortDescending by rememberSaveable { mutableStateOf(false) }
+    var localSortBy by remember(uiState.settings.librarySortBy) {
+        mutableStateOf(uiState.settings.librarySortBy)
+    }
+    var showSortOptionsDialog by remember { mutableStateOf(false) }
     var activeIndex by rememberSaveable { mutableIntStateOf(0) }
     var wallJumpNonce by remember { mutableIntStateOf(0) }
     var headerReadout by remember { mutableStateOf<String?>(null) }
@@ -259,12 +266,14 @@ fun LibraryScreen(
         uiState.settings.streamingRecentlyAddedLimit,
         selectedCategory,
         sortDescending,
+        localSortBy,
         searchQuery,
     ) {
         buildCategoryItems(
             queue = uiState.queue,
             category = selectedCategory,
             sortDescending = sortDescending,
+            sortBy = localSortBy,
             customPlaylists = uiState.customPlaylists,
             query = searchQuery,
             savedTracks = uiState.savedTracks,
@@ -647,12 +656,14 @@ fun LibraryScreen(
                                 uiState.settings.streamingRecentlyAddedLimit,
                                 categoryState,
                                 sortDescending,
+                                localSortBy,
                                 searchQuery,
                             ) {
                                 buildCategoryItems(
                                     queue = uiState.queue,
                                     category = categoryState,
                                     sortDescending = sortDescending,
+                                    sortBy = localSortBy,
                                     customPlaylists = uiState.customPlaylists,
                                     query = searchQuery,
                                     savedTracks = uiState.savedTracks,
@@ -798,6 +809,7 @@ fun LibraryScreen(
                                                 }
                                             },
                                             onToggleSort = { sortDescending = !sortDescending },
+                                            onLongPressSort = { showSortOptionsDialog = true },
                                         )
                                     }
                                 }
@@ -1062,6 +1074,7 @@ fun LibraryScreen(
                                 pillWidthPx = it.width
                                 pillHeightPx = it.height
                             }
+                            .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
                             .testTag("library_bottom_action_dock"),
                         shape = RoundedCornerShape(999.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
@@ -1084,6 +1097,7 @@ fun LibraryScreen(
                                 },
                                 modifier = Modifier
                                     .size(48.dp)
+                                    .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.SEARCH_ACTION)
                                     .applePressScale(0.92f)
                                     .clip(CircleShape)
                                     .testTag("library_search_toggle"),
@@ -1152,6 +1166,86 @@ fun LibraryScreen(
             }
         }
     }
+    }
+
+    if (showSortOptionsDialog) {
+        AlertDialog(
+            onDismissRequest = { showSortOptionsDialog = false },
+            title = {
+                Column {
+                    Text("Sort Library By")
+                    Text(
+                        text = "${localSortBy.title} · ${if (sortDescending) "Descending" else "Ascending"}",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    app.dazzit.player.data.LibrarySortBy.entries.forEach { option ->
+                        val isSelected = localSortBy == option
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                    else Color.Transparent,
+                                )
+                                .clickable {
+                                    localSortBy = option
+                                    onSelectSortBy(option)
+                                    showSortOptionsDialog = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("library_sort_option_${option.name.lowercase()}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = option.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = option.subtitle,
+                                    style = MonoSmStyle,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (isSelected) {
+                                Text(
+                                    text = if (sortDescending) "DESC" else "ASC",
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        sortDescending = !sortDescending
+                        showSortOptionsDialog = false
+                    },
+                    modifier = Modifier.testTag("library_sort_flip_order_button"),
+                ) {
+                    Text(if (sortDescending) "Switch to Asc" else "Switch to Desc")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSortOptionsDialog = false }) {
+                    Text("Close")
+                }
+            },
+        )
     }
 
     val pickTrack = playlistPickerTrack

@@ -1,4 +1,4 @@
-package app.dazzit.player.stream
+package app.dazzit.player.stream.spotify
 
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
@@ -66,12 +66,18 @@ internal data class SpotifyAccessTokenResult(
     val clientId: String,
     val expiresAtMs: Long,
     val isAnonymous: Boolean,
-)
+) {
+    override fun toString(): String =
+        "SpotifyAccessTokenResult(accessToken=[REDACTED], expiresAtMs=$expiresAtMs, isAnonymous=$isAnonymous)"
+}
 
 internal data class SpotifyClientTokenResult(
     val clientToken: String,
     val expiresAtMs: Long,
-)
+) {
+    override fun toString(): String =
+        "SpotifyClientTokenResult(clientToken=[REDACTED], expiresAtMs=$expiresAtMs)"
+}
 
 internal data class SpotifyCanvasResult(
     val entityUri: String,
@@ -85,15 +91,12 @@ internal class SpotifySessionExpiredException(
 ) : IOException(message)
 
 /**
- * Clean-room Spotify Web Player client using:
- * - `sp_dc` cookie -> web access token (`open.spotify.com/get_access_token`)
- * - `client-token` (`clienttoken.spotify.com/v1/clienttoken`)
- * - Pathfinder GraphQL (`api-partner.spotify.com/pathfinder/v1/query`) with Web API fallback
- * - `canvaz-cache` Protobuf (`spclient.wg.spotify.com/canvaz-cache/v0/canvases`) for Spotify Canvas
+ * Clean-room Spotify Web Player client isolated inside `app.dazzit.player.stream.spotify`.
  *
  * Security notes:
+ * - Gated by Settings toggle (`spotifyUnofficialEnabled`, default OFF, "Unofficial, may break").
  * - All outbound requests enforce HTTPS and a strict Spotify domain allowlist.
- * - Tokens and `sp_dc` cookies are never written to logs.
+ * - Tokens and `sp_dc` cookies are NEVER written to logs or exposed in `toString()`.
  */
 internal object SpotifyClient {
 
@@ -108,7 +111,6 @@ internal object SpotifyClient {
     private const val CLIENT_TOKEN_ENDPOINT = "https://clienttoken.spotify.com/v1/clienttoken"
     private const val CANVAZ_CACHE_ENDPOINT = "https://spclient.wg.spotify.com/canvaz-cache/v0/canvases"
 
-    // Well-known persisted query hashes for Spotify Web Player Pathfinder GraphQL (with Web API fallback)
     private const val HASH_LIBRARY_V3 = "17d801ba80f3a3d7405966641818c334fe36158f979325d5f64352329590927c"
     private const val HASH_FETCH_PLAYLIST = "bb67e0af06e8d6f52b531f97468ee4acd44cd0f82b988e15c2ea47b1148efc77"
     private const val HASH_GET_CANVAS = "575138ab27cd5c1b3e54da54d0a7cc8d85485402de26340c2145f0f6bb5e7a9f"
@@ -134,7 +136,6 @@ internal object SpotifyClient {
         "m.facebook.com",
     )
 
-    // Public web-player TOTP cipher table (v5) used for /get_access_token clock binding
     private val TOTP_CIPHER_V5 = intArrayOf(
         12, 56, 76, 33, 88, 44, 88, 33, 78, 78, 11, 66, 22, 22, 55, 69, 54,
     )
@@ -165,9 +166,6 @@ internal object SpotifyClient {
             host.endsWith(".spotifycdn.com")
     }
 
-    /**
-     * Generates a standard RFC 6238 HMAC-SHA1 6-digit TOTP code.
-     */
     internal fun generateTotp(
         secretBytes: ByteArray,
         timestampSeconds: Long,
@@ -205,10 +203,6 @@ internal object SpotifyClient {
         return if (serverTime > 1_600_000_000L) serverTime else System.currentTimeMillis() / 1000L
     }
 
-    /**
-     * Exchanges an `sp_dc` cookie for a Spotify Web Player Bearer access token and `clientId`.
-     * Attempts TOTP-signed transport exchange first, then standard `get_access_token` fallback.
-     */
     fun exchangeSpDcForAccessToken(spDc: String): SpotifyAccessTokenResult {
         val nowSec = fetchServerTimeSeconds()
         val totpCode = generateTotp(deriveTotpSecretBytes(), nowSec)
@@ -239,7 +233,7 @@ internal object SpotifyClient {
                 lastError = e
             }
         }
-        throw lastError ?: IOException("Could not obtain Spotify access token from sp_dc cookie")
+        throw lastError ?: IOException("Could not obtain Spotify access token from session")
     }
 
     internal fun parseAccessTokenJson(json: JSONObject): SpotifyAccessTokenResult? {
@@ -256,10 +250,6 @@ internal object SpotifyClient {
         )
     }
 
-    /**
-     * Requests a `client-token` from `clienttoken.spotify.com/v1/clienttoken`
-     * required by Pathfinder GraphQL and `canvaz-cache`.
-     */
     fun fetchClientToken(
         clientId: String,
         deviceId: String = UUID.randomUUID().toString().replace("-", ""),
@@ -306,9 +296,6 @@ internal object SpotifyClient {
         )
     }
 
-    /**
-     * Executes a Pathfinder GraphQL persisted query against `api-partner.spotify.com/pathfinder/v1/query`.
-     */
     fun executePathfinderQuery(
         accessToken: String,
         clientToken: String?,
@@ -357,10 +344,6 @@ internal object SpotifyClient {
         )
     }
 
-    /**
-     * Fetches the signed-in user's Spotify playlists (plus Liked Songs) using Pathfinder GraphQL
-     * with Web API fallback for resilience against persisted-query hash rotations.
-     */
     fun fetchUserPlaylistsAndTracks(
         accessToken: String,
         clientToken: String?,
@@ -369,7 +352,6 @@ internal object SpotifyClient {
     ): List<SpotifySyncedPlaylist> {
         val results = mutableListOf<SpotifySyncedPlaylist>()
 
-        // 1. Liked Songs via Web API
         runCatching {
             val likedJson = openJsonGet(
                 rawUrl = "https://api.spotify.com/v1/me/tracks?limit=${maxTracksPerPlaylist.coerceAtMost(50)}",
@@ -389,7 +371,6 @@ internal object SpotifyClient {
             }
         }
 
-        // 2. Playlists: try Pathfinder GraphQL libraryV3 first, fallback to Web API /v1/me/playlists
         val rawHeaders = runCatching {
             val pfJson = executePathfinderQuery(
                 accessToken = accessToken,
@@ -442,7 +423,6 @@ internal object SpotifyClient {
         val safeId = playlistId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
         if (safeId.isEmpty()) return emptyList()
 
-        // Try Pathfinder fetchPlaylist first
         val pfTracks = runCatching {
             val pfJson = executePathfinderQuery(
                 accessToken = accessToken,
@@ -459,7 +439,6 @@ internal object SpotifyClient {
         }.getOrNull().orEmpty()
         if (pfTracks.isNotEmpty()) return pfTracks
 
-        // Fallback to Web API /v1/playlists/{id}/tracks
         return runCatching {
             val url = "https://api.spotify.com/v1/playlists/$safeId/tracks?limit=${limit.coerceIn(1, 100)}"
             val webJson = openJsonGet(url, headers = buildSpotifyAuthHeaders(accessToken, clientToken))
@@ -604,10 +583,6 @@ internal object SpotifyClient {
         )
     }
 
-    /**
-     * Searches Spotify for a track matching [title] and [artist] to resolve its Spotify track ID
-     * (used to fetch Spotify Canvas for local / YouTube Music tracks as well).
-     */
     fun searchTrackId(
         accessToken: String,
         clientToken: String?,
@@ -708,36 +683,15 @@ internal object SpotifyClient {
             .replace(Regex("[^a-z0-9\\u3040-\\u30ff\\u4e00-\\u9fff\\uac00-\\ud7af]+"), " ")
             .trim()
 
-    // -------------------------------------------------------------------------
-    // Clean-room Protobuf wire codec for spclient.wg.spotify.com/canvaz-cache/v0/canvases
-    //
-    // message EntityCanvazRequest {
-    //   message Entity { string entity_uri = 1; }
-    //   repeated Entity entities = 1;
-    // }
-    // message EntityCanvazResponse {
-    //   message Canvaz {
-    //     string id = 1;
-    //     string url = 2;
-    //     string file_id = 3;
-    //     ...
-    //     string entity_uri = 5;
-    //   }
-    //   repeated Canvaz canvases = 1;
-    // }
-    // -------------------------------------------------------------------------
-
     internal fun encodeEntityCanvazRequest(trackUri: String): ByteArray {
         val uriBytes = trackUri.toByteArray(Charsets.UTF_8)
         val entityMsg = ByteArrayOutputStream().apply {
-            // field 1, wire type 2 (length-delimited) => tag 0x0A
             write(0x0A)
             writeVarint(this, uriBytes.size)
             write(uriBytes)
         }.toByteArray()
 
         return ByteArrayOutputStream().apply {
-            // field 1, wire type 2 (length-delimited) => tag 0x0A
             write(0x0A)
             writeVarint(this, entityMsg.size)
             write(entityMsg)
@@ -801,7 +755,6 @@ internal object SpotifyClient {
                         2 -> if (isAllowedSpotifyCanvasUrl(str)) url = str
                         5 -> if (str.startsWith("spotify:")) entityUri = str
                         else -> {
-                            // Defensive extraction in case field numbering shifts in future protos
                             if (url.isEmpty() && isAllowedSpotifyCanvasUrl(str)) url = str
                             if (entityUri.isEmpty() && str.startsWith("spotify:track:")) entityUri = str
                         }
@@ -841,10 +794,6 @@ internal object SpotifyClient {
         return null
     }
 
-    /**
-     * Fetches the looping Spotify Canvas MP4 URL for [spotifyTrackId] via `canvaz-cache`
-     * Protobuf endpoint, with Pathfinder GraphQL fallback.
-     */
     fun fetchCanvasForTrackId(
         accessToken: String,
         clientToken: String?,
@@ -854,7 +803,6 @@ internal object SpotifyClient {
         if (cleanId.isEmpty()) return null
         val trackUri = "spotify:track:$cleanId"
 
-        // 1. Primary: spclient.wg.spotify.com/canvaz-cache/v0/canvases (Protobuf)
         val protoResult = runCatching {
             val reqBytes = encodeEntityCanvazRequest(trackUri)
             val respBytes = openBinaryPost(
@@ -868,7 +816,6 @@ internal object SpotifyClient {
         }.getOrNull()
         if (protoResult != null) return protoResult
 
-        // 2. Fallback: Pathfinder GraphQL getCanvas
         return runCatching {
             val pfJson = executePathfinderQuery(
                 accessToken = accessToken,

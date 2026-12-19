@@ -1,0 +1,231 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // Entity validators (Pillar 2: Anti-Update-Gap)
+    function isValidWidditDirectory(data) {
+      return data.keys().hasAll(['hostUid', 'hostName', 'roomStatus', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['hostUid', 'hostName', 'roomStatus', 'createdAt', 'updatedAt']) &&
+             isValidId(data.hostUid) &&
+             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80 &&
+             data.roomStatus in ['active', 'closed'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWidditRoom(data) {
+      return data.keys().hasAll([
+               'hostUid', 'hostName', 'roomStatus', 'allowGuestControl',
+               'memberUids', 'memberNames',
+               'trackId', 'trackTitle', 'trackArtist', 'trackAlbum', 'trackArtworkUrl',
+               'trackDurationMs', 'trackSource', 'playing', 'positionMs', 'playbackEpochMs',
+               'sharedQueue', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'hostUid', 'hostName', 'roomStatus', 'allowGuestControl',
+               'memberUids', 'memberNames',
+               'trackId', 'trackTitle', 'trackArtist', 'trackAlbum', 'trackArtworkUrl',
+               'trackDurationMs', 'trackSource', 'playing', 'positionMs', 'playbackEpochMs',
+               'sharedQueue', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.hostUid) &&
+             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80 &&
+             data.roomStatus in ['active', 'closed'] &&
+             data.allowGuestControl is bool &&
+             data.memberUids is list &&
+             data.memberUids.size() >= 1 &&
+             data.memberUids.size() <= 5 &&
+             data.memberUids[0] is string &&
+             data.hostUid in data.memberUids &&
+             data.memberNames is map &&
+             data.memberNames.keys().size() <= 5 &&
+             data.trackId is string && data.trackId.size() <= 160 &&
+             data.trackTitle is string && data.trackTitle.size() <= 200 &&
+             data.trackArtist is string && data.trackArtist.size() <= 200 &&
+             data.trackAlbum is string && data.trackAlbum.size() <= 200 &&
+             data.trackArtworkUrl is string && data.trackArtworkUrl.size() <= 500 &&
+             data.trackDurationMs is int && data.trackDurationMs >= 0 && data.trackDurationMs <= 86400000 &&
+             data.trackSource in ['none', 'stream', 'local'] &&
+             data.playing is bool &&
+             data.positionMs is int && data.positionMs >= 0 && data.positionMs <= 86400000 &&
+             data.playbackEpochMs is int && data.playbackEpochMs >= 0 &&
+             data.sharedQueue is list && data.sharedQueue.size() <= 50 &&
+             (data.sharedQueue.size() == 0 || data.sharedQueue[0] is map) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidJoinRequest(data) {
+      return data.keys().hasAll([
+               'requesterUid', 'requesterName', 'hostUid', 'requestStatus', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'requesterUid', 'requesterName', 'hostUid', 'requestStatus', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.requesterUid) &&
+             data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 80 &&
+             isValidId(data.hostUid) &&
+             data.requestStatus in ['pending', 'approved', 'declined'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // Minimal room-code lookup entry (no PII, no queue/playback data)
+    match /widdit_directory/{roomCode} {
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow list: if isSignedIn() && existing().hostUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidRoomCode(roomCode) &&
+                       isValidWidditDirectory(incoming()) &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().roomStatus == 'active';
+
+      allow update: if isSignedIn() &&
+                       isValidRoomCode(roomCode) &&
+                       isValidWidditDirectory(incoming()) &&
+                       existing().hostUid == request.auth.uid &&
+                       existing().roomStatus == 'active' &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['hostName', 'roomStatus', 'updatedAt']);
+
+      allow delete: if isSignedIn() &&
+                       isValidRoomCode(roomCode) &&
+                       existing().hostUid == request.auth.uid;
+    }
+
+    // Widdit Listen Together rooms (host + approved members only)
+    match /widdit_rooms/{roomCode} {
+      allow get: if isSignedIn() &&
+                    isValidRoomCode(roomCode) &&
+                    (existing().hostUid == request.auth.uid || request.auth.uid in existing().memberUids);
+
+      allow list: if isSignedIn() &&
+                     request.auth.uid in existing().memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidRoomCode(roomCode) &&
+                       isValidWidditRoom(incoming()) &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().roomStatus == 'active' &&
+                       incoming().memberUids.size() == 1 &&
+                       incoming().memberUids[0] == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+                       isValidRoomCode(roomCode) &&
+                       isValidWidditRoom(incoming()) &&
+                       existing().roomStatus == 'active' &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Host full room & moderation control
+                         (
+                           existing().hostUid == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'hostName', 'roomStatus', 'allowGuestControl',
+                             'memberUids', 'memberNames',
+                             'trackId', 'trackTitle', 'trackArtist', 'trackAlbum', 'trackArtworkUrl',
+                             'trackDurationMs', 'trackSource', 'playing', 'positionMs', 'playbackEpochMs',
+                             'sharedQueue', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 2: Approved guest playback/queue control when host allows it
+                         (
+                           request.auth.uid in existing().memberUids &&
+                           existing().allowGuestControl == true &&
+                           incoming().roomStatus == existing().roomStatus &&
+                           incoming().allowGuestControl == existing().allowGuestControl &&
+                           incoming().memberUids == existing().memberUids &&
+                           incoming().memberNames == existing().memberNames &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'trackId', 'trackTitle', 'trackArtist', 'trackAlbum', 'trackArtworkUrl',
+                             'trackDurationMs', 'trackSource', 'playing', 'positionMs', 'playbackEpochMs',
+                             'sharedQueue', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 3: Approved guest self-leave (removes only self from memberUids)
+                         (
+                           request.auth.uid in existing().memberUids &&
+                           request.auth.uid != existing().hostUid &&
+                           !(request.auth.uid in incoming().memberUids) &&
+                           incoming().memberUids.size() == existing().memberUids.size() - 1 &&
+                           existing().memberUids.hasAll(incoming().memberUids) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'memberNames', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidRoomCode(roomCode) &&
+                       existing().hostUid == request.auth.uid;
+
+      // Host-moderated join requests
+      match /join_requests/{requesterUid} {
+        allow get: if isSignedIn() &&
+                      isValidRoomCode(roomCode) &&
+                      isValidId(requesterUid) &&
+                      (request.auth.uid == requesterUid || existing().hostUid == request.auth.uid);
+
+        allow list: if isSignedIn() &&
+                       (existing().hostUid == request.auth.uid || existing().requesterUid == request.auth.uid);
+
+        allow create: if isSignedIn() &&
+                         isValidRoomCode(roomCode) &&
+                         isValidId(requesterUid) &&
+                         request.auth.uid == requesterUid &&
+                         isValidJoinRequest(incoming()) &&
+                         incoming().requesterUid == request.auth.uid &&
+                         incoming().requestStatus == 'pending' &&
+                         exists(/databases/$(database)/documents/widdit_rooms/$(roomCode)) &&
+                         get(/databases/$(database)/documents/widdit_rooms/$(roomCode)).data.roomStatus == 'active' &&
+                         get(/databases/$(database)/documents/widdit_rooms/$(roomCode)).data.hostUid == incoming().hostUid;
+
+        allow update: if isSignedIn() &&
+                         isValidRoomCode(roomCode) &&
+                         isValidId(requesterUid) &&
+                         isValidJoinRequest(incoming()) &&
+                         existing().requestStatus == 'pending' &&
+                         existing().hostUid == request.auth.uid &&
+                         incoming().requesterUid == existing().requesterUid &&
+                         incoming().requesterName == existing().requesterName &&
+                         incoming().hostUid == existing().hostUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().requestStatus in ['approved', 'declined'] &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['requestStatus', 'updatedAt']);
+
+        allow delete: if isSignedIn() &&
+                         isValidRoomCode(roomCode) &&
+                         isValidId(requesterUid) &&
+                         (request.auth.uid == requesterUid || existing().hostUid == request.auth.uid);
+      }
+    }
+  }
+}

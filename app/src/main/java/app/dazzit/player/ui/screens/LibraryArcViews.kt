@@ -1268,12 +1268,14 @@ private fun ArcTrackCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun VerticalAzRail(
     items: List<LibraryBrowserItem>,
     activeIndex: Int,
     onSelectIndex: (Int) -> Unit,
     onToggleSort: () -> Unit,
+    onLongPressSort: (() -> Unit)? = null,
     scrollPos: Float = activeIndex.toFloat(),
     showSortButton: Boolean = true,
     modifier: Modifier = Modifier,
@@ -1503,13 +1505,16 @@ internal fun VerticalAzRail(
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    .clickable(onClick = onToggleSort)
+                    .combinedClickable(
+                        onClick = onToggleSort,
+                        onLongClick = { onLongPressSort?.invoke() },
+                    )
                     .testTag("library_sort_button"),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.Sort,
-                    contentDescription = "Sort library",
+                    contentDescription = "Sort library (long press for options)",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(18.dp),
                 )

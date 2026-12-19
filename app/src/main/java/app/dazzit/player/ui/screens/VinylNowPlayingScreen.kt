@@ -73,6 +73,7 @@ import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.LocalSharedPlayerTransition
 import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.drawCustomizedVinylDisc
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalPlayerUiSfx
 import kotlinx.coroutines.Job
@@ -940,60 +941,25 @@ fun VinylNowPlayingScreen(
                             val midTrackR = r * ((190f - 54f) / 190f)
                             val sheenGain = vinylCfg.grooveSheenIntensity
 
-                            if (!vinylCfg.fullDiscArtwork) {
-                                // Deep #070A0B pressed PVC base
-                                drawCircle(color = Color(0xFF070A0B), radius = r, center = c)
-
-                                // Fine pressed micro-groove ridges across playable area
-                                var gr = deadwaxR + 1.5.dp.toPx()
-                                var idx = 0
-                                while (gr < r * (185f / 190f)) {
-                                    val col = when (idx % 3) {
-                                        0 -> Color.White.copy(alpha = (0.075f * sheenGain).coerceIn(0f, 0.22f))
-                                        1 -> Color(0xFF1C2325).copy(alpha = 0.55f)
-                                        else -> Color.Black.copy(alpha = 0.72f)
-                                    }
-                                    drawCircle(
-                                        color = col,
-                                        radius = gr,
-                                        center = c,
-                                        style = Stroke(width = 0.9.dp.toPx()),
-                                    )
-                                    gr += groovePitch
-                                    idx++
-                                }
-
-                                // Glossy deadwax run-out, 3 quiet track-gap bands, and beveled outer lead-in rim
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        0.000f to Color.Transparent,
-                                        0.336f to Color.Transparent,
-                                        0.337f to Color(0xFF0C1112),
-                                        0.452f to Color(0xFF0C1112),
-                                        0.456f to Color.White.copy(alpha = 0.06f),
-                                        0.459f to Color.Transparent,
-                                        0.594f to Color.Transparent,
-                                        0.595f to Color(0xE0050809),
-                                        0.611f to Color(0xE0050809),
-                                        0.612f to Color.Transparent,
-                                        0.768f to Color.Transparent,
-                                        0.769f to Color(0xE0050809),
-                                        0.784f to Color(0xE0050809),
-                                        0.785f to Color.Transparent,
-                                        0.921f to Color.Transparent,
-                                        0.922f to Color(0xD9050809),
-                                        0.934f to Color(0xD9050809),
-                                        0.935f to Color.Transparent,
-                                        0.973f to Color.Transparent,
-                                        0.974f to Color(0xFF141A1C),
-                                        0.989f to Color(0xFF141A1C),
-                                        0.990f to Color(0xFF080B0C),
-                                        1.000f to Color(0xFF080B0C),
-                                        center = c,
-                                        radius = r,
-                                    ),
-                                    radius = r,
+                            val isPictureDisc = vinylCfg.fullDiscArtwork ||
+                                vinylCfg.recordFinish == app.dazzit.player.data.VinylRecordFinish.PICTURE_DISC
+                            if (!isPictureDisc) {
+                                val resolvedVinylBase = app.dazzit.player.ui.components.resolveVinylBaseColor(
+                                    colorMode = vinylCfg.colorMode,
+                                    customColorArgb = vinylCfg.customVinylColorArgb,
+                                    albumAccent = colorScheme.primary,
+                                    isFrostedDefault = false,
+                                )
+                                drawCustomizedVinylDisc(
                                     center = c,
+                                    radius = r,
+                                    labelRadius = labelR,
+                                    finish = vinylCfg.recordFinish,
+                                    baseColor = resolvedVinylBase,
+                                    secondaryAccent = colorScheme.tertiary,
+                                    platterAngleDeg = 0f,
+                                    grooveSheenIntensity = sheenGain,
+                                    drawGrooves = true,
                                 )
                             } else {
                                 // Picture-disc mode: subtle grooves + edge depth vignette over full artwork

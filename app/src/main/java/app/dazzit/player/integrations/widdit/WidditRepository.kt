@@ -1,0 +1,439 @@
+package app.dazzit.player.integrations.widdit
+
+import android.content.Context
+import app.dazzit.player.R
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+
+/**
+ * Firestore repository for Widdit (Listen Together) rooms, directory lookup, and host join approval.
+ * Always targets the provisioned named Firestore database (`R.string.firestore_database_id`)
+ * and delegates authentication exclusively to the UI Credential Manager Google Sign-In layer.
+ */
+class WidditFirestoreRepository(
+    private val db: FirebaseFirestore,
+) {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id),
+        ),
+    )
+
+    private val auth = Firebase.auth
+
+    private fun requireUserId(): String =
+        auth.currentUser?.uid
+            ?: throw IllegalStateException("Sign in with Google to use cloud Widdit rooms.")
+
+    fun currentDisplayName(): String {
+        val user = auth.currentUser
+        return user?.displayName?.trim()?.takeIf { it.isNotEmpty() }?.take(80)
+            ?: user?.email?.substringBefore('@')?.take(40)
+            ?: "Listener"
+    }
+
+    suspend fun createRoom(
+        initialTrackId: String = "",
+        initialTrackTitle: String = "",
+        initialTrackArtist: String = "",
+        initialTrackAlbum: String = "",
+        initialTrackArtworkUrl: String = "",
+        initialTrackDurationMs: Long = 0L,
+        initialTrackSource: String = "none",
+        playing: Boolean = false,
+        positionMs: Long = 0L,
+    ): Result<String> {
+        var activePath = "widdit_rooms"
+        return try {
+            val uid = requireUserId()
+            val hostName = currentDisplayName()
+            val roomCode = WidditProtocol.generateRoomCode()
+            val safeSource = if (initialTrackSource in WidditQueueItem.ALLOWED_TRACK_SOURCES) {
+                initialTrackSource
+            } else {
+                "none"
+            }
+
+            val dirPath = "widdit_directory/$roomCode"
+            activePath = dirPath
+            db.collection("widdit_directory").document(roomCode).set(
+                mapOf(
+                    "hostUid" to uid,
+                    "hostName" to hostName,
+                    "roomStatus" to "active",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+
+            val roomPath = "widdit_rooms/$roomCode"
+            activePath = roomPath
+            db.collection("widdit_rooms").document(roomCode).set(
+                mapOf(
+                    "hostUid" to uid,
+                    "hostName" to hostName,
+                    "roomStatus" to "active",
+                    "allowGuestControl" to false,
+                    "memberUids" to listOf(uid),
+                    "memberNames" to mapOf(uid to hostName),
+                    "trackId" to initialTrackId.take(160),
+                    "trackTitle" to initialTrackTitle.take(200),
+                    "trackArtist" to initialTrackArtist.take(200),
+                    "trackAlbum" to initialTrackAlbum.take(200),
+                    "trackArtworkUrl" to initialTrackArtworkUrl.take(500),
+                    "trackDurationMs" to initialTrackDurationMs.coerceIn(0L, 86_400_000L),
+                    "trackSource" to safeSource,
+                    "playing" to playing,
+                    "positionMs" to positionMs.coerceIn(0L, 86_400_000L),
+                    "playbackEpochMs" to System.currentTimeMillis().coerceAtLeast(0L),
+                    "sharedQueue" to emptyList<Map<String, Any>>(),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(roomCode)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, activePath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun requestJoinRoom(rawRoomCode: String): Result<Pair<String, String>> {
+        val code = WidditProtocol.normalizeRoomCode(rawRoomCode)
+        if (!WidditProtocol.isValidRoomCode(code)) {
+            return Result.failure(IllegalArgumentException("Enter a valid 6-character Widdit code."))
+        }
+        var activePath = "widdit_directory/$code"
+        return try {
+            val uid = requireUserId()
+            val requesterName = currentDisplayName()
+            val dirSnap = db.collection("widdit_directory").document(code).get().await()
+            if (!dirSnap.exists()) {
+                return Result.failure(IllegalStateException("Room $code was not found."))
+            }
+            val roomStatus = dirSnap.getString("roomStatus").orEmpty()
+            val hostUid = dirSnap.getString("hostUid").orEmpty()
+            val hostName = dirSnap.getString("hostName").orEmpty().ifBlank { "Host" }
+            if (roomStatus != "active" || hostUid.isBlank()) {
+                return Result.failure(IllegalStateException("Room $code has already ended."))
+            }
+            if (hostUid == uid) {
+                return Result.success(code to hostName)
+            }
+
+            activePath = "widdit_rooms/$code/join_requests/$uid"
+            db.collection("widdit_rooms")
+                .document(code)
+                .collection("join_requests")
+                .document(uid)
+                .set(
+                    mapOf(
+                        "requesterUid" to uid,
+                        "requesterName" to requesterName,
+                        "hostUid" to hostUid,
+                        "requestStatus" to "pending",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                ).await()
+            Result.success(code to hostName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, activePath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun approveJoinRequest(room: WidditRoom, request: WidditJoinRequest): Result<Unit> {
+        val code = room.roomCode
+        var activePath = "widdit_rooms/$code"
+        return try {
+            val uid = requireUserId()
+            require(room.hostUid == uid) { "Only the host can approve join requests." }
+            if (room.memberUids.size >= WidditProtocol.MAX_MEMBERS && request.requesterUid !in room.memberUids) {
+                return Result.failure(IllegalStateException("Room is full (max ${WidditProtocol.MAX_MEMBERS} listeners)."))
+            }
+            val updatedMembers = (room.memberUids + request.requesterUid).distinct().take(WidditProtocol.MAX_MEMBERS)
+            val updatedNames = room.memberNames.toMutableMap().apply {
+                put(request.requesterUid, request.requesterName.take(80).ifBlank { "Listener" })
+            }
+
+            db.collection("widdit_rooms").document(code).update(
+                mapOf(
+                    "memberUids" to updatedMembers,
+                    "memberNames" to updatedNames,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+
+            activePath = "widdit_rooms/$code/join_requests/${request.requesterUid}"
+            db.collection("widdit_rooms")
+                .document(code)
+                .collection("join_requests")
+                .document(request.requesterUid)
+                .update(
+                    mapOf(
+                        "requestStatus" to "approved",
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, activePath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun declineJoinRequest(roomCode: String, requesterUid: String): Result<Unit> {
+        val activePath = "widdit_rooms/$roomCode/join_requests/$requesterUid"
+        return try {
+            requireUserId()
+            db.collection("widdit_rooms")
+                .document(roomCode)
+                .collection("join_requests")
+                .document(requesterUid)
+                .update(
+                    mapOf(
+                        "requestStatus" to "declined",
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, activePath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updatePlaybackState(
+        roomCode: String,
+        trackId: String,
+        trackTitle: String,
+        trackArtist: String,
+        trackAlbum: String,
+        trackArtworkUrl: String,
+        trackDurationMs: Long,
+        trackSource: String,
+        playing: Boolean,
+        positionMs: Long,
+    ): Result<Unit> {
+        val activePath = "widdit_rooms/$roomCode"
+        return try {
+            requireUserId()
+            val safeSource = if (trackSource in WidditQueueItem.ALLOWED_TRACK_SOURCES) trackSource else "stream"
+            db.collection("widdit_rooms").document(roomCode).update(
+                mapOf(
+                    "trackId" to trackId.take(160),
+                    "trackTitle" to trackTitle.take(200),
+                    "trackArtist" to trackArtist.take(200),
+                    "trackAlbum" to trackAlbum.take(200),
+                    "trackArtworkUrl" to trackArtworkUrl.take(500),
+                    "trackDurationMs" to trackDurationMs.coerceIn(0L, 86_400_000L),
+                    "trackSource" to safeSource,
+                    "playing" to playing,
+                    "positionMs" to positionMs.coerceIn(0L, 86_400_000L),
+                    "playbackEpochMs" to System.currentTimeMillis().coerceAtLeast(0L),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, activePath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateSharedQueue(roomCode: String, items: List<WidditQueueItem>): Result<Unit> {
+        val activePath = "widdit_rooms/$roomCode"
+        return try {
+            requireUserId()
+            db.collection("widdit_rooms").document(roomCode).update(
+                mapOf(
+                    "sharedQueue" to WidditProtocol.sanitizeQueueForFirestore(items),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, activePath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setAllowGuestControl(roomCode: String, allow: Boolean): Result<Unit> {
+        val activePath = "widdit_rooms/$roomCode"
+        return try {
+            requireUserId()
+            db.collection("widdit_rooms").document(roomCode).update(
+                mapOf(
+                    "allowGuestControl" to allow,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, activePath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun leaveRoom(room: WidditRoom): Result<Unit> {
+        val code = room.roomCode
+        val activePath = "widdit_rooms/$code"
+        return try {
+            val uid = requireUserId()
+            if (room.hostUid == uid) {
+                return closeRoom(code)
+            }
+            val remainingUids = room.memberUids.filterNot { it == uid }
+            val remainingNames = room.memberNames.filterKeys { it != uid }
+            db.collection("widdit_rooms").document(code).update(
+                mapOf(
+                    "memberUids" to remainingUids,
+                    "memberNames" to remainingNames,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, activePath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun closeRoom(roomCode: String): Result<Unit> {
+        var activePath = "widdit_rooms/$roomCode"
+        return try {
+            requireUserId()
+            db.collection("widdit_rooms").document(roomCode).update(
+                mapOf(
+                    "roomStatus" to "closed",
+                    "playing" to false,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            activePath = "widdit_directory/$roomCode"
+            runCatching {
+                db.collection("widdit_directory").document(roomCode).update(
+                    mapOf(
+                        "roomStatus" to "closed",
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, activePath)
+            Result.failure(e)
+        }
+    }
+
+    fun observeRoom(roomCode: String): Flow<WidditRoom?> = flow {
+        val uid = requireUserId()
+        val path = "widdit_rooms/$roomCode"
+        emitAll(
+            db.collection("widdit_rooms").document(roomCode)
+                .snapshots()
+                .map { snap ->
+                    if (!snap.exists()) null
+                    else snap.toObject(WidditRoom::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                    }
+                    throw error
+                },
+        )
+    }
+
+    fun observeJoinRequests(roomCode: String): Flow<List<WidditJoinRequest>> = flow {
+        val uid = requireUserId()
+        val path = "widdit_rooms/$roomCode/join_requests"
+        emitAll(
+            db.collection("widdit_rooms")
+                .document(roomCode)
+                .collection("join_requests")
+                .whereEqualTo("hostUid", uid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        WidditJoinRequest::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    ).filter { it.requestStatus == "pending" }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                },
+        )
+    }
+
+    fun observeMyJoinRequest(roomCode: String): Flow<WidditJoinRequest?> = flow {
+        val uid = requireUserId()
+        val path = "widdit_rooms/$roomCode/join_requests/$uid"
+        emitAll(
+            db.collection("widdit_rooms")
+                .document(roomCode)
+                .collection("join_requests")
+                .document(uid)
+                .snapshots()
+                .map { snap ->
+                    if (!snap.exists()) null
+                    else snap.toObject(WidditJoinRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                    }
+                    throw error
+                },
+        )
+    }
+}

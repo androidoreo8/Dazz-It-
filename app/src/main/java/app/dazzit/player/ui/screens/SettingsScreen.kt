@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.navMorphElement
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -128,6 +130,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import app.dazzit.player.core.dsp.R2rDacSettings
+import app.dazzit.player.ui.components.AppUiShell
+import app.dazzit.player.ui.theme.XmbColorTheme
+import app.dazzit.player.ui.theme.XmbGradientVariant
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -333,6 +339,10 @@ fun SettingsScreen(
     onSetDitherSettings: (DitherSettings) -> Unit = {},
     onSetTuning432: (Tuning432Settings) -> Unit = {},
     onSetTubeAmp: (TubeAmpSettings) -> Unit = {},
+    onSetR2rDac: (R2rDacSettings) -> Unit = {},
+    onSelectXmbColorTheme: (XmbColorTheme) -> Unit = {},
+    onSelectXmbGradientVariant: (XmbGradientVariant) -> Unit = {},
+    onSelectAppUiShell: (AppUiShell) -> Unit = {},
     onSetTierABitPerfectEnabled: (Boolean) -> Unit = {},
     onSetTierBUsbExclusiveEnabled: (Boolean) -> Unit = {},
     onUsbPolicy: (UsbPolicy) -> Unit = {},
@@ -1286,6 +1296,9 @@ fun SettingsScreen(
                                     tag = "settings_open_stream_receiver",
                                 )
                             }
+                            item(key = "card_gapless_replaygain") {
+                                GaplessAndReplayGainCard(vm = playerModel())
+                            }
                             item(key = "grp_dac_routing") {
                                 val policy = settings.usbPolicy
                                 SettingsSubmenuGroupCard(
@@ -1557,6 +1570,12 @@ fun SettingsScreen(
                                     onUpdate = onSetTubeAmp,
                                 )
                             }
+                            item(key = "grp_dsp_r2r") {
+                                R2rDacSimulatorCard(
+                                    settings = settings.r2rDac,
+                                    onUpdate = onSetR2rDac,
+                                )
+                            }
                             item(key = "grp_dsp_dither") {
                                 DitherCustomizableCard(
                                     settings = settings.ditherSettings,
@@ -1574,6 +1593,7 @@ fun SettingsScreen(
                                     valueBadge = listOfNotNull(
                                         if (settings.tuning432.enabled) "432Hz" else null,
                                         if (settings.tubeAmp.enabled) "Tube" else null,
+                                        if (settings.r2rDac.enabled) "R2R" else null,
                                         if (settings.ditherSettings.enabled) "Dither" else null,
                                     ).ifEmpty { listOf("Bit-Perfect") }.joinToString(" · "),
                                     icon = Icons.Outlined.Tune,
@@ -1639,7 +1659,7 @@ fun SettingsScreen(
                             item(key = "grp_appearance_status") {
                                 SettingsSubmenuGroupCard(
                                     title = "Theme & Status",
-                                    valueBadge = if (settings.darkTheme) "Dark" else "Light",
+                                    valueBadge = "${settings.xmbColorTheme.title} · ${if (settings.darkTheme) "Dark" else "Light"}",
                                     icon = Icons.Outlined.DarkMode,
                                     selected = selectedSubmenuId == "appearance_status",
                                     expanded = expandedSubmenuId == "appearance_status",
@@ -1653,6 +1673,252 @@ fun SettingsScreen(
                                         tag = "settings_dark_theme_toggle",
                                         onToggle = onToggleDarkTheme,
                                     )
+
+                                    // Sony PS3 XMB 14-Color Theme Palette
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "XMB Theme Color",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = settings.xmbColorTheme.title,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                        Text(
+                                            text = settings.xmbColorTheme.subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        @OptIn(ExperimentalLayoutApi::class)
+                                        FlowRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            XmbColorTheme.entries.forEach { colorTheme ->
+                                                val isSelected = settings.xmbColorTheme == colorTheme
+                                                Row(
+                                                    modifier = Modifier
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .background(
+                                                            if (isSelected) {
+                                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                                                            } else {
+                                                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                                                            },
+                                                        )
+                                                        .border(
+                                                            width = if (isSelected) 1.5.dp else 1.dp,
+                                                            color = if (isSelected) {
+                                                                MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                                            },
+                                                            shape = RoundedCornerShape(999.dp),
+                                                        )
+                                                        .clickable { onSelectXmbColorTheme(colorTheme) }
+                                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                                        .testTag("xmb_color_swatch_${colorTheme.name.lowercase()}"),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(18.dp)
+                                                            .clip(CircleShape)
+                                                            .background(colorTheme.swatchColor)
+                                                            .border(
+                                                                width = 1.dp,
+                                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                                                                shape = CircleShape,
+                                                            ),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        if (isSelected) {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.Check,
+                                                                contentDescription = "${colorTheme.title} selected",
+                                                                tint = if (colorTheme == XmbColorTheme.SOFT_WHITE || colorTheme == XmbColorTheme.YELLOW_DULL) {
+                                                                    androidx.compose.ui.graphics.Color(0xFF141820)
+                                                                } else {
+                                                                    androidx.compose.ui.graphics.Color.White
+                                                                },
+                                                                modifier = Modifier.size(12.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = colorTheme.title,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (isSelected) {
+                                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurface
+                                                        },
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Canonical Sony XMB Gradient Variants
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = "Sony XMB Gradient Variant",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        XmbGradientVariant.entries.forEach { variant ->
+                                            val isSelected = settings.xmbGradientVariant == variant
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(
+                                                        if (isSelected) {
+                                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                                        } else {
+                                                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+                                                        },
+                                                    )
+                                                    .border(
+                                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                                        color = if (isSelected) {
+                                                            MaterialTheme.colorScheme.primary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                                        },
+                                                        shape = RoundedCornerShape(12.dp),
+                                                    )
+                                                    .clickable { onSelectXmbGradientVariant(variant) }
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                                    .testTag("xmb_gradient_${variant.name.lowercase()}"),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                RadioButton(
+                                                    selected = isSelected,
+                                                    onClick = null,
+                                                    colors = RadioButtonDefaults.colors(
+                                                        selectedColor = MaterialTheme.colorScheme.primary,
+                                                    ),
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = variant.title,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                    )
+                                                    Text(
+                                                        text = variant.subtitle,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Modular App UI Shell Switcher
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = "App UI Shell",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        AppUiShell.entries.forEach { shell ->
+                                            val isSelected = settings.appUiShell == shell
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(
+                                                        if (isSelected) {
+                                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                                        } else {
+                                                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+                                                        },
+                                                    )
+                                                    .clickable(enabled = shell.isAvailable) {
+                                                        onSelectAppUiShell(shell)
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                                    .testTag("app_ui_shell_${shell.name.lowercase()}"),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Apps,
+                                                    contentDescription = null,
+                                                    tint = if (shell.isAvailable) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                                    },
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = shell.title,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = if (shell.isAvailable) {
+                                                            MaterialTheme.colorScheme.onSurface
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                                        },
+                                                    )
+                                                    Text(
+                                                        text = shell.subtitle,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                Text(
+                                                    text = if (isSelected) "Active" else if (shell.isAvailable) "Select" else "Ready",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isSelected) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1978,6 +2244,7 @@ fun SettingsScreen(
                             pillWidthPx = it.width
                             pillHeightPx = it.height
                         }
+                        .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
                         .testTag("settings_bottom_search_dock"),
                     shape = RoundedCornerShape(999.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
@@ -1999,6 +2266,7 @@ fun SettingsScreen(
                             },
                             modifier = Modifier
                                 .size(48.dp)
+                                .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.SEARCH_ACTION)
                                 .applePressScale(0.92f)
                                 .clip(CircleShape)
                                 .testTag("settings_search_toggle"),

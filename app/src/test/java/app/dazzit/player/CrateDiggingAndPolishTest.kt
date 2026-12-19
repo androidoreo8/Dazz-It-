@@ -8,6 +8,7 @@ import app.dazzit.player.data.ClusterConfig
 import app.dazzit.player.data.CoverFlowConfig
 import app.dazzit.player.data.DefaultPlayerConfig
 import app.dazzit.player.data.DoorFlipConfig
+import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.PersistedPlaybackCheckpoint
 import app.dazzit.player.data.PlayerDockAction
 import app.dazzit.player.data.PlayerUiStyle
@@ -29,7 +30,6 @@ import app.dazzit.player.ui.buildYouTubeMusicShareUrl
 import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
 import app.dazzit.player.ui.components.computeMorphDiscRotationDeg
 import app.dazzit.player.ui.components.usesRotaryDiscMorph
-import app.dazzit.player.ui.screens.computePaperCurveSlices
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -110,8 +110,8 @@ class CrateDiggingAndPolishTest {
 
     @Test
     fun playerDockActionsNormalizationAndComplementaryMorePartitionCleanly() {
-        assertEquals(7, PlayerDockAction.DEFAULT_IDS.size)
-        assertEquals(18, PlayerDockAction.entries.size)
+        assertEquals(8, PlayerDockAction.DEFAULT_IDS.size)
+        assertEquals(19, PlayerDockAction.entries.size)
 
         val normalized = PlayerDockAction.normalizeDockIds(listOf("share", "unknown_id", "share", "lyrics"))
         assertEquals(listOf("share", "lyrics"), normalized)

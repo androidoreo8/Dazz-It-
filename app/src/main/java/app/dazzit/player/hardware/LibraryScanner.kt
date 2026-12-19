@@ -99,6 +99,7 @@ object LibraryScanner {
     ): LibraryScanOutcome = withContext(Dispatchers.IO) {
         val existingById = existingTracks.associateBy { it.id }
         val discovered = LinkedHashMap<String, DiscoveredAudioCandidate>()
+        val discoveredCues = mutableListOf<Pair<Uri, String>>() // (cueUri, parentDirKey)
         var sourcesScanned = 0
 
         if (includeAllStorage && hasAllStorageAudioPermission(context)) {
@@ -121,7 +122,7 @@ object LibraryScanner {
                 sourcesScanned++
                 async(Dispatchers.IO) {
                     val treeUri = Uri.parse(folder.uriString)
-                    traverseSafFolder(context, treeUri, sourceTag = "folder:${folder.uriString}")
+                    traverseSafFolder(context, treeUri, sourceTag = "folder:${folder.uriString}", cueCollector = discoveredCues)
                 }
             }.awaitAll()
         }
@@ -178,18 +179,26 @@ object LibraryScanner {
                             val info = inspectSemaphore.withPermit {
                                 localEngine.inspectUri(cand.uri)
                             }
-                            val track = LibraryTrack(
-                                id = id,
-                                title = info.title.ifBlank { cand.titleHint ?: cand.displayName.substringBeforeLast('.') },
+                            val rawTitle = info.title.ifBlank { cand.titleHint ?: cand.displayName.substringBeforeLast('.') }
+                            val repaired = TagEncodingRepair.repairTrackTags(
+                                title = rawTitle,
                                 artist = info.artist,
                                 album = info.album,
                                 albumArtist = info.albumArtist,
+                            )
+                            val track = LibraryTrack(
+                                id = id,
+                                title = repaired.title,
+                                artist = repaired.artist,
+                                album = repaired.album,
+                                albumArtist = repaired.albumArtist,
                                 codec = info.codec,
                                 format = info.format,
                                 durationMs = if (info.durationMs > 0L) info.durationMs else cand.durationMsHint,
                                 bitrateKbps = info.bitrateKbps,
                                 uri = cand.uri,
                                 addedAtMs = cand.lastModifiedMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                                needsTagFix = repaired.needsTagFix,
                             )
                             PersistedLibraryTrack.fromLibraryTrack(
                                 track = track,
@@ -221,52 +230,125 @@ object LibraryScanner {
         }
         val addedCount = addedCounter.get()
 
+        val cueExpandedTracks = expandCueSheets(
+            context = context,
+            cueFiles = discoveredCues,
+            scannedTracks = resultTracks,
+            discoveredByUri = discovered,
+        )
+        val finalTracks = cueExpandedTracks.toMutableList()
+
         // Merge preserved manual files that weren't already matched in discovered folders/storage
-        val seenIds = resultTracks.map { it.id }.toHashSet()
+        val seenIds = finalTracks.map { it.id }.toHashSet()
         preservedManual.forEach { manual ->
             if (seenIds.add(manual.id)) {
-                resultTracks.add(manual)
+                finalTracks.add(manual)
             }
         }
 
         // Keep reference tone at the end (or alone if empty) so hardware check remains accessible
         refTones.forEach { ref ->
             if (seenIds.add(ref.id)) {
-                resultTracks.add(ref)
+                finalTracks.add(ref)
             }
         }
 
         LibraryScanOutcome(
-            tracks = resultTracks,
+            tracks = finalTracks,
             addedCount = addedCount,
             removedCount = removedCount,
             scannedSources = sourcesScanned,
         )
     }
 
+    private fun expandCueSheets(
+        context: Context,
+        cueFiles: List<Pair<Uri, String>>,
+        scannedTracks: List<PersistedLibraryTrack>,
+        discoveredByUri: Map<String, DiscoveredAudioCandidate>,
+    ): List<PersistedLibraryTrack> {
+        if (cueFiles.isEmpty()) return scannedTracks
+        val tracksByDisplayName = scannedTracks.associateBy { tr ->
+            discoveredByUri[tr.uriString]?.displayName?.lowercase()
+                ?: tr.title.lowercase()
+        }
+        val replacedContainerIds = HashSet<String>()
+        val cueSplitTracks = mutableListOf<PersistedLibraryTrack>()
+
+        cueFiles.forEach { (cueUri, _) ->
+            val rawText = runCatching {
+                context.contentResolver.openInputStream(cueUri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull() ?: return@forEach
+
+            val parsed = CueSheetParser.parse(rawText) ?: return@forEach
+            val targetNameLower = parsed.audioFileName.substringAfterLast('/').substringAfterLast('\\').lowercase()
+            val targetStemLower = targetNameLower.substringBeforeLast('.')
+            val containerTrack = tracksByDisplayName[targetNameLower]
+                ?: scannedTracks.firstOrNull { tr ->
+                    val name = discoveredByUri[tr.uriString]?.displayName?.lowercase().orEmpty()
+                    name == targetNameLower || name.substringBeforeLast('.') == targetStemLower
+                }
+                ?: return@forEach
+
+            val parsedWithDur = CueSheetParser.parse(rawText, totalAudioDurationMs = containerTrack.durationMs)
+                ?: parsed
+            if (parsedWithDur.tracks.size < 2) return@forEach
+
+            replacedContainerIds.add(containerTrack.id)
+            parsedWithDur.tracks.forEach { entry ->
+                val endMs = entry.endMs ?: containerTrack.durationMs
+                val segDur = (endMs - entry.startMs).coerceAtLeast(1_000L)
+                cueSplitTracks.add(
+                    containerTrack.copy(
+                        id = "${containerTrack.id}#cue-${entry.trackNumber.toString().padStart(2, '0')}",
+                        title = entry.title,
+                        artist = entry.performer,
+                        album = entry.album,
+                        durationMs = segDur,
+                        cueStartMs = entry.startMs,
+                        cueEndMs = if (endMs < containerTrack.durationMs) endMs else 0L,
+                        replayGainTrackDb = entry.replayGainTrackDb ?: containerTrack.replayGainTrackDb,
+                        replayGainAlbumDb = entry.replayGainAlbumDb ?: containerTrack.replayGainAlbumDb,
+                    )
+                )
+            }
+        }
+
+        if (replacedContainerIds.isEmpty()) return scannedTracks
+        val kept = scannedTracks.filterNot { it.id in replacedContainerIds }
+        return kept + cueSplitTracks
+    }
+
     private fun buildFastTrackFromCandidate(cand: DiscoveredAudioCandidate): PersistedLibraryTrack {
         val codec = LocalCodec.fromMimeOrExtension(cand.mimeType, cand.displayName)
         val fallbackTitle = cand.displayName.substringBeforeLast('.').ifBlank { "Local Track" }
-        val title = cand.titleHint?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: fallbackTitle
-        val artist = cand.artistHint?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Artist"
-        val album = cand.albumHint?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Local Storage"
-        val albumArtist = cand.albumArtistHint?.takeIf { it.isNotBlank() && it != "<unknown>" }.orEmpty()
+        val rawTitle = cand.titleHint?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: fallbackTitle
+        val rawArtist = cand.artistHint?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Artist"
+        val rawAlbum = cand.albumHint?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Local Storage"
+        val rawAlbumArtist = cand.albumArtistHint?.takeIf { it.isNotBlank() && it != "<unknown>" }.orEmpty()
+        val repaired = TagEncodingRepair.repairTrackTags(
+            title = rawTitle,
+            artist = rawArtist,
+            album = rawAlbum,
+            albumArtist = rawAlbumArtist,
+        )
         val estBitrate = if (cand.durationMsHint > 0L && cand.sizeBytes > 0L) {
             ((cand.sizeBytes * 8L) / cand.durationMsHint).toInt().coerceIn(32, 19_000)
         } else 0
         val defaultBitDepth = if (codec == LocalCodec.FLAC || codec == LocalCodec.WAV || codec == LocalCodec.ALAC) 24 else 16
         val track = LibraryTrack(
             id = cand.uri.toString(),
-            title = title,
-            artist = artist,
-            album = album,
-            albumArtist = albumArtist,
+            title = repaired.title,
+            artist = repaired.artist,
+            album = repaired.album,
+            albumArtist = repaired.albumArtist,
             codec = codec,
             format = AudioFormat(sampleRate = 44_100, bitDepth = defaultBitDepth, channels = 2),
             durationMs = cand.durationMsHint,
             bitrateKbps = estBitrate,
             uri = cand.uri,
             addedAtMs = cand.lastModifiedMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+            needsTagFix = repaired.needsTagFix,
         )
         return PersistedLibraryTrack.fromLibraryTrack(
             track = track,
@@ -279,6 +361,7 @@ object LibraryScanner {
         context: Context,
         treeUri: Uri,
         sourceTag: String,
+        cueCollector: MutableList<Pair<Uri, String>>? = null,
     ): List<DiscoveredAudioCandidate> {
         val results = mutableListOf<DiscoveredAudioCandidate>()
         val rootDocId = try {
@@ -320,6 +403,9 @@ object LibraryScanner {
 
                         if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                             stack.addLast(docId)
+                        } else if (name.endsWith(".cue", ignoreCase = true)) {
+                            val cueUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                            cueCollector?.add(cueUri to parentId)
                         } else if (isAudioFile(mime, name)) {
                             val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
                             results.add(

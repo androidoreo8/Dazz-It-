@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.google.services)
 }
 
 android {
@@ -75,7 +76,9 @@ android {
 
 dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1") {
+        exclude(group = "com.google.protobuf", module = "protobuf-javalite")
+    }
     implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
     implementation("net.crizin:korean-romanizer:2.0.1")
     implementation("io.github.biezhi:TinyPinyin:2.0.3.RELEASE")
@@ -97,6 +100,13 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.datastore.preferences)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.firestore)
+    implementation(libs.firebase.auth)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
+    implementation(libs.kotlinx.coroutines.play.services)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

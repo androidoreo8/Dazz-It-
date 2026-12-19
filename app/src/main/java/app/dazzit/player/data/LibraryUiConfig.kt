@@ -40,15 +40,18 @@ enum class PlayerUiStyle(
     COVERFLOW("Cover Flow", "Stage"),
     CASSETTE("Cassette Tape", "Analog"),
     VINYL("Vinyl Turntable", "Analog"),
+    VINYL_EDGE("Vinyl Edge Deck", "Analog"),
     CD_PLAYER("CD Player", "Disc"),
     CD_TRAY("CD Tray", "Deck"),
+    DAZU_OSU("dazu!", "Rhythm"),
+    DAZHU_GD("dazhu", "Dash"),
     ;
 
     val isMechanicalGateStyle: Boolean
-        get() = this == VINYL || this == CASSETTE || this == CD_PLAYER || this == CD_TRAY
+        get() = this == VINYL || this == VINYL_EDGE || this == CASSETTE || this == CD_PLAYER || this == CD_TRAY
 
     fun mechanicalMiniplayerLeadInMs(): Long = when (this) {
-        VINYL -> 360L
+        VINYL, VINYL_EDGE -> 360L
         CASSETTE -> 220L
         CD_PLAYER -> 240L
         CD_TRAY -> 280L
@@ -220,16 +223,16 @@ enum class LyricsAnimationStyle(
     val title: String,
     val badge: String,
 ) {
-    APPLE_WORD_GLOW("Apple Flow", "Default"),
-    KARAOKE_WIPE("Karaoke Wipe", "Sync"),
+    VINYL_SCROLL("Line by Line", "Default"),
+    APPLE_WORD_GLOW("Apple Flow", "Smooth"),
+    KARAOKE_WIPE("Word Sweep", "Beta"),
     TYPEWRITER_PULSE("Beat Pulse", "Sync"),
     CINETYPE_FLOAT("Cinetype Float", "Motion"),
-    VINYL_SCROLL("Studio Scroll", "Crisp"),
     ;
 
     companion object {
         fun fromStoredName(raw: String?): LyricsAnimationStyle {
-            return entries.firstOrNull { it.name == raw } ?: APPLE_WORD_GLOW
+            return entries.firstOrNull { it.name == raw } ?: VINYL_SCROLL
         }
     }
 }
@@ -297,3 +300,29 @@ data class CoverFlowConfig(
         reflectionAlpha = reflectionAlpha.coerceIn(0f, 0.70f),
     )
 }
+
+/**
+ * Expanded Sort-By modes available via long-pressing the Library Sort button.
+ * Short tap continues to toggle ascending/descending order cleanly.
+ */
+enum class LibrarySortBy(
+    val title: String,
+    val subtitle: String,
+) {
+    TITLE("Title", "Alphabetical A–Z / Z–A"),
+    ARTIST("Artist", "Group and order by artist name"),
+    ALBUM("Album", "Order by album title"),
+    DATE_ADDED("Date Added", "Newest or oldest additions first"),
+    DURATION("Duration", "Shortest or longest runtime"),
+    SAMPLE_RATE("Sample Rate", "Hi-Res kHz rate order"),
+    BITRATE("Bitrate", "Audio kbps throughput"),
+    CODEC("Codec", "Format family (FLAC, DSD, ALAC, WAV...)"),
+    TRACK_COUNT("Track Count", "Size of album, artist, or playlist"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): LibrarySortBy =
+            entries.firstOrNull { it.name == raw } ?: TITLE
+    }
+}
+

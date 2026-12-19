@@ -285,6 +285,18 @@ object LiveAudioTelemetryBus {
     }
 
     /**
+     * Zero-allocation stereo RMS level (0..1) for lightweight 60/120fps visualizers
+     * that do not require a full FFT pass.
+     */
+    fun currentRmsLevel(nowEpochMs: Long = System.currentTimeMillis()): Float {
+        if (!activeFlag.get()) return 0f
+        if (nowEpochMs - lastPushEpochMs.get() > STALE_TIMEOUT_MS) return 0f
+        val l = Float.fromBits(leftRmsBits.get())
+        val r = Float.fromBits(rightRmsBits.get())
+        return ((l + r) * 0.5f).coerceIn(0f, 1f)
+    }
+
+    /**
      * Computes the current Stereo dBFS Peak/RMS levels, clip latches, 48-bin logarithmic
      * frequency spectrum (20 Hz .. Nyquist), and estimated high-frequency cutoff.
      */

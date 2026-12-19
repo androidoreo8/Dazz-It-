@@ -30,6 +30,9 @@ import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.PcmDither
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PeqProcessor
+import app.dazzit.player.core.dsp.R2rDacProcessor
+import app.dazzit.player.core.dsp.R2rDacSettings
+import app.dazzit.player.core.dsp.ReplayGainProcessor
 import app.dazzit.player.core.dsp.TpdfDitherState
 import app.dazzit.player.core.dsp.TubeAmpProcessor
 import app.dazzit.player.core.dsp.TubeAmpSettings
@@ -57,6 +60,8 @@ data class GaplessTrackCandidate(
     val trackId: String,
     val uri: Uri,
     val format: AudioFormat,
+    val cueStartMs: Long = 0L,
+    val cueEndMs: Long = 0L,
 )
 
 interface GaplessQueueBridge {
@@ -81,6 +86,10 @@ class LocalAudioEngine(
     private val ditherSettingsRef = AtomicReference(DitherSettings())
     private val tuning432Ref = AtomicReference(Tuning432Settings())
     private val tubeAmpRef = AtomicReference(TubeAmpSettings())
+    private val r2rDacRef = AtomicReference(R2rDacSettings())
+    private val replayGainEnabledRef = AtomicBoolean(false)
+    private val replayGainProcessor = ReplayGainProcessor()
+    private val gaplessEnabledRef = AtomicBoolean(true)
     private val volumeRef = AtomicReference(0.68f)
     private val duckGainTargetRef = AtomicReference(1.0f)
     private val seekRequestMs = AtomicReference<Long?>(null)
@@ -242,6 +251,19 @@ class LocalAudioEngine(
 
     fun setTubeAmp(settings: TubeAmpSettings) {
         tubeAmpRef.set(settings.clamped())
+    }
+
+    fun setR2rDac(settings: R2rDacSettings) {
+        r2rDacRef.set(settings.clamped())
+    }
+
+    fun setReplayGain(enabled: Boolean, gainDb: Float) {
+        replayGainEnabledRef.set(enabled)
+        replayGainProcessor.configure(enabled = enabled, gainDb = gainDb)
+    }
+
+    fun setGaplessEnabled(enabled: Boolean) {
+        gaplessEnabledRef.set(enabled)
     }
 
     fun setVolume(volume01: Float) {
@@ -416,17 +438,17 @@ class LocalAudioEngine(
                 var verifyOpus = inputFormat.getString(MediaFormat.KEY_MIME) == "audio/opus"
                 var activeTrackId = trackId
                 var activeSourceFormat = sourceFormat
-                val cueStart = startPositionMs.coerceAtLeast(0L)
-                val cueEnd = if (endPositionMs > cueStart) endPositionMs else 0L
-                if (cueStart > 0L) {
-                    activeExtractor.seekTo(cueStart * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                var activeCueStart = startPositionMs.coerceAtLeast(0L)
+                var activeCueEnd = if (endPositionMs > activeCueStart) endPositionMs else 0L
+                if (activeCueStart > 0L) {
+                    activeExtractor.seekTo(activeCueStart * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                 }
                 val fileDurationMs = if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) {
                     inputFormat.getLong(MediaFormat.KEY_DURATION) / 1000L
                 } else 0L
                 var durationMs = when {
-                    cueEnd > cueStart -> cueEnd - cueStart
-                    cueStart > 0L && fileDurationMs > cueStart -> fileDurationMs - cueStart
+                    activeCueEnd > activeCueStart -> activeCueEnd - activeCueStart
+                    activeCueStart > 0L && fileDurationMs > activeCueStart -> fileDurationMs - activeCueStart
                     else -> fileDurationMs
                 }
 
@@ -442,6 +464,9 @@ class LocalAudioEngine(
                 var lastTubeRef: TubeAmpSettings = tubeAmpRef.get()
                 var tubeAmpProcessor: TubeAmpProcessor? = lastTubeRef.takeIf { it.isAudiblyChanging() }
                     ?.let { TubeAmpProcessor(it, sampleRate, channels) }
+                var lastR2rRef: R2rDacSettings = r2rDacRef.get()
+                var r2rDacProcessor: R2rDacProcessor? = lastR2rRef.takeIf { it.isAudiblyChanging() }
+                    ?.let { R2rDacProcessor(it, sampleRate, channels) }
                 var tuning432Processor = Tuning432Processor(sampleRate, channels)
                 var tuningProcessorSr = sampleRate
                 var tuningProcessorCh = channels
@@ -455,6 +480,8 @@ class LocalAudioEngine(
                     if (PcmDither.isAudiblyChanging(ds) || PcmDither.isAudiblyChanging(ditherModeRef.get())) return true
                     if (tuning432Ref.get().enabled) return true
                     if (tubeAmpRef.get().isAudiblyChanging()) return true
+                    if (r2rDacRef.get().isAudiblyChanging()) return true
+                    if (replayGainEnabledRef.get()) return true
                     return eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } == true
                 }
 
@@ -541,10 +568,14 @@ class LocalAudioEngine(
                 }
 
                 fun maybePreloadNext() {
+                    if (!gaplessEnabledRef.get()) return
                     val candidate = gaplessBridge?.peekNextCandidate(activeTrackId) ?: return
                     if (!GaplessPolicy.canStreamGaplessly(activeSourceFormat, candidate.format)) return
                     val nextOpened = openDecoderForUri(candidate.uri) ?: return
                     val (nextExt, nextCodec, nextFmt) = nextOpened
+                    if (candidate.cueStartMs > 0L) {
+                        nextExt.seekTo(candidate.cueStartMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                    }
                     val nextSr = if (nextFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                         nextFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                     } else sampleRate
@@ -560,9 +591,14 @@ class LocalAudioEngine(
                         runCatching { nextExt.release() }
                         return
                     }
-                    val nextDur = if (nextFmt.containsKey(MediaFormat.KEY_DURATION)) {
+                    val rawNextDur = if (nextFmt.containsKey(MediaFormat.KEY_DURATION)) {
                         nextFmt.getLong(MediaFormat.KEY_DURATION) / 1000L
                     } else 0L
+                    val nextDur = when {
+                        candidate.cueEndMs > candidate.cueStartMs -> candidate.cueEndMs - candidate.cueStartMs
+                        candidate.cueStartMs > 0L && rawNextDur > candidate.cueStartMs -> rawNextDur - candidate.cueStartMs
+                        else -> rawNextDur
+                    }
                     preloaded = PreloadedSource(
                         candidate = candidate,
                         extractor = nextExt,
@@ -586,7 +622,7 @@ class LocalAudioEngine(
                 while (!stopRequested.get()) {
                     if (sawOutputEos) {
                         val ready = preloaded
-                        if (ready != null) {
+                        if (ready != null && gaplessEnabledRef.get()) {
                             preloaded = null
                             runCatching {
                                 activeCodec?.stop()
@@ -597,6 +633,8 @@ class LocalAudioEngine(
                             activeCodec = ready.codec
                             activeTrackId = ready.candidate.trackId
                             activeSourceFormat = ready.candidate.format
+                            activeCueStart = ready.candidate.cueStartMs.coerceAtLeast(0L)
+                            activeCueEnd = if (ready.candidate.cueEndMs > activeCueStart) ready.candidate.cueEndMs else 0L
                             durationMs = ready.durationMs
                             sampleRate = ready.sampleRate
                             channels = ready.channels
@@ -626,7 +664,7 @@ class LocalAudioEngine(
                         preloaded?.releaseQuietly()
                         preloaded = null
                         preloadAttempted = false
-                        val targetAbsMs = (cueStart + seekTo).coerceAtLeast(cueStart)
+                        val targetAbsMs = (activeCueStart + seekTo).coerceAtLeast(activeCueStart)
                         ext.seekTo(targetAbsMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                         mc.flush()
                         sawInputEos = false
@@ -743,6 +781,12 @@ class LocalAudioEngine(
                                         tubeAmpProcessor = currentTube.takeIf { it.isAudiblyChanging() }
                                             ?.let { TubeAmpProcessor(it, sampleRate, channels) }
                                     }
+                                    val currentR2r = r2rDacRef.get()
+                                    if (currentR2r != lastR2rRef) {
+                                        lastR2rRef = currentR2r
+                                        r2rDacProcessor = currentR2r.takeIf { it.isAudiblyChanging() }
+                                            ?.let { R2rDacProcessor(it, sampleRate, channels) }
+                                    }
                                     if (tuningProcessorSr != sampleRate || tuningProcessorCh != channels) {
                                         tuning432Processor = Tuning432Processor(sampleRate, channels)
                                         tuningProcessorSr = sampleRate
@@ -752,6 +796,10 @@ class LocalAudioEngine(
                                     val eqActive = peqProcessor != null
                                     peqProcessor?.processInterleaved(floatSamples)
                                     tubeAmpProcessor?.processInterleaved(floatSamples)
+                                    r2rDacProcessor?.processInterleaved(floatSamples)
+                                    if (replayGainEnabledRef.get()) {
+                                        replayGainProcessor.processInPlace(floatSamples)
+                                    }
                                     if (currentTuning.enabled && !currentTuning.speedChangeEnabled) {
                                         tuning432Processor.processPitchShiftInPlace(floatSamples)
                                     }
@@ -780,7 +828,8 @@ class LocalAudioEngine(
 
                                     val currentDither = ditherSettingsRef.get()
                                     val dspOrGainActive = eqActive || gainActive ||
-                                        (tubeAmpProcessor != null) || currentTuning.enabled
+                                        replayGainEnabledRef.get() ||
+                                        (tubeAmpProcessor != null) || (r2rDacProcessor != null) || currentTuning.enabled
                                     val outEnc = resolveDitherOutputEncoding(
                                         sr = sampleRate,
                                         ch = channels,
@@ -839,7 +888,12 @@ class LocalAudioEngine(
                             mc.releaseOutputBuffer(outIdx, false)
 
                             val absPosMs = bufferInfo.presentationTimeUs / 1000L
-                            val relPosMs = (absPosMs - cueStart).coerceAtLeast(0L)
+                            val relPosMs = (absPosMs - activeCueStart).coerceAtLeast(0L)
+                            // Early gapless pre-buffer 5 seconds before track or CUE end
+                            if (!preloadAttempted && gaplessEnabledRef.get() && durationMs > 5_000L && relPosMs >= durationMs - 5_000L) {
+                                preloadAttempted = true
+                                maybePreloadNext()
+                            }
                             if (relPosMs - lastPosReport >= 200L || relPosMs < lastPosReport) {
                                 lastPosReport = relPosMs
                                 onPosition(relPosMs, durationMs)
@@ -860,8 +914,32 @@ class LocalAudioEngine(
                             }
 
                             if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0 ||
-                                (cueEnd > 0L && absPosMs >= cueEnd)
+                                (activeCueEnd > 0L && absPosMs >= activeCueEnd)
                             ) {
+                                // Seamless single-file CUE transition without reopening USB DAC or AudioTrack
+                                if (activeCueEnd > 0L && gaplessEnabledRef.get()) {
+                                    val nextCandidate = gaplessBridge?.peekNextCandidate(activeTrackId)
+                                    if (nextCandidate != null &&
+                                        nextCandidate.uri == uri &&
+                                        kotlin.math.abs(nextCandidate.cueStartMs - activeCueEnd) <= 250L &&
+                                        GaplessPolicy.canStreamGaplessly(activeSourceFormat, nextCandidate.format)
+                                    ) {
+                                        activeTrackId = nextCandidate.trackId
+                                        activeSourceFormat = nextCandidate.format
+                                        activeCueStart = nextCandidate.cueStartMs
+                                        activeCueEnd = if (nextCandidate.cueEndMs > activeCueStart) nextCandidate.cueEndMs else 0L
+                                        durationMs = when {
+                                            activeCueEnd > activeCueStart -> activeCueEnd - activeCueStart
+                                            fileDurationMs > activeCueStart -> fileDurationMs - activeCueStart
+                                            else -> durationMs
+                                        }
+                                        preloadAttempted = false
+                                        lastPosReport = -1L
+                                        gaplessBridge.onGaplessTransitioned(activeTrackId, durationMs)
+                                        onPosition(0L, durationMs)
+                                        continue
+                                    }
+                                }
                                 sawOutputEos = true
                             }
                         }
@@ -954,6 +1032,8 @@ class LocalAudioEngine(
             var peqProcessor: PeqProcessor? = null
             var lastDsdTubeRef: TubeAmpSettings = tubeAmpRef.get()
             var dsdTubeProcessor: TubeAmpProcessor? = null
+            var lastDsdR2rRef: R2rDacSettings = r2rDacRef.get()
+            var dsdR2rProcessor: R2rDacProcessor? = null
             var dsdTuningProcessor: Tuning432Processor? = null
             var dsdTuningSr = 0
             var dsdLastVarispeedRate: Int? = null
@@ -1011,6 +1091,7 @@ class LocalAudioEngine(
                     PcmDither.isAudiblyChanging(ditherModeRef.get()) ||
                     tuning432Ref.get().enabled ||
                     tubeAmpRef.get().isAudiblyChanging() ||
+                    r2rDacRef.get().isAudiblyChanging() ||
                     eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } == true
 
             fun unchanged() = volumeRef.get() == 1f && duckGainTargetRef.get() == 1f && !nonPcmDspActive()
@@ -1159,6 +1240,12 @@ class LocalAudioEngine(
                         dsdTubeProcessor = curTube.takeIf { it.isAudiblyChanging() }
                             ?.let { TubeAmpProcessor(it, outRate, channels) }
                     }
+                    val curR2r = r2rDacRef.get()
+                    if (curR2r != lastDsdR2rRef || (dsdR2rProcessor == null && curR2r.isAudiblyChanging())) {
+                        lastDsdR2rRef = curR2r
+                        dsdR2rProcessor = curR2r.takeIf { it.isAudiblyChanging() }
+                            ?.let { R2rDacProcessor(it, outRate, channels) }
+                    }
                     if (dsdTuningSr != outRate || dsdTuningProcessor == null) {
                         dsdTuningSr = outRate
                         dsdTuningProcessor = Tuning432Processor(outRate, channels)
@@ -1166,6 +1253,7 @@ class LocalAudioEngine(
                     val curTuning = tuning432Ref.get()
                     peqProcessor?.processInterleaved(floatSamples)
                     dsdTubeProcessor?.processInterleaved(floatSamples)
+                    dsdR2rProcessor?.processInterleaved(floatSamples)
                     if (curTuning.enabled && !curTuning.speedChangeEnabled) {
                         dsdTuningProcessor?.processPitchShiftInPlace(floatSamples)
                     }

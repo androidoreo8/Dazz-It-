@@ -135,9 +135,10 @@ object UiSoundEngine {
                 PlayerUiStyle.DEFAULT -> settings.defaultPlayerConfig.uiSoundsEnabled
                 PlayerUiStyle.COVERFLOW -> settings.coverFlowPlayerConfig.uiSoundsEnabled
                 PlayerUiStyle.CASSETTE -> settings.cassettePlayerConfig.uiSoundsEnabled
-                PlayerUiStyle.VINYL -> settings.vinylPlayerConfig.uiSoundsEnabled
+                PlayerUiStyle.VINYL, PlayerUiStyle.VINYL_EDGE -> settings.vinylPlayerConfig.uiSoundsEnabled
                 PlayerUiStyle.CD_PLAYER -> settings.cdPlayerConfig.uiSoundsEnabled
                 PlayerUiStyle.CD_TRAY -> settings.cdTrayPlayerConfig.uiSoundsEnabled
+                PlayerUiStyle.DAZU_OSU, PlayerUiStyle.DAZHU_GD -> true
             }
         }
     }

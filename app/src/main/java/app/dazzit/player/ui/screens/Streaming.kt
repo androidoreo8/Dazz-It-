@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.navMorphElement
+
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
@@ -553,6 +555,9 @@ internal fun MusicHomeFeedList(
                         horizontalPadding = horizontalPadding,
                         pageIndex = pageIdx,
                         pageCount = recommendationSlides.size,
+                        canvasUrl = if (uiState.settings.canvasOnHomeHero) uiState.activeSpotifyCanvasUrl else null,
+                        canvasOpacity = uiState.settings.spotifyCanvasOpacity,
+                        isPlaying = uiState.isPlaying,
                         onViewRecap = onRecap,
                         onShareRecap = onShareRecap,
                         onPlaySlide = {
@@ -1311,6 +1316,9 @@ private fun HomeRecommendationCardPage(
     horizontalPadding: Dp,
     pageIndex: Int,
     pageCount: Int,
+    canvasUrl: String? = null,
+    canvasOpacity: Float = 0.65f,
+    isPlaying: Boolean = false,
     onViewRecap: () -> Unit,
     onShareRecap: () -> Unit,
     onPlaySlide: () -> Unit,
@@ -1351,6 +1359,17 @@ private fun HomeRecommendationCardPage(
                     contentDescription = slide.title,
                     maxDimPx = 0,
                     modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (!canvasUrl.isNullOrBlank()) {
+                app.dazzit.player.ui.components.SpotifyCanvasBackdrop(
+                    canvasUrl = canvasUrl,
+                    isPlaying = isPlaying,
+                    opacity = canvasOpacity.coerceIn(0.45f, 0.95f),
+                    enabled = true,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("home_hero_canvas_overlay"),
                 )
             }
         }
@@ -1717,6 +1736,7 @@ internal fun MusicHomeBottomThumbDock(
             onValueChange = { feedState.input = it },
             modifier = Modifier
                 .fillMaxWidth()
+                .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
                 .onFocusChanged { onFocusChanged(it.isFocused) }
                 .testTag("home_bottom_search_field"),
             singleLine = true,
@@ -1728,7 +1748,9 @@ internal fun MusicHomeBottomThumbDock(
                         keyboard?.hide()
                         onOpenExplore(feedState.input.trim())
                     },
-                    modifier = Modifier.testTag("home_open_explore_btn"),
+                    modifier = Modifier
+                        .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.SEARCH_ACTION)
+                        .testTag("home_open_explore_btn"),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Explore,
@@ -1786,6 +1808,7 @@ internal fun StreamingSettings(
         )
         ScrobblingCard(vm = vm)
         DiscordRichPresenceCard(vm = vm)
+        AudiophileNetworkServersCard(vm = vm)
         AddonSourcesCard(
             vm = vm,
             muzo = vm.muzoConnect,
@@ -1875,21 +1898,33 @@ private fun AddonSourcesCard(
     }
     val sources = addonConfig.sources
     val enabledCount = sources.count { it.enabled }
+    val webModulesEnabled = uiState.settings.webModulesEnabled
     var urlDraft by rememberSaveable { mutableStateOf("") }
     var urlError by remember { mutableStateOf<String?>(null) }
     var isInstalling by remember { mutableStateOf(false) }
+    var pendingInstallUrl by remember { mutableStateOf<String?>(null) }
     val probeStatusMap = remember { mutableStateMapOf<String, String>() }
 
-    fun submitInstallModule() {
+    fun requestInstallPermission() {
         if (isInstalling) return
+        if (!webModulesEnabled) {
+            urlError = "Enable Web Modules above before installing"
+            return
+        }
         val candidate = urlDraft.trim()
         if (candidate.isBlank()) {
             urlError = "Enter a valid HTTPS manifest.json or catalog URL"
             return
         }
+        urlError = null
+        pendingInstallUrl = candidate
+    }
+
+    fun executeConfirmedInstall(candidate: String) {
+        if (isInstalling) return
         isInstalling = true
         urlError = null
-        vm.installWebModuleByUrl(candidate) { res ->
+        vm.installWebModuleByUrl(candidate, permissionConfirmed = true) { res ->
             isInstalling = false
             res.onSuccess {
                 urlDraft = ""
@@ -1925,21 +1960,26 @@ private fun AddonSourcesCard(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Sandboxed catalog & metadata extensions",
+                        text = "Off by default · Sandboxed (no local files/tokens · 8 MiB / 12 s limit)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                AssistChip(
-                    onClick = {},
-                    label = {
-                        Text(
-                            text = "$enabledCount active",
-                            style = MonoSmStyle,
-                        )
-                    },
+                Switch(
+                    checked = webModulesEnabled,
+                    onCheckedChange = vm::setWebModulesEnabled,
+                    modifier = Modifier.testTag("web_modules_master_toggle"),
                 )
             }
+
+            if (!webModulesEnabled) {
+                Text(
+                    text = "Web Modules are disabled. Turn on above to review or install sandboxed catalog modules.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("web_modules_disabled_notice"),
+                )
+            } else {
 
             sources.forEachIndexed { index, entry ->
                 val isFirst = index == 0
@@ -2177,13 +2217,13 @@ private fun AddonSourcesCard(
                         { Text(msg, color = MaterialTheme.colorScheme.error) }
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submitInstallModule() }),
+                    keyboardActions = KeyboardActions(onDone = { requestInstallPermission() }),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("addon_source_url_input"),
                 )
                 Button(
-                    onClick = ::submitInstallModule,
+                    onClick = ::requestInstallPermission,
                     enabled = !isInstalling,
                     modifier = Modifier
                         .padding(top = 4.dp)
@@ -2205,7 +2245,48 @@ private fun AddonSourcesCard(
                     }
                 }
             }
+            }
         }
+    }
+
+    pendingInstallUrl?.let { candidateUrl ->
+        AlertDialog(
+            onDismissRequest = { pendingInstallUrl = null },
+            title = { Text("Allow Web Module Install?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Install sandboxed Web Module from:\n$candidateUrl",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = "Sandbox protections enforced:\n• Cannot read local files or stored tokens/cookies\n• Restricted to declared HTTPS domains only\n• 256 KiB manifest / 8 MiB payload cap & 12 s timeout",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val url = candidateUrl
+                        pendingInstallUrl = null
+                        executeConfirmedInstall(url)
+                    },
+                    modifier = Modifier.testTag("web_module_install_confirm_button"),
+                ) {
+                    Text("Allow & Install")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingInstallUrl = null },
+                    modifier = Modifier.testTag("web_module_install_cancel_button"),
+                ) {
+                    Text("Deny")
+                }
+            },
+        )
     }
 }
 
@@ -2922,31 +3003,40 @@ private fun SpotifyConnectCard(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = if (isSignedIn) {
-                            val name = spotify.displayName?.takeIf { it.isNotBlank() } ?: "Spotify Account"
-                            val plan = spotify.product?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }
-                            if (plan != null) "Connected · $name ($plan)" else "Connected · $name"
-                        } else {
-                            "sp_dc + client-token"
-                        },
+                        text = "Unofficial, may break",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.testTag("spotify_unofficial_label"),
                     )
                 }
-                if (isSignedIn) {
-                    AssistChip(
-                        onClick = {},
-                        label = {
-                            Text(
-                                text = if (spotify.hasClientToken) "Token OK" else "sp_dc",
-                                style = MonoSmStyle,
-                            )
-                        },
-                    )
-                }
+                Switch(
+                    checked = settings.spotifyUnofficialEnabled,
+                    onCheckedChange = vm::setSpotifyUnofficialEnabled,
+                    modifier = Modifier.testTag("spotify_unofficial_master_toggle"),
+                )
             }
+
+            if (!settings.spotifyUnofficialEnabled) {
+                Text(
+                    text = "Off by default. When disabled, no Spotify sessions, playlist sync, or Canvas lookups run.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("spotify_disabled_notice"),
+                )
+            } else {
+                Text(
+                    text = if (isSignedIn) {
+                        val name = spotify.displayName?.takeIf { it.isNotBlank() } ?: "Spotify Account"
+                        val plan = spotify.product?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }
+                        if (plan != null) "Connected · $name ($plan)" else "Connected · $name"
+                    } else {
+                        "sp_dc + client-token"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
 
             if (isSignedIn) {
                 Text(
@@ -3121,6 +3211,44 @@ private fun SpotifyConnectCard(
                 )
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Canvas on Now Playing Poster", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Show looping Canvas motion artwork directly on the Now Playing poster card (default off)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = settings.canvasOnNowPlayingPoster,
+                    onCheckedChange = vm::setCanvasOnNowPlayingPoster,
+                    modifier = Modifier.testTag("canvas_now_playing_poster_toggle"),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Canvas on Homepage Hero", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Play looping Canvas motion artwork behind the Home hero card (default off)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = settings.canvasOnHomeHero,
+                    onCheckedChange = vm::setCanvasOnHomeHero,
+                    modifier = Modifier.testTag("canvas_home_hero_toggle"),
+                )
+            }
+
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -3172,10 +3300,11 @@ private fun SpotifyConnectCard(
                     Text("Clear Canvas Cache")
                 }
             }
+            }
         }
     }
 
-    if (showPasteSpDcDialog) {
+    if (showPasteSpDcDialog && settings.spotifyUnofficialEnabled) {
         AlertDialog(
             onDismissRequest = { showPasteSpDcDialog = false },
             title = { Text("Connect Spotify with sp_dc") },

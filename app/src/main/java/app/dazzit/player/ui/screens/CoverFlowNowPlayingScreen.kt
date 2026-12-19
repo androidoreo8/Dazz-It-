@@ -268,6 +268,7 @@ fun CoverFlowNowPlayingScreen(
         when (actionId) {
             "info" -> showInfoSheet = true
             "pipeline" -> showPipelineSheet = true
+            "output" -> extraActions.onOpenOutputHub()
             "lyrics" -> onToggleLyrics()
             "equalizer" -> onNavigateEq()
             "queue" -> showQueueSheet = true
@@ -452,7 +453,7 @@ fun CoverFlowNowPlayingScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .weight(1.15f)
+                            .weight(1f)
                             .fillMaxHeight()
                             .pointerInput(Unit) {
                                 var dragY = 0f
@@ -512,13 +513,14 @@ fun CoverFlowNowPlayingScreen(
 
                     AnimatedVisibility(
                         visible = !isImmersiveLyricsFullscreen,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                         enter = fadeIn(motion.tweenSpec(260)),
                         exit = fadeOut(motion.tweenSpec(220)),
                     ) {
                     Column(
-                        modifier = Modifier
-                            .weight(0.9f)
-                            .fillMaxHeight(),
+                        modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.SpaceEvenly,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {

@@ -43,6 +43,8 @@ enum class SandboxBlockCode {
     HOST_NOT_ALLOWLISTED,
     CROSS_ORIGIN_BODY_REFUSED,
     REDIRECT_LIMIT_EXCEEDED,
+    MODULE_DISABLED,
+    PAYLOAD_TOO_LARGE,
 }
 
 @Serializable

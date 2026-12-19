@@ -67,6 +67,47 @@ enum class MiniplayerTransitionStyle(
     }
 }
 
+enum class TapeReelFinish(val title: String) {
+    BRUSHED_ALUMINUM("Brushed aluminum"),
+    BLACK_ANODIZED("Black anodized"),
+    CHAMPAGNE_GOLD("Champagne gold"),
+    POLISHED_CHROME("Polished chrome"),
+    SMOKED_CLEAR("Smoked clear"),
+    COPPER_BRONZE("Copper bronze"),
+    TITANIUM_MATTE("Titanium matte"),
+}
+
+enum class TapeAlbumCoverMode(val title: String) {
+    CENTER("Center"),
+    WHOLE_REEL("Whole reel"),
+    FULL_COVER("Full cover"),
+}
+
+enum class TapeReelColorMode(val title: String) {
+    NATURAL("Natural"),
+    MATCH_ALBUM_ART("Match album art"),
+    CUSTOM("Custom"),
+}
+
+enum class TapeMagneticColor(val title: String) {
+    CLASSIC_BROWN("Classic brown"),
+    JET_BLACK("Jet black"),
+    CHROME_COBALT("Chrome cobalt"),
+    METAL_SILVER("Metal silver"),
+}
+
+enum class CassetteShellStyle(val title: String) {
+    SMOKED_ACRYLIC("Smoked"),
+    CRYSTAL_CLEAR("Crystal clear"),
+    VINTAGE_CREAM("Vintage cream"),
+    STUDIO_MATTE("Studio matte"),
+}
+
+enum class CassetteDeckLayout(val title: String, val subtitle: String) {
+    CLASSIC_DECK("Classic Deck", "Vertical Walkman deck with hinged cassette door"),
+    PORTABLE_WALKMAN("Portable Walkman", "Two-tone brushed chassis with horizontal slider & tactile keys"),
+}
+
 @Serializable
 data class CassettePlayerConfig(
     val uiSize: Float = 0.75f,
@@ -82,6 +123,13 @@ data class CassettePlayerConfig(
     val simulationAutoRewind: Boolean = true,
     val simulationAutoPlayAfterRewind: Boolean = true,
     val uiSoundsEnabled: Boolean = true,
+    val reelFinish: TapeReelFinish = TapeReelFinish.BRUSHED_ALUMINUM,
+    val albumCoverMode: TapeAlbumCoverMode = TapeAlbumCoverMode.CENTER,
+    val reelColorMode: TapeReelColorMode = TapeReelColorMode.NATURAL,
+    val customReelColorArgb: Long = 0xFF7FD1E8L,
+    val tapeColor: TapeMagneticColor = TapeMagneticColor.CLASSIC_BROWN,
+    val shellStyle: CassetteShellStyle = CassetteShellStyle.SMOKED_ACRYLIC,
+    val deckLayout: CassetteDeckLayout = CassetteDeckLayout.CLASSIC_DECK,
 ) {
     fun clamped(): CassettePlayerConfig = copy(
         uiSize = uiSize.coerceIn(0.50f, 1.0f),
@@ -117,6 +165,45 @@ fun updateCassetteSimulationHistory(
     return next
 }
 
+enum class VinylEdgeDiscMaterial(val title: String) {
+    FROSTED_CLEAR("Frosted Clear"),
+    GLOSS_BLACK("Gloss Black"),
+}
+
+enum class VinylColorMode(val title: String) {
+    BLACK("Black"),
+    MATCH_ALBUM_ART("Match album art"),
+    CUSTOM("Custom"),
+}
+
+enum class VinylRecordFinish(val title: String) {
+    PLAIN("Plain"),
+    TRANSLUCENT("Translucent"),
+    SMOKED("Smoked"),
+    MARBLED("Marbled"),
+    SWIRL("Swirl"),
+    GALAXY("Galaxy"),
+    SPLATTER("Splatter"),
+    SPLIT("Split"),
+    COLOR_IN_COLOR("Color-in-color"),
+    SHIMMER("Shimmer"),
+    METALLIC("Metallic"),
+    GLITTER("Glitter"),
+    PICTURE_DISC("Picture disc"),
+    PINWHEEL("Pinwheel"),
+    TRI_COLOR("Tri-Color"),
+    GOLD_RECORD("Gold Record"),
+    PLATINUM_RECORD("Platinum"),
+    HOLOGRAPHIC("Holographic"),
+    NEON_GLOW("Neon Glow"),
+}
+
+enum class VinylTonearmFinish(val title: String) {
+    BRUSHED_SILVER("Silver"),
+    MATTE_BLACK("Matte Black"),
+    CHAMPAGNE_GOLD("Gold"),
+}
+
 @Serializable
 data class VinylPlayerConfig(
     val uiSize: Float = 0.75f,
@@ -129,6 +216,11 @@ data class VinylPlayerConfig(
     val grooveSheenIntensity: Float = 1.0f,
     val enableMotorBacklash: Boolean = true,
     val uiSoundsEnabled: Boolean = true,
+    val edgeDiscMaterial: VinylEdgeDiscMaterial = VinylEdgeDiscMaterial.FROSTED_CLEAR,
+    val colorMode: VinylColorMode = VinylColorMode.BLACK,
+    val customVinylColorArgb: Long = 0xFFE05A6DL,
+    val recordFinish: VinylRecordFinish = VinylRecordFinish.PLAIN,
+    val tonearmFinish: VinylTonearmFinish = VinylTonearmFinish.BRUSHED_SILVER,
 ) {
     fun clamped(): VinylPlayerConfig = copy(
         uiSize = uiSize.coerceIn(0.50f, 1.0f),
@@ -136,6 +228,61 @@ data class VinylPlayerConfig(
         artworkOpacity = artworkOpacity.coerceIn(0.10f, 1.0f),
         platterRpm = platterRpm.coerceIn(33.3f, 45.0f),
         grooveSheenIntensity = grooveSheenIntensity.coerceIn(0f, 1.6f),
+    )
+}
+
+enum class VisualizerBlurEffect(val title: String) {
+    GAUSSIAN("Soft Gaussian"),
+    DARK_VIGNETTE("Cinema Vignette"),
+    RADIAL_FOCUS("Radial Spotlight"),
+    NEON_TINT("Neon Wash"),
+    FROSTED_GLASS("Frosted Glass"),
+}
+
+@Serializable
+data class DazuVisualizerConfig(
+    val autoBlurOnSongStart: Boolean = true,
+    val blurStrengthDp: Float = 16f,
+    val blurEffect: VisualizerBlurEffect = VisualizerBlurEffect.DARK_VIGNETTE,
+    val backgroundDimAlpha: Float = 0.42f,
+    val interactiveMode: Boolean = false,
+    val approachSpeed: Float = 1.0f,
+    val beatDensity: Float = 0.85f,
+    val circleScale: Float = 1.0f,
+    val showCursorTrail: Boolean = true,
+    val showComboHud: Boolean = true,
+    val uiSoundsEnabled: Boolean = false,
+) {
+    fun clamped(): DazuVisualizerConfig = copy(
+        blurStrengthDp = blurStrengthDp.coerceIn(0f, 32f),
+        backgroundDimAlpha = backgroundDimAlpha.coerceIn(0.05f, 0.85f),
+        approachSpeed = approachSpeed.coerceIn(0.6f, 1.6f),
+        beatDensity = beatDensity.coerceIn(0.4f, 1.5f),
+        circleScale = circleScale.coerceIn(0.70f, 1.35f),
+    )
+}
+
+@Serializable
+data class DazhuVisualizerConfig(
+    val autoBlurOnSongStart: Boolean = true,
+    val blurStrengthDp: Float = 14f,
+    val blurEffect: VisualizerBlurEffect = VisualizerBlurEffect.NEON_TINT,
+    val backgroundDimAlpha: Float = 0.40f,
+    val interactiveMode: Boolean = false,
+    val scrollSpeed: Float = 1.0f,
+    val obstacleDensity: Float = 0.85f,
+    val showGroundPulse: Boolean = true,
+    val enableModePortals: Boolean = true,
+    val showProgressBar: Boolean = true,
+    val neonGlowIntensity: Float = 1.0f,
+    val uiSoundsEnabled: Boolean = false,
+) {
+    fun clamped(): DazhuVisualizerConfig = copy(
+        blurStrengthDp = blurStrengthDp.coerceIn(0f, 32f),
+        backgroundDimAlpha = backgroundDimAlpha.coerceIn(0.05f, 0.85f),
+        scrollSpeed = scrollSpeed.coerceIn(0.65f, 1.65f),
+        obstacleDensity = obstacleDensity.coerceIn(0.4f, 1.5f),
+        neonGlowIntensity = neonGlowIntensity.coerceIn(0.25f, 1.60f),
     )
 }
 
@@ -193,6 +340,7 @@ enum class PlayerDockAction(
 ) {
     INFO("info", "Info"),
     PIPELINE("pipeline", "Pipeline"),
+    OUTPUT("output", "Output"),
     LYRICS("lyrics", "Lyrics"),
     EQUALIZER("equalizer", "Equalizer"),
     QUEUE("queue", "Queue"),
@@ -215,6 +363,7 @@ enum class PlayerDockAction(
         val DEFAULT_IDS: List<String> = listOf(
             INFO.id,
             PIPELINE.id,
+            OUTPUT.id,
             LYRICS.id,
             EQUALIZER.id,
             QUEUE.id,

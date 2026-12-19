@@ -286,3 +286,177 @@ class TubeAmpProcessor(
         return (db * wet).toFloat()
     }
 }
+
+/**
+ * Discrete resistor-ladder R-2R DAC topologies modeling classic and modern NOS / OS architectures.
+ */
+enum class R2rTopology(
+    val title: String,
+    val subtitle: String,
+    val sincCornerHz: Float,
+    val sincAttenuationDb: Float,
+    val ladderDnlScale: Float,
+    val analogBodyDb: Float,
+    val harmonicRichness: Float,
+) {
+    NOS_CLASSIC(
+        title = "NOS Classic",
+        subtitle = "Vintage multi-bit NOS: organic zero-order-hold treble droop & rich mid-bass weight",
+        sincCornerHz = 13_600f,
+        sincAttenuationDb = -3.4f,
+        ladderDnlScale = 0.24f,
+        analogBodyDb = 1.35f,
+        harmonicRichness = 0.14f,
+    ),
+    NOS_DISCRETE(
+        title = "NOS Discrete",
+        subtitle = "Modern 24-bit discrete R-2R ladder in NOS mode: holographic depth & smooth natural air",
+        sincCornerHz = 15_800f,
+        sincAttenuationDb = -2.2f,
+        ladderDnlScale = 0.14f,
+        analogBodyDb = 0.90f,
+        harmonicRichness = 0.09f,
+    ),
+    OS_PRECISION(
+        title = "OS Precision",
+        subtitle = "Oversampled discrete R-2R ladder: flat extended treble with subtle resistor-network density",
+        sincCornerHz = 18_500f,
+        sincAttenuationDb = -0.65f,
+        ladderDnlScale = 0.08f,
+        analogBodyDb = 0.55f,
+        harmonicRichness = 0.06f,
+    );
+
+    companion object {
+        fun fromStoredName(raw: String?): R2rTopology =
+            entries.firstOrNull { it.name == raw } ?: NOS_DISCRETE
+    }
+}
+
+@Serializable
+data class R2rDacSettings(
+    val enabled: Boolean = false,
+    val topology: R2rTopology = R2rTopology.NOS_DISCRETE,
+    val ladderTexture: Float = 0.45f,
+    val nosRolloff: Float = 0.55f,
+    val analogWarmth: Float = 0.45f,
+    val wetMix: Float = 0.75f,
+) {
+    fun clamped(): R2rDacSettings = copy(
+        ladderTexture = ladderTexture.coerceIn(0f, 1f),
+        nosRolloff = nosRolloff.coerceIn(0f, 1f),
+        analogWarmth = analogWarmth.coerceIn(0f, 1f),
+        wetMix = wetMix.coerceIn(0f, 1f),
+    )
+
+    fun isAudiblyChanging(): Boolean = enabled && wetMix > 0.005f
+}
+
+/**
+ * Real-time discrete R-2R resistor-ladder DAC sound effect processor.
+ *
+ * Signal flow (zero per-buffer allocations):
+ * 1. Resistor-ladder differential non-linearity (DNL) & zero-crossing micro-texture waveshaping
+ *    capturing the subtle MSB transition and current-switching density of discrete resistor arrays
+ * 2. 12 Hz 1st-order DC blocker
+ * 3. Non-oversampling (NOS) zero-order-hold sinc-curve gentle HF roll-off filter (zero pre-ringing)
+ * 4. Discrete Class-A I/V analog output stage mid-bass body shelf (~145 Hz)
+ * 5. Loudness-matched Dry/Wet blend + transparent peak guard
+ */
+class R2rDacProcessor(
+    settings: R2rDacSettings,
+    sampleRate: Int,
+    channels: Int,
+) {
+    private val cfg: R2rDacSettings = settings.clamped()
+    private val channelCount: Int = channels.coerceAtLeast(1)
+
+    private val dnlDepth: Float = cfg.topology.ladderDnlScale * (0.25f + cfg.ladderTexture * 0.95f)
+    private val harmonicDepth: Float = cfg.topology.harmonicRichness * (0.30f + cfg.analogWarmth * 0.90f)
+    private val slewingCoeff: Float = (0.04f + cfg.nosRolloff * 0.14f).coerceIn(0.02f, 0.24f)
+
+    // Per-channel slew memory for gentle resistor-ladder settling character
+    private val prevSettled = FloatArray(channelCount)
+
+    // 1st-order DC blocker (~12 Hz)
+    private val dcCoeff: Float = exp(-2.0 * PI * 12.0 / sampleRate.coerceAtLeast(8_000)).toFloat()
+    private val dcPrevIn = FloatArray(channelCount)
+    private val dcPrevOut = FloatArray(channelCount)
+
+    // NOS sinc-approximation HF shelf (zero-order hold ~-3.9 dB at Nyquist in pure NOS)
+    private val nosSincBiquad: Biquad? = Biquad.design(
+        kind = FilterKind.HIGH_SHELF,
+        fs = sampleRate.toDouble(),
+        f0 = cfg.topology.sincCornerHz.toDouble().coerceAtMost(sampleRate * 0.45),
+        gainDb = (cfg.topology.sincAttenuationDb * (0.25f + cfg.nosRolloff * 1.15f)).toDouble(),
+        q = 0.58,
+    )
+
+    // Discrete Class-A I/V analog output stage warmth (~145 Hz)
+    private val ivStageWarmthBiquad: Biquad? = Biquad.design(
+        kind = FilterKind.LOW_SHELF,
+        fs = sampleRate.toDouble(),
+        f0 = 145.0,
+        gainDb = (cfg.topology.analogBodyDb * (0.30f + cfg.analogWarmth * 1.20f)).toDouble(),
+        q = 0.66,
+    )
+
+    private val nosStates = Array(channelCount) { BiquadState() }
+    private val ivStates = Array(channelCount) { BiquadState() }
+
+    private val wet: Float = cfg.wetMix
+    private val dry: Float = 1.0f - cfg.wetMix
+
+    fun processInterleaved(samples: FloatArray, sampleCount: Int = samples.size) {
+        if (!cfg.isAudiblyChanging()) return
+        val usable = sampleCount - (sampleCount % channelCount)
+        var i = 0
+        while (i < usable) {
+            for (ch in 0 until channelCount) {
+                val input = samples[i + ch]
+                val ladderShaped = shapeR2rSample(input)
+
+                // Subtle zero-order-hold analog settling integration
+                val settled = ladderShaped * (1f - slewingCoeff * 0.35f) + prevSettled[ch] * (slewingCoeff * 0.35f)
+                prevSettled[ch] = settled
+
+                val dcOut = settled - dcPrevIn[ch] + dcCoeff * dcPrevOut[ch]
+                dcPrevIn[ch] = settled
+                dcPrevOut[ch] = dcOut
+
+                var voiced = dcOut
+                nosSincBiquad?.let { voiced = nosStates[ch].process(it, voiced) }
+                ivStageWarmthBiquad?.let { voiced = ivStates[ch].process(it, voiced) }
+
+                val blended = input * dry + voiced * wet
+                samples[i + ch] = PeqProcessor.softLimitSample(blended)
+            }
+            i += channelCount
+        }
+    }
+
+    /**
+     * Models discrete R-2R MSB zero-crossing differential non-linearity and gentle Class-A
+     * I/V stage even-order density without harsh digital clipping.
+     */
+    internal fun shapeR2rSample(x: Float): Float {
+        // Gentle MSB zero-crossing resistor tolerance contour (decays smoothly away from zero)
+        val absX = abs(x)
+        val msbContour = x * (1.0f + dnlDepth * 0.085f * exp((-absX * 6.5).toDouble()).toFloat())
+        // Subtle ladder-bit ripple + Class-A I/V harmonic density
+        val ladderMicro = dnlDepth * 0.012f * kotlin.math.sin((x * 16.0 * PI).toDouble()).toFloat() *
+            (1.0f / (1.0f + absX * 3.0f))
+        val ivDensity = harmonicDepth * 0.14f * (x * x)
+        val soft = tanh((msbContour * (1.0f + harmonicDepth * 0.35f)).toDouble()).toFloat() /
+            (1.0f + harmonicDepth * 0.35f)
+        return soft + ladderMicro + ivDensity
+    }
+
+    fun voicingResponseDb(freqHz: Float, sampleRateHz: Int): Float {
+        if (!cfg.isAudiblyChanging()) return 0f
+        var db = 0.0
+        nosSincBiquad?.let { db += it.responseDb(sampleRateHz.toDouble(), freqHz.toDouble()) }
+        ivStageWarmthBiquad?.let { db += it.responseDb(sampleRateHz.toDouble(), freqHz.toDouble()) }
+        return (db * wet).toFloat()
+    }
+}

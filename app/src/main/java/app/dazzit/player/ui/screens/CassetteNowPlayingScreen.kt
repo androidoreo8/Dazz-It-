@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.dazzit.player.data.CassetteDeckLayout
 import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
@@ -94,6 +95,8 @@ import app.dazzit.player.ui.PlaybackMode
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.LocalSharedPlayerTransition
 import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.drawCustomizedTapeSpoolAndHexHub
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalPlayerUiSfx
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -867,6 +870,36 @@ fun CassetteNowPlayingScreen(
         }
     }
 
+    val adaptiveLayout = LocalDazzitAdaptive.current
+    if (cassetteCfg.deckLayout == CassetteDeckLayout.PORTABLE_WALKMAN &&
+        adaptiveLayout.isLandscape &&
+        !uiState.showLyrics
+    ) {
+        val fullProgress = if (uiState.durationMs > 0L) {
+            (uiState.positionMs.toFloat() / uiState.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+        PortableWalkmanCassetteDeck(
+            uiState = uiState,
+            cassetteCfg = cassetteCfg,
+            leftReelDeg = leftReelAccumDeg + motorKickDeg.value,
+            rightReelDeg = rightReelAccumDeg + motorKickDeg.value,
+            progress = fullProgress,
+            isFullscreenLandscape = true,
+            onTogglePlayPause = { togglePlaybackWithDeck() },
+            onStopAndReset = onStopAndReset,
+            onSkipPrevious = { swapCassette(-1, fromSwipe = false) },
+            onSkipNext = { swapCassette(1, fromSwipe = false) },
+            onSeekTo = onSeekTo,
+            onVolumeChange = onVolumeChange,
+            onNavigateSettings = onNavigateSettings,
+            onNavigateLibrary = onNavigateLibrary,
+            onNavigateEq = onNavigateEq,
+            onToggleLyrics = onToggleLyrics,
+            onMinimize = onMinimize,
+        )
+        return
+    }
+
     AnalogNowPlayingShell(
         uiState = uiState,
         onOpenAudioFile = onOpenAudioFile,
@@ -976,6 +1009,32 @@ fun CassetteNowPlayingScreen(
             2 -> -0.17f
             3 -> 0.14f
             else -> 0f
+        }
+
+        if (cassetteCfg.deckLayout == CassetteDeckLayout.PORTABLE_WALKMAN) {
+            PortableWalkmanCassetteDeck(
+                uiState = uiState,
+                cassetteCfg = cassetteCfg,
+                leftReelDeg = leftReelAccumDeg + motorKickDeg.value,
+                rightReelDeg = rightReelAccumDeg + motorKickDeg.value,
+                progress = progress,
+                isFullscreenLandscape = false,
+                onTogglePlayPause = { togglePlaybackWithDeck() },
+                onStopAndReset = onStopAndReset,
+                onSkipPrevious = { swapCassette(-1, fromSwipe = false) },
+                onSkipNext = { swapCassette(1, fromSwipe = false) },
+                onSeekTo = onSeekTo,
+                onVolumeChange = onVolumeChange,
+                onNavigateSettings = onNavigateSettings,
+                onNavigateLibrary = onNavigateLibrary,
+                onNavigateEq = onNavigateEq,
+                onToggleLyrics = onToggleLyrics,
+                onMinimize = onMinimize,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+            )
+            return@AnalogNowPlayingShell
         }
 
         BoxWithConstraints(
@@ -1366,13 +1425,38 @@ fun CassetteNowPlayingScreen(
                                 )
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
-                                    Brush.linearGradient(
-                                        0.0f to colorScheme.surfaceContainerHigh,
-                                        0.38f to colorScheme.surfaceContainerLow,
-                                        1.0f to colorScheme.surfaceContainerLowest,
-                                    ),
+                                    when (cassetteCfg.shellStyle) {
+                                        app.dazzit.player.data.CassetteShellStyle.SMOKED_ACRYLIC -> Brush.linearGradient(
+                                            0.0f to colorScheme.surfaceContainerHigh,
+                                            0.38f to colorScheme.surfaceContainerLow,
+                                            1.0f to colorScheme.surfaceContainerLowest,
+                                        )
+                                        app.dazzit.player.data.CassetteShellStyle.CRYSTAL_CLEAR -> Brush.linearGradient(
+                                            0.0f to Color(0xFFD8E4EE).copy(alpha = 0.24f),
+                                            0.5f to Color(0xFF9FB4C4).copy(alpha = 0.16f),
+                                            1.0f to Color(0xFF7B8FA0).copy(alpha = 0.22f),
+                                        )
+                                        app.dazzit.player.data.CassetteShellStyle.VINTAGE_CREAM -> Brush.linearGradient(
+                                            0.0f to Color(0xFFE7DFCF),
+                                            0.5f to Color(0xFFD8CEBC),
+                                            1.0f to Color(0xFFC5BAA6),
+                                        )
+                                        app.dazzit.player.data.CassetteShellStyle.STUDIO_MATTE -> Brush.linearGradient(
+                                            0.0f to Color(0xFF23262C),
+                                            0.5f to Color(0xFF1A1D22),
+                                            1.0f to Color(0xFF121418),
+                                        )
+                                    },
                                 )
-                                .border(1.dp, outline.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                                .border(
+                                    1.dp,
+                                    if (cassetteCfg.shellStyle == app.dazzit.player.data.CassetteShellStyle.CRYSTAL_CLEAR) {
+                                        Color.White.copy(alpha = 0.45f)
+                                    } else {
+                                        outline.copy(alpha = 0.28f)
+                                    },
+                                    RoundedCornerShape(12.dp),
+                                )
                                 .padding(12.dp)
                                 .semantics {
                                     contentDescription = if (isDoorOpen) {
@@ -1383,6 +1467,19 @@ fun CassetteNowPlayingScreen(
                                 }
                                 .testTag("cassette_shell"),
                         ) {
+                            // Full-cover album artwork across entire cassette shell when FULL_COVER is chosen
+                            if (cassetteCfg.albumCoverMode == app.dazzit.player.data.TapeAlbumCoverMode.FULL_COVER) {
+                                StitchTrackArtwork(
+                                    uri = track?.uri,
+                                    contentDescription = null,
+                                    maxDimPx = 380,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .alpha((cassetteCfg.windowArtOpacity * 0.72f).coerceIn(0.12f, 0.82f)),
+                                )
+                            }
+
                             // 4 Corner Precision Micro-Screws (exact 45 / -12 / 90 / 12 deg slots)
                             if (cassetteCfg.showMicroScrews) {
                                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1428,8 +1525,12 @@ fun CassetteNowPlayingScreen(
                                         .background(
                                             Brush.verticalGradient(
                                                 listOf(
-                                                    colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                                                    colorScheme.surfaceContainerLow.copy(alpha = 0.98f),
+                                                    colorScheme.surfaceContainerHigh.copy(
+                                                        alpha = if (cassetteCfg.albumCoverMode == app.dazzit.player.data.TapeAlbumCoverMode.FULL_COVER) 0.36f else 0.96f,
+                                                    ),
+                                                    colorScheme.surfaceContainerLow.copy(
+                                                        alpha = if (cassetteCfg.albumCoverMode == app.dazzit.player.data.TapeAlbumCoverMode.FULL_COVER) 0.42f else 0.98f,
+                                                    ),
                                                 ),
                                             ),
                                         )
@@ -1470,7 +1571,7 @@ fun CassetteNowPlayingScreen(
                                         )
                                     }
 
-                                    // Smoked Acrylic Tape Window (Dynamic Spools, 8-Spoke Toothed Hubs, 5 Scale Marks, Glare)
+                                    // Smoked Acrylic Tape Window (Dynamic Spools, Hexagonal Toothed Hubs, 5 Scale Marks, Glare)
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1486,13 +1587,21 @@ fun CassetteNowPlayingScreen(
                                             )
                                             .border(1.dp, outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(6.dp)),
                                     ) {
+                                        val artWindowMod = when (cassetteCfg.albumCoverMode) {
+                                            app.dazzit.player.data.TapeAlbumCoverMode.CENTER -> Modifier
+                                                .fillMaxWidth(0.46f)
+                                                .fillMaxHeight()
+                                                .align(Alignment.Center)
+                                            app.dazzit.player.data.TapeAlbumCoverMode.WHOLE_REEL,
+                                            app.dazzit.player.data.TapeAlbumCoverMode.FULL_COVER,
+                                            -> Modifier.fillMaxSize()
+                                        }
                                         app.dazzit.player.ui.components.PaintDropletArtworkSplashReveal(
                                             transitionState = sharedCtx?.paintDropletState,
                                             isCircular = false,
                                             cornerRadius = 6.dp,
                                             artworkAlpha = cassetteCfg.windowArtOpacity.coerceIn(0.10f, 1.0f),
-                                            modifier = Modifier
-                                                .fillMaxSize()
+                                            modifier = artWindowMod
                                                 .onGloballyPositioned { coords ->
                                                     if (coords.size.width > 0 && coords.size.height > 0) {
                                                         sharedCtx?.onPlayerArtworkBoundsChanged?.invoke(coords.boundsInRoot())
@@ -1526,67 +1635,57 @@ fun CassetteNowPlayingScreen(
 
                                             val leftCenter = Offset(w * 0.22f, h * 0.50f)
                                             val rightCenter = Offset(w * 0.78f, h * 0.50f)
-                                            val maxSpoolR = (h * 0.44f).coerceAtLeast(18.dp.toPx())
-                                            val minSpoolR = (h * 0.26f).coerceAtLeast(12.dp.toPx())
-                                            val (supplyFrac, takeUpFrac) = cassetteSpoolRadiiFraction(progress)
-                                            val supplyR = minSpoolR + (maxSpoolR - minSpoolR) * supplyFrac
-                                            val takeUpR = minSpoolR + (maxSpoolR - minSpoolR) * takeUpFrac
-                                            val hubR = (h * 0.20f).coerceIn(11.dp.toPx(), 16.5.dp.toPx())
+                                            val hubR = (h * 0.21f).coerceIn(11.dp.toPx(), 17.dp.toPx())
+                                            val maxSpoolR = (h * 0.45f).coerceAtLeast(hubR + 10.dp.toPx())
+                                            val tapePack = app.dazzit.player.ui.components.computeRealisticTapePackState(progress)
 
-                                            fun drawSpoolAndToothedHub(center: Offset, spoolR: Float, angleDeg: Float) {
-                                                // Dark magnetic tape pack with concentric ribbon wraps
-                                                drawCircle(Color(0xFF161210), radius = spoolR, center = center)
-                                                var ringR = hubR + 2.5.dp.toPx()
-                                                while (ringR < spoolR - 1.dp.toPx()) {
-                                                    drawCircle(
-                                                        color = Color.White.copy(alpha = 0.035f),
-                                                        radius = ringR,
-                                                        center = center,
-                                                        style = Stroke(width = 0.8.dp.toPx()),
-                                                    )
-                                                    ringR += 2.6.dp.toPx()
-                                                }
-                                                drawCircle(
-                                                    color = outline.copy(alpha = 0.4f),
-                                                    radius = spoolR,
-                                                    center = center,
-                                                    style = Stroke(width = 1.dp.toPx()),
-                                                )
-
-                                                // 8-Spoke Toothed Reel Hub (exact SVG geometry)
-                                                drawCircle(colorScheme.surfaceContainerHighest, radius = hubR, center = center)
-                                                drawCircle(
-                                                    color = colorScheme.onSurface.copy(alpha = 0.80f),
-                                                    radius = hubR,
-                                                    center = center,
-                                                    style = Stroke(width = 1.8.dp.toPx()),
-                                                )
-                                                drawCircle(
-                                                    color = colorScheme.onSurface,
-                                                    radius = hubR * 0.34f,
-                                                    center = center,
-                                                    style = Stroke(width = 1.3.dp.toPx()),
-                                                )
-                                                rotate(angleDeg, pivot = center) {
-                                                    for (i in 0 until 8) {
-                                                        val rad = Math.toRadians(i * 45.0)
-                                                        val sx = (center.x + cos(rad) * hubR * 0.48f).toFloat()
-                                                        val sy = (center.y + sin(rad) * hubR * 0.48f).toFloat()
-                                                        val ex = (center.x + cos(rad) * hubR * 0.86f).toFloat()
-                                                        val ey = (center.y + sin(rad) * hubR * 0.86f).toFloat()
-                                                        drawLine(
-                                                            color = colorScheme.onSurface,
-                                                            start = Offset(sx, sy),
-                                                            end = Offset(ex, ey),
-                                                            strokeWidth = 1.6.dp.toPx(),
-                                                            cap = StrokeCap.Round,
-                                                        )
-                                                    }
-                                                }
+                                            // Subtle connecting ribbon strand stretching between left & right packs
+                                            val ribbonCol = when (cassetteCfg.tapeColor) {
+                                                app.dazzit.player.data.TapeMagneticColor.CLASSIC_BROWN -> Color(0xFF5D3A24)
+                                                app.dazzit.player.data.TapeMagneticColor.JET_BLACK -> Color(0xFF22252A)
+                                                app.dazzit.player.data.TapeMagneticColor.CHROME_COBALT -> Color(0xFF2E4360)
+                                                app.dazzit.player.data.TapeMagneticColor.METAL_SILVER -> Color(0xFF586472)
                                             }
+                                            drawLine(
+                                                color = if (tapePack.supplyLeaderOnly || tapePack.takeUpLeaderOnly) {
+                                                    Color(0xFFEAF2FA).copy(alpha = 0.72f)
+                                                } else {
+                                                    ribbonCol.copy(alpha = 0.85f)
+                                                },
+                                                start = Offset(leftCenter.x, leftCenter.y + hubR * 0.92f),
+                                                end = Offset(rightCenter.x, rightCenter.y + hubR * 0.92f),
+                                                strokeWidth = 1.6.dp.toPx(),
+                                                cap = StrokeCap.Round,
+                                            )
 
-                                            drawSpoolAndToothedHub(leftCenter, supplyR, leftReelAngle)
-                                            drawSpoolAndToothedHub(rightCenter, takeUpR, rightReelAngle)
+                                            drawCustomizedTapeSpoolAndHexHub(
+                                                center = leftCenter,
+                                                hubR = hubR,
+                                                maxSpoolR = maxSpoolR,
+                                                packFraction = tapePack.supplyPackFraction,
+                                                leaderOnly = tapePack.supplyLeaderOnly,
+                                                angleDeg = leftReelAngle,
+                                                reelFinish = cassetteCfg.reelFinish,
+                                                reelColorMode = cassetteCfg.reelColorMode,
+                                                customReelColorArgb = cassetteCfg.customReelColorArgb,
+                                                albumAccent = accent,
+                                                tapeColor = cassetteCfg.tapeColor,
+                                                outlineColor = outline,
+                                            )
+                                            drawCustomizedTapeSpoolAndHexHub(
+                                                center = rightCenter,
+                                                hubR = hubR,
+                                                maxSpoolR = maxSpoolR,
+                                                packFraction = tapePack.takeUpPackFraction,
+                                                leaderOnly = tapePack.takeUpLeaderOnly,
+                                                angleDeg = rightReelAngle,
+                                                reelFinish = cassetteCfg.reelFinish,
+                                                reelColorMode = cassetteCfg.reelColorMode,
+                                                customReelColorArgb = cassetteCfg.customReelColorArgb,
+                                                albumAccent = accent,
+                                                tapeColor = cassetteCfg.tapeColor,
+                                                outlineColor = outline,
+                                            )
 
                                             // Center 5 Vertical Tape Window Scale Marks (8/12/8/12/8 dp alternating)
                                             val tickWidth = 3.5.dp.toPx()

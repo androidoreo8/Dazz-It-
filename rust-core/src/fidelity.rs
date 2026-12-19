@@ -64,6 +64,23 @@ pub fn compute(
     }
 }
 
+/// Explicit entry point guaranteeing that active ReplayGain / LUFS normalization
+/// always disables `OutputStatus::BitPerfect` (downgrading lossless paths to `Processing`).
+pub fn compute_with_normalization(
+    source: Option<&TrackSource>,
+    source_format: Option<&AudioFormat>,
+    facts: Option<&OutputFacts>,
+    software_dsp: bool,
+    replay_gain_or_lufs_active: bool,
+) -> OutputStatus {
+    compute(
+        source,
+        source_format,
+        facts,
+        software_dsp || replay_gain_or_lufs_active,
+    )
+}
+
 fn formats_match_for_source(source: &TrackSource, src: &AudioFormat, actual: &AudioFormat) -> bool {
     if src == actual {
         return true;
@@ -217,6 +234,21 @@ mod tests {
         let f = good_facts();
         assert_eq!(
             compute(Some(&flac()), Some(&fmt()), Some(&f), true),
+            OutputStatus::Processing
+        );
+    }
+
+    #[test]
+    fn replay_gain_or_lufs_normalization_disables_bit_perfect() {
+        let f = good_facts();
+        // With ReplayGain/LUFS off and no DSP, lossless USB DAC path stays BitPerfect
+        assert_eq!(
+            compute_with_normalization(Some(&flac()), Some(&fmt()), Some(&f), false, false),
+            OutputStatus::BitPerfect
+        );
+        // With ReplayGain/LUFS normalization active, BitPerfect is automatically disabled
+        assert_eq!(
+            compute_with_normalization(Some(&flac()), Some(&fmt()), Some(&f), false, true),
             OutputStatus::Processing
         );
     }

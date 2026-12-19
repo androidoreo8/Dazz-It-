@@ -216,8 +216,19 @@ class PlayerOverhaulAndLyricsTest {
                 candidateDurationSec = 294,
             ),
         )
-        // Duration mismatch > 15s must be rejected
+        // Duration mismatch > 3s must be rejected when title/artist is not an exact (>= 0.95) match
         assertFalse(
+            LyricsResolver.isMetadataMatch(
+                expectedTitle = "Plastic Love",
+                expectedArtist = "Mariya Takeuchi",
+                expectedDurationSec = 294,
+                candidateTitle = "Plastic Love (Extended Mix)",
+                candidateArtist = "Mariya Takeuchi",
+                candidateDurationSec = 180,
+            ),
+        )
+        // TV size vs full duration mismatch IS accepted when title AND artist both match >= 0.95
+        assertTrue(
             LyricsResolver.isMetadataMatch(
                 expectedTitle = "Plastic Love",
                 expectedArtist = "Mariya Takeuchi",

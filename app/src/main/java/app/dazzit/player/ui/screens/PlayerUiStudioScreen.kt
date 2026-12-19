@@ -99,7 +99,24 @@ import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.data.UiSoundOutputChannel
 import app.dazzit.player.data.UserSettings
+import app.dazzit.player.data.VinylEdgeDiscMaterial
 import app.dazzit.player.data.VinylPlayerConfig
+import app.dazzit.player.data.CassetteShellStyle
+import app.dazzit.player.data.DazhuVisualizerConfig
+import app.dazzit.player.data.DazuVisualizerConfig
+import app.dazzit.player.data.TapeAlbumCoverMode
+import app.dazzit.player.data.TapeMagneticColor
+import app.dazzit.player.data.TapeReelColorMode
+import app.dazzit.player.data.TapeReelFinish
+import app.dazzit.player.data.VinylColorMode
+import app.dazzit.player.data.VinylRecordFinish
+import app.dazzit.player.data.VinylTonearmFinish
+import app.dazzit.player.data.VisualizerBlurEffect
+import app.dazzit.player.ui.components.ANALOG_CUSTOM_COLOR_SWATCHES
+import app.dazzit.player.ui.components.computeRealisticTapePackState
+import app.dazzit.player.ui.components.drawCustomizedTapeSpoolAndHexHub
+import app.dazzit.player.ui.components.drawCustomizedVinylDisc
+import app.dazzit.player.ui.components.resolveVinylBaseColor
 import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
@@ -115,7 +132,7 @@ import kotlin.math.sin
 /**
  * Dedicated Player UI Studio page accessible from Settings -> Player UI.
  * Hosts live interactive previews, UI sound controls, and per-UI customization settings
- * for every Player UI (Default, Cover Flow, Cassette, Vinyl, CD Player, and CD Tray).
+ * for every Player UI (Default, Cover Flow, Cassette, Vinyl, Vinyl Edge, CD Player, CD Tray, dazu!, dazhu).
  */
 @Composable
 fun PlayerUiStudioScreen(
@@ -138,6 +155,10 @@ fun PlayerUiStudioScreen(
     onResetCdPlayerConfig: () -> Unit,
     onUpdateCdTrayPlayerConfig: (CdTrayPlayerConfig) -> Unit,
     onResetCdTrayPlayerConfig: () -> Unit,
+    onUpdateDazuVisualizerConfig: (DazuVisualizerConfig) -> Unit = {},
+    onResetDazuVisualizerConfig: () -> Unit = {},
+    onUpdateDazhuVisualizerConfig: (DazhuVisualizerConfig) -> Unit = {},
+    onResetDazhuVisualizerConfig: () -> Unit = {},
     onSetPlayerDockActionIds: (List<String>) -> Unit = {},
 ) {
     val settings = uiState.settings
@@ -153,9 +174,11 @@ fun PlayerUiStudioScreen(
             PlayerUiStyle.DEFAULT -> onResetDefaultPlayerConfig()
             PlayerUiStyle.COVERFLOW -> onResetCoverFlowPlayerConfig()
             PlayerUiStyle.CASSETTE -> onResetCassettePlayerConfig()
-            PlayerUiStyle.VINYL -> onResetVinylPlayerConfig()
+            PlayerUiStyle.VINYL, PlayerUiStyle.VINYL_EDGE -> onResetVinylPlayerConfig()
             PlayerUiStyle.CD_PLAYER -> onResetCdPlayerConfig()
             PlayerUiStyle.CD_TRAY -> onResetCdTrayPlayerConfig()
+            PlayerUiStyle.DAZU_OSU -> onResetDazuVisualizerConfig()
+            PlayerUiStyle.DAZHU_GD -> onResetDazhuVisualizerConfig()
         }
     }
 
@@ -295,7 +318,7 @@ fun PlayerUiStudioScreen(
                             val cue = when (activeStyle) {
                                 PlayerUiStyle.CD_PLAYER, PlayerUiStyle.CD_TRAY ->
                                     if (previewPlaying) PlayerUiSfx.CD_SPIN_UP else PlayerUiSfx.CD_SPIN_DOWN
-                                PlayerUiStyle.VINYL ->
+                                PlayerUiStyle.VINYL, PlayerUiStyle.VINYL_EDGE ->
                                     if (previewPlaying) PlayerUiSfx.VINYL_ARM_DROP else PlayerUiSfx.VINYL_ARM_LIFT
                                 PlayerUiStyle.CASSETTE ->
                                     if (previewPlaying) PlayerUiSfx.CASSETTE_KEY_PLAY else PlayerUiSfx.CASSETTE_KEY_STOP
@@ -472,6 +495,13 @@ fun PlayerUiStudioScreen(
 
                             PlayerUiStyle.CASSETTE -> {
                                 val cfg = settings.cassettePlayerConfig
+                                TapeDeckAppearanceCard(
+                                    cfg = cfg,
+                                    onUpdate = { next ->
+                                        onUpdateCassettePlayerConfig(next)
+                                        emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                                    },
+                                )
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.Tune,
                                     title = "Walkman Piano Keys",
@@ -582,8 +612,88 @@ fun PlayerUiStudioScreen(
                                 )
                             }
 
-                            PlayerUiStyle.VINYL -> {
+                            PlayerUiStyle.VINYL, PlayerUiStyle.VINYL_EDGE -> {
                                 val cfg = settings.vinylPlayerConfig
+                                VinylAppearanceCard(
+                                    cfg = cfg,
+                                    onUpdate = { next ->
+                                        onUpdateVinylPlayerConfig(next)
+                                        emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                                    },
+                                )
+                                if (activeStyle == PlayerUiStyle.VINYL_EDGE) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                        ),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                text = "Vinyl Edge Disc Finish",
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                VinylEdgeDiscMaterial.entries.forEach { material ->
+                                                    val isSelected = cfg.edgeDiscMaterial == material
+                                                    Surface(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .minimumInteractiveComponentSize()
+                                                            .defaultMinSize(minHeight = 48.dp)
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .clickable {
+                                                                onUpdateVinylPlayerConfig(cfg.copy(edgeDiscMaterial = material))
+                                                                emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                                                            }
+                                                            .testTag("vinyl_edge_material_${material.name.lowercase()}"),
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = if (isSelected) {
+                                                            MaterialTheme.colorScheme.primaryContainer
+                                                        } else {
+                                                            MaterialTheme.colorScheme.surfaceContainer
+                                                        },
+                                                        border = androidx.compose.foundation.BorderStroke(
+                                                            width = if (isSelected) 1.5.dp else 1.dp,
+                                                            color = if (isSelected) {
+                                                                MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.outlineVariant
+                                                            },
+                                                        ),
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            Text(
+                                                                text = material.title,
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                color = if (isSelected) {
+                                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                                } else {
+                                                                    MaterialTheme.colorScheme.onSurface
+                                                                },
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.PhotoSizeSelectLarge,
                                     title = "Full-Disc Artwork",
@@ -818,6 +928,120 @@ fun PlayerUiStudioScreen(
                                     onToggle = { onUpdateCdTrayPlayerConfig(cfg.copy(uiSoundsEnabled = it)) },
                                 )
                             }
+
+                            PlayerUiStyle.DAZU_OSU -> {
+                                val cfg = settings.dazuVisualizerConfig
+                                SettingsSwitchRow(
+                                    icon = Icons.Outlined.TouchApp,
+                                    title = "Interactive Play Mode (Tap Circles)",
+                                    checked = cfg.interactiveMode,
+                                    tag = "dazu_interactive_mode_toggle",
+                                    onToggle = { onUpdateDazuVisualizerConfig(cfg.copy(interactiveMode = it)) },
+                                )
+                                VisualizerBlurControlsCard(
+                                    title = "dazu!",
+                                    autoBlurOnSongStart = cfg.autoBlurOnSongStart,
+                                    blurStrengthDp = cfg.blurStrengthDp,
+                                    blurEffect = cfg.blurEffect,
+                                    dimAlpha = cfg.backgroundDimAlpha,
+                                    tagPrefix = "dazu",
+                                    onAutoBlurChange = { onUpdateDazuVisualizerConfig(cfg.copy(autoBlurOnSongStart = it)) },
+                                    onBlurStrengthChange = { onUpdateDazuVisualizerConfig(cfg.copy(blurStrengthDp = it)) },
+                                    onBlurEffectChange = { onUpdateDazuVisualizerConfig(cfg.copy(blurEffect = it)) },
+                                    onDimAlphaChange = { onUpdateDazuVisualizerConfig(cfg.copy(backgroundDimAlpha = it)) },
+                                )
+                                StudioSliderCard(
+                                    title = "Approach Speed (AR)",
+                                    valueText = String.format(Locale.US, "%.2fx", cfg.approachSpeed),
+                                    value = cfg.approachSpeed,
+                                    range = 0.6f..1.6f,
+                                    tag = "dazu_approach_speed_slider",
+                                    onValueChange = { onUpdateDazuVisualizerConfig(cfg.copy(approachSpeed = it)) },
+                                )
+                                StudioSliderCard(
+                                    title = "Circle Size",
+                                    valueText = "${(cfg.circleScale * 100f).roundToInt()}%",
+                                    value = cfg.circleScale,
+                                    range = 0.7f..1.35f,
+                                    tag = "dazu_circle_size_slider",
+                                    onValueChange = { onUpdateDazuVisualizerConfig(cfg.copy(circleScale = it)) },
+                                )
+                                StudioSliderCard(
+                                    title = "Note Density",
+                                    valueText = "${(cfg.beatDensity * 100f).roundToInt()}%",
+                                    value = cfg.beatDensity,
+                                    range = 0.4f..1.5f,
+                                    tag = "dazu_density_slider",
+                                    onValueChange = { onUpdateDazuVisualizerConfig(cfg.copy(beatDensity = it)) },
+                                )
+                                SettingsSwitchRow(
+                                    icon = Icons.Outlined.AutoAwesome,
+                                    title = "Show Auto-Cursor Trail",
+                                    checked = cfg.showCursorTrail,
+                                    tag = "dazu_cursor_trail_toggle",
+                                    onToggle = { onUpdateDazuVisualizerConfig(cfg.copy(showCursorTrail = it)) },
+                                )
+                                SettingsSwitchRow(
+                                    icon = Icons.Outlined.GraphicEq,
+                                    title = "Combo & Accuracy HUD",
+                                    checked = cfg.showComboHud,
+                                    tag = "dazu_combo_hud_toggle",
+                                    onToggle = { onUpdateDazuVisualizerConfig(cfg.copy(showComboHud = it)) },
+                                )
+                            }
+
+                            PlayerUiStyle.DAZHU_GD -> {
+                                val cfg = settings.dazhuVisualizerConfig
+                                SettingsSwitchRow(
+                                    icon = Icons.Outlined.TouchApp,
+                                    title = "Interactive Play Mode (Tap to Jump / Fly)",
+                                    checked = cfg.interactiveMode,
+                                    tag = "dazhu_interactive_mode_toggle",
+                                    onToggle = { onUpdateDazhuVisualizerConfig(cfg.copy(interactiveMode = it)) },
+                                )
+                                VisualizerBlurControlsCard(
+                                    title = "dazhu",
+                                    autoBlurOnSongStart = cfg.autoBlurOnSongStart,
+                                    blurStrengthDp = cfg.blurStrengthDp,
+                                    blurEffect = cfg.blurEffect,
+                                    dimAlpha = cfg.backgroundDimAlpha,
+                                    tagPrefix = "dazhu",
+                                    onAutoBlurChange = { onUpdateDazhuVisualizerConfig(cfg.copy(autoBlurOnSongStart = it)) },
+                                    onBlurStrengthChange = { onUpdateDazhuVisualizerConfig(cfg.copy(blurStrengthDp = it)) },
+                                    onBlurEffectChange = { onUpdateDazhuVisualizerConfig(cfg.copy(blurEffect = it)) },
+                                    onDimAlphaChange = { onUpdateDazhuVisualizerConfig(cfg.copy(backgroundDimAlpha = it)) },
+                                )
+                                StudioSliderCard(
+                                    title = "Scroll Speed",
+                                    valueText = String.format(Locale.US, "%.2fx", cfg.scrollSpeed),
+                                    value = cfg.scrollSpeed,
+                                    range = 0.65f..1.65f,
+                                    tag = "dazhu_scroll_speed_slider",
+                                    onValueChange = { onUpdateDazhuVisualizerConfig(cfg.copy(scrollSpeed = it)) },
+                                )
+                                StudioSliderCard(
+                                    title = "Obstacle Intensity",
+                                    valueText = "${(cfg.obstacleDensity * 100f).roundToInt()}%",
+                                    value = cfg.obstacleDensity,
+                                    range = 0.4f..1.5f,
+                                    tag = "dazhu_obstacle_density_slider",
+                                    onValueChange = { onUpdateDazhuVisualizerConfig(cfg.copy(obstacleDensity = it)) },
+                                )
+                                SettingsSwitchRow(
+                                    icon = Icons.Outlined.AutoAwesome,
+                                    title = "Beat-Synced Ground & Grid Pulse",
+                                    checked = cfg.showGroundPulse,
+                                    tag = "dazhu_ground_pulse_toggle",
+                                    onToggle = { onUpdateDazhuVisualizerConfig(cfg.copy(showGroundPulse = it)) },
+                                )
+                                SettingsSwitchRow(
+                                    icon = Icons.Outlined.Layers,
+                                    title = "Mode Portals (Cube / Ship / Wave / UFO)",
+                                    checked = cfg.enableModePortals,
+                                    tag = "dazhu_mode_portals_toggle",
+                                    onToggle = { onUpdateDazhuVisualizerConfig(cfg.copy(enableModePortals = it)) },
+                                )
+                            }
                         }
                     }
                 }
@@ -920,7 +1144,7 @@ private fun PlayerUiLivePreviewCard(
     val spinDeg = rememberContinuousSpinAngle(
         isPlaying = isPlaying && !isMechanismOpen,
         degreesPerSecond = when (style) {
-            PlayerUiStyle.VINYL -> 66.67f * (settings.vinylPlayerConfig.platterRpm / 33.3f)
+            PlayerUiStyle.VINYL, PlayerUiStyle.VINYL_EDGE -> 66.67f * (settings.vinylPlayerConfig.platterRpm / 33.3f)
             PlayerUiStyle.CD_PLAYER, PlayerUiStyle.CD_TRAY -> 185f
             PlayerUiStyle.CASSETTE -> 96f * settings.cassettePlayerConfig.reelSpinSpeed
             else -> 0f
@@ -970,9 +1194,11 @@ private fun PlayerUiLivePreviewCard(
                     PlayerUiStyle.DEFAULT -> settings.defaultPlayerConfig.uiSize * settings.defaultPlayerConfig.uiScale
                     PlayerUiStyle.COVERFLOW -> settings.coverFlowPlayerConfig.uiSize * settings.coverFlowPlayerConfig.uiScale
                     PlayerUiStyle.CASSETTE -> settings.cassettePlayerConfig.uiSize * settings.cassettePlayerConfig.uiScale
-                    PlayerUiStyle.VINYL -> settings.vinylPlayerConfig.uiSize * settings.vinylPlayerConfig.uiScale
+                    PlayerUiStyle.VINYL, PlayerUiStyle.VINYL_EDGE -> settings.vinylPlayerConfig.uiSize * settings.vinylPlayerConfig.uiScale
                     PlayerUiStyle.CD_PLAYER -> settings.cdPlayerConfig.uiSize * settings.cdPlayerConfig.uiScale
                     PlayerUiStyle.CD_TRAY -> settings.cdTrayPlayerConfig.uiSize * settings.cdTrayPlayerConfig.uiScale
+                    PlayerUiStyle.DAZU_OSU -> 1f
+                    PlayerUiStyle.DAZHU_GD -> 1f
                 }.coerceIn(0.55f, 1.15f)
                 Box(
                     modifier = Modifier
@@ -1428,6 +1654,107 @@ private fun PlayerUiLivePreviewCard(
                         }
                     }
 
+                    PlayerUiStyle.VINYL_EDGE -> {
+                        val cfg = settings.vinylPlayerConfig
+                        val isClear = cfg.edgeDiscMaterial == VinylEdgeDiscMaterial.FROSTED_CLEAR
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp)),
+                        ) {
+                            // Oversized left-cropped vinyl disc matching Reference Image 1
+                            Box(
+                                modifier = Modifier
+                                    .size(214.dp)
+                                    .align(Alignment.CenterStart)
+                                    .offset(x = (-54).dp)
+                                    .clip(CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer { rotationZ = spinDeg }
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isClear) Color(0xFFD6DDE2).copy(alpha = 0.72f)
+                                            else Color(0xFF0D1114),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(116.dp)
+                                            .clip(CircleShape),
+                                    ) {
+                                        StitchTrackArtwork(
+                                            uri = track?.uri,
+                                            contentDescription = "Vinyl edge label preview",
+                                            maxDimPx = 240,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .alpha(cfg.artworkOpacity.coerceIn(0.15f, 1.0f)),
+                                        )
+                                    }
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        val c = Offset(size.width * 0.5f, size.height * 0.5f)
+                                        val r = size.minDimension * 0.5f
+                                        val sheen = cfg.grooveSheenIntensity
+                                        var gr = r * 0.54f
+                                        while (gr < r - 2.dp.toPx()) {
+                                            drawCircle(
+                                                color = if (isClear) {
+                                                    Color(0xFF28343B).copy(alpha = (0.14f * sheen).coerceIn(0f, 0.30f))
+                                                } else {
+                                                    Color.White.copy(alpha = (0.09f * sheen).coerceIn(0f, 0.28f))
+                                                },
+                                                radius = gr,
+                                                center = c,
+                                                style = Stroke(0.75.dp.toPx()),
+                                            )
+                                            gr += 3.5.dp.toPx()
+                                        }
+                                    }
+                                }
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    drawCircle(
+                                        color = if (isClear) Color.White.copy(alpha = 0.75f)
+                                        else colorScheme.outlineVariant.copy(alpha = 0.55f),
+                                        style = Stroke(1.6.dp.toPx()),
+                                    )
+                                }
+                            }
+                            // Top-right machined aluminum tonearm (resting along right edge when paused)
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val pivot = Offset(size.width * 0.88f, size.height * 0.17f)
+                                val armLen = size.height * 0.64f
+                                drawRoundRect(
+                                    color = Color(0xFF14181C),
+                                    topLeft = Offset(pivot.x - 12.dp.toPx(), pivot.y - 12.dp.toPx()),
+                                    size = Size(24.dp.toPx(), 32.dp.toPx()),
+                                    cornerRadius = CornerRadius(10.dp.toPx()),
+                                )
+                                drawCircle(Color(0xFFC9D2D9), 7.dp.toPx(), pivot)
+                                val armAngle = if (isPlaying) 24f else 6f
+                                rotate(armAngle, pivot = pivot) {
+                                    drawLine(
+                                        color = Color(0xFFE3EAF0),
+                                        start = pivot,
+                                        end = Offset(pivot.x, pivot.y + armLen),
+                                        strokeWidth = 3.2.dp.toPx(),
+                                        cap = StrokeCap.Round,
+                                    )
+                                    drawRoundRect(
+                                        color = Color(0xFF1A1F24),
+                                        topLeft = Offset(pivot.x - 4.5.dp.toPx(), pivot.y + armLen - 3.dp.toPx()),
+                                        size = Size(9.dp.toPx(), 15.dp.toPx()),
+                                        cornerRadius = CornerRadius(2.5.dp.toPx()),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     PlayerUiStyle.CD_PLAYER -> {
                         val cfg = settings.cdPlayerConfig
                         val density = LocalDensity.current
@@ -1632,6 +1959,114 @@ private fun PlayerUiLivePreviewCard(
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    PlayerUiStyle.DAZU_OSU -> {
+                        val cfg = settings.dazuVisualizerConfig
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF0A0D14)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val w = size.width
+                                val h = size.height
+                                val p1 = Offset(w * 0.28f, h * 0.62f)
+                                val p2 = Offset(w * 0.54f, h * 0.34f)
+                                val p3 = Offset(w * 0.76f, h * 0.60f)
+                                drawLine(
+                                    color = Color.White.copy(alpha = 0.25f),
+                                    start = p1,
+                                    end = p2,
+                                    strokeWidth = 2.dp.toPx(),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)),
+                                )
+                                drawLine(
+                                    color = Color.White.copy(alpha = 0.25f),
+                                    start = p2,
+                                    end = p3,
+                                    strokeWidth = 2.dp.toPx(),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)),
+                                )
+                                listOf(
+                                    Triple(p1, Color(0xFFFF66AB), 1.0f),
+                                    Triple(p2, Color(0xFF38BDF8), 1.45f),
+                                    Triple(p3, Color(0xFFA855F7), 1.85f),
+                                ).forEach { (pt, col, ringMult) ->
+                                    val r = 20.dp.toPx() * cfg.circleScale
+                                    drawCircle(col.copy(alpha = 0.32f), radius = r, center = pt)
+                                    drawCircle(Color.White, radius = r, center = pt, style = Stroke(2.4.dp.toPx()))
+                                    drawCircle(col.copy(alpha = 0.85f), radius = r * ringMult, center = pt, style = Stroke(2.dp.toPx()))
+                                }
+                            }
+                            Text(
+                                text = "dazu! · ${if (cfg.interactiveMode) "Playable" else "Visualizer"}",
+                                style = MonoSmStyle,
+                                color = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(10.dp),
+                            )
+                        }
+                    }
+
+                    PlayerUiStyle.DAZHU_GD -> {
+                        val cfg = settings.dazhuVisualizerConfig
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    Brush.verticalGradient(listOf(Color(0xFF0A1026), Color(0xFF141D3D))),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val w = size.width
+                                val h = size.height
+                                val groundY = h * 0.78f
+                                drawLine(Color(0xFF38BDF8), Offset(0f, groundY), Offset(w, groundY), strokeWidth = 2.5.dp.toPx())
+                                // Cube
+                                val cubeSize = 24.dp.toPx()
+                                drawRoundRect(
+                                    color = Color(0xFF22D3EE),
+                                    topLeft = Offset(w * 0.24f, groundY - cubeSize - 18.dp.toPx()),
+                                    size = Size(cubeSize, cubeSize),
+                                    cornerRadius = CornerRadius(4.dp.toPx()),
+                                )
+                                drawRoundRect(
+                                    color = Color.White,
+                                    topLeft = Offset(w * 0.24f, groundY - cubeSize - 18.dp.toPx()),
+                                    size = Size(cubeSize, cubeSize),
+                                    cornerRadius = CornerRadius(4.dp.toPx()),
+                                    style = Stroke(1.8.dp.toPx()),
+                                )
+                                // Spikes
+                                listOf(w * 0.56f, w * 0.65f).forEach { sx ->
+                                    val path = androidx.compose.ui.graphics.Path().apply {
+                                        moveTo(sx, groundY)
+                                        lineTo(sx + 11.dp.toPx(), groundY - 22.dp.toPx())
+                                        lineTo(sx + 22.dp.toPx(), groundY)
+                                        close()
+                                    }
+                                    drawPath(path, Color(0xFF0E1324))
+                                    drawPath(path, Color(0xFFF472B6), style = Stroke(1.8.dp.toPx()))
+                                }
+                                // Jump orb
+                                drawCircle(Color(0xFFFACC15), radius = 10.dp.toPx(), center = Offset(w * 0.44f, groundY - 46.dp.toPx()))
+                                drawCircle(Color.White, radius = 14.dp.toPx(), center = Offset(w * 0.44f, groundY - 46.dp.toPx()), style = Stroke(1.5.dp.toPx()))
+                            }
+                            Text(
+                                text = "dazhu · ${if (cfg.interactiveMode) "Playable" else "Visualizer"}",
+                                style = MonoSmStyle,
+                                color = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(10.dp),
+                            )
                         }
                     }
                 }

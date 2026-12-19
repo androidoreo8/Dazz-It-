@@ -218,7 +218,7 @@ object StreamDownloadManager {
      * Downloads [track] in the highest quality available across enabled Web Modules and
      * YouTube Music, optionally embedding/bundling cover art, metadata tags, and lyrics.
      */
-    suspend fun downloadTrack(
+    internal suspend fun downloadTrack(
         context: Context,
         track: LibraryTrack,
         settings: UserSettings,
@@ -246,7 +246,7 @@ object StreamDownloadManager {
                     candidate = best,
                     destFile = tempAudio,
                     securityRepository = securityRepository,
-                    allowLocalHttp = settings.allowLocalWebModuleHttp,
+                    allowLocalHttp = settings.allowLocalHttpForModules,
                 )
 
                 val probed = probeAudioFile(tempAudio, best)
@@ -262,7 +262,7 @@ object StreamDownloadManager {
                             context = context,
                             track = track,
                             providers = settings.lyricsProviders,
-                        )?.first?.takeIf { it.isNotBlank() }
+                        )?.rawText?.takeIf { it.isNotBlank() }
                     }.getOrNull()
                 } else {
                     null
@@ -354,19 +354,21 @@ object StreamDownloadManager {
     ): List<StreamDownloadCandidate> {
         val out = mutableListOf<StreamDownloadCandidate>()
 
-        // 1. Probe enabled Web Modules & Hi-Fi addons via sandboxed ModuleNetworkInterceptor
-        val enabledModules = settings.addonSources.entries.filter { it.enabled }
-        for (entry in enabledModules) {
-            if (entry.kind == AddonSourceKind.MUZO_DATA) continue
-            val moduleCandidates = runCatching {
-                queryWebModuleDownloadCandidates(
-                    entry = entry,
-                    track = track,
-                    securityRepository = securityRepository,
-                    allowLocalHttp = settings.allowLocalWebModuleHttp,
-                )
-            }.getOrDefault(emptyList())
-            out += moduleCandidates
+        // 1. Probe enabled Web Modules & Hi-Fi addons via sandboxed ModuleNetworkInterceptor (only if Web Modules enabled)
+        if (settings.webModulesEnabled) {
+            val enabledModules = settings.addonSources.sources.filter { it.enabled }
+            for (entry in enabledModules) {
+                if (entry.kind == AddonSourceKind.MUZO_DATA) continue
+                val moduleCandidates = runCatching {
+                    queryWebModuleDownloadCandidates(
+                        entry = entry,
+                        track = track,
+                        securityRepository = securityRepository,
+                        allowLocalHttp = settings.allowLocalHttpForModules,
+                    )
+                }.getOrDefault(emptyList())
+                out += moduleCandidates
+            }
         }
 
         // 2. Resolve highest-bitrate YouTube Music stream (resolving videoId if needed for Spotify/catalog tracks)

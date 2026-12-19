@@ -48,11 +48,27 @@ class ModuleNetworkInterceptor(
     private val dnsResolver: HostDnsResolver = ModuleUrlGuard.systemDnsResolver,
     private val auditRecorder: ModuleAuditRecorder? = null,
     private val maxRedirects: Int = 8,
+    private val modulesEnabledProvider: () -> Boolean = { true },
+    private val maxPayloadBytes: Long = ModuleUrlGuard.MAX_MODULE_PAYLOAD_BYTES,
 ) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val policy = policyProvider()
-        var currentRequest = chain.request()
+        val incomingRequest = chain.request()
+        if (!modulesEnabledProvider()) {
+            val reason = "Web Modules are disabled in Settings (off by default)"
+            auditRecorder?.record(
+                moduleId = policy.moduleId,
+                hostname = incomingRequest.url.host,
+                path = incomingRequest.url.encodedPath,
+                httpStatus = 403,
+                verdict = AuditVerdict.BLOCKED,
+                reason = reason,
+            )
+            return forbiddenResponse(incomingRequest, SandboxBlockCode.MODULE_DISABLED, reason)
+        }
+        // Always strip stored token / cookie / auth headers so Web Modules cannot access or leak app credentials.
+        var currentRequest = stripSensitiveRequestHeaders(incomingRequest)
         val initialUrl = currentRequest.url.toString()
 
         val initialIps = resolveForUrl(initialUrl)
@@ -139,6 +155,17 @@ class ModuleNetworkInterceptor(
         val finalParts = ModuleUrlGuard.parseUrlParts(finalUrl)
         val finalHost = finalParts?.host?.let(ModuleUrlGuard::normalizeHost) ?: currentRequest.url.host
         val finalPath = finalParts?.path ?: currentRequest.url.encodedPath
+
+        val declaredLength = response.header("Content-Length")?.toLongOrNull()
+        val bodyLength = response.body?.contentLength() ?: -1L
+        val effectiveLen = maxOf(declaredLength ?: -1L, bodyLength)
+        if (effectiveLen > maxPayloadBytes) {
+            response.body?.close()
+            val reason = "Web Module response exceeded size limit ($maxPayloadBytes bytes)"
+            auditRecorder?.record(policy.moduleId, finalHost, finalPath, 413, AuditVerdict.BLOCKED, reason)
+            return forbiddenResponse(currentRequest, SandboxBlockCode.PAYLOAD_TOO_LARGE, reason)
+        }
+
         auditRecorder?.record(
             moduleId = policy.moduleId,
             hostname = finalHost,
@@ -150,6 +177,17 @@ class ModuleNetworkInterceptor(
         return response
     }
 
+    private fun stripSensitiveRequestHeaders(request: Request): Request {
+        val cleanHeaders = Headers.Builder()
+        for (i in 0 until request.headers.size) {
+            val name = request.headers.name(i)
+            if (!ModuleUrlGuard.isSensitiveTokenHeader(name)) {
+                cleanHeaders.add(name, request.headers.value(i))
+            }
+        }
+        return request.newBuilder().headers(cleanHeaders.build()).build()
+    }
+
     private fun rebuildRedirectRequest(
         current: Request,
         decision: RedirectGuardResult,
@@ -159,7 +197,7 @@ class ModuleNetworkInterceptor(
             val sanitizedHeaders = Headers.Builder()
             for (i in 0 until current.headers.size) {
                 val name = current.headers.name(i)
-                if (name.lowercase(Locale.US) in decision.retainedHeaderNames) {
+                if (!ModuleUrlGuard.isSensitiveTokenHeader(name) && name.lowercase(Locale.US) in decision.retainedHeaderNames) {
                     sanitizedHeaders.add(name, current.headers.value(i))
                 }
             }
@@ -215,9 +253,12 @@ class ModuleNetworkInterceptor(
             policyProvider: () -> SandboxPolicy,
             dnsResolver: HostDnsResolver = ModuleUrlGuard.systemDnsResolver,
             auditRecorder: ModuleAuditRecorder? = null,
-            timeoutSeconds: Long = 10L,
+            timeoutSeconds: Long = ModuleUrlGuard.MAX_MODULE_TIMEOUT_SECONDS,
             maxRedirects: Int = 8,
+            modulesEnabledProvider: () -> Boolean = { true },
+            maxPayloadBytes: Long = ModuleUrlGuard.MAX_MODULE_PAYLOAD_BYTES,
         ): OkHttpClient {
+            val clampedTimeout = timeoutSeconds.coerceIn(1L, ModuleUrlGuard.MAX_MODULE_TIMEOUT_SECONDS)
             val ssrfDns = object : Dns {
                 override fun lookup(hostname: String): List<InetAddress> {
                     val addresses = Dns.SYSTEM.lookup(hostname)
@@ -247,8 +288,9 @@ class ModuleNetworkInterceptor(
                 }
             }
             return OkHttpClient.Builder()
-                .connectTimeout(timeoutSeconds, TimeUnit.SECONDS)
-                .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
+                .callTimeout(clampedTimeout, TimeUnit.SECONDS)
+                .connectTimeout(minOf(clampedTimeout, 8L), TimeUnit.SECONDS)
+                .readTimeout(clampedTimeout, TimeUnit.SECONDS)
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .dns(ssrfDns)
@@ -258,6 +300,8 @@ class ModuleNetworkInterceptor(
                         dnsResolver = dnsResolver,
                         auditRecorder = auditRecorder,
                         maxRedirects = maxRedirects,
+                        modulesEnabledProvider = modulesEnabledProvider,
+                        maxPayloadBytes = maxPayloadBytes,
                     ),
                 )
                 .build()

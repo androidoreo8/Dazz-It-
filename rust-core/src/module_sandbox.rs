@@ -11,6 +11,36 @@ use crate::api::{
 
 const SAFE_CROSS_ORIGIN_HEADERS: &[&str] = &["accept", "user-agent", "range"];
 
+/// Maximum allowed Web Module `manifest.json` size (256 KiB).
+pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
+/// Maximum allowed response payload size per Web Module request (8 MiB).
+pub const MAX_MODULE_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
+/// Maximum wall-clock timeout per Web Module request (12 seconds).
+pub const MAX_MODULE_TIMEOUT_MS: u64 = 12_000;
+
+const SENSITIVE_TOKEN_HEADERS: &[&str] = &[
+    "authorization",
+    "cookie",
+    "set-cookie",
+    "proxy-authorization",
+    "x-auth-token",
+    "client-token",
+    "x-api-key",
+];
+
+/// Strips credential, cookie, and stored-token headers so Web Modules can never
+/// read or exfiltrate host-app authentication tokens.
+pub fn strip_sensitive_module_headers(header_names: &[String]) -> Vec<String> {
+    header_names
+        .iter()
+        .filter(|name| {
+            let lower = name.trim().to_ascii_lowercase();
+            !SENSITIVE_TOKEN_HEADERS.contains(&lower.as_str())
+        })
+        .cloned()
+        .collect()
+}
+
 /// Normalizes a hostname by stripping optional `[...]` brackets around IPv6
 /// literals and lowercasing ASCII letters.
 pub fn normalize_host(host: &str) -> String {
@@ -109,6 +139,11 @@ pub fn parse_and_validate_manifest(
     manifest_json: &str,
     origin_url: &str,
 ) -> Result<WebModuleManifestParsed, String> {
+    if manifest_json.len() > MAX_MANIFEST_BYTES {
+        return Err(format!(
+            "manifest exceeds maximum size limit of {MAX_MANIFEST_BYTES} bytes"
+        ));
+    }
     let parsed_origin = parse_http_url(origin_url)
         .ok_or_else(|| "origin URL must be a valid HTTP(S) URL".to_string())?;
     let origin_host = normalize_host(&parsed_origin.host);
@@ -1227,5 +1262,38 @@ mod tests {
             parse_and_validate_manifest(legacy_json, "https://legacy.org/manifest.json").unwrap();
         assert!(!legacy.has_declared_domains);
         assert!(legacy.domains.is_empty());
+    }
+
+    #[test]
+    fn sandbox_blocks_local_file_and_content_schemes_strips_tokens_and_enforces_size_limit() {
+        let policy = declared_policy();
+        for local_url in [
+            "file:///etc/passwd",
+            "file:///data/data/com.aistudio.dazzit.kxmpzq/shared_prefs/spotify.xml",
+            "content://media/external/audio/media/1",
+        ] {
+            let dec = evaluate_module_url(&policy, local_url, &[], false);
+            assert!(!dec.allowed, "local URL must be blocked: {local_url}");
+            assert_eq!(dec.block_code, ModuleBlockCode::UnsupportedScheme);
+        }
+
+        let headers = vec![
+            "Authorization".to_string(),
+            "Cookie".to_string(),
+            "client-token".to_string(),
+            "X-Auth-Token".to_string(),
+            "Accept".to_string(),
+            "Range".to_string(),
+        ];
+        let safe = strip_sensitive_module_headers(&headers);
+        assert_eq!(safe, vec!["Accept", "Range"]);
+
+        let huge_manifest = format!(
+            "{{\"id\":\"big\",\"name\":\"{}\"}}",
+            "a".repeat(MAX_MANIFEST_BYTES + 64)
+        );
+        assert!(parse_and_validate_manifest(&huge_manifest, "https://mod.acme.org/m.json").is_err());
+        assert_eq!(MAX_MODULE_PAYLOAD_BYTES, 8 * 1024 * 1024);
+        assert_eq!(MAX_MODULE_TIMEOUT_MS, 12_000);
     }
 }

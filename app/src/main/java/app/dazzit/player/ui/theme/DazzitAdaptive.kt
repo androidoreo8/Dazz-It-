@@ -43,7 +43,7 @@ data class DazzitAdaptiveMetrics(
             (isLandscape && widthDp >= 700.dp)
 
     val useSplitLandscapeLayout: Boolean
-        get() = isLandscape && widthDp >= 480.dp
+        get() = isLandscape
 
     val horizontalPadding: Dp
         get() = when (screenClass) {

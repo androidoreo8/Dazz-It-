@@ -99,7 +99,6 @@ import app.dazzit.player.ui.screens.VINYL_ARM_PAUSE_THRESHOLD
 import app.dazzit.player.ui.screens.VinylNowPlayingScreen
 import app.dazzit.player.ui.screens.cassetteSeekModeFor
 import app.dazzit.player.ui.screens.cassetteSpoolRadiiFraction
-import app.dazzit.player.ui.screens.computePaperCurveSlices
 import app.dazzit.player.ui.screens.isVinylTonearmParkedAngle
 import app.dazzit.player.ui.screens.vinylAngleFromPivotOffset
 import app.dazzit.player.ui.screens.vinylGrooveProgressFromAngle
@@ -818,24 +817,6 @@ class ExperienceOverhaulTests {
         assertTrue(waveState.splashBoostActive)
         waveState.splashBoostActive = false
         assertFalse(waveState.splashBoostActive)
-
-        val flatStart = computePaperCurveSlices(turnT = 0f, pageWidthPx = 200f, cameraDistPx = 1400f, sliceCount = 10)
-        assertEquals(10, flatStart.size)
-        assertEquals(0f, flatStart.first().angleDeg, 0.01f)
-        assertEquals(0f, flatStart.last().centerZ, 0.01f)
-        assertFalse(flatStart.last().showingBack)
-
-        val midTurn = computePaperCurveSlices(turnT = 0.28f, pageWidthPx = 200f, cameraDistPx = 1400f, sliceCount = 10)
-        assertTrue("Expected outer paper strips to curl ahead of spine strip", midTurn.last().angleDeg > midTurn.first().angleDeg + 15f)
-        assertTrue("Expected mid-turn strips to lift toward camera (+Z)", midTurn.all { it.centerZ > 0f })
-
-        val lateTurn = computePaperCurveSlices(turnT = 0.78f, pageWidthPx = 200f, cameraDistPx = 1400f, sliceCount = 10)
-        assertTrue("Expected spine strip to settle toward left stack faster while outer edge trails", lateTurn.first().angleDeg > lateTurn.last().angleDeg + 10f)
-
-        val flatEnd = computePaperCurveSlices(turnT = 1f, pageWidthPx = 200f, cameraDistPx = 1400f, sliceCount = 10)
-        assertEquals(180f, flatEnd.last().angleDeg, 0.01f)
-        assertTrue(flatEnd.last().showingBack)
-        assertTrue(flatEnd.last().centerX < -180f)
     }
 
     @Test
@@ -1687,8 +1668,8 @@ class ExperienceOverhaulTests {
             Thread.sleep(15L)
         }
 
-        // All 6 Player UI styles including new CD Tray
-        assertEquals(6, PlayerUiStyle.entries.size)
+        // All 9 Player UI styles (incl. CD Tray, Vinyl Edge, dazu!, and dazhu)
+        assertEquals(9, PlayerUiStyle.entries.size)
         assertEquals(PlayerUiStyle.CD_TRAY, PlayerUiStyle.fromStoredName("CD_TRAY"))
 
         // Config clamping

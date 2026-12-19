@@ -21,3 +21,6 @@ app/src/main/jniLibs/
 debug.keystore
 *.jks
 *.keystore
+
+# Firebase emulator logs
+*-debug.log

@@ -39,6 +39,11 @@ data class PersistedLibraryTrack(
     val addedAtMs: Long = 0L,
     val cueStartMs: Long = 0L,
     val cueEndMs: Long = 0L,
+    val replayGainTrackDb: Float? = null,
+    val replayGainTrackPeak: Float? = null,
+    val replayGainAlbumDb: Float? = null,
+    val replayGainAlbumPeak: Float? = null,
+    val needsTagFix: Boolean = false,
 ) {
     fun toLibraryTrack(): LibraryTrack {
         val codec = LocalCodec.entries.firstOrNull { it.name == codecName } ?: LocalCodec.FLAC
@@ -57,6 +62,11 @@ data class PersistedLibraryTrack(
             addedAtMs = if (addedAtMs > 0L) addedAtMs else lastModifiedMs,
             cueStartMs = cueStartMs,
             cueEndMs = cueEndMs,
+            replayGainTrackDb = replayGainTrackDb,
+            replayGainTrackPeak = replayGainTrackPeak,
+            replayGainAlbumDb = replayGainAlbumDb,
+            replayGainAlbumPeak = replayGainAlbumPeak,
+            needsTagFix = needsTagFix,
         )
     }
 
@@ -85,6 +95,11 @@ data class PersistedLibraryTrack(
                 addedAtMs = if (track.addedAtMs > 0L) track.addedAtMs else lastModifiedMs,
                 cueStartMs = track.cueStartMs,
                 cueEndMs = track.cueEndMs,
+                replayGainTrackDb = track.replayGainTrackDb,
+                replayGainTrackPeak = track.replayGainTrackPeak,
+                replayGainAlbumDb = track.replayGainAlbumDb,
+                replayGainAlbumPeak = track.replayGainAlbumPeak,
+                needsTagFix = track.needsTagFix,
             )
         }
     }

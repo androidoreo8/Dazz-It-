@@ -19,7 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
-import app.dazzit.player.stream.SpotifyClient
+import app.dazzit.player.stream.spotify.SpotifyClient
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 
 /**

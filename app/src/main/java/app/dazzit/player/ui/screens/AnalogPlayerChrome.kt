@@ -279,6 +279,7 @@ internal fun AnalogNowPlayingShell(
         when (actionId) {
             "info" -> showInfoSheet = true
             "pipeline" -> showPipelineSheet = true
+            "output" -> extraActions.onOpenOutputHub()
             "lyrics" -> onToggleLyrics()
             "equalizer" -> onNavigateEq()
             "queue" -> showQueueSheet = true
@@ -816,13 +817,15 @@ internal fun AnalogNowPlayingShell(
                 stageContent(Modifier.weight(1f).fillMaxHeight())
                 AnimatedVisibility(
                     visible = !isImmersiveLyricsFullscreen,
-                    enter = fadeIn(motion.tweenSpec(280)) + expandVertically(motion.tweenSpec(300)),
-                    exit = fadeOut(motion.tweenSpec(240)) + shrinkVertically(motion.tweenSpec(280)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    enter = fadeIn(motion.tweenSpec(280)),
+                    exit = fadeOut(motion.tweenSpec(240)),
                 ) {
                     controlsColumnBlock(
                         Modifier
-                            .weight(1.05f)
-                            .fillMaxHeight()
+                            .fillMaxSize()
                             .statusBarsPadding(),
                     )
                 }

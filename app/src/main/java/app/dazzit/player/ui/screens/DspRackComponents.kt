@@ -43,6 +43,8 @@ import app.dazzit.player.core.dsp.DitherMode
 import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.DitherShape
 import app.dazzit.player.core.dsp.DspToneAndGraphicState
+import app.dazzit.player.core.dsp.R2rDacSettings
+import app.dazzit.player.core.dsp.R2rTopology
 import app.dazzit.player.core.dsp.TubeAmpSettings
 import app.dazzit.player.core.dsp.TubeTopology
 import app.dazzit.player.core.dsp.Tuning432Settings
@@ -228,6 +230,7 @@ fun ToneAndDitherCard(
     ditherSettings: DitherSettings = DitherSettings.fromLegacyMode(ditherMode),
     tuning432: Tuning432Settings = Tuning432Settings(),
     tubeAmp: TubeAmpSettings = TubeAmpSettings(),
+    r2rDac: R2rDacSettings = R2rDacSettings(),
     onToggleTone: (Boolean) -> Unit,
     onBassChange: (Float) -> Unit,
     onTrebleChange: (Float) -> Unit,
@@ -235,6 +238,7 @@ fun ToneAndDitherCard(
     onUpdateDitherSettings: (DitherSettings) -> Unit = { onSelectDitherMode(it.toLegacyMode()) },
     onUpdateTuning432: (Tuning432Settings) -> Unit = {},
     onUpdateTubeAmp: (TubeAmpSettings) -> Unit = {},
+    onUpdateR2rDac: (R2rDacSettings) -> Unit = {},
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -333,6 +337,12 @@ fun ToneAndDitherCard(
         TubeAmpSimulatorCard(
             settings = tubeAmp,
             onUpdate = onUpdateTubeAmp,
+        )
+
+        // R2R DAC Sound Effect Simulator (directly underneath Tube Amplifier Simulator)
+        R2rDacSimulatorCard(
+            settings = r2rDac,
+            onUpdate = onUpdateR2rDac,
         )
 
         // Customizable Output Dither (default OFF)
@@ -630,6 +640,121 @@ fun TubeAmpSimulatorCard(
             onUpdate(settings.copy(transformerWarmth = it))
         }
         pctSlider("Dry / Wet Mix", settings.wetMix, "tube_amp_mix_slider") {
+            onUpdate(settings.copy(wetMix = it))
+        }
+    }
+}
+
+@Composable
+fun R2rDacSimulatorCard(
+    settings: R2rDacSettings,
+    onUpdate: (R2rDacSettings) -> Unit,
+) {
+    val motion = LocalDazzitMotion.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(16.dp)
+            .testTag("dsp_r2r_dac_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("R2R DAC Simulator", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = if (settings.isAudiblyChanging()) {
+                        "${settings.topology.title} · ${(settings.wetMix * 100f).roundToInt()}% mix"
+                    } else {
+                        "Bypassed (Discrete resistor-ladder NOS / OS voicing)"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = settings.enabled,
+                onCheckedChange = { onUpdate(settings.copy(enabled = it)) },
+                modifier = Modifier.testTag("r2r_dac_enable_switch"),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            R2rTopology.entries.forEach { topo ->
+                val selected = settings.topology == topo
+                val bg by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    animationSpec = motion.tweenSpec(200),
+                    label = "r2rTopo_${topo.name}",
+                )
+                Surface(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { onUpdate(settings.copy(topology = topo)) }
+                        .testTag("r2r_dac_topo_${topo.name.lowercase(Locale.US)}"),
+                    color = bg,
+                ) {
+                    Text(
+                        text = topo.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = settings.topology.subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        @Composable
+        fun r2rSlider(label: String, value: Float, tag: String, onChange: (Float) -> Unit) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(label, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    text = "${(value * 100f).roundToInt()}%",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Slider(
+                value = value.coerceIn(0f, 1f),
+                onValueChange = { onChange(((it * 20f).roundToInt() / 20f)) },
+                valueRange = 0f..1f,
+                modifier = Modifier.testTag(tag),
+            )
+        }
+
+        r2rSlider("Resistor Ladder Texture", settings.ladderTexture, "r2r_dac_ladder_slider") {
+            onUpdate(settings.copy(ladderTexture = it))
+        }
+        r2rSlider("NOS HF Roll-Off", settings.nosRolloff, "r2r_dac_rolloff_slider") {
+            onUpdate(settings.copy(nosRolloff = it))
+        }
+        r2rSlider("Analog Stage Warmth", settings.analogWarmth, "r2r_dac_warmth_slider") {
+            onUpdate(settings.copy(analogWarmth = it))
+        }
+        r2rSlider("Dry / Wet Mix", settings.wetMix, "r2r_dac_mix_slider") {
             onUpdate(settings.copy(wetMix = it))
         }
     }

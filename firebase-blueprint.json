@@ -1,0 +1,199 @@
+{
+  "entities": {
+    "WidditDirectoryEntry": {
+      "title": "WidditDirectoryEntry",
+      "description": "Lightweight room-code discovery record so guests with a 6-character code can locate the hostUid and verify room status before host approval without exposing room playback or queue state.",
+      "type": "object",
+      "properties": {
+        "hostUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the room host."
+        },
+        "hostName": {
+          "type": "string",
+          "description": "Display name of the room host."
+        },
+        "roomStatus": {
+          "type": "string",
+          "enum": ["active", "closed"],
+          "description": "Lifecycle state of the Widdit listening party."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when the room was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) of the latest directory update."
+        }
+      },
+      "required": ["hostUid", "hostName", "roomStatus", "createdAt", "updatedAt"]
+    },
+    "WidditRoom": {
+      "title": "WidditRoom",
+      "description": "Real-time Widdit (Listen Together) listening party document with host-approved members (max 5), synced playback state, and separate shared queue.",
+      "type": "object",
+      "properties": {
+        "hostUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the room host."
+        },
+        "hostName": {
+          "type": "string",
+          "description": "Display name of the room host."
+        },
+        "roomStatus": {
+          "type": "string",
+          "enum": ["active", "closed"],
+          "description": "Lifecycle state of the room; closed is terminal."
+        },
+        "allowGuestControl": {
+          "type": "boolean",
+          "description": "Whether approved guests may control playback and edit the shared queue."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Bounded list (1..5) of approved Firebase Auth UIDs in the room, always including hostUid."
+        },
+        "memberNames": {
+          "type": "object",
+          "description": "Map of approved member UIDs to display names."
+        },
+        "trackId": {
+          "type": "string",
+          "description": "Active track identifier (videoId or local track key)."
+        },
+        "trackTitle": {
+          "type": "string",
+          "description": "Active track title."
+        },
+        "trackArtist": {
+          "type": "string",
+          "description": "Active track artist."
+        },
+        "trackAlbum": {
+          "type": "string",
+          "description": "Active track album."
+        },
+        "trackArtworkUrl": {
+          "type": "string",
+          "description": "Active track artwork URL."
+        },
+        "trackDurationMs": {
+          "type": "integer",
+          "description": "Active track duration in milliseconds."
+        },
+        "trackSource": {
+          "type": "string",
+          "enum": ["none", "stream", "local"],
+          "description": "Source kind of the active track."
+        },
+        "playing": {
+          "type": "boolean",
+          "description": "Whether synchronized playback is currently running."
+        },
+        "positionMs": {
+          "type": "integer",
+          "description": "Synchronized playback position in milliseconds at playbackEpochMs."
+        },
+        "playbackEpochMs": {
+          "type": "integer",
+          "description": "UTC epoch milliseconds when positionMs was anchored for drift compensation."
+        },
+        "sharedQueue": {
+          "type": "array",
+          "description": "Bounded list (max 50) of shared Widdit party queue items isolated from personal queues."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when the room was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) of the latest room mutation."
+        }
+      },
+      "required": [
+        "hostUid",
+        "hostName",
+        "roomStatus",
+        "allowGuestControl",
+        "memberUids",
+        "memberNames",
+        "trackId",
+        "trackTitle",
+        "trackArtist",
+        "trackAlbum",
+        "trackArtworkUrl",
+        "trackDurationMs",
+        "trackSource",
+        "playing",
+        "positionMs",
+        "playbackEpochMs",
+        "sharedQueue",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WidditJoinRequest": {
+      "title": "WidditJoinRequest",
+      "description": "Join approval request submitted by a listener entering a 6-character Widdit room code.",
+      "type": "object",
+      "properties": {
+        "requesterUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the requesting listener."
+        },
+        "requesterName": {
+          "type": "string",
+          "description": "Display name of the requesting listener."
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Denormalized host UID matching the parent Widdit room for zero-lookup list queries."
+        },
+        "requestStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "declined"],
+          "description": "Approval state controlled by the room host."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when requested."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when status changed."
+        }
+      },
+      "required": [
+        "requesterUid",
+        "requesterName",
+        "hostUid",
+        "requestStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/widdit_directory/{roomCode}": {
+      "schema": { "$ref": "#/entities/WidditDirectoryEntry" },
+      "description": "Minimal room-code lookup table keyed by 6-character alphanumeric room code."
+    },
+    "/widdit_rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/WidditRoom" },
+      "description": "Active Widdit Listen Together room state accessible only to the host and approved members."
+    },
+    "/widdit_rooms/{roomCode}/join_requests/{requesterUid}": {
+      "schema": { "$ref": "#/entities/WidditJoinRequest" },
+      "description": "Host-moderated join requests for a Widdit room."
+    }
+  }
+}

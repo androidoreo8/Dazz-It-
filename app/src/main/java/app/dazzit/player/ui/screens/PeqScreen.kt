@@ -68,6 +68,7 @@ import app.dazzit.player.core.dsp.DitherMode
 import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.DspChainComposer
 import app.dazzit.player.core.dsp.PeqEngine
+import app.dazzit.player.core.dsp.R2rDacSettings
 import app.dazzit.player.core.dsp.TubeAmpSettings
 import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.ui.DazzitUiState
@@ -113,6 +114,7 @@ fun PeqScreen(
     onUpdateDitherSettings: (DitherSettings) -> Unit = {},
     onUpdateTuning432: (Tuning432Settings) -> Unit = {},
     onUpdateTubeAmp: (TubeAmpSettings) -> Unit = {},
+    onUpdateR2rDac: (R2rDacSettings) -> Unit = {},
 ) {
     val context = LocalContext.current
     var showImportDialog by remember { mutableStateOf(false) }
@@ -304,6 +306,18 @@ fun PeqScreen(
 
                 if (activeTab == DspSectionTab.PARAMETRIC) {
                     item {
+                        SquigLinkStudioCard(
+                            currentPreset = uiState.eqPreset,
+                            eqEnabled = uiState.eqEnabled,
+                            sampleRate = sampleRate,
+                            onApplyPreset = { solved ->
+                                onSelectPreset(solved)
+                                if (!uiState.eqEnabled) onToggleEq(true)
+                            },
+                        )
+                    }
+
+                    item {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -317,9 +331,9 @@ fun PeqScreen(
                                 Text("Enable PEQ", style = MaterialTheme.typography.titleMedium)
                                 Text(
                                     text = if (uiState.eqEnabled && PeqEngine.changesAudio(uiState.eqPreset)) {
-                                        "Active"
+                                        "Active · ${uiState.eqPreset.bands.size}/${PeqEngine.MAX_BANDS} bands · 1Hz–28kHz"
                                     } else {
-                                        "Bypassed"
+                                        "Bypassed · ${uiState.eqPreset.bands.size}/${PeqEngine.MAX_BANDS} bands"
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -401,6 +415,7 @@ fun PeqScreen(
                                 }
                                 Button(
                                     onClick = onAddBand,
+                                    enabled = uiState.eqPreset.bands.size < PeqEngine.MAX_BANDS,
                                     modifier = Modifier.testTag("eq_add_band_button"),
                                 ) {
                                     Icon(Icons.Outlined.Add, contentDescription = "Add Band")
@@ -442,6 +457,7 @@ fun PeqScreen(
                             ditherSettings = uiState.settings.ditherSettings,
                             tuning432 = uiState.settings.tuning432,
                             tubeAmp = uiState.settings.tubeAmp,
+                            r2rDac = uiState.settings.r2rDac,
                             onToggleTone = onToggleToneControls,
                             onBassChange = onBassChange,
                             onTrebleChange = onTrebleChange,
@@ -449,6 +465,7 @@ fun PeqScreen(
                             onUpdateDitherSettings = onUpdateDitherSettings,
                             onUpdateTuning432 = onUpdateTuning432,
                             onUpdateTubeAmp = onUpdateTubeAmp,
+                            onUpdateR2rDac = onUpdateR2rDac,
                         )
                     }
                 }
@@ -593,8 +610,8 @@ private fun PeqBandCard(
     val supportsGain = band.kind == FilterKind.PEAKING ||
         band.kind == FilterKind.LOW_SHELF ||
         band.kind == FilterKind.HIGH_SHELF
-    val logRatio = remember { ln(18_000f / 20f) }
-    val freqSliderPos = (ln(band.freqHz.coerceIn(20f, 18_000f) / 20f) / logRatio).coerceIn(0f, 1f)
+    val logRatio = remember { ln(PeqEngine.MAX_FREQ_HZ / PeqEngine.MIN_FREQ_HZ) }
+    val freqSliderPos = (ln(band.freqHz.coerceIn(PeqEngine.MIN_FREQ_HZ, PeqEngine.MAX_FREQ_HZ) / PeqEngine.MIN_FREQ_HZ) / logRatio).coerceIn(0f, 1f)
 
     Column(
         modifier = Modifier
@@ -693,9 +710,9 @@ private fun PeqBandCard(
                 )
             }
             Slider(
-                value = band.gainDb.coerceIn(-15f, 15f),
+                value = band.gainDb.coerceIn(-PeqEngine.MAX_UI_GAIN_DB, PeqEngine.MAX_UI_GAIN_DB),
                 onValueChange = { onUpdate(band.copy(gainDb = it)) },
-                valueRange = -15f..15f,
+                valueRange = -PeqEngine.MAX_UI_GAIN_DB..PeqEngine.MAX_UI_GAIN_DB,
                 modifier = Modifier.testTag("peq_band_${index}_gain"),
             )
         }
@@ -704,9 +721,9 @@ private fun PeqBandCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Frequency", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Frequency (1 Hz – 28 kHz)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
-                text = "${band.freqHz.toInt()} Hz",
+                text = if (band.freqHz < 10f) String.format(Locale.US, "%.1f Hz", band.freqHz) else "${band.freqHz.toInt()} Hz",
                 style = MonoSmStyle,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -714,7 +731,8 @@ private fun PeqBandCard(
         Slider(
             value = freqSliderPos,
             onValueChange = { t ->
-                val hz = (20f * (18_000f / 20f).pow(t)).coerceIn(20f, 18_000f)
+                val hz = (PeqEngine.MIN_FREQ_HZ * (PeqEngine.MAX_FREQ_HZ / PeqEngine.MIN_FREQ_HZ).pow(t))
+                    .coerceIn(PeqEngine.MIN_FREQ_HZ, PeqEngine.MAX_FREQ_HZ)
                 onUpdate(band.copy(freqHz = hz))
             },
             valueRange = 0f..1f,
@@ -725,7 +743,7 @@ private fun PeqBandCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Q Factor", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Q Factor (0.05 – 40.0)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 text = String.format(Locale.US, "%.2f", band.q),
                 style = MonoSmStyle,
@@ -733,9 +751,9 @@ private fun PeqBandCard(
             )
         }
         Slider(
-            value = band.q.coerceIn(0.2f, 12.0f),
+            value = band.q.coerceIn(PeqEngine.MIN_Q, PeqEngine.MAX_Q),
             onValueChange = { onUpdate(band.copy(q = it)) },
-            valueRange = 0.2f..12.0f,
+            valueRange = PeqEngine.MIN_Q..PeqEngine.MAX_Q,
             modifier = Modifier.testTag("peq_band_${index}_q"),
         )
     }

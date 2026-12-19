@@ -841,7 +841,7 @@ class DazzitCoreTests {
         assertTrue(settings.lyricsCanvasBackdrop)
         assertTrue(settings.onlineLyricsEnabled)
         assertEquals(
-            app.dazzit.player.data.LyricsAnimationStyle.APPLE_WORD_GLOW,
+            app.dazzit.player.data.LyricsAnimationStyle.VINYL_SCROLL,
             settings.lyricsAnimationStyle,
         )
 

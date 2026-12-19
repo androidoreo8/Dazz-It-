@@ -20,6 +20,8 @@ import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.PcmDither
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PeqProcessor
+import app.dazzit.player.core.dsp.R2rDacProcessor
+import app.dazzit.player.core.dsp.R2rDacSettings
 import app.dazzit.player.core.dsp.TubeAmpProcessor
 import app.dazzit.player.core.dsp.TubeAmpSettings
 import app.dazzit.player.core.dsp.Tuning432Processor
@@ -76,6 +78,7 @@ class PcmReceiverOutput(
     private val ditherSettingsRef = AtomicReference(DitherSettings())
     private val tuning432Ref = AtomicReference(Tuning432Settings())
     private val tubeAmpRef = AtomicReference(TubeAmpSettings())
+    private val r2rDacRef = AtomicReference(R2rDacSettings())
 
     private var consumerThread: Thread? = null
     private var tierABitPerfectEnabled = true
@@ -91,6 +94,7 @@ class PcmReceiverOutput(
         ditherSettings: DitherSettings = DitherSettings.fromLegacyMode(ditherMode),
         tuning432: Tuning432Settings = Tuning432Settings(),
         tubeAmp: TubeAmpSettings = TubeAmpSettings(),
+        r2rDac: R2rDacSettings = R2rDacSettings(),
     ) {
         this.tierABitPerfectEnabled = tierABitPerfectEnabled
         this.tierBUsbExclusiveEnabled = tierBUsbExclusiveEnabled
@@ -100,6 +104,7 @@ class PcmReceiverOutput(
         ditherSettingsRef.set(ditherSettings)
         tuning432Ref.set(tuning432)
         tubeAmpRef.set(tubeAmp.clamped())
+        r2rDacRef.set(r2rDac.clamped())
     }
 
     fun startTrack(
@@ -123,7 +128,8 @@ class PcmReceiverOutput(
             PcmDither.isAudiblyChanging(ditherSettingsRef.get()) ||
             PcmDither.isAudiblyChanging(ditherModeRef.get()) ||
             tuning432Ref.get().enabled ||
-            tubeAmpRef.get().isAudiblyChanging()
+            tubeAmpRef.get().isAudiblyChanging() ||
+            r2rDacRef.get().isAudiblyChanging()
 
         val thread = Thread({
             runOutputLoop(track = track, session = session, allowDirectPaths = !dspActive, cb = callbacks)
@@ -268,6 +274,9 @@ class PcmReceiverOutput(
             var tubeRefSnapshot: TubeAmpSettings = tubeAmpRef.get()
             var tubeProc: TubeAmpProcessor? = tubeRefSnapshot.takeIf { it.isAudiblyChanging() }
                 ?.let { TubeAmpProcessor(it, format.sampleRate, ch) }
+            var r2rRefSnapshot: R2rDacSettings = r2rDacRef.get()
+            var r2rProc: R2rDacProcessor? = r2rRefSnapshot.takeIf { it.isAudiblyChanging() }
+                ?.let { R2rDacProcessor(it, format.sampleRate, ch) }
             val tuning432Proc = Tuning432Processor(format.sampleRate, ch)
             var lastVarispeedRate: Int? = null
             var ditherStates = PcmDither.buildChannelStates(ch)
@@ -322,13 +331,20 @@ class PcmReceiverOutput(
                     tubeProc = curTube.takeIf { it.isAudiblyChanging() }
                         ?.let { TubeAmpProcessor(it, format.sampleRate, ch) }
                 }
+                val curR2r = r2rDacRef.get()
+                if (curR2r != r2rRefSnapshot) {
+                    r2rRefSnapshot = curR2r
+                    r2rProc = curR2r.takeIf { it.isAudiblyChanging() }
+                        ?.let { R2rDacProcessor(it, format.sampleRate, ch) }
+                }
                 val curTuning = tuning432Ref.get()
                 val curDither = ditherSettingsRef.get()
                 val dspNowActive = (peqProc != null) ||
                     PcmDither.isAudiblyChanging(curDither) ||
                     PcmDither.isAudiblyChanging(ditherModeRef.get()) ||
                     curTuning.enabled ||
-                    (tubeProc != null)
+                    (tubeProc != null) ||
+                    (r2rProc != null)
 
                 var wroteViaUsb = false
                 val activeUsb = usbSink?.takeIf { it.isNativeTransportActive }
@@ -391,6 +407,7 @@ class PcmReceiverOutput(
                         val floats = FloatArray(samples.size) { i -> samples[i].toFloat() / 2147483648f }
                         peqProc?.processInterleaved(floats)
                         tubeProc?.processInterleaved(floats)
+                        r2rProc?.processInterleaved(floats)
                         if (curTuning.enabled && !curTuning.speedChangeEnabled) {
                             tuning432Proc.processPitchShiftInPlace(floats)
                         }

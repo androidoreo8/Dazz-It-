@@ -13,15 +13,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,7 +31,6 @@ import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.South
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,7 +41,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,19 +51,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.dazzit.player.core.AudioAnalysisEngine
 import app.dazzit.player.core.MixerBehavior
 import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.core.VolumeMode
 import app.dazzit.player.core.dsp.DspChainComposer
+import app.dazzit.player.core.dsp.ReplayGainMode
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.theme.LocalDazzitMotion
-import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import java.util.Locale
@@ -79,22 +81,229 @@ data class AudioPipelineNodeUi(
     val badgeText: String = "",
 )
 
+enum class PipelineStageTone {
+    LOSSLESS_GREEN,
+    PROCESSED_AMBER,
+    IDLE_MUTED,
+}
+
+data class AudioPipelineFlowStage(
+    val id: String,
+    val label: String,
+    val detailLine: String,
+    val tone: PipelineStageTone,
+)
+
 /**
- * Pure telemetry mapper inspired by Auris lossless-first signal-path diagnostics.
+ * Pure telemetry mapper for real-time signal-path diagnostics.
  * Read-only: OutputStatus remains decided exclusively by rust-core/src/fidelity.rs.
  */
 object XmbAudioPipelineTelemetry {
+
+    private fun formatKhzCompact(sampleRateHz: Int): String {
+        if (sampleRateHz <= 0) return "—"
+        return if (sampleRateHz % 1000 == 0) {
+            "${sampleRateHz / 1000}k"
+        } else {
+            String.format(Locale.US, "%.1fk", sampleRateHz / 1000f)
+        }
+    }
+
+    private fun formatKhzSpaced(sampleRateHz: Int): String {
+        if (sampleRateHz <= 0) return "—"
+        return if (sampleRateHz % 1000 == 0) {
+            "${sampleRateHz / 1000} kHz"
+        } else {
+            String.format(Locale.US, "%.1f kHz", sampleRateHz / 1000f)
+        }
+    }
+
+    private fun channelLayoutLabel(channels: Int): String = when (channels) {
+        1 -> "Mono"
+        2 -> "Stereo"
+        6 -> "5.1"
+        8 -> "7.1"
+        else -> "${channels}ch"
+    }
+
+    /**
+     * Clean 4-stage minimalist signal path matching the reference pipeline flow:
+     * Source -> Decoder -> Processing -> Output.
+     */
+    fun buildFlowStages(uiState: DazzitUiState): List<AudioPipelineFlowStage> {
+        val track = uiState.activeTrack
+        val facts = uiState.outputFacts
+        val isPeer = track?.id?.startsWith("peer:") == true
+        val extras = uiState.dspExtras()
+        val dspActive = DspChainComposer.changesAudio(
+            peqEnabled = uiState.eqEnabled,
+            peqPreset = uiState.eqPreset,
+            extras = extras,
+        )
+
+        // 1. Source
+        val sourceLine = if (track == null) {
+            "No active source loaded"
+        } else {
+            val codecName = if (isPeer) "PCM" else track.codec.name
+            val bitLabel = if (track.codec.isDsd()) "1-bit DSD" else "${track.format.bitDepth}-bit"
+            val rateLabel = formatKhzSpaced(track.format.sampleRate)
+            val chLabel = channelLayoutLabel(track.format.channels)
+            "$codecName · $bitLabel · $rateLabel · $chLabel"
+        }
+        val sourceTone = when {
+            track == null -> PipelineStageTone.IDLE_MUTED
+            track.videoId != null || (!isPeer && !track.codec.isLossless()) -> PipelineStageTone.PROCESSED_AMBER
+            else -> PipelineStageTone.LOSSLESS_GREEN
+        }
+
+        // 2. Decoder
+        val decoderLine = if (track == null) {
+            "Standby"
+        } else {
+            val isDirectDsd = track.codec.isDsd() && uiState.directDsdPath != null
+            val outBits = if (isDirectDsd) {
+                "DSD Native"
+            } else {
+                val bits = facts?.actualFormat?.bitDepth ?: track.format.bitDepth
+                "PCM $bits-bit"
+            }
+            val rateHz = facts?.actualFormat?.sampleRate ?: track.format.sampleRate
+            val rateLabel = formatKhzSpaced(rateHz)
+            val engineTag = when {
+                isPeer -> "BPA1 Native"
+                isDirectDsd -> "Direct DSD"
+                uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled -> "Rust Symphonia"
+                else -> null
+            }
+            if (engineTag != null) "$outBits · $rateLabel · $engineTag" else "$outBits · $rateLabel"
+        }
+        val decoderTone = when {
+            track == null -> PipelineStageTone.IDLE_MUTED
+            facts?.actualFormat != null && track.format.sampleRate != facts.actualFormat.sampleRate -> PipelineStageTone.PROCESSED_AMBER
+            sourceTone == PipelineStageTone.PROCESSED_AMBER -> PipelineStageTone.PROCESSED_AMBER
+            else -> PipelineStageTone.LOSSLESS_GREEN
+        }
+
+        // 3. Processing
+        val eqSummary = when {
+            uiState.settings.graphicEqEnabled && dspActive -> "10-GEQ On"
+            uiState.eqEnabled && dspActive -> "PEQ On"
+            else -> "EQ Off"
+        }
+        val rgMode = ReplayGainMode.fromStoredName(uiState.settings.replayGainMode)
+        val replayGainSummary = when (rgMode) {
+            ReplayGainMode.OFF -> "ReplayGain Off"
+            ReplayGainMode.TRACK -> "ReplayGain Track"
+            ReplayGainMode.ALBUM -> "ReplayGain Album"
+            ReplayGainMode.AUTO -> "ReplayGain Auto"
+        }
+        val crossfadeSummary = if (uiState.settings.gaplessPlaybackEnabled) "Crossfade Off" else "Gapless Off"
+        val pitchAndEffects = buildList {
+            if (uiState.settings.tuning432.enabled) {
+                add(if (uiState.settings.tuning432.speedChangeEnabled) "432 Hz Varispeed" else "432 Hz Pitch")
+            } else {
+                add("No pitch DSP")
+            }
+            if (uiState.settings.toneEnabled) add("Tone On")
+            if (uiState.settings.tubeAmp.enabled) add("Tube On")
+            if (uiState.settings.r2rDac.enabled) add("R2R On")
+            if (uiState.settings.ditherSettings.enabled) add("Dither On")
+        }.joinToString(" · ")
+        val volPct = (uiState.volume * 100f).roundToInt().coerceIn(0, 100)
+        val volumeSummary = if (facts?.volumeMode == VolumeMode.HARDWARE && uiState.usbHardwareVolumeRange != null) {
+            "HW Vol ${String.format(Locale.US, "%+.1f", uiState.usbHardwareVolumeDb)} dB"
+        } else {
+            "Volume $volPct%"
+        }
+        val processingLine = listOf(
+            eqSummary,
+            replayGainSummary,
+            crossfadeSummary,
+            pitchAndEffects,
+            volumeSummary,
+        ).joinToString(" · ")
+
+        val unityVolume = facts?.volumeMode == VolumeMode.HARDWARE || volPct >= 100
+        val processingTone = when {
+            track == null -> PipelineStageTone.IDLE_MUTED
+            dspActive || rgMode != ReplayGainMode.OFF || !unityVolume -> PipelineStageTone.PROCESSED_AMBER
+            else -> PipelineStageTone.LOSSLESS_GREEN
+        }
+
+        // 4. Output
+        val deviceName = uiState.usbDacName ?: uiState.activeOutputDeviceName
+        val isBluetooth = deviceName.contains("bluetooth", ignoreCase = true) ||
+            deviceName.contains("air ", ignoreCase = true) ||
+            deviceName.contains("buds", ignoreCase = true) ||
+            deviceName.contains("pods", ignoreCase = true) ||
+            deviceName.contains("earfun", ignoreCase = true) ||
+            deviceName.contains("wh-", ignoreCase = true) ||
+            deviceName.contains("wf-", ignoreCase = true)
+        val transportLabel = when {
+            uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled -> "USB Direct"
+            uiState.usbDacName != null -> "USB Audio"
+            isBluetooth -> "Bluetooth"
+            else -> "Device"
+        }
+        val outRateHz = uiState.usbLockedRateHz
+            ?: facts?.actualFormat?.sampleRate
+            ?: track?.format?.sampleRate
+            ?: 0
+        val outRateLabel = formatKhzSpaced(outRateHz)
+        val outQualification = when {
+            track == null -> "standby"
+            uiState.outputStatus == OutputStatus.BIT_PERFECT -> "bit-perfect"
+            uiState.outputStatus == OutputStatus.LOSSY || isBluetooth -> "lossy codec"
+            facts?.mixerBehaviorGranted == MixerBehavior.BIT_PERFECT -> "direct PCM"
+            else -> "system mixer"
+        }
+        val outputLine = if (track == null) {
+            "$transportLabel · $deviceName · standby"
+        } else {
+            "$transportLabel · $deviceName · $outRateLabel · $outQualification"
+        }
+        val outputTone = when {
+            track == null -> PipelineStageTone.IDLE_MUTED
+            uiState.outputStatus == OutputStatus.BIT_PERFECT -> PipelineStageTone.LOSSLESS_GREEN
+            else -> PipelineStageTone.PROCESSED_AMBER
+        }
+
+        return listOf(
+            AudioPipelineFlowStage(
+                id = "source",
+                label = "Source",
+                detailLine = sourceLine,
+                tone = sourceTone,
+            ),
+            AudioPipelineFlowStage(
+                id = "decoder",
+                label = "Decoder",
+                detailLine = decoderLine,
+                tone = decoderTone,
+            ),
+            AudioPipelineFlowStage(
+                id = "processing",
+                label = "Processing",
+                detailLine = processingLine,
+                tone = processingTone,
+            ),
+            AudioPipelineFlowStage(
+                id = "output",
+                label = "Output",
+                detailLine = outputLine,
+                tone = outputTone,
+            ),
+        )
+    }
+
     fun buildNodes(uiState: DazzitUiState): List<AudioPipelineNodeUi> {
         val track = uiState.activeTrack
         val isPeer = track?.id?.startsWith("peer:") == true
         val srcDetail = if (track == null) {
             "Idle"
         } else {
-            val khz = if (track.format.sampleRate % 1000 == 0) {
-                "${track.format.sampleRate / 1000}k"
-            } else {
-                String.format(Locale.US, "%.1fk", track.format.sampleRate / 1000f)
-            }
+            val khz = formatKhzCompact(track.format.sampleRate)
             val codecLabel = if (isPeer) "PCM" else track.codec.name
             "$codecLabel ${track.format.bitDepth}/$khz"
         }
@@ -124,8 +333,10 @@ object XmbAudioPipelineTelemetry {
             uiState.eqEnabled && dspActive -> "PEQ 32f"
             uiState.settings.tuning432.enabled && dspActive -> "432Hz 32f"
             uiState.settings.tubeAmp.enabled && dspActive -> "Tube 32f"
+            uiState.settings.r2rDac.enabled && dspActive -> "R2R 32f"
             uiState.settings.toneEnabled && dspActive -> "Tone 32f"
             uiState.settings.ditherSettings.enabled && dspActive -> "Dither"
+            ReplayGainMode.fromStoredName(uiState.settings.replayGainMode) != ReplayGainMode.OFF && dspActive -> "RG 32f"
             else -> "32f Bypass"
         }
         val dspSecondary = buildString {
@@ -136,6 +347,10 @@ object XmbAudioPipelineTelemetry {
                     else -> "EQ Flat / Bypassed"
                 },
             )
+            val rgMode = ReplayGainMode.fromStoredName(uiState.settings.replayGainMode)
+            if (rgMode != ReplayGainMode.OFF) {
+                append(" · ReplayGain ${rgMode.name}")
+            }
             if (uiState.settings.toneEnabled) {
                 append(" · Bass ${String.format(Locale.US, "%+.1f", uiState.settings.bassDb)} / Treble ${String.format(Locale.US, "%+.1f", uiState.settings.trebleDb)}")
             }
@@ -144,6 +359,9 @@ object XmbAudioPipelineTelemetry {
             }
             if (uiState.settings.tubeAmp.enabled) {
                 append(" · ${uiState.settings.tubeAmp.topology.title}")
+            }
+            if (uiState.settings.r2rDac.enabled) {
+                append(" · R2R ${uiState.settings.r2rDac.topology.title}")
             }
             val ditherLabel = if (uiState.settings.ditherSettings.enabled) {
                 "${uiState.settings.ditherSettings.shape.title} ${uiState.settings.ditherSettings.bitDepth.title}"
@@ -228,10 +446,19 @@ object XmbAudioPipelineTelemetry {
     }
 }
 
+private val PipelineCanvasBg = Color(0xFF121318)
+private val PipelineCanvasBorder = Color(0xFF232631)
+private val PipelineGreenDot = Color(0xFF5EE38A)
+private val PipelineAmberDot = Color(0xFFF2994A)
+private val PipelineMutedDot = Color(0xFF6B7085)
+private val PipelineRailBase = Color(0xFF2B2F3D)
+private val PipelineLabelMuted = Color(0xFF7B8094)
+private val PipelineTextPrimary = Color(0xFFF3F5FA)
+
 /**
- * Auris-inspired Sony XMB Audio Pipeline Modal Sheet triggered from the swiping XMB dock.
- * Displays real-time Source -> Float DSP -> Mixer/USB Route -> Hardware Sink telemetry
- * with read-only OutputStatus verified by rust-core/src/fidelity.rs.
+ * Clean minimalist Audio Pipeline flow chart modal sheet with animated signal-flow connector lines.
+ * Displays real-time Source -> Decoder -> Processing -> Output telemetry with read-only OutputStatus
+ * verified exclusively by rust-core/src/fidelity.rs.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -243,7 +470,7 @@ fun XmbAudioPipelineSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val motion = LocalDazzitMotion.current
-    val nodes = remember(
+    val stages = remember(
         uiState.activeTrack?.id,
         uiState.eqEnabled,
         uiState.eqPreset,
@@ -256,19 +483,23 @@ fun XmbAudioPipelineSheet(
         uiState.settings.ditherSettings,
         uiState.settings.tuning432,
         uiState.settings.tubeAmp,
+        uiState.settings.r2rDac,
+        uiState.settings.replayGainMode,
+        uiState.settings.replayGainPreampDb,
+        uiState.settings.replayGainFallbackDb,
+        uiState.settings.gaplessPlaybackEnabled,
         uiState.outputFacts,
         uiState.outputStatus,
         uiState.usbDacName,
         uiState.usbLockedRateHz,
-        uiState.usbSelectedAltSummary,
         uiState.usbHardwareVolumeDb,
         uiState.usbHardwareMuted,
         uiState.volume,
-        uiState.streamBufferMs,
+        uiState.directDsdPath,
         uiState.settings.tierBUsbExclusiveEnabled,
         uiState.activeOutputDeviceName,
     ) {
-        XmbAudioPipelineTelemetry.buildNodes(uiState)
+        XmbAudioPipelineTelemetry.buildFlowStages(uiState)
     }
 
     val fidelityScore = remember(
@@ -285,6 +516,8 @@ fun XmbAudioPipelineSheet(
         uiState.settings.ditherSettings,
         uiState.settings.tuning432,
         uiState.settings.tubeAmp,
+        uiState.settings.r2rDac,
+        uiState.settings.replayGainMode,
         uiState.volume,
         uiState.settings.tierBUsbExclusiveEnabled,
         uiState.directDsdPath,
@@ -307,21 +540,24 @@ fun XmbAudioPipelineSheet(
         )
     }
 
-    val pulseTransition = rememberInfiniteTransition(label = "xmbPipelineSheetPulse")
-    val pulsePos by pulseTransition.animateFloat(
-        initialValue = -0.2f,
-        targetValue = 1.2f,
+    val flowTransition = rememberInfiniteTransition(label = "pipelineSignalFlow")
+    val flowPhase by flowTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (uiState.isPlaying) 2200 else 4400, easing = LinearEasing),
+            animation = tween(
+                durationMillis = if (uiState.isPlaying) 2400 else 4800,
+                easing = LinearEasing,
+            ),
             repeatMode = RepeatMode.Restart,
         ),
-        label = "pipelineSheetPulsePos",
+        label = "pipelineSignalFlowPhase",
     )
 
     val accent = when (uiState.outputStatus) {
-        OutputStatus.BIT_PERFECT -> MaterialTheme.colorScheme.primary
-        OutputStatus.PROCESSING -> MaterialTheme.colorScheme.tertiary
-        OutputStatus.LOSSY -> MaterialTheme.colorScheme.secondary
+        OutputStatus.BIT_PERFECT -> PipelineGreenDot
+        OutputStatus.PROCESSING -> PipelineAmberDot
+        OutputStatus.LOSSY -> PipelineAmberDot
         OutputStatus.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
@@ -338,7 +574,7 @@ fun XmbAudioPipelineSheet(
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -370,33 +606,31 @@ fun XmbAudioPipelineSheet(
                 }
             }
 
-            // Animated Sony XMB pulse signal track
-            Canvas(
+            // Clean minimalist Reference-style Signal Flow Chart with subtle animated flow lines
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = PipelineCanvasBg,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(4.dp),
+                    .border(1.dp, PipelineCanvasBorder, RoundedCornerShape(18.dp))
+                    .testTag("pipeline_flow_chart"),
             ) {
-                val w = size.width
-                val y = size.height * 0.5f
-                drawLine(
-                    color = accent.copy(alpha = 0.22f),
-                    start = Offset(0f, y),
-                    end = Offset(w, y),
-                    strokeWidth = 3f,
-                )
-                if (motion.enabled && uiState.isPlaying) {
-                    val centerPx = w * pulsePos
-                    val span = w * 0.28f
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, accent.copy(alpha = 0.95f), Color.Transparent),
-                            startX = centerPx - span,
-                            endX = centerPx + span,
-                        ),
-                        start = Offset((centerPx - span).coerceAtLeast(0f), y),
-                        end = Offset((centerPx + span).coerceAtMost(w), y),
-                        strokeWidth = 4f,
-                    )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                ) {
+                    stages.forEachIndexed { index, stage ->
+                        val nextStage = stages.getOrNull(index + 1)
+                        PipelineFlowStageRow(
+                            stage = stage,
+                            nextStage = nextStage,
+                            stageIndex = index,
+                            stageCount = stages.size,
+                            flowPhase = flowPhase,
+                            animateFlow = motion.enabled && uiState.isPlaying,
+                        )
+                    }
                 }
             }
 
@@ -494,101 +728,6 @@ fun XmbAudioPipelineSheet(
                 }
             }
 
-            nodes.forEachIndexed { index, node ->
-                val nodeTint = if (node.highlighted) accent else MaterialTheme.colorScheme.onSurfaceVariant
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(
-                            1.dp,
-                            if (node.highlighted) accent.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                            RoundedCornerShape(16.dp),
-                        )
-                        .testTag("pipeline_stage_card_${node.id}"),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(nodeTint.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = node.icon,
-                                contentDescription = node.stageTitle,
-                                tint = nodeTint,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = node.stageTitle,
-                                    style = MonoSmStyle,
-                                    color = nodeTint,
-                                )
-                                if (node.badgeText.isNotBlank()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(nodeTint.copy(alpha = 0.14f))
-                                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                                    ) {
-                                        Text(
-                                            text = node.badgeText,
-                                            style = MonoSmStyle,
-                                            color = nodeTint,
-                                        )
-                                    }
-                                }
-                            }
-                            Text(
-                                text = node.stageDetail,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = node.secondaryDetail,
-                                style = MonoMdStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-                if (index < nodes.lastIndex) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.South,
-                            contentDescription = null,
-                            tint = accent.copy(alpha = 0.55f),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            }
-
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -660,6 +799,147 @@ fun XmbAudioPipelineSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PipelineFlowStageRow(
+    stage: AudioPipelineFlowStage,
+    nextStage: AudioPipelineFlowStage?,
+    stageIndex: Int,
+    stageCount: Int,
+    flowPhase: Float,
+    animateFlow: Boolean,
+) {
+    val dotColor = when (stage.tone) {
+        PipelineStageTone.LOSSLESS_GREEN -> PipelineGreenDot
+        PipelineStageTone.PROCESSED_AMBER -> PipelineAmberDot
+        PipelineStageTone.IDLE_MUTED -> PipelineMutedDot
+    }
+    val nextDotColor = when (nextStage?.tone) {
+        PipelineStageTone.LOSSLESS_GREEN -> PipelineGreenDot
+        PipelineStageTone.PROCESSED_AMBER -> PipelineAmberDot
+        else -> dotColor
+    }
+    val hasConnectorBelow = nextStage != null
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .testTag("pipeline_stage_card_${stage.id}"),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // Left vertical timeline rail: glowing dot + subtle animated flowing connector line
+        Canvas(
+            modifier = Modifier
+                .width(18.dp)
+                .fillMaxHeight(),
+        ) {
+            val centerX = size.width * 0.5f
+            val dotRadius = 4.6.dp.toPx()
+            val dotCenterY = 9.dp.toPx()
+
+            // Connector line leading down to the next stage dot
+            if (hasConnectorBelow) {
+                val lineStartY = dotCenterY + dotRadius + 5.dp.toPx()
+                val lineEndY = size.height - 2.dp.toPx()
+                if (lineEndY > lineStartY) {
+                    drawLine(
+                        color = PipelineRailBase,
+                        start = Offset(centerX, lineStartY),
+                        end = Offset(centerX, lineEndY),
+                        strokeWidth = 1.25.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+
+                    if (animateFlow) {
+                        // Clean sequential pulse traveling from Source -> Decoder -> Processing -> Output
+                        val totalSegments = (stageCount - 1).coerceAtLeast(1).toFloat()
+                        val segStart = stageIndex / totalSegments
+                        val segSpan = 1f / totalSegments
+                        val localT = ((flowPhase - segStart) / segSpan)
+                        // Also draw a gentle trailing pulse wrapped across cycle for continuous silky flow
+                        val wrappedT = if (localT < -0.35f) localT + totalSegments else localT
+
+                        if (wrappedT in -0.25f..1.25f) {
+                            val segHeight = lineEndY - lineStartY
+                            val pulseCenterY = lineStartY + wrappedT * segHeight
+                            val pulseHalfSpan = (segHeight * 0.34f).coerceAtLeast(10.dp.toPx())
+                            val pTop = (pulseCenterY - pulseHalfSpan).coerceIn(lineStartY, lineEndY)
+                            val pBottom = (pulseCenterY + pulseHalfSpan).coerceIn(lineStartY, lineEndY)
+                            if (pBottom > pTop + 1f) {
+                                val midColor = androidx.compose.ui.graphics.lerp(
+                                    dotColor,
+                                    nextDotColor,
+                                    wrappedT.coerceIn(0f, 1f),
+                                )
+                                drawLine(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            midColor.copy(alpha = 0.85f),
+                                            Color.Transparent,
+                                        ),
+                                        startY = pTop,
+                                        endY = pBottom,
+                                    ),
+                                    start = Offset(centerX, pTop),
+                                    end = Offset(centerX, pBottom),
+                                    strokeWidth = 1.9.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Soft glow halo behind the status dot
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        dotColor.copy(alpha = if (animateFlow) 0.32f else 0.18f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(centerX, dotCenterY),
+                    radius = dotRadius * 2.4f,
+                ),
+                radius = dotRadius * 2.4f,
+                center = Offset(centerX, dotCenterY),
+            )
+            // Crisp filled circular node
+            drawCircle(
+                color = dotColor,
+                radius = dotRadius,
+                center = Offset(centerX, dotCenterY),
+            )
+        }
+
+        // Right text column: muted stage label + crisp white monospaced details
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(bottom = if (hasConnectorBelow) 20.dp else 2.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(
+                text = stage.label,
+                color = PipelineLabelMuted,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Normal,
+            )
+            Text(
+                text = stage.detailLine,
+                color = PipelineTextPrimary,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 15.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Normal,
+            )
         }
     }
 }

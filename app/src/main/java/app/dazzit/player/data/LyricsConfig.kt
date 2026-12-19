@@ -65,14 +65,14 @@ enum class LyricsBehaviorMode(
 
     companion object {
         fun fromStoredName(raw: String?): LyricsBehaviorMode =
-            entries.firstOrNull { it.name == raw } ?: WORD_SWEEP
+            entries.firstOrNull { it.name == raw } ?: LINE_SCROLL
     }
 }
 
 @Serializable
 data class LyricsBehaviorConfig(
-    val mode: LyricsBehaviorMode = LyricsBehaviorMode.WORD_SWEEP,
-    val wordSweepEnabled: Boolean = true,
+    val mode: LyricsBehaviorMode = LyricsBehaviorMode.LINE_SCROLL,
+    val wordSweepEnabled: Boolean = false,
     val lineDisappearPast: Boolean = false,
     val progressiveLineFade: Boolean = true,
     val singleLineOnly: Boolean = false,
@@ -144,8 +144,8 @@ object BuiltInLyricProviders {
 
     val DEFAULT_ORDER: List<String> = listOf(
         LRCLIB,
-        KARALYR,
         NETEASE,
+        KARALYR,
         KUGOU,
         QQ_MUSIC,
         LYRICS_OVH,

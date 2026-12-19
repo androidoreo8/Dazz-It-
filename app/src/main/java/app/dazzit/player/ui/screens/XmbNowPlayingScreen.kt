@@ -270,6 +270,7 @@ fun XmbNowPlayingScreen(
         when (actionId) {
             "info" -> showInfoSheet = true
             "pipeline" -> showPipelineSheet = true
+            "output" -> extraActions.onOpenOutputHub()
             "lyrics" -> onToggleLyrics()
             "equalizer" -> onNavigateEq()
             "queue" -> showQueueSheet = true
@@ -471,12 +472,25 @@ fun XmbNowPlayingScreen(
                                         },
                                         label = "artworkCrossfade",
                                     ) { _ ->
-                                        StitchTrackArtwork(
-                                            uri = activeTrack?.uri,
-                                            contentDescription = activeTrack?.title ?: "Track artwork",
-                                            maxDimPx = 0,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
+                                        Box(modifier = Modifier.fillMaxSize()) {
+                                            StitchTrackArtwork(
+                                                uri = activeTrack?.uri,
+                                                contentDescription = activeTrack?.title ?: "Track artwork",
+                                                maxDimPx = 0,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            if (settings.canvasOnNowPlayingPoster && !uiState.activeSpotifyCanvasUrl.isNullOrBlank()) {
+                                                SpotifyCanvasBackdrop(
+                                                    canvasUrl = uiState.activeSpotifyCanvasUrl,
+                                                    isPlaying = uiState.isPlaying,
+                                                    opacity = settings.spotifyCanvasOpacity.coerceAtLeast(0.75f),
+                                                    enabled = !uiState.showLyrics,
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .testTag("now_playing_poster_canvas"),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
 
@@ -961,13 +975,15 @@ fun XmbNowPlayingScreen(
                 )
                 AnimatedVisibility(
                     visible = !isImmersiveLyricsFullscreen,
-                    enter = fadeIn(motion.tweenSpec(280)) + expandVertically(motion.tweenSpec(300)),
-                    exit = fadeOut(motion.tweenSpec(240)) + shrinkVertically(motion.tweenSpec(280)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    enter = fadeIn(motion.tweenSpec(280)),
+                    exit = fadeOut(motion.tweenSpec(240)),
                 ) {
                     controlsColumnBlock(
                         Modifier
-                            .weight(1.05f)
-                            .fillMaxHeight()
+                            .fillMaxSize()
                             .statusBarsPadding(),
                     )
                 }

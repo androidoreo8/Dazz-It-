@@ -1,10 +1,8 @@
-package app.dazzit.player.stream
+package app.dazzit.player.stream.spotify
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKeys
-import java.security.GeneralSecurityException
+import app.dazzit.player.stream.InnerTubeCookieParser
 
 internal data class SpotifySession(
     val spDc: String,
@@ -27,10 +25,16 @@ internal data class SpotifySession(
 
     fun hasFreshClientToken(nowMs: Long = System.currentTimeMillis()): Boolean =
         !clientToken.isNullOrBlank() && clientTokenExpiresAtMs > nowMs + 90_000L
+
+    /** Never expose raw cookies or tokens in string representations or logs. */
+    override fun toString(): String =
+        "SpotifySession(userId=${userId ?: "<none>"}, displayName=${displayName ?: "<none>"}, product=${product ?: "<none>"}, spDc=[REDACTED], accessToken=[REDACTED], clientToken=[REDACTED])"
 }
 
 internal sealed interface SpotifyCookieValidationResult {
-    data class Valid(val spDc: String) : SpotifyCookieValidationResult
+    data class Valid(val spDc: String) : SpotifyCookieValidationResult {
+        override fun toString(): String = "Valid(spDc=[REDACTED])"
+    }
     data object MissingSpDc : SpotifyCookieValidationResult
     data object InvalidFormat : SpotifyCookieValidationResult
 }

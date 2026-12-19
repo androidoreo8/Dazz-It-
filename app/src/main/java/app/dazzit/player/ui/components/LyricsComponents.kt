@@ -68,6 +68,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
@@ -380,8 +381,11 @@ fun CanvasLyricsStage(
         breathShiftY = 0f
     }
 
+    val isStartAlignedStyle = lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC ||
+        lyricsWindowStyle == LyricsWindowStyle.SPOTIFY ||
+        lyricsWindowStyle == LyricsWindowStyle.YOUTUBE_MUSIC
     val immersiveScale by animateFloatAsState(
-        targetValue = if (!controlsVisible && isPlaying) 1.03f else 1.0f,
+        targetValue = if (!controlsVisible && isPlaying && !isStartAlignedStyle) 1.03f else 1.0f,
         animationSpec = motion.springSpec(0.84f, 340f),
         label = "immersiveLyricsScale",
     )
@@ -607,6 +611,7 @@ fun CanvasLyricsStage(
             if (chromeAlpha > 0.02f) {
                 LyricsBottomActionBar(
                     track = track,
+                    lyrics = lyrics,
                     chromeAlpha = chromeAlpha,
                     autoRomanize = autoRomanize,
                     lyricsOffsetMs = lyricsOffsetMs,
@@ -924,13 +929,20 @@ private fun MultiLineLyricsListViewport(
             .fillMaxSize()
             .testTag("lyrics_list"),
         contentPadding = PaddingValues(
-            horizontal = when (windowStyle) {
-                LyricsWindowStyle.APPLE_MUSIC -> 20.dp
-                LyricsWindowStyle.SPOTIFY -> 20.dp
-                LyricsWindowStyle.YOUTUBE_MUSIC -> 14.dp
+            start = when (windowStyle) {
+                LyricsWindowStyle.APPLE_MUSIC -> 22.dp
+                LyricsWindowStyle.SPOTIFY -> 22.dp
+                LyricsWindowStyle.YOUTUBE_MUSIC -> 16.dp
                 else -> 18.dp
             },
-            vertical = if (controlsVisible) 28.dp else 52.dp,
+            end = when (windowStyle) {
+                LyricsWindowStyle.APPLE_MUSIC -> 28.dp
+                LyricsWindowStyle.SPOTIFY -> 26.dp
+                LyricsWindowStyle.YOUTUBE_MUSIC -> 20.dp
+                else -> 18.dp
+            },
+            top = if (controlsVisible) 28.dp else 52.dp,
+            bottom = if (controlsVisible) 28.dp else 52.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(verticalSpacing),
         horizontalAlignment = if (effectiveCenter) Alignment.CenterHorizontally else Alignment.Start,
@@ -1161,6 +1173,13 @@ private fun StyledLyricRow(
         0.dp
     }
 
+    val rowTransformOrigin = if (textAlign == TextAlign.Center) {
+        TransformOrigin.Center
+    } else {
+        // Anchor horizontal scaling at the left edge so active magnified lines never clip on the left.
+        TransformOrigin(0f, 0.5f)
+    }
+
     val rowModifier = Modifier
         .fillMaxWidth()
         .defaultMinSize(minHeight = 48.dp)
@@ -1171,12 +1190,15 @@ private fun StyledLyricRow(
             alpha = targetAlpha
             scaleX = activeScale
             scaleY = activeScale
+            transformOrigin = rowTransformOrigin
             translationY = driftOffsetY
         }
         .then(if (applyBlurDp > 0.dp) Modifier.blur(applyBlurDp) else Modifier)
         .padding(
-            horizontal = if (windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC) 14.dp else 8.dp,
-            vertical = if (windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC) 10.dp else 6.dp,
+            start = if (windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC) 14.dp else 8.dp,
+            end = if (windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC) 16.dp else 14.dp,
+            top = if (windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC) 10.dp else 6.dp,
+            bottom = if (windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC) 10.dp else 6.dp,
         )
 
     Row(
@@ -1683,6 +1705,7 @@ private fun LyricsEmptyState(
 @Composable
 private fun LyricsBottomActionBar(
     track: LibraryTrack?,
+    lyrics: TrackLyrics? = null,
     chromeAlpha: Float,
     autoRomanize: Boolean,
     lyricsOffsetMs: Int,
@@ -1693,6 +1716,8 @@ private fun LyricsBottomActionBar(
     onRefreshLyrics: () -> Unit,
     onOpenEditTags: (() -> Unit)?,
 ) {
+    var showWhyLyricsDetail by remember(lyrics) { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1700,6 +1725,55 @@ private fun LyricsBottomActionBar(
             .graphicsLayer { alpha = chromeAlpha },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (track?.needsTagFix == true) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f))
+                    .clickable(enabled = onOpenEditTags != null) { onOpenEditTags?.invoke() }
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("lyrics_fix_tags_banner"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Fix tags · Online lyrics lookup skipped (missing or garbled tags)",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        val explanation = lyrics?.matchExplanation
+        if (lyrics != null) {
+            val whySummary = explanation?.formatSummary()
+                ?: "${lyrics.sourceLabel} · ${track?.title.orEmpty()} — ${track?.artist.orEmpty()}"
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.52f))
+                    .clickable { showWhyLyricsDetail = !showWhyLyricsDetail }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("lyrics_why_these_lyrics_row"),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = if (showWhyLyricsDetail) "Why these lyrics? (hide)" else "Why these lyrics? · ${lyrics.sourceLabel}",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                if (showWhyLyricsDetail) {
+                    Text(
+                        text = whySummary,
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("lyrics_why_these_lyrics_detail"),
+                    )
+                }
+            }
+        }
         if (onAdjustLyricsOffsetMs != null) {
             Row(
                 modifier = Modifier

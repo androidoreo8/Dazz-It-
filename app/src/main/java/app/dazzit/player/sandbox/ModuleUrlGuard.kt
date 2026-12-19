@@ -27,8 +27,27 @@ typealias HostDnsResolver = (String) -> List<String>
  */
 object ModuleUrlGuard {
 
+    const val MAX_MANIFEST_BYTES: Int = 256 * 1024
+    const val MAX_MODULE_PAYLOAD_BYTES: Long = 8L * 1024L * 1024L
+    const val MAX_MODULE_TIMEOUT_SECONDS: Long = 12L
+
     private val safeCrossOriginHeaders = setOf("accept", "user-agent", "range")
+    private val sensitiveTokenHeaders = setOf(
+        "authorization",
+        "cookie",
+        "set-cookie",
+        "proxy-authorization",
+        "x-auth-token",
+        "client-token",
+        "x-api-key",
+    )
     private val manifestJson = Json { ignoreUnknownKeys = true }
+
+    fun isSensitiveTokenHeader(name: String): Boolean =
+        name.trim().lowercase(Locale.US) in sensitiveTokenHeaders
+
+    fun stripSensitiveHeaders(headerNames: List<String>): List<String> =
+        headerNames.filterNot(::isSensitiveTokenHeader)
 
     @Volatile
     private var nativeSandboxAvailable = true
@@ -131,6 +150,11 @@ object ModuleUrlGuard {
         rawJson: String,
         originUrl: String,
     ): Result<Pair<WebModuleManifest, String>> {
+        if (rawJson.toByteArray(Charsets.UTF_8).size > MAX_MANIFEST_BYTES) {
+            return Result.failure(
+                IllegalArgumentException("Web Module manifest exceeds size limit ($MAX_MANIFEST_BYTES bytes)"),
+            )
+        }
         val originParts = parseHttpUrl(originUrl)
             ?: return Result.failure(IllegalArgumentException("origin URL must be a valid HTTP(S) URL"))
         val originHost = normalizeHost(originParts.host)

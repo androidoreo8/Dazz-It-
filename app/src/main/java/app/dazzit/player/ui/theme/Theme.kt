@@ -264,18 +264,35 @@ val LocalPlayerUiSfx = androidx.compose.runtime.compositionLocalOf<(PlayerUiSfx)
 @Composable
 fun DazzitTheme(
     darkTheme: Boolean = true,
+    xmbColorTheme: XmbColorTheme = XmbColorTheme.DEFAULT,
     motionConfig: DazzitMotionConfig = DazzitMotionConfig(),
     onUiSoundTick: () -> Unit = {},
     onPlayerUiSfx: (PlayerUiSfx) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
+    val baseScheme = if (darkTheme) DazzitDarkColors else DazzitLightColors
+    val themedScheme = if (xmbColorTheme == XmbColorTheme.DEFAULT) {
+        baseScheme
+    } else if (darkTheme) {
+        baseScheme.copy(
+            primary = xmbColorTheme.accentTone,
+            primaryContainer = xmbColorTheme.midTone,
+            onPrimaryContainer = Color(0xFFF2F6FA),
+        )
+    } else {
+        baseScheme.copy(
+            primary = if (xmbColorTheme.isSoftLight) Color(0xFF3E556B) else xmbColorTheme.midTone,
+            primaryContainer = xmbColorTheme.brightTone,
+            onPrimaryContainer = if (xmbColorTheme.isSoftLight) Color(0xFF1A232C) else Color(0xFFFFFFFF),
+        )
+    }
     CompositionLocalProvider(
         LocalDazzitMotion provides motionConfig,
         LocalUiSoundTick provides onUiSoundTick,
         LocalPlayerUiSfx provides onPlayerUiSfx,
     ) {
         MaterialTheme(
-            colorScheme = if (darkTheme) DazzitDarkColors else DazzitLightColors,
+            colorScheme = themedScheme,
             typography = DazzitTypography,
             shapes = DazzitShapes,
             content = {

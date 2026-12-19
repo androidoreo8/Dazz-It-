@@ -576,6 +576,8 @@ data class UserSettings(
     val vinylPlayerConfig: VinylPlayerConfig = VinylPlayerConfig(),
     val cdPlayerConfig: CdPlayerConfig = CdPlayerConfig(),
     val cdTrayPlayerConfig: CdTrayPlayerConfig = CdTrayPlayerConfig(),
+    val dazuVisualizerConfig: DazuVisualizerConfig = DazuVisualizerConfig(),
+    val dazhuVisualizerConfig: DazhuVisualizerConfig = DazhuVisualizerConfig(),
     val uiSoundsEnabled: Boolean = true,
     val libraryUiSoundsEnabled: Boolean = uiSoundsEnabled,
     val libraryUiSoundChannel: UiSoundOutputChannel = UiSoundOutputChannel.NOTIFICATION_SYSTEM,
@@ -589,7 +591,7 @@ data class UserSettings(
     val lyricsCanvasBackdrop: Boolean = true,
     val onlineLyricsEnabled: Boolean = true,
     val autoRomanizeLyrics: Boolean = true,
-    val lyricsAnimationStyle: LyricsAnimationStyle = LyricsAnimationStyle.APPLE_WORD_GLOW,
+    val lyricsAnimationStyle: LyricsAnimationStyle = LyricsAnimationStyle.VINYL_SCROLL,
     val lyricsWindowStyle: LyricsWindowStyle = LyricsWindowStyle.APPLE_MUSIC,
     val lyricsBehavior: LyricsBehaviorConfig = LyricsBehaviorConfig(),
     val lyricsOffsetMs: Int = 0,
@@ -611,7 +613,12 @@ data class UserSettings(
     val ditherSettings: DitherSettings = DitherSettings(),
     val tuning432: Tuning432Settings = Tuning432Settings(),
     val tubeAmp: TubeAmpSettings = TubeAmpSettings(),
+    val r2rDac: app.dazzit.player.core.dsp.R2rDacSettings = app.dazzit.player.core.dsp.R2rDacSettings(),
     val appThemeStyle: AppThemeStyle = AppThemeStyle.STANDARD,
+    val xmbColorTheme: app.dazzit.player.ui.theme.XmbColorTheme = app.dazzit.player.ui.theme.XmbColorTheme.DEFAULT,
+    val xmbGradientVariant: app.dazzit.player.ui.theme.XmbGradientVariant = app.dazzit.player.ui.theme.XmbGradientVariant.PS3_SILK_HORIZON,
+    val appUiShell: app.dazzit.player.ui.components.AppUiShell = app.dazzit.player.ui.components.AppUiShell.XROSS_MEDIA_BAR,
+    val librarySortBy: LibrarySortBy = LibrarySortBy.TITLE,
     val verificationChecklist: Map<String, String> = emptyMap(),
     val homeFeedMode: HomeFeedMode = HomeFeedMode.MIXED,
     val localRecentlyAddedLimit: Int = 50,
@@ -628,6 +635,8 @@ data class UserSettings(
     val spotifyCanvasEnabled: Boolean = true,
     val spotifyCanvasMatchAllTracks: Boolean = true,
     val spotifyCanvasOpacity: Float = 0.45f,
+    val canvasOnNowPlayingPoster: Boolean = false,
+    val canvasOnHomeHero: Boolean = false,
     val spotifyAutoSyncPlaylists: Boolean = false,
     val youtubeMusicAutoSyncPlaylists: Boolean = false,
     val showAudioCodecBadge: Boolean = false,
@@ -640,6 +649,15 @@ data class UserSettings(
     val playerDockActionIds: List<String> = PlayerDockAction.DEFAULT_IDS,
     val queueAutoContinueEnabled: Boolean = true,
     val recentSearches: List<String> = emptyList(),
+    val gaplessPlaybackEnabled: Boolean = true,
+    val replayGainMode: String = "OFF",
+    val replayGainPreampDb: Float = 0.0f,
+    val replayGainFallbackDb: Float = 0.0f,
+    val replayGainPreventClipping: Boolean = true,
+    val spotifyUnofficialEnabled: Boolean = false,
+    val webModulesEnabled: Boolean = false,
+    val subsonicServersJson: String = "[]",
+    val networkSharesJson: String = "[]",
 )
 
 private val ConfigJson = Json {
@@ -775,6 +793,24 @@ class SettingsRepository(private val context: Context) {
         val DOWNLOAD_INCLUDE_ART = booleanPreferencesKey("download_include_art")
         val DOWNLOAD_INCLUDE_METADATA = booleanPreferencesKey("download_include_metadata")
         val DOWNLOAD_INCLUDE_LYRICS = booleanPreferencesKey("download_include_lyrics")
+        val R2R_DAC_JSON = stringPreferencesKey("r2r_dac_json")
+        val XMB_COLOR_THEME = stringPreferencesKey("xmb_color_theme")
+        val XMB_GRADIENT_VARIANT = stringPreferencesKey("xmb_gradient_variant")
+        val APP_UI_SHELL = stringPreferencesKey("app_ui_shell")
+        val LIBRARY_SORT_BY = stringPreferencesKey("library_sort_by")
+        val CANVAS_ON_NOW_PLAYING_POSTER = booleanPreferencesKey("canvas_on_now_playing_poster")
+        val CANVAS_ON_HOME_HERO = booleanPreferencesKey("canvas_on_home_hero")
+        val DAZU_VISUALIZER_CONFIG_JSON = stringPreferencesKey("dazu_visualizer_config_json")
+        val DAZHU_VISUALIZER_CONFIG_JSON = stringPreferencesKey("dazhu_visualizer_config_json")
+        val GAPLESS_PLAYBACK_ENABLED = booleanPreferencesKey("gapless_playback_enabled")
+        val REPLAY_GAIN_MODE = stringPreferencesKey("replay_gain_mode")
+        val REPLAY_GAIN_PREAMP_DB = floatPreferencesKey("replay_gain_preamp_db")
+        val REPLAY_GAIN_FALLBACK_DB = floatPreferencesKey("replay_gain_fallback_db")
+        val REPLAY_GAIN_PREVENT_CLIPPING = booleanPreferencesKey("replay_gain_prevent_clipping")
+        val SPOTIFY_UNOFFICIAL_ENABLED = booleanPreferencesKey("spotify_unofficial_enabled")
+        val WEB_MODULES_ENABLED = booleanPreferencesKey("web_modules_enabled")
+        val SUBSONIC_SERVERS_JSON = stringPreferencesKey("subsonic_servers_json")
+        val NETWORK_SHARES_JSON = stringPreferencesKey("network_shares_json")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data
@@ -845,6 +881,8 @@ class SettingsRepository(private val context: Context) {
             vinylPlayerConfig = decodeOrDefault(prefs[Keys.VINYL_PLAYER_CONFIG_JSON]) { VinylPlayerConfig() }.clamped(),
             cdPlayerConfig = decodeOrDefault(prefs[Keys.CD_PLAYER_CONFIG_JSON]) { CdPlayerConfig() }.clamped(),
             cdTrayPlayerConfig = decodeOrDefault(prefs[Keys.CD_TRAY_PLAYER_CONFIG_JSON]) { CdTrayPlayerConfig() }.clamped(),
+            dazuVisualizerConfig = decodeOrDefault(prefs[Keys.DAZU_VISUALIZER_CONFIG_JSON]) { DazuVisualizerConfig() }.clamped(),
+            dazhuVisualizerConfig = decodeOrDefault(prefs[Keys.DAZHU_VISUALIZER_CONFIG_JSON]) { DazhuVisualizerConfig() }.clamped(),
             miniplayerTransitionStyle = MiniplayerTransitionStyle.fromStoredName(prefs[Keys.MINIPLAYER_TRANSITION_STYLE]),
             uiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
             libraryUiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
@@ -910,7 +948,12 @@ class SettingsRepository(private val context: Context) {
             },
             tuning432 = decodeOrDefault(prefs[Keys.TUNING_432_JSON]) { Tuning432Settings() },
             tubeAmp = decodeOrDefault(prefs[Keys.TUBE_AMP_JSON]) { TubeAmpSettings() }.clamped(),
+            r2rDac = decodeOrDefault(prefs[Keys.R2R_DAC_JSON]) { app.dazzit.player.core.dsp.R2rDacSettings() }.clamped(),
             appThemeStyle = AppThemeStyle.fromStoredName(prefs[Keys.APP_THEME_STYLE]),
+            xmbColorTheme = app.dazzit.player.ui.theme.XmbColorTheme.fromStoredName(prefs[Keys.XMB_COLOR_THEME]),
+            xmbGradientVariant = app.dazzit.player.ui.theme.XmbGradientVariant.fromStoredName(prefs[Keys.XMB_GRADIENT_VARIANT]),
+            appUiShell = app.dazzit.player.ui.components.AppUiShell.fromStoredName(prefs[Keys.APP_UI_SHELL]),
+            librarySortBy = LibrarySortBy.fromStoredName(prefs[Keys.LIBRARY_SORT_BY]),
             verificationChecklist = decodeOrDefault(prefs[Keys.VERIFICATION_CHECKLIST_JSON]) {
                 emptyMap<String, String>()
             },
@@ -929,6 +972,8 @@ class SettingsRepository(private val context: Context) {
             spotifyCanvasEnabled = prefs[Keys.SPOTIFY_CANVAS_ENABLED] ?: true,
             spotifyCanvasMatchAllTracks = prefs[Keys.SPOTIFY_CANVAS_MATCH_ALL_TRACKS] ?: true,
             spotifyCanvasOpacity = (prefs[Keys.SPOTIFY_CANVAS_OPACITY] ?: 0.45f).coerceIn(0.10f, 0.90f),
+            canvasOnNowPlayingPoster = prefs[Keys.CANVAS_ON_NOW_PLAYING_POSTER] ?: false,
+            canvasOnHomeHero = prefs[Keys.CANVAS_ON_HOME_HERO] ?: false,
             spotifyAutoSyncPlaylists = prefs[Keys.SPOTIFY_AUTO_SYNC_PLAYLISTS] ?: false,
             youtubeMusicAutoSyncPlaylists = prefs[Keys.YOUTUBE_MUSIC_AUTO_SYNC_PLAYLISTS] ?: false,
             showAudioCodecBadge = prefs[Keys.SHOW_AUDIO_CODEC_BADGE] ?: false,
@@ -943,6 +988,15 @@ class SettingsRepository(private val context: Context) {
             ),
             queueAutoContinueEnabled = prefs[Keys.QUEUE_AUTO_CONTINUE_ENABLED] ?: true,
             recentSearches = decodeOrDefault(prefs[Keys.RECENT_SEARCHES_JSON]) { emptyList<String>() }.take(12),
+            gaplessPlaybackEnabled = prefs[Keys.GAPLESS_PLAYBACK_ENABLED] ?: true,
+            replayGainMode = prefs[Keys.REPLAY_GAIN_MODE] ?: "OFF",
+            replayGainPreampDb = (prefs[Keys.REPLAY_GAIN_PREAMP_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
+            replayGainFallbackDb = (prefs[Keys.REPLAY_GAIN_FALLBACK_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
+            replayGainPreventClipping = prefs[Keys.REPLAY_GAIN_PREVENT_CLIPPING] ?: true,
+            spotifyUnofficialEnabled = prefs[Keys.SPOTIFY_UNOFFICIAL_ENABLED] ?: false,
+            webModulesEnabled = prefs[Keys.WEB_MODULES_ENABLED] ?: false,
+            subsonicServersJson = prefs[Keys.SUBSONIC_SERVERS_JSON] ?: "[]",
+            networkSharesJson = prefs[Keys.NETWORK_SHARES_JSON] ?: "[]",
         )
     }
 
@@ -1592,5 +1646,85 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setYoutubeMusicAutoSyncPlaylists(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.YOUTUBE_MUSIC_AUTO_SYNC_PLAYLISTS] = enabled }
+    }
+
+    suspend fun setR2rDac(settings: app.dazzit.player.core.dsp.R2rDacSettings) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.R2R_DAC_JSON] = ConfigJson.encodeToString(settings.clamped())
+        }
+    }
+
+    suspend fun setXmbColorTheme(theme: app.dazzit.player.ui.theme.XmbColorTheme) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.XMB_COLOR_THEME] = theme.name }
+    }
+
+    suspend fun setXmbGradientVariant(variant: app.dazzit.player.ui.theme.XmbGradientVariant) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.XMB_GRADIENT_VARIANT] = variant.name }
+    }
+
+    suspend fun setAppUiShell(shell: app.dazzit.player.ui.components.AppUiShell) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.APP_UI_SHELL] = shell.name }
+    }
+
+    suspend fun setLibrarySortBy(sortBy: LibrarySortBy) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.LIBRARY_SORT_BY] = sortBy.name }
+    }
+
+    suspend fun setCanvasOnNowPlayingPoster(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.CANVAS_ON_NOW_PLAYING_POSTER] = enabled }
+    }
+
+    suspend fun setCanvasOnHomeHero(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.CANVAS_ON_HOME_HERO] = enabled }
+    }
+
+    suspend fun setDazuVisualizerConfig(config: DazuVisualizerConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.DAZU_VISUALIZER_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
+    suspend fun resetDazuVisualizerConfig() = setDazuVisualizerConfig(DazuVisualizerConfig())
+
+    suspend fun setDazhuVisualizerConfig(config: DazhuVisualizerConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.DAZHU_VISUALIZER_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
+    suspend fun resetDazhuVisualizerConfig() = setDazhuVisualizerConfig(DazhuVisualizerConfig())
+
+    suspend fun setGaplessPlaybackEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.GAPLESS_PLAYBACK_ENABLED] = enabled }
+    }
+
+    suspend fun setReplayGain(
+        mode: String,
+        preampDb: Float,
+        fallbackDb: Float,
+        preventClipping: Boolean,
+    ) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.REPLAY_GAIN_MODE] = mode
+            prefs[Keys.REPLAY_GAIN_PREAMP_DB] = preampDb.coerceIn(-12.0f, 12.0f)
+            prefs[Keys.REPLAY_GAIN_FALLBACK_DB] = fallbackDb.coerceIn(-12.0f, 12.0f)
+            prefs[Keys.REPLAY_GAIN_PREVENT_CLIPPING] = preventClipping
+        }
+    }
+
+    suspend fun setSpotifyUnofficialEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.SPOTIFY_UNOFFICIAL_ENABLED] = enabled }
+    }
+
+    suspend fun setWebModulesEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.WEB_MODULES_ENABLED] = enabled }
+    }
+
+    suspend fun setSubsonicServersJson(json: String) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.SUBSONIC_SERVERS_JSON] = json }
+    }
+
+    suspend fun setNetworkSharesJson(json: String) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.NETWORK_SHARES_JSON] = json }
     }
 }

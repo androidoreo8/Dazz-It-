@@ -1,4 +1,4 @@
-package app.dazzit.player.stream
+package app.dazzit.player.stream.spotify
 
 import android.content.Context
 import android.webkit.CookieManager
@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.dazzit.player.stream.PlaylistSyncReport
+import app.dazzit.player.stream.YoutubeMusicPlaylistSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -20,18 +22,26 @@ import java.util.Collections
 import java.util.Locale
 
 /**
- * Manages Spotify account sign-in (`sp_dc` + `client-token`), playlist synchronization,
- * and Spotify Canvas (`canvaz-cache`) resolution with bounded LRU caching.
+ * Isolated unofficial Spotify manager ("Unofficial, may break").
+ * Strictly gated behind [isEnabled]: when OFF (the default), nothing Spotify-related runs —
+ * no session loading, no token refresh, no playlist sync, and no Canvas lookups.
+ * Tokens and cookies are never logged.
  */
 internal class SpotifyManager(
     private val scope: CoroutineScope,
     private val store: SpotifySessionStore,
     private val cacheFile: File? = null,
+    private val isEnabled: () -> Boolean = { true },
 ) {
-    constructor(context: Context, scope: CoroutineScope) : this(
+    constructor(
+        context: Context,
+        scope: CoroutineScope,
+        isEnabled: () -> Boolean = { false },
+    ) : this(
         scope = scope,
         store = EncryptedSpotifySessionStore(context),
         cacheFile = File(context.filesDir, "spotify_synced_playlists.json"),
+        isEnabled = isEnabled,
     )
 
     private val json = Json {
@@ -47,11 +57,38 @@ internal class SpotifyManager(
         },
     )
 
-    var session by mutableStateOf<SpotifySession?>(store.loadSession())
+    private var hydratedFromDisk = false
+
+    var session by mutableStateOf<SpotifySession?>(null)
         private set
 
-    var playlists by mutableStateOf<List<SpotifySyncedPlaylist>>(loadCachedPlaylists())
+    var playlists by mutableStateOf<List<SpotifySyncedPlaylist>>(emptyList())
         private set
+
+    init {
+        if (isEnabled()) {
+            hydrateIfEnabled()
+        }
+    }
+
+    /** Loads persisted session & cached playlists strictly when the unofficial toggle is ON. */
+    fun hydrateIfEnabled() {
+        if (!isEnabled() || hydratedFromDisk) return
+        hydratedFromDisk = true
+        session = store.loadSession()
+        playlists = loadCachedPlaylists()
+    }
+
+    /** Stops in-flight activity and clears in-memory state when toggled OFF. */
+    fun onDisabled() {
+        generation++
+        isSyncing = false
+        error = null
+        clearCanvasCache()
+        hydratedFromDisk = false
+        session = null
+        playlists = emptyList()
+    }
 
     var isSyncing by mutableStateOf(false)
         private set
@@ -66,16 +103,16 @@ internal class SpotifyManager(
         private set
 
     val isSignedIn: Boolean
-        get() = session?.hasValidSpDc == true
+        get() = isEnabled() && session?.hasValidSpDc == true
 
     val displayName: String?
-        get() = session?.displayName
+        get() = if (isEnabled()) session?.displayName else null
 
     val product: String?
-        get() = session?.product
+        get() = if (isEnabled()) session?.product else null
 
     val hasClientToken: Boolean
-        get() = session?.hasFreshClientToken() == true
+        get() = isEnabled() && session?.hasFreshClientToken() == true
 
     private var generation = 0
 
@@ -85,6 +122,7 @@ internal class SpotifyManager(
         capturedClientId: String? = null,
         capturedExpiresAtMs: Long = 0L,
     ): Boolean {
+        if (!isEnabled()) return false
         return when (val result = SpotifyCookieParser.extractSpDc(rawCookieOrSpDc)) {
             is SpotifyCookieValidationResult.MissingSpDc -> {
                 error = "No sp_dc cookie found. Sign into open.spotify.com or paste your sp_dc cookie."
@@ -107,6 +145,7 @@ internal class SpotifyManager(
                     updatedAtEpochMs = System.currentTimeMillis(),
                 )
                 generation++
+                hydratedFromDisk = true
                 session = base
                 val persisted = store.saveSession(base)
                 error = if (!persisted && !store.isSecureStorageAvailable) {
@@ -119,11 +158,9 @@ internal class SpotifyManager(
         }
     }
 
-    /**
-     * Ensures both the Bearer `accessToken` and `client-token` are present and fresh,
-     * persisting refreshed tokens back into encrypted storage.
-     */
     suspend fun ensureValidTokens(): SpotifySession? = tokenMutex.withLock {
+        if (!isEnabled()) return@withLock null
+        hydrateIfEnabled()
         val current = session ?: return@withLock null
         if (!current.hasValidSpDc) return@withLock null
         val now = System.currentTimeMillis()
@@ -154,7 +191,7 @@ internal class SpotifyManager(
     }
 
     fun syncAccountAndPlaylists(onSynced: ((List<SpotifySyncedPlaylist>) -> Unit)? = null) {
-        if (!isSignedIn || isSyncing) return
+        if (!isEnabled() || !isSignedIn || isSyncing) return
         val attempt = generation
         isSyncing = true
         error = null
@@ -172,7 +209,7 @@ internal class SpotifyManager(
                     Pair(profile, synced)
                 }
             }
-            if (generation != attempt) return@launch
+            if (generation != attempt || !isEnabled()) return@launch
             isSyncing = false
             result.onSuccess { (profile, synced) ->
                 if (profile != null) {
@@ -204,7 +241,7 @@ internal class SpotifyManager(
         trackLookup: Map<String, app.dazzit.player.ui.LibraryTrack>,
         onCompleted: ((PlaylistSyncReport) -> Unit)? = null,
     ) {
-        if (!isSignedIn || isSyncing) return
+        if (!isEnabled() || !isSignedIn || isSyncing) return
         val attempt = generation
         isSyncing = true
         error = null
@@ -272,7 +309,7 @@ internal class SpotifyManager(
                     )
                 }
             }
-            if (generation != attempt) return@launch
+            if (generation != attempt || !isEnabled()) return@launch
             isSyncing = false
             result.onSuccess { report ->
                 lastSyncEpochMs = System.currentTimeMillis()
@@ -294,16 +331,12 @@ internal class SpotifyManager(
         }
     }
 
-    /**
-     * Resolves a validated Spotify Canvas MP4 URL for either a Spotify track ID or a
-     * local/YouTube track matched by title & artist.
-     */
     suspend fun resolveCanvasUrlForTrack(
         title: String,
         artist: String,
         spotifyTrackId: String? = null,
     ): String? {
-        if (!isSignedIn) return null
+        if (!isEnabled() || !isSignedIn) return null
         val cacheKey = spotifyTrackId?.takeIf { it.isNotBlank() }?.let { "id:$it" }
             ?: "q:${title.lowercase(Locale.US).trim()}|${artist.lowercase(Locale.US).trim()}"
 
@@ -343,6 +376,7 @@ internal class SpotifyManager(
     fun signOut(clearWebViewCookies: Boolean = true) {
         generation++
         isSyncing = false
+        hydratedFromDisk = false
         session = null
         playlists = emptyList()
         lastSyncEpochMs = 0L

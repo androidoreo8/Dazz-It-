@@ -206,6 +206,34 @@ object LyricsRomanizer {
     }
 
     /**
+     * Synchronous romanization helper for background IO matching (e.g. comparing Japanese Kanji
+     * artist tags against Romaji candidates inside [LyricsResolver]).
+     */
+    fun romanizeSync(
+        text: String,
+        languageContext: CjkLanguageContext = CjkLanguageContext.JAPANESE,
+    ): String {
+        if (text.isBlank() || !needsRomanization(text)) return text
+        val key = cacheKey(text, languageContext)
+        lineCache[key]?.let { return it }
+        val hasKana = containsJapaneseKana(text)
+        val hasHangul = containsHangul(text)
+        val hasCjk = containsCjkIdeograph(text)
+        val treatAsJapanese = hasKana ||
+            (languageContext == CjkLanguageContext.JAPANESE && hasCjk && !hasHangul)
+        val result = if (treatAsJapanese) {
+            romanizeJapaneseLine(text)
+        } else {
+            romanizeKoreanAndChineseSegments(text)
+        }
+        if (lineCache.size >= MAX_CACHE_SIZE) {
+            lineCache.clear()
+        }
+        lineCache[key] = result
+        return result
+    }
+
+    /**
      * Batch-romanizes all distinct non-blank lyric lines off the main thread using whole-song
      * language context detection ([detectSongLanguageContext]) and returns a map from original
      * line text to romanized subtitle (only including lines whose romanization differs from original).

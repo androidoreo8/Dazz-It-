@@ -186,13 +186,14 @@ fun buildCategoryItems(
     queue: List<LibraryTrack>,
     category: LibraryCategory,
     sortDescending: Boolean,
+    sortBy: app.dazzit.player.data.LibrarySortBy = app.dazzit.player.data.LibrarySortBy.TITLE,
     customPlaylists: List<CustomPlaylist> = emptyList(),
     query: String = "",
     savedTracks: List<LibraryTrack> = emptyList(),
     localRecentlyAddedLimit: Int = 50,
     streamingRecentlyAddedLimit: Int = 50,
     likedTracks: List<LibraryTrack> = emptyList(),
-    spotifyPlaylists: List<app.dazzit.player.stream.SpotifySyncedPlaylist> = emptyList(),
+    spotifyPlaylists: List<app.dazzit.player.stream.spotify.SpotifySyncedPlaylist> = emptyList(),
 ): Pair<String, List<LibraryBrowserItem>> {
     val cleanQuery = query.trim().lowercase(Locale.US)
     val trackMatchesQuery: (LibraryTrack) -> Boolean = { t ->
@@ -487,11 +488,51 @@ fun buildCategoryItems(
         LibraryCategory.FOLDERS -> "${rawItems.size} ${if (rawItems.size == 1) "Folder" else "Folders"}"
     }
 
-    val ordered = if (sortDescending) {
-        rawItems.sortedByDescending { it.title.lowercase(Locale.US) }
-    } else {
-        rawItems.sortedBy { it.title.lowercase(Locale.US) }
+    val baseOrdered = when (sortBy) {
+        app.dazzit.player.data.LibrarySortBy.TITLE ->
+            rawItems.sortedBy { it.title.lowercase(Locale.US) }
+        app.dazzit.player.data.LibrarySortBy.ARTIST ->
+            rawItems.sortedWith(
+                compareBy<LibraryBrowserItem> { it.primaryTrack.artist.lowercase(Locale.US) }
+                    .thenBy { it.title.lowercase(Locale.US) },
+            )
+        app.dazzit.player.data.LibrarySortBy.ALBUM ->
+            rawItems.sortedWith(
+                compareBy<LibraryBrowserItem> { it.primaryTrack.album.lowercase(Locale.US) }
+                    .thenBy { it.title.lowercase(Locale.US) },
+            )
+        app.dazzit.player.data.LibrarySortBy.DATE_ADDED ->
+            rawItems.sortedWith(
+                compareByDescending<LibraryBrowserItem> { it.tracks.maxOfOrNull { t -> t.addedAtMs } ?: it.primaryTrack.addedAtMs }
+                    .thenBy { it.title.lowercase(Locale.US) },
+            )
+        app.dazzit.player.data.LibrarySortBy.DURATION ->
+            rawItems.sortedWith(
+                compareBy<LibraryBrowserItem> { it.tracks.sumOf { t -> t.durationMs } }
+                    .thenBy { it.title.lowercase(Locale.US) },
+            )
+        app.dazzit.player.data.LibrarySortBy.SAMPLE_RATE ->
+            rawItems.sortedWith(
+                compareByDescending<LibraryBrowserItem> { it.tracks.maxOfOrNull { t -> t.format.sampleRate } ?: it.primaryTrack.format.sampleRate }
+                    .thenBy { it.title.lowercase(Locale.US) },
+            )
+        app.dazzit.player.data.LibrarySortBy.BITRATE ->
+            rawItems.sortedWith(
+                compareByDescending<LibraryBrowserItem> { it.tracks.maxOfOrNull { t -> t.bitrateKbps } ?: it.primaryTrack.bitrateKbps }
+                    .thenBy { it.title.lowercase(Locale.US) },
+            )
+        app.dazzit.player.data.LibrarySortBy.CODEC ->
+            rawItems.sortedWith(
+                compareBy<LibraryBrowserItem> { it.primaryTrack.codec.name }
+                    .thenBy { it.title.lowercase(Locale.US) },
+            )
+        app.dazzit.player.data.LibrarySortBy.TRACK_COUNT ->
+            rawItems.sortedWith(
+                compareByDescending<LibraryBrowserItem> { it.tracks.size }
+                    .thenBy { it.title.lowercase(Locale.US) },
+            )
     }
+    val ordered = if (sortDescending) baseOrdered.reversed() else baseOrdered
     return header to ordered
 }
 
@@ -639,11 +680,14 @@ fun StitchTrackArtwork(
 fun PlayerUiStyle.usesAnalogOverlayLayers(): Boolean = when (this) {
     PlayerUiStyle.CASSETTE,
     PlayerUiStyle.VINYL,
+    PlayerUiStyle.VINYL_EDGE,
     PlayerUiStyle.CD_PLAYER,
     PlayerUiStyle.CD_TRAY,
     -> true
     PlayerUiStyle.DEFAULT,
     PlayerUiStyle.COVERFLOW,
+    PlayerUiStyle.DAZU_OSU,
+    PlayerUiStyle.DAZHU_GD,
     -> false
 }
 
@@ -707,11 +751,13 @@ fun computeMorphCornerRadiusPx(
     val minDim = minOf(boundsWidthPx, boundsHeightPx).coerceAtLeast(0f)
     val targetRadiusPx = when (playerUiStyle) {
         PlayerUiStyle.VINYL,
+        PlayerUiStyle.VINYL_EDGE,
         PlayerUiStyle.CD_PLAYER,
         PlayerUiStyle.CD_TRAY,
         -> minDim * 0.5f
         PlayerUiStyle.CASSETTE -> 8f * densityPx
         PlayerUiStyle.COVERFLOW -> 14f * densityPx
+        PlayerUiStyle.DAZU_OSU, PlayerUiStyle.DAZHU_GD -> 22f * densityPx
         PlayerUiStyle.DEFAULT -> 0f
     }
     return (startRadiusPx + (targetRadiusPx - startRadiusPx) * t).coerceIn(0f, minDim * 0.5f)

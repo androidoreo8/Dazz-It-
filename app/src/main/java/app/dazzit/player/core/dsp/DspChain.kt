@@ -19,6 +19,8 @@ data class DspToneAndGraphicState(
     val ditherSettings: DitherSettings = DitherSettings(),
     val tuning432: Tuning432Settings = Tuning432Settings(),
     val tubeAmp: TubeAmpSettings = TubeAmpSettings(),
+    val r2rDac: R2rDacSettings = R2rDacSettings(),
+    val replayGain: ReplayGainSettings = ReplayGainSettings(),
 ) {
     fun normalized(): DspToneAndGraphicState {
         val fixedBands = List(GRAPHIC_EQ_FREQS_HZ.size) { idx ->
@@ -29,6 +31,7 @@ data class DspToneAndGraphicState(
             bassDb = bassDb.coerceIn(-12.0f, 12.0f),
             trebleDb = trebleDb.coerceIn(-12.0f, 12.0f),
             tubeAmp = tubeAmp.clamped(),
+            r2rDac = r2rDac.clamped(),
         )
     }
 
@@ -129,6 +132,8 @@ object DspChainComposer {
         if (PcmDither.isAudiblyChanging(extras.ditherMode)) return true
         if (extras.tuning432.enabled) return true
         if (extras.tubeAmp.isAudiblyChanging()) return true
+        if (extras.r2rDac.isAudiblyChanging()) return true
+        if (extras.replayGain.isActive()) return true
         val composed = composeEffectivePreset(peqEnabled, peqPreset, extras) ?: return false
         return PeqEngine.changesAudio(composed)
     }

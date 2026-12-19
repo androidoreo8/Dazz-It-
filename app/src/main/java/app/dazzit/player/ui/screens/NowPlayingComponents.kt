@@ -71,6 +71,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.SpeakerGroup
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.VolumeUp
@@ -147,6 +148,7 @@ data class PlayerExtraActions(
     val onPlayNext: (LibraryTrack) -> Unit = {},
     val onSetSleepTimerMinutes: (Int?) -> Unit = {},
     val onToggleQueueAutoContinue: (Boolean) -> Unit = {},
+    val onOpenOutputHub: () -> Unit = {},
 )
 
 val LocalPlayerExtraActions = androidx.compose.runtime.compositionLocalOf { PlayerExtraActions() }
@@ -163,6 +165,7 @@ fun PlayerDockAction.toXmbDockAction(
 ): XmbDockAction = when (this) {
     PlayerDockAction.INFO -> XmbDockAction(id, "Info", Icons.Outlined.Info)
     PlayerDockAction.PIPELINE -> XmbDockAction(id, "Pipeline", Icons.Outlined.Memory)
+    PlayerDockAction.OUTPUT -> XmbDockAction(id, "Output", Icons.Outlined.SpeakerGroup)
     PlayerDockAction.LYRICS -> XmbDockAction(id, "Lyrics", Icons.Outlined.Lyrics)
     PlayerDockAction.EQUALIZER -> XmbDockAction(id, "EQ", Icons.Outlined.Tune)
     PlayerDockAction.QUEUE -> XmbDockAction(id, "Queue", Icons.AutoMirrored.Outlined.QueueMusic)

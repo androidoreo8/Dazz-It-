@@ -53,9 +53,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.dazzit.player.stream.InnerTubeCookieParser
-import app.dazzit.player.stream.SpotifyClient
-import app.dazzit.player.stream.SpotifyCookieParser
-import app.dazzit.player.stream.SpotifyCookieValidationResult
+import app.dazzit.player.stream.spotify.SpotifyClient
+import app.dazzit.player.stream.spotify.SpotifyCookieParser
+import app.dazzit.player.stream.spotify.SpotifyCookieValidationResult
 import app.dazzit.player.ui.theme.MonoSmStyle
 import org.json.JSONObject
 
