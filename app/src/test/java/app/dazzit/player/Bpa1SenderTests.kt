@@ -19,7 +19,11 @@ class Bpa1SenderTests {
         val sequences = java.util.concurrent.CopyOnWriteArrayList<UInt>()
         val ring = Bpa1RingSession(format)
         @Volatile var finished = false
+        var stops = 0
+        var starts = 0
         override fun onTrackStart(track: Bpa1IncomingTrack, peerName: String, transport: Bpa1TransportMode) {
+            starts++
+            sequences.clear()
             ring.reset(track.startingSequence)
         }
         override fun onAudioFrame(rawFrameBytes: ByteArray, decoded: Bpa1Protocol.DecodedAudioFrame) {
@@ -36,7 +40,7 @@ class Bpa1SenderTests {
         override fun onPause() = Unit
         override fun onResume() = Unit
         override fun onFlush() = Unit
-        override fun onStop() = Unit
+        override fun onStop() { stops++ }
         override fun onPeerDisconnected(reason: String?) = Unit
         override fun queryBufferReport() = ring.bufferReport()
     }
@@ -64,6 +68,34 @@ class Bpa1SenderTests {
         } finally {
             server.stop()
         }
+    }
+
+    @Test fun queueSkipsAndAdvancesOnSameConnection() {
+        val server = server()
+        server.setPairingTokenForTesting("123456")
+        assertTrue(server.start())
+        try {
+            val peer = Bpa1Protocol.PairingEndpoint("127.0.0.1", server.snapshot.value.controlPort, "123456", "Test")
+            val sender = Bpa1Sender()
+            sender.next()
+            var remaining = 2
+            sender.advance = {
+                index = 0
+                if (remaining-- > 0) Bpa1Sender.Item(start, ::packet) else null
+            }
+            assertEquals(36L, sender.sendLan(peer, start, ::packet))
+            assertEquals(3, listener.starts)
+            assertEquals(1, listener.stops)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test fun dacItV6PcmHeader() {
+        val sender = Bpa1Sender()
+        assertArrayEquals(byteArrayOf(68, 65, 67, 49, 0, 0, -69, -128, 0, 0, 0, 2, 0, 0, 0, 2),
+            sender.dacHeader(format))
+        assertThrows(IllegalArgumentException::class.java) { sender.dacHeader(format.copy(bitDepth = 32)) }
     }
 
     @Test(timeout = 10000) fun usbMultiplexAndEndBarrier() {

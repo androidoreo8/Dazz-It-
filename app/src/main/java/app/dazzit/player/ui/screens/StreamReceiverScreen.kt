@@ -92,9 +92,12 @@ fun StreamReceiverScreen(
     onRefreshNetworkAndUsb: () -> Unit,
     onAttachUsbAccessory: () -> Unit,
     onShowTransientStatus: (String) -> Unit,
-    onSendLan: (LibraryTrack, String) -> Boolean = { _, _ -> false },
-    onSendUsb: (LibraryTrack, UsbDevice, String) -> Boolean = { _, _, _ -> false },
+    onSendLan: (LibraryTrack, String, Boolean) -> Boolean = { _, _, _ -> false },
+    onSendUsb: (LibraryTrack, UsbDevice, String, Boolean) -> Boolean = { _, _, _, _ -> false },
     onStopSending: () -> Unit = {},
+    onSenderPause: () -> Unit = {},
+    onSenderNext: () -> Unit = {},
+    onDacIt: (LibraryTrack, String) -> Boolean = { _, _ -> false },
 ) {
     val context = LocalContext.current
     val motion = LocalDazzitMotion.current
@@ -243,7 +246,7 @@ fun StreamReceiverScreen(
                 }
 
                 item(key = "sender") {
-                    StreamSendCard(uiState, onSendLan, onSendUsb, onStopSending, onShowTransientStatus)
+                    StreamSendCard(uiState, onSendLan, onSendUsb, onStopSending, onSenderPause, onSenderNext, onDacIt, onShowTransientStatus)
                 }
 
                 item {
@@ -547,9 +550,12 @@ fun StreamReceiverScreen(
 @Composable
 private fun StreamSendCard(
     state: DazzitUiState,
-    sendLan: (LibraryTrack, String) -> Boolean,
-    sendUsb: (LibraryTrack, UsbDevice, String) -> Boolean,
+    sendLan: (LibraryTrack, String, Boolean) -> Boolean,
+    sendUsb: (LibraryTrack, UsbDevice, String, Boolean) -> Boolean,
     stop: () -> Unit,
+    pause: () -> Unit,
+    next: () -> Unit,
+    dacIt: (LibraryTrack, String) -> Boolean,
     status: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -557,6 +563,9 @@ private fun StreamSendCard(
     val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf(false) }
     var usb by remember { mutableStateOf(false) }
+    var queue by remember { mutableStateOf(false) }
+    var legacy by remember { mutableStateOf(false) }
+    var ip by remember { mutableStateOf("") }
     var link by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
     var devices by remember { mutableStateOf(emptyList<UsbDevice>()) }
@@ -592,6 +601,12 @@ private fun StreamSendCard(
                     modifier = Modifier.testTag("stream_send_toggle"),
                 ) { Text(if (sending != null) "Stop" else if (expanded) "Close" else "Send") }
             }
+            if (sending != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = pause) { Text(if (state.senderPaused) "Resume" else "Pause") }
+                    if (state.senderHasNext) OutlinedButton(onClick = next) { Text("Next") }
+                }
+            }
             if (expanded && sending == null) {
                 if (!ready || track == null) {
                     Text(when {
@@ -611,12 +626,34 @@ private fun StreamSendCard(
                         }
                     }
                     if (!usb) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("DACIt v6", Modifier.weight(1f))
+                            Switch(checked = legacy, onCheckedChange = { legacy = it })
+                        }
+                    }
+                    if (usb || !legacy) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Continue queue", Modifier.weight(1f))
+                            Switch(checked = queue, onCheckedChange = { queue = it })
+                        }
+                    }
+                    if (!usb && legacy) {
+                        Text("Single track · 16/24-bit · trusted LAN only", style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(value = ip, onValueChange = { ip = it }, singleLine = true,
+                            label = { Text("DACIt receiver IP") })
+                        Button(enabled = ip.isNotBlank(), onClick = {
+                            if (!dacIt(track, ip)) status("Choose a local file.")
+                        }) { Text("Send to DACIt") }
+                    } else if (!usb) {
+                        NearbyReceivers { uri ->
+                            if (!sendLan(track, uri, queue)) status("Check receiver and local file.")
+                        }
                         OutlinedTextField(
                             value = link, onValueChange = { link = it }, singleLine = true,
                             label = { Text("Receiver pairing link") }, modifier = Modifier.fillMaxWidth(),
                         )
                         Button(enabled = link.isNotBlank(), onClick = {
-                            if (!sendLan(track, link)) status("Check the pairing link and local file.")
+                            if (!sendLan(track, link, queue)) status("Check the pairing link and local file.")
                         }) { Text("Send over Wi-Fi") }
                     } else if (manager != null) {
                         Text("Choose the receiving phone or tablet.", style = MaterialTheme.typography.bodySmall)
@@ -649,7 +686,7 @@ private fun StreamSendCard(
                                         switching = false
                                     }
                                     token.isBlank() -> hint = "Enter the receiver token."
-                                    !sendUsb(track, device, token) -> hint = "Check the local file."
+                                    !sendUsb(track, device, token, queue) -> hint = "Check the local file."
                                     else -> hint = ""
                                 }
                             }) { Text("$action · ${device.productName ?: device.deviceName}") }

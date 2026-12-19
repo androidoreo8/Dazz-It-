@@ -1607,6 +1607,9 @@ class MainActivity : ComponentActivity() {
                                 onSendLan = vm::sendLocalTrack,
                                 onSendUsb = vm::sendLocalTrackUsb,
                                 onStopSending = vm::stopStreamSender,
+                                onSenderPause = vm::toggleSenderPause,
+                                onSenderNext = vm::skipSenderTrack,
+                                onDacIt = vm::sendDacIt,
                                 onShowTransientStatus = vm::setTransientStatus,
                             )
                         }

@@ -268,6 +268,8 @@ data class DazzitUiState(
     val streamTargetBufferMs: Int = 240,
     val streamSequenceGaps: Int = 0,
     val sendingTrack: String? = null,
+    val senderPaused: Boolean = false,
+    val senderHasNext: Boolean = false,
     val receiverSnapshot: Bpa1ReceiverSnapshot = Bpa1ReceiverSnapshot(),
     val rustFidelityActive: Boolean = false,
     val rustCoreHello: String = "",
@@ -5702,48 +5704,86 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(sendingTrack = null) }
     }
 
-    fun sendLocalTrack(track: LibraryTrack, pairingUri: String): Boolean {
+    fun toggleSenderPause() {
+        val sender = outgoing.get() ?: return
+        sender.paused = !sender.paused
+        _uiState.update { it.copy(senderPaused = sender.paused) }
+    }
+
+    fun skipSenderTrack() {
+        if (!_uiState.value.senderHasNext) return
+        outgoing.get()?.next()
+        _uiState.update { it.copy(senderPaused = false) }
+    }
+
+    fun sendLocalTrack(track: LibraryTrack, pairingUri: String, queue: Boolean): Boolean {
         val endpoint = runCatching { Bpa1Protocol.parsePairingUri(pairingUri.trim()) }.getOrNull() ?: return false
-        return sendFile(track) { sender, start, source ->
-            sender.sendLan(endpoint, start, source::nextPacket)
+        return sendFiles(track, queue) { sender, item ->
+            sender.sendLan(endpoint, item.start, item.packet)
         }
     }
 
-    fun sendLocalTrackUsb(track: LibraryTrack, device: android.hardware.usb.UsbDevice, token: String): Boolean =
-        sendFile(track) { sender, start, source ->
-            val manager = requireNotNull(getApplication<Application>().getSystemService(android.hardware.usb.UsbManager::class.java))
-            Bpa1UsbHost.send(sender, manager, device, token, start, source::nextPacket)
+    fun sendDacIt(track: LibraryTrack, address: String): Boolean =
+        sendFiles(track, false) { sender, item -> sender.sendDacIt(address.trim(), item) }
+
+    fun sendLocalTrackUsb(track: LibraryTrack, device: android.hardware.usb.UsbDevice, token: String, queue: Boolean): Boolean =
+        sendFiles(track, queue) { sender, item ->
+            val manager = requireNotNull(getApplication<Application>().getSystemService(UsbManager::class.java))
+            Bpa1UsbHost.send(sender, manager, device, token, item.start, item.packet)
         }
 
-    private fun sendFile(
+    private fun sendFiles(
         track: LibraryTrack,
-        transfer: (Bpa1Sender, Bpa1Protocol.ControlMessage.TrackStart, uniffi.dazzit_core.Bpa1FileSource) -> Long,
+        includeQueue: Boolean,
+        transfer: (Bpa1Sender, Bpa1Sender.Item) -> Long,
     ): Boolean {
-        val uri = track.uri ?: return false
-        if (uri.scheme !in listOf("content", "file") || track.cueStartMs != 0L || track.cueEndMs != 0L) return false
+        fun supported(t: LibraryTrack) = t.uri?.scheme in listOf("content", "file") &&
+            t.cueStartMs == 0L && t.cueEndMs == 0L && t.codec in listOf(LocalCodec.FLAC, LocalCodec.WAV, LocalCodec.ALAC)
+        val state = _uiState.value
+        if (!supported(track) || state.receiverSnapshot.listening || state.isPlaying) return false
+        val index = state.queue.indexOfFirst { it.id == track.id }
+        val tail = if (!includeQueue) emptyList() else state.upNextQueue.ifEmpty {
+            if (index >= 0) state.queue.drop(index + 1) else emptyList()
+        }.filter(::supported)
         val sender = Bpa1Sender()
         if (!outgoing.compareAndSet(null, sender)) return false
-        _uiState.update { it.copy(sendingTrack = track.title) }
+        _uiState.update { it.copy(sendingTrack = track.title, senderPaused = false, senderHasNext = tail.isNotEmpty()) }
         viewModelScope.launch(Dispatchers.IO) {
+            var source: uniffi.dazzit_core.Bpa1FileSource? = null
             try {
                 val resolver = getApplication<Application>().contentResolver
-                requireNotNull(resolver.openFileDescriptor(uri, "r")).use { fd ->
-                    val source = uniffi.dazzit_core.Bpa1FileSource(fd.fd)
-                    try {
-                        val fmt = source.format()
-                        val start = Bpa1Protocol.ControlMessage.TrackStart(
-                            app.dazzit.player.core.AudioFormat(fmt.sampleRate.toInt(), fmt.bitDepth.toInt(), fmt.channels.toInt()),
-                            track.durationMs.coerceAtLeast(0), 0u, track.title, track.artist, track.album,
-                        )
-                        transfer(sender, start, source)
-                    } finally {
-                        source.close()
+                fun open(t: LibraryTrack): Bpa1Sender.Item {
+                    source?.close()
+                    source = null
+                    val native = requireNotNull(resolver.openFileDescriptor(requireNotNull(t.uri), "r")).use { fd ->
+                        uniffi.dazzit_core.Bpa1FileSource(fd.fd)
+                    }
+                    source = native
+                    val fmt = native.format()
+                    val start = Bpa1Protocol.ControlMessage.TrackStart(
+                        AudioFormat(fmt.sampleRate.toInt(), fmt.bitDepth.toInt(), fmt.channels.toInt()),
+                        t.durationMs.coerceAtLeast(0), 0u, t.title, t.artist, t.album,
+                    )
+                    return Bpa1Sender.Item(start, native::nextPacket)
+                }
+                val rest = tail.iterator()
+                sender.advance = {
+                    if (outgoing.get() !== sender || !rest.hasNext()) null else {
+                        val next = rest.next()
+                        val item = open(next)
+                        _uiState.update { stateNow ->
+                            if (outgoing.get() === sender) stateNow.copy(sendingTrack = next.title, senderHasNext = rest.hasNext())
+                            else stateNow
+                        }
+                        item
                     }
                 }
+                transfer(sender, open(track))
                 if (outgoing.get() === sender) _uiState.update { it.copy(transientStatus = "Transfer complete") }
             } catch (e: Exception) {
                 if (outgoing.get() === sender) _uiState.update { it.copy(transientStatus = e.message ?: "Transfer failed") }
             } finally {
+                source?.close()
                 sender.close()
                 if (outgoing.compareAndSet(sender, null)) _uiState.update { it.copy(sendingTrack = null) }
             }
