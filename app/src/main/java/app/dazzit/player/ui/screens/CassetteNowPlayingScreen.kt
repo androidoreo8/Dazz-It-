@@ -871,6 +871,19 @@ fun CassetteNowPlayingScreen(
     }
 
     val adaptiveLayout = LocalDazzitAdaptive.current
+    if (cassetteCfg.deckLayout == CassetteDeckLayout.OPEN_REEL && !uiState.showLyrics) {
+        OpenReelNowPlayingScreen(
+            uiState = uiState,
+            onBack = onMinimize,
+            onTogglePlay = onTogglePlayPause,
+            onPrevious = onSkipPrevious,
+            onNext = onSkipNext,
+            onSeekTo = onSeekTo,
+            onOpenLyrics = onToggleLyrics,
+            onOpenQueue = onNavigateLibrary,
+        )
+        return
+    }
     if (cassetteCfg.deckLayout == CassetteDeckLayout.PORTABLE_WALKMAN &&
         adaptiveLayout.isLandscape &&
         !uiState.showLyrics

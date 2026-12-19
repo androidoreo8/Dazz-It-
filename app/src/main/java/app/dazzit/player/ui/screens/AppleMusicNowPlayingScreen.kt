@@ -1,0 +1,526 @@
+package app.dazzit.player.ui.screens
+
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.automirrored.outlined.VolumeDown
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Lyrics
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.dazzit.player.data.MiniLyricsStyle
+import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
+import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.formatDurationMs
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
+import app.dazzit.player.ui.theme.MonoSmStyle
+import app.dazzit.player.ui.theme.rememberArtworkPalette
+import app.dazzit.player.ui.theme.resolvePlayerElementColors
+import coil.compose.AsyncImage
+
+/**
+ * Apple Music-style top-level Player UI:
+ * - Full-bleed edge-to-edge top artwork (status bar inset respected for controls)
+ * - Multi-stop progressive blur & vertical gradient dissolve melting artwork's bottom edge
+ *   seamlessly into the ambient artwork-sampled background behind title, seekbar, and controls.
+ */
+@Composable
+fun AppleMusicNowPlayingScreen(
+    uiState: DazzitUiState,
+    onBack: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onToggleLike: () -> Unit,
+    onOpenLyrics: () -> Unit,
+    onOpenQueue: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val adaptive = LocalDazzitAdaptive.current
+    val track = uiState.activeTrack
+    val config = uiState.settings.appleMusicPlayerConfig
+    val palette = rememberArtworkPalette(
+        artworkUri = track?.uri,
+        coverUrl = track?.coverUrl,
+        fallbackKey = track?.id,
+    )
+    val elementColors = resolvePlayerElementColors(
+        style = uiState.settings.playerElementColorStyle,
+        palette = palette,
+        fallbackPrimary = Color.White,
+        fallbackContainer = Color.White.copy(alpha = 0.16f),
+        fallbackOnPrimary = Color(0xFF111318),
+    )
+
+    val durationMs = uiState.durationMs.coerceAtLeast(1L)
+    var isSeeking by remember { mutableStateOf(false) }
+    var seekFrac by remember { mutableFloatStateOf(0f) }
+    val liveFrac = (uiState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    val progress = if (isSeeking) seekFrac else liveFrac
+    val isLiked = track != null && track.id in uiState.settings.likedTrackIds
+
+    // Compute active mini-lyric line respecting swapRomanizationAsMain toggle
+    val activeLyricPair: Pair<String, String?>? = remember(uiState.activeLyrics, uiState.positionMs, uiState.settings.swapRomanizationAsMain, uiState.settings.autoRomanizeLyrics) {
+        val lines = uiState.activeLyrics?.lines.orEmpty()
+        if (lines.isEmpty()) return@remember null
+        val active = lines.lastOrNull { (it.timeMs ?: Long.MAX_VALUE) <= uiState.positionMs }
+            ?: lines.firstOrNull()
+            ?: return@remember null
+        val rawText = active.text.trim()
+        val rom = if (uiState.settings.autoRomanizeLyrics) {
+            app.dazzit.player.hardware.LyricsRomanizer.getCached(rawText)?.takeIf { it.isNotBlank() && it != rawText }
+        } else null
+        if (uiState.settings.swapRomanizationAsMain && rom != null) {
+            rom to rawText
+        } else {
+            rawText to rom
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to palette.dominant,
+                        0.55f to palette.deepAmbient.copy(alpha = 0.98f),
+                        1.0f to Color(0xFF07080C),
+                    ),
+                ),
+            )
+            .testTag("apple_music_player_screen"),
+    ) {
+        val artHeight = maxHeight * config.artworkTopFraction.coerceIn(0.42f, 0.68f)
+        val dissolveHeight = artHeight * config.blurDissolveHeightFraction.coerceIn(0.14f, 0.45f)
+
+        // Layer 1: Full-bleed edge-to-edge sharp top artwork
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(artHeight)
+                .align(Alignment.TopCenter),
+        ) {
+            if (!track?.coverUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = upgradeYouTubeArtworkUrl(track?.coverUrl.orEmpty()),
+                    contentDescription = track?.title ?: "Artwork",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                StitchTrackArtwork(
+                    uri = track?.uri,
+                    contentDescription = track?.title ?: "Artwork",
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            // Layer 2: Multi-stop progressive blur band dissolving artwork's bottom edge seamlessly
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                listOf(10.dp to 0.45f, 22.dp to 0.72f, 36.dp to 0.92f).forEachIndexed { idx, (blurR, alphaV) ->
+                    val bandHeight = dissolveHeight * (1f - idx * 0.22f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(bandHeight)
+                            .align(Alignment.BottomCenter)
+                            .blur(blurR)
+                            .alpha(alphaV * config.ambientWashIntensity),
+                    ) {
+                        if (!track?.coverUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = upgradeYouTubeArtworkUrl(track?.coverUrl.orEmpty()),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            StitchTrackArtwork(
+                                uri = track?.uri,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Layer 3: Vertical ambient dissolve scrim into background palette
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(dissolveHeight * 1.18f)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.36f to palette.dominant.copy(alpha = 0.48f * config.ambientWashIntensity),
+                                0.72f to palette.deepAmbient.copy(alpha = 0.86f),
+                                1.0f to palette.deepAmbient,
+                            ),
+                        ),
+                    ),
+            )
+            // Gentle top scrim so dismiss handle stays crisp over bright covers
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(92.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Black.copy(alpha = 0.36f), Color.Transparent),
+                        ),
+                    ),
+            )
+        }
+
+        // Top dismiss pill & bar respecting status-bar inset
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .align(Alignment.TopCenter),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("apple_music_back_btn"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = "Collapse player",
+                    tint = Color.White,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .height(5.dp)
+                    .widthIn(min = 38.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.55f))
+                    .clickable(onClick = onBack),
+            )
+            Spacer(modifier = Modifier.size(48.dp))
+        }
+
+        // Bottom controls column flowing smoothly out of the blurred artwork edge
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .widthIn(max = adaptive.stageMaxWidth)
+                .padding(horizontal = 24.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Optional widened Mini-Lyrics pill supporting all 5 MiniLyricsStyle looks
+            if (uiState.settings.showBottomLyricsCaption && activeLyricPair != null) {
+                val (primaryLine, secondaryLine) = activeLyricPair
+                val miniStyle = uiState.settings.miniLyricsStyle
+                val pillModifier = when (miniStyle) {
+                    MiniLyricsStyle.SEAMLESS_BORDERLESS -> Modifier
+                    MiniLyricsStyle.BORDERED -> Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(18.dp))
+                    MiniLyricsStyle.TRANSLUCENT_GLASS -> Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color.White.copy(alpha = 0.12f))
+                    MiniLyricsStyle.FROSTED_CARD -> Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color.Black.copy(alpha = 0.34f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                    MiniLyricsStyle.ARTWORK_GRADIENT_PILL -> Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(palette.dominant.copy(alpha = 0.58f), palette.secondary.copy(alpha = 0.42f)),
+                            ),
+                        )
+                        .border(0.75.dp, palette.vibrant.copy(alpha = 0.38f), RoundedCornerShape(18.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .then(pillModifier)
+                        .clickable(onClick = onOpenLyrics)
+                        .padding(horizontal = if (miniStyle == MiniLyricsStyle.SEAMLESS_BORDERLESS) 2.dp else 16.dp, vertical = 8.dp)
+                        .testTag("apple_music_mini_lyrics_pill"),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = primaryLine,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!secondaryLine.isNullOrBlank()) {
+                            Text(
+                                text = secondaryLine,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.68f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Title, Artist & Favorite heart
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track?.title ?: "Not Playing",
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.3).sp,
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = track?.artist ?: "Select a track",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(
+                    onClick = onToggleLike,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("apple_music_like_btn"),
+                ) {
+                    Icon(
+                        imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = if (isLiked) "Unlike" else "Like",
+                        tint = if (isLiked) elementColors.primaryAccent else Color.White.copy(alpha = 0.84f),
+                    )
+                }
+            }
+
+            // Seekbar + time labels + optional Lossless badge
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Slider(
+                    value = progress,
+                    onValueChange = { frac ->
+                        isSeeking = true
+                        seekFrac = frac
+                    },
+                    onValueChangeFinished = {
+                        isSeeking = false
+                        onSeekTo((seekFrac * durationMs).toLong())
+                    },
+                    colors = SliderDefaults.colors(
+                        thumbColor = elementColors.primaryAccent,
+                        activeTrackColor = elementColors.primaryAccent,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.24f),
+                    ),
+                    modifier = Modifier.testTag("apple_music_seekbar"),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = formatDurationMs((progress * durationMs).toLong()),
+                        style = MonoSmStyle,
+                        color = Color.White.copy(alpha = 0.68f),
+                    )
+                    if (config.showLosslessBadge && track != null && track.codec.isLossless()) {
+                        Text(
+                            text = "LOSSLESS · ${track.codec.name}",
+                            style = MonoSmStyle.copy(fontSize = 9.sp, letterSpacing = 0.9.sp),
+                            color = Color.White.copy(alpha = 0.78f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                    Text(
+                        text = formatDurationMs(durationMs),
+                        style = MonoSmStyle,
+                        color = Color.White.copy(alpha = 0.68f),
+                    )
+                }
+            }
+
+            // Large bold Apple-style transport controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = onPrevious,
+                    modifier = Modifier.size(60.dp).testTag("apple_music_prev_btn"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SkipPrevious,
+                        contentDescription = "Previous",
+                        tint = Color.White,
+                        modifier = Modifier.size(38.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(74.dp)
+                        .clip(CircleShape)
+                        .background(elementColors.buttonBrush)
+                        .clickable(onClick = onTogglePlay)
+                        .testTag("apple_music_play_pause_btn"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (uiState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (uiState.isPlaying) "Pause" else "Play",
+                        tint = elementColors.onPrimary,
+                        modifier = Modifier.size(40.dp),
+                    )
+                }
+                IconButton(
+                    onClick = onNext,
+                    modifier = Modifier.size(60.dp).testTag("apple_music_next_btn"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SkipNext,
+                        contentDescription = "Next",
+                        tint = Color.White,
+                        modifier = Modifier.size(38.dp),
+                    )
+                }
+            }
+
+            if (config.showQuickVolumeSlider) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.VolumeDown,
+                        contentDescription = "Volume down",
+                        tint = Color.White.copy(alpha = 0.65f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Slider(
+                        value = uiState.volume.coerceIn(0f, 1f),
+                        onValueChange = onVolumeChange,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White.copy(alpha = 0.85f),
+                            inactiveTrackColor = Color.White.copy(alpha = 0.20f),
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
+                        contentDescription = "Volume up",
+                        tint = Color.White.copy(alpha = 0.65f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+
+            // Bottom quick actions: Lyrics & Queue
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = onOpenLyrics,
+                    modifier = Modifier.size(48.dp).testTag("apple_music_lyrics_btn"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Lyrics,
+                        contentDescription = "Open Lyrics",
+                        tint = Color.White.copy(alpha = 0.82f),
+                    )
+                }
+                IconButton(
+                    onClick = onOpenQueue,
+                    modifier = Modifier.size(48.dp).testTag("apple_music_queue_btn"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.QueueMusic,
+                        contentDescription = "Open Queue",
+                        tint = Color.White.copy(alpha = 0.82f),
+                    )
+                }
+            }
+        }
+    }
+}

@@ -23,6 +23,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -82,10 +84,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.style.BaselineShift
 import app.dazzit.player.data.LyricsAnimationStyle
 import app.dazzit.player.data.LyricsBehaviorConfig
 import app.dazzit.player.data.LyricsBehaviorMode
 import app.dazzit.player.data.LyricsWindowStyle
+import app.dazzit.player.data.MiniLyricsStyle
 import app.dazzit.player.hardware.CjkLanguageContext
 import app.dazzit.player.hardware.LyricLine
 import app.dazzit.player.hardware.LyricsIntroQuips
@@ -99,7 +104,9 @@ import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sin
 
 /**
  * Default-on compact live caption strip rendered cleanly at the bottom of Player artwork/stage.
@@ -113,6 +120,8 @@ fun BottomLyricsCaptionStrip(
     visible: Boolean,
     onOpenFullLyrics: () -> Unit,
     autoRomanize: Boolean = true,
+    swapRomanizationAsMain: Boolean = false,
+    miniLyricsStyle: MiniLyricsStyle = MiniLyricsStyle.SEAMLESS_BORDERLESS,
     lyricsOffsetMs: Int = 0,
     trackTitle: String = "",
     trackArtist: String = "",
@@ -170,19 +179,48 @@ fun BottomLyricsCaptionStrip(
         value = converted.takeIf { it.isNotBlank() && it != displayText }
     }
 
+    val colorScheme = MaterialTheme.colorScheme
+    val containerShape = when (miniLyricsStyle) {
+        MiniLyricsStyle.FROSTED_CARD -> RoundedCornerShape(18.dp)
+        MiniLyricsStyle.SEAMLESS_BORDERLESS -> RoundedCornerShape(16.dp)
+        else -> RoundedCornerShape(999.dp)
+    }
+    val bgModifier = when (miniLyricsStyle) {
+        MiniLyricsStyle.SEAMLESS_BORDERLESS -> Modifier
+        MiniLyricsStyle.BORDERED -> Modifier
+            .background(colorScheme.surfaceContainerHigh.copy(alpha = 0.72f))
+            .border(1.dp, colorScheme.primary.copy(alpha = 0.34f), containerShape)
+        MiniLyricsStyle.TRANSLUCENT_GLASS -> Modifier
+            .background(colorScheme.surfaceContainerHigh.copy(alpha = 0.42f))
+            .border(0.75.dp, Color.White.copy(alpha = 0.16f), containerShape)
+        MiniLyricsStyle.FROSTED_CARD -> Modifier
+            .background(colorScheme.surfaceContainerHigh.copy(alpha = 0.66f))
+            .border(0.75.dp, colorScheme.outlineVariant.copy(alpha = 0.32f), containerShape)
+        MiniLyricsStyle.ARTWORK_GRADIENT_PILL -> Modifier
+            .background(
+                Brush.horizontalGradient(
+                    listOf(
+                        colorScheme.primary.copy(alpha = 0.24f),
+                        colorScheme.surfaceContainerHigh.copy(alpha = 0.74f),
+                        colorScheme.secondary.copy(alpha = 0.22f),
+                    ),
+                ),
+            )
+            .border(0.75.dp, colorScheme.primary.copy(alpha = 0.24f), containerShape)
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f))
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                shape = RoundedCornerShape(999.dp),
-            )
+            .padding(start = 10.dp, end = 10.dp, top = 8.dp)
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(containerShape)
+            .then(bgModifier)
             .clickable(onClick = onOpenFullLyrics)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(
+                horizontal = if (miniLyricsStyle == MiniLyricsStyle.SEAMLESS_BORDERLESS) 8.dp else 18.dp,
+                vertical = if (miniLyricsStyle == MiniLyricsStyle.SEAMLESS_BORDERLESS) 6.dp else 8.dp,
+            )
             .testTag("player_bottom_lyric_caption"),
         contentAlignment = Alignment.Center,
     ) {
@@ -198,34 +236,43 @@ fun BottomLyricsCaptionStrip(
             },
             label = "bottomCaptionText",
         ) { text ->
+            val romanizedText = romanized
+            val hasRom = !romanizedText.isNullOrBlank()
+            val primaryText = if (swapRomanizationAsMain && hasRom) romanizedText!! else text
+            val secondaryText = if (swapRomanizationAsMain && hasRom) text else romanizedText
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Lyrics,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(15.dp),
-                )
+                if (miniLyricsStyle != MiniLyricsStyle.SEAMLESS_BORDERLESS) {
+                    Icon(
+                        imageVector = Icons.Outlined.Lyrics,
+                        contentDescription = null,
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
-                        text = text,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        text = primaryText,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 19.sp,
+                        ),
+                        color = colorScheme.onSurface,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
                     )
-                    val romanizedText = romanized
-                    if (!romanizedText.isNullOrBlank()) {
+                    if (!secondaryText.isNullOrBlank()) {
                         Text(
-                            text = romanizedText,
-                            style = MonoSmStyle,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
+                            text = secondaryText,
+                            style = MonoSmStyle.copy(fontSize = 11.5.sp),
+                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
@@ -268,6 +315,7 @@ fun CanvasLyricsStage(
     onSearchLyricsWithMetadata: ((title: String, artist: String, album: String) -> Unit)? = null,
     onCloseLyrics: (() -> Unit)? = null,
     autoRomanize: Boolean = true,
+    swapRomanizationAsMain: Boolean = false,
     onToggleAutoRomanize: (() -> Unit)? = null,
     lyricsWindowStyle: LyricsWindowStyle = LyricsWindowStyle.APPLE_MUSIC,
     lyricsBehavior: LyricsBehaviorConfig = LyricsBehaviorConfig(),
@@ -526,10 +574,23 @@ fun CanvasLyricsStage(
                         }
                         val effectiveSingleLine = lyricsWindowStyle == LyricsWindowStyle.MINIMAL_SINGLE_LINE ||
                             lyricsBehavior.singleLineOnly ||
-                            lyricsBehavior.mode == LyricsBehaviorMode.SINGLE_LINE_FOCUS
+                            animationStyle == LyricsAnimationStyle.JAPANESE_KARAOKE
 
                         Box(modifier = Modifier.fillMaxSize()) {
                             when {
+                                animationStyle == LyricsAnimationStyle.JAPANESE_KARAOKE -> {
+                                    JapaneseKaraokeBouncingBallViewport(
+                                        lyrics = lyrics,
+                                        activeLineIdx = activeLineIdx,
+                                        effectivePosMs = effectivePosMs,
+                                        fontScale = fontScale,
+                                        autoRomanize = autoRomanize,
+                                        swapRomanizationAsMain = swapRomanizationAsMain,
+                                        romanizedLinesMap = romanizedLinesMap,
+                                        songLanguageContext = songLanguageContext,
+                                    )
+                                }
+
                                 lyricsWindowStyle == LyricsWindowStyle.CINEMA -> {
                                     CinemaLyricsViewport(
                                         lyrics = lyrics,
@@ -584,6 +645,7 @@ fun CanvasLyricsStage(
                                         fontScale = fontScale,
                                         centerAligned = centerAligned,
                                         autoRomanize = autoRomanize,
+                                        swapRomanizationAsMain = swapRomanizationAsMain,
                                         romanizedLinesMap = romanizedLinesMap,
                                         songLanguageContext = songLanguageContext,
                                         onSeekTo = { targetMs ->
@@ -905,6 +967,7 @@ private fun MultiLineLyricsListViewport(
     fontScale: Float,
     centerAligned: Boolean,
     autoRomanize: Boolean,
+    swapRomanizationAsMain: Boolean = false,
     romanizedLinesMap: Map<String, String>,
     songLanguageContext: CjkLanguageContext,
     onSeekTo: (Long) -> Unit,
@@ -978,6 +1041,7 @@ private fun MultiLineLyricsListViewport(
                     } else {
                         null
                     },
+                    swapRomanizationAsMain = swapRomanizationAsMain,
                     onClick = {
                         line.timeMs?.let(onSeekTo)
                     },
@@ -1001,6 +1065,7 @@ private fun StyledLyricRow(
     fontScale: Float,
     textAlign: TextAlign,
     romanizedText: String?,
+    swapRomanizationAsMain: Boolean = false,
     onClick: () -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
@@ -1049,11 +1114,13 @@ private fun StyledLyricRow(
 
     val driftOffsetY by animateFloatAsState(
         targetValue = when {
+            animationStyle == LyricsAnimationStyle.PER_LINE_LIFT && isActive -> -10f
+            animationStyle == LyricsAnimationStyle.GLOW_RISE && isActive -> -8f
             windowStyle == LyricsWindowStyle.APPLE_MUSIC && isActive -> -3f
             behavior.mode == LyricsBehaviorMode.SMOOTH_FADE && isActive -> -2f
             else -> 0f
         },
-        animationSpec = motion.springSpec(0.84f, 320f),
+        animationSpec = motion.springSpec(0.76f, 320f),
         label = "lyricDriftY",
     )
 
@@ -1126,10 +1193,22 @@ private fun StyledLyricRow(
         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.36f)
     }
 
-    val styledText = remember(line, isActive, progress, useWordSweep, highlightAccent, unsungTone) {
-        if (!isActive || !useWordSweep) {
+    val usePerWordLift = animationStyle == LyricsAnimationStyle.PER_WORD_LIFT
+    val useGlowRise = animationStyle == LyricsAnimationStyle.GLOW_RISE
+    val primaryLineText = if (swapRomanizationAsMain && !romanizedText.isNullOrBlank()) romanizedText else line.text
+    val secondaryLineText = if (swapRomanizationAsMain && !romanizedText.isNullOrBlank()) line.text else romanizedText
+    val activeShadow = if (useGlowRise && isActive) {
+        Shadow(
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+            offset = androidx.compose.ui.geometry.Offset.Zero,
+            blurRadius = 18f,
+        )
+    } else null
+
+    val styledText = remember(line, primaryLineText, isActive, progress, useWordSweep, usePerWordLift, highlightAccent, unsungTone) {
+        if (!isActive || (!useWordSweep && !usePerWordLift)) {
             null
-        } else if (line.words.isNotEmpty()) {
+        } else if (line.words.isNotEmpty() && primaryLineText == line.text) {
             buildAnnotatedString {
                 line.words.forEachIndexed { wIdx, w ->
                     val wEnd = w.endMs ?: line.words.getOrNull(wIdx + 1)?.timeMs ?: (w.timeMs + 420L)
@@ -1144,20 +1223,44 @@ private fun StyledLyricRow(
                         SpanStyle(
                             color = wordColor,
                             fontWeight = if (activeNow || reached) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            baselineShift = if (usePerWordLift && activeNow) BaselineShift(0.18f) else BaselineShift.None,
                         ),
                     ) {
                         append(w.text)
                     }
                 }
             }
+        } else if (usePerWordLift) {
+            val tokens = primaryLineText.split(" ")
+            val activeTokenIdx = (tokens.size * progress).toInt().coerceIn(0, (tokens.size - 1).coerceAtLeast(0))
+            buildAnnotatedString {
+                tokens.forEachIndexed { tIdx, token ->
+                    val isTokenActive = tIdx == activeTokenIdx
+                    val isTokenReached = tIdx < activeTokenIdx
+                    withStyle(
+                        SpanStyle(
+                            color = when {
+                                isTokenActive -> highlightAccent
+                                isTokenReached -> highlightAccent.copy(alpha = 0.92f)
+                                else -> unsungTone
+                            },
+                            fontWeight = if (isTokenActive || isTokenReached) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            baselineShift = if (isTokenActive) BaselineShift(0.18f) else BaselineShift.None,
+                        ),
+                    ) {
+                        append(token)
+                        if (tIdx < tokens.lastIndex) append(" ")
+                    }
+                }
+            }
         } else {
-            val splitIdx = (line.text.length * progress).toInt().coerceIn(0, line.text.length)
+            val splitIdx = (primaryLineText.length * progress).toInt().coerceIn(0, primaryLineText.length)
             buildAnnotatedString {
                 withStyle(SpanStyle(color = highlightAccent, fontWeight = FontWeight.ExtraBold)) {
-                    append(line.text.substring(0, splitIdx))
+                    append(primaryLineText.substring(0, splitIdx))
                 }
                 withStyle(SpanStyle(color = unsungTone, fontWeight = FontWeight.SemiBold)) {
-                    append(line.text.substring(splitIdx))
+                    append(primaryLineText.substring(splitIdx))
                 }
             }
         }
@@ -1230,13 +1333,14 @@ private fun StyledLyricRow(
                         lineHeight = baseLineHeight,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = if (windowStyle == LyricsWindowStyle.APPLE_MUSIC) (-0.3).sp else 0.sp,
+                        shadow = activeShadow,
                     ),
                     textAlign = textAlign,
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
                 Text(
-                    text = line.text,
+                    text = primaryLineText,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontSize = baseFontSize,
                         lineHeight = baseLineHeight,
@@ -1246,15 +1350,16 @@ private fun StyledLyricRow(
                             else -> FontWeight.SemiBold
                         },
                         letterSpacing = if (windowStyle == LyricsWindowStyle.APPLE_MUSIC) (-0.3).sp else 0.sp,
+                        shadow = activeShadow,
                     ),
                     color = baseColor,
                     textAlign = textAlign,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (!romanizedText.isNullOrBlank()) {
+            if (!secondaryLineText.isNullOrBlank()) {
                 Text(
-                    text = romanizedText,
+                    text = secondaryLineText,
                     style = MonoSmStyle.copy(fontSize = (12.5f * fontScale).sp),
                     color = when {
                         windowStyle == LyricsWindowStyle.SPOTIFY -> Color.White.copy(alpha = if (isActive) 0.90f else 0.55f)
@@ -1263,6 +1368,111 @@ private fun StyledLyricRow(
                         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                     },
                     textAlign = textAlign,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Japanese Karaoke single-line bouncing-ball viewport.
+ * A bright indicator ball hops along a clean sinusoidal arc across the active word or proportional char span.
+ */
+@Composable
+private fun JapaneseKaraokeBouncingBallViewport(
+    lyrics: TrackLyrics,
+    activeLineIdx: Int,
+    effectivePosMs: Long,
+    fontScale: Float,
+    autoRomanize: Boolean,
+    swapRomanizationAsMain: Boolean,
+    romanizedLinesMap: Map<String, String>,
+    songLanguageContext: CjkLanguageContext,
+) {
+    val line = lyrics.lines.getOrNull(activeLineIdx) ?: lyrics.lines.firstOrNull() ?: return
+    val nextTimeMs = lyrics.lines.getOrNull(activeLineIdx + 1)?.timeMs
+    val progress = remember(line, effectivePosMs, nextTimeMs) {
+        LyricsResolver.lineProgressFraction(line, nextTimeMs, effectivePosMs)
+    }
+    val romanized = if (autoRomanize) {
+        romanizedLinesMap[line.text]
+            ?: LyricsRomanizer.getCached(line.text, songLanguageContext)?.takeIf { it != line.text }
+    } else null
+    val primaryText = if (swapRomanizationAsMain && !romanized.isNullOrBlank()) romanized else line.text
+    val secondaryText = if (swapRomanizationAsMain && !romanized.isNullOrBlank()) line.text else romanized
+
+    val tokens = remember(primaryText) {
+        primaryText.split(" ").filter { it.isNotBlank() }.ifEmpty { listOf(primaryText) }
+    }
+    val activeFloatIdx = (tokens.size * progress).coerceIn(0f, (tokens.size - 0.001f).coerceAtLeast(0f))
+    val wordIdx = activeFloatIdx.toInt().coerceIn(0, (tokens.size - 1).coerceAtLeast(0))
+    val hopFrac = (activeFloatIdx - wordIdx).coerceIn(0f, 1f)
+    val arcHeightDp = (sin(hopFrac * PI).toFloat() * 18f)
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val unsungColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f)
+    val sungText = remember(tokens, wordIdx, primaryColor, unsungColor) {
+        buildAnnotatedString {
+            tokens.forEachIndexed { idx, token ->
+                withStyle(
+                    SpanStyle(
+                        color = if (idx <= wordIdx) primaryColor else unsungColor,
+                        fontWeight = if (idx == wordIdx) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    ),
+                ) {
+                    append(token)
+                    if (idx < tokens.lastIndex) append(" ")
+                }
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp)
+            .testTag("japanese_karaoke_viewport"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp),
+            ) {
+                val trackW = maxWidth
+                val xFrac = if (tokens.size <= 1) progress else ((wordIdx + hopFrac) / tokens.size.toFloat()).coerceIn(0.05f, 0.95f)
+                val ballX = trackW * xFrac - 6.dp
+                val ballY = (22f - arcHeightDp).dp
+                Box(
+                    modifier = Modifier
+                        .offset(x = ballX.coerceAtLeast(0.dp), y = ballY)
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(primaryColor)
+                        .testTag("japanese_karaoke_bouncing_ball"),
+                )
+            }
+            Text(
+                text = sungText,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontSize = (26f * fontScale).sp,
+                    lineHeight = (34f * fontScale).sp,
+                ),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (!secondaryText.isNullOrBlank()) {
+                Text(
+                    text = secondaryText,
+                    style = MonoSmStyle.copy(fontSize = (13f * fontScale).sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

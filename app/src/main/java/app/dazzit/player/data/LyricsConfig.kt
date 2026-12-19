@@ -60,12 +60,13 @@ enum class LyricsBehaviorMode(
     LINE_SCROLL("Line Scroll", "Smooth spring tracking centered on active line"),
     SMOOTH_FADE("Smooth Fade", "Gentle cross-fade emphasis between lyrics lines"),
     LINE_DISAPPEAR("Line Disappear", "Sung lines dissolve smoothly as playback moves on"),
-    PROGRESSIVE_FADE("Progressive Fade", "Distance-based opacity gradient from active line"),
-    SINGLE_LINE_FOCUS("Only One Line", "Display only the active lyric line at a time");
+    PROGRESSIVE_FADE("Progressive Fade", "Distance-based opacity gradient from active line");
 
     companion object {
-        fun fromStoredName(raw: String?): LyricsBehaviorMode =
-            entries.firstOrNull { it.name == raw } ?: LINE_SCROLL
+        fun fromStoredName(raw: String?): LyricsBehaviorMode {
+            if (raw == "SINGLE_LINE_FOCUS") return LINE_SCROLL
+            return entries.firstOrNull { it.name == raw } ?: LINE_SCROLL
+        }
     }
 }
 
@@ -115,11 +116,48 @@ data class LyricsBehaviorConfig(
             progressiveLineFade = true,
             singleLineOnly = false,
         )
-        LyricsBehaviorMode.SINGLE_LINE_FOCUS -> copy(
-            mode = newMode,
-            singleLineOnly = true,
-            lineDisappearPast = false,
-        )
+    }
+}
+
+/**
+ * Visual framing look for the inline Mini-Lyrics pill in Player UIs.
+ * Default is [SEAMLESS_BORDERLESS] (Apple-like clean floating text with zero chrome).
+ */
+enum class MiniLyricsStyle(
+    val title: String,
+    val badge: String,
+    val subtitle: String,
+) {
+    SEAMLESS_BORDERLESS(
+        title = "Seamless",
+        badge = "Default",
+        subtitle = "Clean Apple-like floating lyrics with no borders",
+    ),
+    BORDERED(
+        title = "Bordered",
+        badge = "Crisp",
+        subtitle = "Hairline outline framing the lyric line",
+    ),
+    TRANSLUCENT_GLASS(
+        title = "Translucent Glass",
+        badge = "Glass",
+        subtitle = "Subtle tinted translucent glass capsule",
+    ),
+    FROSTED_CARD(
+        title = "Frosted Card",
+        badge = "Soft",
+        subtitle = "Soft matte pill surface with gentle contrast",
+    ),
+    ARTWORK_GRADIENT_PILL(
+        title = "Artwork Gradient",
+        badge = "Color",
+        subtitle = "Pill softly tinted with the current track's artwork palette",
+    ),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): MiniLyricsStyle =
+            entries.firstOrNull { it.name == raw } ?: SEAMLESS_BORDERLESS
     }
 }
 

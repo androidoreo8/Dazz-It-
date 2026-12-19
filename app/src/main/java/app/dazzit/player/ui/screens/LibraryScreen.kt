@@ -4,6 +4,9 @@ import app.dazzit.player.ui.components.navMorphElement
 
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -41,6 +44,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -56,8 +61,10 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.AlertDialog
@@ -226,8 +233,19 @@ fun LibraryScreen(
     var lastTappedTrackId by remember { mutableStateOf<String?>(null) }
     var lastTappedTimeMs by remember { mutableLongStateOf(0L) }
 
+    val vm = playerModel()
     val firstTapInstaPlay = uiState.settings.firstTapInstaPlay
     val adaptive = LocalDazzitAdaptive.current
+    var editingCoverPlaylistKey by remember { mutableStateOf<String?>(null) }
+    val playlistCoverPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { pickedUri ->
+        val key = editingCoverPlaylistKey
+        editingCoverPlaylistKey = null
+        if (pickedUri != null && !key.isNullOrBlank()) {
+            vm.savePlaylistCoverOverride(key, pickedUri)
+        }
+    }
 
     val handleTrackTap: (LibraryTrack) -> Unit = { track ->
         val now = SystemClock.elapsedRealtime()
@@ -242,6 +260,7 @@ fun LibraryScreen(
         }
     }
 
+    val spotifyLiked = uiState.spotifyLikedTracks
     val mergedLikedTracks = remember(
         uiState.settings.likedTrackIds,
         uiState.queue,
@@ -249,17 +268,22 @@ fun LibraryScreen(
         uiState.upNextQueue,
         uiState.activeTrack,
         uiState.youtubeLikedTracks,
+        spotifyLiked,
     ) {
-        val pool = (uiState.queue + uiState.savedTracks + uiState.upNextQueue + listOfNotNull(uiState.activeTrack) + uiState.youtubeLikedTracks)
+        val pool = (uiState.queue + uiState.savedTracks + uiState.upNextQueue + listOfNotNull(uiState.activeTrack) + uiState.youtubeLikedTracks + spotifyLiked)
             .distinctBy { it.id }
         val localLiked = pool.filter { it.id in uiState.settings.likedTrackIds }
-        (localLiked + uiState.youtubeLikedTracks).distinctBy { it.videoId ?: it.id }
+        (localLiked + uiState.youtubeLikedTracks + spotifyLiked).distinctBy { it.videoId ?: it.id }
     }
 
     val (headerTitle, items) = remember(
         uiState.queue,
         uiState.customPlaylists,
         uiState.spotifyPlaylists,
+        uiState.youtubeMusicPlaylists,
+        uiState.settings.playlistCoverOverrides,
+        uiState.settings.homeFeedMode,
+        uiState.settings.librarySourceFilter,
         uiState.savedTracks,
         mergedLikedTracks,
         uiState.settings.localRecentlyAddedLimit,
@@ -281,6 +305,10 @@ fun LibraryScreen(
             streamingRecentlyAddedLimit = uiState.settings.streamingRecentlyAddedLimit,
             likedTracks = mergedLikedTracks,
             spotifyPlaylists = uiState.spotifyPlaylists,
+            youtubeMusicPlaylists = uiState.youtubeMusicPlaylists,
+            playlistCoverOverrides = uiState.settings.playlistCoverOverrides,
+            homeFeedMode = uiState.settings.homeFeedMode,
+            sourceFilter = uiState.settings.librarySourceFilter,
         )
     }
 
@@ -486,72 +514,207 @@ fun LibraryScreen(
                         }
                     }
 
+                    val coverKey = activeDrillDownItem.playlistCoverKey
                     val customPlId = activeDrillDownItem.customPlaylistId
-                    if (customPlId != null) {
+                    if (coverKey != null || customPlId != null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = { renamingPlaylistPair = customPlId to activeDrillDownItem.title },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("drilldown_rename_playlist"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Edit,
-                                    contentDescription = "Rename playlist",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                            if (coverKey != null) {
+                                IconButton(
+                                    onClick = {
+                                        editingCoverPlaylistKey = coverKey
+                                        playlistCoverPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("drilldown_edit_cover"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Image,
+                                        contentDescription = "Edit playlist cover",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                if (uiState.settings.playlistCoverOverrides.containsKey(coverKey)) {
+                                    IconButton(
+                                        onClick = { vm.clearPlaylistCoverOverride(coverKey) },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("drilldown_reset_cover"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.RestartAlt,
+                                            contentDescription = "Reset playlist cover",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                             }
-                            IconButton(
-                                onClick = { deletingPlaylistId = customPlId },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("drilldown_delete_playlist"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.DeleteOutline,
-                                    contentDescription = "Delete playlist",
-                                    tint = MaterialTheme.colorScheme.error,
-                                )
+                            if (customPlId != null) {
+                                IconButton(
+                                    onClick = { renamingPlaylistPair = customPlId to activeDrillDownItem.title },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("drilldown_rename_playlist"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Edit,
+                                        contentDescription = "Rename playlist",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { deletingPlaylistId = customPlId },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("drilldown_delete_playlist"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Delete playlist",
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = hPad)
-                        .padding(top = if (isCompactVertical) 6.dp else 14.dp, bottom = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = headerTitle,
-                        style = if (adaptive.isTinyScreen) {
-                            MaterialTheme.typography.titleLarge
-                        } else {
-                            MaterialTheme.typography.headlineMedium
-                        },
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .testTag("library_header_count"),
-                    )
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = hPad)
+                            .padding(top = if (isCompactVertical) 6.dp else 14.dp, bottom = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = headerTitle,
+                            style = if (adaptive.isTinyScreen) {
+                                MaterialTheme.typography.titleLarge
+                            } else {
+                                MaterialTheme.typography.headlineMedium
+                            },
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("library_header_count"),
+                        )
+
+                        // Compact Mixed / Online / Local switcher pill mirrored from Home
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f))
+                                .border(
+                                    width = 1.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                    shape = CircleShape,
+                                )
+                                .padding(horizontal = 3.dp, vertical = 2.dp)
+                                .testTag("library_feed_mode_switcher"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            app.dazzit.player.data.HomeFeedMode.entries.forEach { mode ->
+                                val selected = uiState.settings.homeFeedMode == mode
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (selected) MaterialTheme.colorScheme.primary
+                                            else Color.Transparent,
+                                        )
+                                        .clickable { vm.setHomeFeedMode(mode) }
+                                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                                        .testTag("library_feed_mode_${mode.name.lowercase()}"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = mode.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     val readout = headerReadout
-                    if (!readout.isNullOrBlank()) {
-                        Text(
-                            text = readout,
-                            style = MonoSmStyle,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
+                    val showSourceChips = uiState.settings.homeFeedMode != app.dazzit.player.data.HomeFeedMode.LOCAL &&
+                        selectedCategory != LibraryCategory.FOLDERS
+                    if (showSourceChips || !readout.isNullOrBlank()) {
+                        Row(
                             modifier = Modifier
-                                .padding(end = 4.dp)
-                                .testTag("library_header_readout"),
-                        )
+                                .fillMaxWidth()
+                                .padding(horizontal = hPad)
+                                .padding(bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            if (showSourceChips) {
+                                LazyRow(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    items(app.dazzit.player.data.LibrarySourceFilter.entries, key = { it.name }) { filter ->
+                                        val isSelected = uiState.settings.librarySourceFilter == filter
+                                        Box(
+                                            modifier = Modifier
+                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                .clickable { vm.setLibrarySourceFilter(filter) }
+                                                .testTag("library_source_chip_${filter.name.lowercase()}"),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                                        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                                                    )
+                                                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                                            ) {
+                                                Text(
+                                                    text = filter.title,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isSelected) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                            if (!readout.isNullOrBlank()) {
+                                Text(
+                                    text = readout,
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .padding(start = 6.dp)
+                                        .testTag("library_header_readout"),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -650,6 +813,10 @@ fun LibraryScreen(
                                 uiState.queue,
                                 uiState.customPlaylists,
                                 uiState.spotifyPlaylists,
+                                uiState.youtubeMusicPlaylists,
+                                uiState.settings.playlistCoverOverrides,
+                                uiState.settings.homeFeedMode,
+                                uiState.settings.librarySourceFilter,
                                 uiState.savedTracks,
                                 mergedLikedTracks,
                                 uiState.settings.localRecentlyAddedLimit,
@@ -671,6 +838,10 @@ fun LibraryScreen(
                                     streamingRecentlyAddedLimit = uiState.settings.streamingRecentlyAddedLimit,
                                     likedTracks = mergedLikedTracks,
                                     spotifyPlaylists = uiState.spotifyPlaylists,
+                                    youtubeMusicPlaylists = uiState.youtubeMusicPlaylists,
+                                    playlistCoverOverrides = uiState.settings.playlistCoverOverrides,
+                                    homeFeedMode = uiState.settings.homeFeedMode,
+                                    sourceFilter = uiState.settings.librarySourceFilter,
                                 ).let { (_, list) -> list to Unit }
                             }
                             if (catItems.isEmpty()) {

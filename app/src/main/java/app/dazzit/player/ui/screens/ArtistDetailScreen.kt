@@ -70,6 +70,7 @@ import app.dazzit.player.ui.components.BatchSelectionFloatingBar
 import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.SpotlightContextMenuHost
 import app.dazzit.player.ui.components.SpotlightMenuTarget
+import app.dazzit.player.ui.components.spotlightAnchorBounds
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
@@ -144,8 +145,17 @@ fun ArtistDetailScreen(
         isLoading = false
     }
 
-    val allArtistTracks = remember(cloudTracks, remoteTracks) {
-        (cloudTracks + remoteTracks).distinctBy { it.videoId ?: "${it.title.lowercase()}|${it.artist.lowercase()}" }
+    var sortOption by remember { mutableStateOf(uiState.settings.detailSortOption) }
+    var sortAscending by remember { mutableStateOf(true) }
+    val allArtistTracks = remember(cloudTracks, remoteTracks, sortOption, sortAscending, uiState.playCountsById) {
+        val merged = (cloudTracks + remoteTracks).distinctBy { it.videoId ?: "${it.title.lowercase()}|${it.artist.lowercase()}" }
+        app.dazzit.player.ui.components.sortLibraryTracks(
+            tracks = merged,
+            option = sortOption,
+            ascending = sortAscending,
+            playCountsById = uiState.playCountsById,
+            query = artistName,
+        )
     }
     val heroTrack = allArtistTracks.firstOrNull()
     val bestSourceTrack = remember(allArtistTracks) {
@@ -635,6 +645,19 @@ fun ArtistDetailScreen(
                         }
 
                         ArtistDiscogSegment.SINGLES -> {
+                            item(key = "artist_sort_bar_singles") {
+                                app.dazzit.player.ui.components.DetailSortBar(
+                                    selected = sortOption,
+                                    ascending = sortAscending,
+                                    onSelect = { opt ->
+                                        sortOption = opt
+                                        sortAscending = opt == app.dazzit.player.data.DetailSortOption.ALPHABET
+                                        vm.setDetailSortOption(opt)
+                                    },
+                                    onToggleOrder = { sortAscending = !sortAscending },
+                                    modifier = Modifier.padding(horizontal = hPad),
+                                )
+                            }
                             val list = singles.ifEmpty { allArtistTracks.map { it.title to listOf(it) } }
                             items(list, key = { "sgl_id_${it.second.first().id}" }) { (_, tracks) ->
                                 val lead = tracks.first()
@@ -642,6 +665,7 @@ fun ArtistDetailScreen(
                                 DiscographyTrackRow(
                                     track = lead,
                                     isCurrent = uiState.activeTrack?.id == lead.id,
+                                    isPlaying = uiState.isPlaying,
                                     isSelected = isSelected,
                                     batchMode = batchSelection.isActive,
                                     horizontalPadding = hPad,
@@ -658,11 +682,25 @@ fun ArtistDetailScreen(
                         }
 
                         ArtistDiscogSegment.APPEARS -> {
+                            item(key = "artist_sort_bar_appears") {
+                                app.dazzit.player.ui.components.DetailSortBar(
+                                    selected = sortOption,
+                                    ascending = sortAscending,
+                                    onSelect = { opt ->
+                                        sortOption = opt
+                                        sortAscending = opt == app.dazzit.player.data.DetailSortOption.ALPHABET
+                                        vm.setDetailSortOption(opt)
+                                    },
+                                    onToggleOrder = { sortAscending = !sortAscending },
+                                    modifier = Modifier.padding(horizontal = hPad),
+                                )
+                            }
                             items(allArtistTracks, key = { "app_${it.id}" }) { track ->
                                 val isSelected = batchSelection.isSelected(track.id)
                                 DiscographyTrackRow(
                                     track = track,
                                     isCurrent = uiState.activeTrack?.id == track.id,
+                                    isPlaying = uiState.isPlaying,
                                     isSelected = isSelected,
                                     batchMode = batchSelection.isActive,
                                     horizontalPadding = hPad,
@@ -958,6 +996,7 @@ private fun DiscographyAlbumRow(
 private fun DiscographyTrackRow(
     track: LibraryTrack,
     isCurrent: Boolean,
+    isPlaying: Boolean,
     isSelected: Boolean,
     batchMode: Boolean,
     horizontalPadding: androidx.compose.ui.unit.Dp,
@@ -976,6 +1015,7 @@ private fun DiscographyTrackRow(
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
             .defaultMinSize(minHeight = 60.dp)
+            .spotlightAnchorBounds(track.id)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1002,6 +1042,9 @@ private fun DiscographyTrackRow(
                     maxDimPx = 0,
                     modifier = Modifier.fillMaxSize(),
                 )
+            }
+            if (isCurrent) {
+                app.dazzit.player.ui.components.AnimatedPlayingThumbnailOverlay(isPlaying = isPlaying)
             }
         }
         Column(modifier = Modifier.weight(1f)) {

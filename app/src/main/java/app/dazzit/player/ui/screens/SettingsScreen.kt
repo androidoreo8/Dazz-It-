@@ -207,6 +207,7 @@ import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.data.BuiltInLyricProviders
 import app.dazzit.player.data.LyricsBehaviorConfig
 import app.dazzit.player.data.LyricsBehaviorMode
+import app.dazzit.player.data.MiniLyricsStyle
 import app.dazzit.player.data.LyricsWindowStyle
 import app.dazzit.player.data.MiniplayerTransitionStyle
 import app.dazzit.player.ui.components.observeVerticalScrollForChrome
@@ -303,6 +304,8 @@ fun SettingsScreen(
     onSetLyricsBehavior: (LyricsBehaviorConfig) -> Unit = {},
     onSetLyricsOffsetMs: (Int) -> Unit = {},
     onSetAutoRomanizeLyrics: (Boolean) -> Unit = {},
+    onSetSwapRomanizationAsMain: (Boolean) -> Unit = {},
+    onSetMiniLyricsStyle: (MiniLyricsStyle) -> Unit = {},
     onSetLyricsAnimationStyle: (LyricsAnimationStyle) -> Unit = {},
     onSetLyricsFontScale: (Float) -> Unit = {},
     onSetLyricsCenterAligned: (Boolean) -> Unit = {},
@@ -578,6 +581,9 @@ fun SettingsScreen(
                                     settings = settings,
                                     tagPrefix = "settings_search_",
                                     onSetAutoRomanizeLyrics = onSetAutoRomanizeLyrics,
+                                    onSetSwapRomanizationAsMain = onSetSwapRomanizationAsMain,
+                                    onSetMiniLyricsStyle = onSetMiniLyricsStyle,
+                                    onSetLyricsAnimationStyle = onSetLyricsAnimationStyle,
                                     onSetShowBottomLyricsCaption = onSetShowBottomLyricsCaption,
                                     onSetLyricsCanvasBackdrop = onSetLyricsCanvasBackdrop,
                                     onSetOnlineLyricsEnabled = onSetOnlineLyricsEnabled,
@@ -1149,6 +1155,9 @@ fun SettingsScreen(
                                         settings = settings,
                                         tagPrefix = "settings_",
                                         onSetAutoRomanizeLyrics = onSetAutoRomanizeLyrics,
+                                        onSetSwapRomanizationAsMain = onSetSwapRomanizationAsMain,
+                                        onSetMiniLyricsStyle = onSetMiniLyricsStyle,
+                                        onSetLyricsAnimationStyle = onSetLyricsAnimationStyle,
                                         onSetShowBottomLyricsCaption = onSetShowBottomLyricsCaption,
                                         onSetLyricsCanvasBackdrop = onSetLyricsCanvasBackdrop,
                                         onSetOnlineLyricsEnabled = onSetOnlineLyricsEnabled,
@@ -3699,6 +3708,9 @@ private fun LyricsCustomizationSection(
     settings: app.dazzit.player.data.UserSettings,
     tagPrefix: String,
     onSetAutoRomanizeLyrics: (Boolean) -> Unit,
+    onSetSwapRomanizationAsMain: (Boolean) -> Unit,
+    onSetMiniLyricsStyle: (MiniLyricsStyle) -> Unit,
+    onSetLyricsAnimationStyle: (LyricsAnimationStyle) -> Unit,
     onSetShowBottomLyricsCaption: (Boolean) -> Unit,
     onSetLyricsCanvasBackdrop: (Boolean) -> Unit,
     onSetOnlineLyricsEnabled: (Boolean) -> Unit,
@@ -3728,12 +3740,49 @@ private fun LyricsCustomizationSection(
             onToggle = onSetAutoRomanizeLyrics,
         )
         SettingsSwitchRow(
+            icon = Icons.Outlined.Translate,
+            title = "Swap Romanization as Main Text",
+            checked = settings.swapRomanizationAsMain,
+            tag = "${tagPrefix}lyrics_swap_romanization",
+            onToggle = onSetSwapRomanizationAsMain,
+        )
+        SettingsSwitchRow(
             icon = Icons.Outlined.Subtitles,
             title = "Bottom Captions",
             checked = settings.showBottomLyricsCaption,
             tag = "${tagPrefix}lyrics_bottom_caption",
             onToggle = onSetShowBottomLyricsCaption,
         )
+        SectionHeader("Mini-Lyrics Window Look", modifier = Modifier.padding(top = 4.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MiniLyricsStyle.entries.forEach { miniStyle ->
+                FadeTargetChip(
+                    label = miniStyle.title,
+                    checked = settings.miniLyricsStyle == miniStyle,
+                    tag = "${tagPrefix}mini_lyrics_style_${miniStyle.name.lowercase(Locale.US)}",
+                    onToggle = { onSetMiniLyricsStyle(miniStyle) },
+                )
+            }
+        }
+        SectionHeader("Lyrics Scroll Effect", modifier = Modifier.padding(top = 4.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LyricsAnimationStyle.entries.forEach { animStyle ->
+                FadeTargetChip(
+                    label = animStyle.title,
+                    checked = settings.lyricsAnimationStyle == animStyle,
+                    tag = "${tagPrefix}lyrics_anim_${animStyle.name.lowercase(Locale.US)}",
+                    onToggle = { onSetLyricsAnimationStyle(animStyle) },
+                )
+            }
+        }
         SettingsSwitchRow(
             icon = Icons.Outlined.AutoAwesome,
             title = "Canvas Backdrop",

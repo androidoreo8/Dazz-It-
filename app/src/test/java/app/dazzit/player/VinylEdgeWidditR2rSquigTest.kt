@@ -176,7 +176,8 @@ class VinylEdgeWidditR2rSquigTest {
     @Test
     fun vinylEdgeDeckGeometryAndInvisibleSeekBarMapCorrectly() {
         assertEquals(VinylEdgeDiscMaterial.FROSTED_CLEAR, VinylPlayerConfig().edgeDiscMaterial)
-        assertTrue(PlayerUiStyle.entries.contains(PlayerUiStyle.VINYL_EDGE))
+        assertEquals(PlayerUiStyle.VINYL, PlayerUiStyle.fromStoredName("VINYL_EDGE"))
+        assertTrue(app.dazzit.player.data.VinylDeckVariation.entries.contains(app.dazzit.player.data.VinylDeckVariation.EDGE_ZOOMED))
 
         assertEquals(EDGE_ARM_PARKED_DEG, edgeTonearmTargetAngleDeg(isPlaying = false, progress = 0.5f), 0.01f)
         assertEquals(EDGE_ARM_OUTER_DEG, edgeTonearmTargetAngleDeg(isPlaying = true, progress = 0f), 0.01f)

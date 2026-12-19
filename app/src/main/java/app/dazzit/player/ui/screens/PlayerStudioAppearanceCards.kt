@@ -43,14 +43,34 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import app.dazzit.player.data.CassetteDeckLayout
 import app.dazzit.player.data.CassettePlayerConfig
 import app.dazzit.player.data.CassetteShellStyle
+import app.dazzit.player.data.DeclarativeThemePack
+import app.dazzit.player.data.DisplayRefreshRateTarget
+import app.dazzit.player.data.MiniLyricsStyle
+import app.dazzit.player.data.PlayerBackgroundStyle
+import app.dazzit.player.data.PlayerElementColorStyle
 import app.dazzit.player.data.TapeAlbumCoverMode
 import app.dazzit.player.data.TapeMagneticColor
 import app.dazzit.player.data.TapeReelColorMode
 import app.dazzit.player.data.TapeReelFinish
+import app.dazzit.player.data.UserSettings
 import app.dazzit.player.data.VinylColorMode
+import app.dazzit.player.data.VinylDeckVariation
 import app.dazzit.player.data.VinylPlayerConfig
 import app.dazzit.player.data.VinylRecordFinish
 import app.dazzit.player.data.VinylTonearmFinish
@@ -242,6 +262,15 @@ internal fun VinylAppearanceCard(
                 text = "Vinyl appearance",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = colorScheme.onSurface,
+            )
+
+            // Turntable deck variation (Standard vs Edge Zoomed — folded from legacy Vinyl Edge player)
+            SegmentedOptionRow(
+                label = "Deck variation",
+                options = VinylDeckVariation.entries.map { it to it.title },
+                selected = cfg.deckVariation,
+                tagPrefix = "vinyl_deck_variation",
+                onSelect = { onUpdate(cfg.copy(deckVariation = it)) },
             )
 
             // Vinyl color mode (Black / Match album art / Custom)
@@ -527,3 +556,225 @@ private fun AnalogSwatchPickerRow(
         }
     }
 }
+
+@Composable
+internal fun ArtworkStylingAndDisplayCard(
+    settings: UserSettings,
+    onSelectElementColorStyle: (PlayerElementColorStyle) -> Unit,
+    onSelectBackgroundStyle: (PlayerBackgroundStyle) -> Unit,
+    onSelectMiniLyricsStyle: (MiniLyricsStyle) -> Unit,
+    onSelectRefreshRate: (DisplayRefreshRateTarget) -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("artwork_styling_display_card"),
+        shape = RoundedCornerShape(18.dp),
+        color = colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.50f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Artwork Colors, Mini-Lyrics & Display",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = colorScheme.onSurface,
+            )
+            SegmentedOptionRow(
+                label = "Player UI Elements",
+                options = PlayerElementColorStyle.entries.map { it to it.title },
+                selected = settings.playerElementColorStyle,
+                tagPrefix = "player_element_style",
+                onSelect = onSelectElementColorStyle,
+            )
+            SegmentedOptionRow(
+                label = "Player Background",
+                options = PlayerBackgroundStyle.entries.map { it to it.title },
+                selected = settings.playerBackgroundStyle,
+                tagPrefix = "player_bg_style",
+                onSelect = onSelectBackgroundStyle,
+            )
+            SegmentedOptionRow(
+                label = "Mini-Lyrics Window Look",
+                options = MiniLyricsStyle.entries.map { it to it.title },
+                selected = settings.miniLyricsStyle,
+                tagPrefix = "mini_lyrics_style",
+                onSelect = onSelectMiniLyricsStyle,
+            )
+            SegmentedOptionRow(
+                label = "Target Refresh Rate (up to 185 Hz)",
+                options = DisplayRefreshRateTarget.entries.map { it to it.title },
+                selected = settings.displayRefreshRateTarget,
+                tagPrefix = "display_refresh_rate",
+                onSelect = onSelectRefreshRate,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun DeclarativeThemePackCard(
+    settings: UserSettings,
+    onApplyThemePack: (DeclarativeThemePack) -> Unit,
+    onRevertThemePack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val colorScheme = MaterialTheme.colorScheme
+    var jsonInput by remember { mutableStateOf("") }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    var previewPack by remember { mutableStateOf<DeclarativeThemePack?>(null) }
+
+    val openJsonPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            }.onSuccess { text ->
+                jsonInput = text
+                DeclarativeThemePack.parseAndValidate(text)
+                    .onSuccess { pack ->
+                        previewPack = pack
+                        feedback = "Loaded: ${pack.summary()}"
+                    }
+                    .onFailure { err ->
+                        previewPack = null
+                        feedback = err.message ?: "Invalid theme pack JSON."
+                    }
+            }.onFailure { err ->
+                feedback = "Could not read file: ${err.message}"
+            }
+        }
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("declarative_theme_pack_card"),
+        shape = RoundedCornerShape(18.dp),
+        color = colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.50f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Custom UI Theme & Layout Pack (JSON)",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = colorScheme.onSurface,
+            )
+            Text(
+                text = "Declarative layout/color presets only — no executable code.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+            )
+            if (!settings.activeThemePackName.isNullOrBlank()) {
+                Text(
+                    text = "Active pack: ${settings.activeThemePackName}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colorScheme.primary,
+                )
+            }
+            OutlinedTextField(
+                value = jsonInput,
+                onValueChange = {
+                    jsonInput = it
+                    previewPack = null
+                },
+                label = { Text("Paste Theme Pack JSON") },
+                minLines = 3,
+                maxLines = 6,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("theme_pack_json_input"),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { openJsonPicker.launch(arrayOf("application/json", "text/*")) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("theme_pack_pick_file_button"),
+                ) {
+                    Text("Import File")
+                }
+                OutlinedButton(
+                    onClick = {
+                        val exported = DeclarativeThemePack.exportJson(
+                            DeclarativeThemePack.fromCurrentSettings(settings),
+                        )
+                        jsonInput = exported
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("Dazz It! Theme Pack", exported))
+                        previewPack = DeclarativeThemePack.parseAndValidate(exported).getOrNull()
+                        feedback = "Exported current setup to JSON and copied to clipboard."
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("theme_pack_export_button"),
+                ) {
+                    Text("Export")
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = {
+                        val result = previewPack?.let { Result.success(it) }
+                            ?: DeclarativeThemePack.parseAndValidate(jsonInput)
+                        result.onSuccess { pack ->
+                            onApplyThemePack(pack)
+                            previewPack = pack
+                            feedback = "Applied: ${pack.summary()}"
+                        }.onFailure { err ->
+                            previewPack = null
+                            feedback = err.message ?: "Validation failed."
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("theme_pack_apply_button"),
+                ) {
+                    Text("Validate & Apply")
+                }
+                if (!settings.previousThemeSnapshotJson.isNullOrBlank()) {
+                    OutlinedButton(
+                        onClick = {
+                            onRevertThemePack()
+                            feedback = "Reverted to previous theme snapshot."
+                        },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("theme_pack_revert_button"),
+                    ) {
+                        Text("Revert")
+                    }
+                }
+            }
+            if (!feedback.isNullOrBlank()) {
+                Text(
+                    text = feedback.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("theme_pack_feedback"),
+                )
+            }
+        }
+    }
+}
+

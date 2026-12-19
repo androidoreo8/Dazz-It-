@@ -135,8 +135,8 @@ class FeatureOverhaul2026Tests {
         assertTrue(disappear.lineDisappearPast)
         assertFalse(disappear.singleLineOnly)
 
-        val singleLine = disappear.withMode(LyricsBehaviorMode.SINGLE_LINE_FOCUS)
-        assertEquals(LyricsBehaviorMode.SINGLE_LINE_FOCUS, singleLine.mode)
+        assertEquals(LyricsBehaviorMode.LINE_SCROLL, LyricsBehaviorMode.fromStoredName("SINGLE_LINE_FOCUS"))
+        val singleLine = disappear.copy(singleLineOnly = true, lineDisappearPast = false)
         assertTrue(singleLine.singleLineOnly)
         assertFalse(singleLine.lineDisappearPast)
     }

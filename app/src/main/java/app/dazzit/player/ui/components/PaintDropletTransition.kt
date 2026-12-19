@@ -95,7 +95,6 @@ class PaintDropletTransitionState {
  */
 fun PlayerUiStyle.usesRotaryDiscMorph(): Boolean = when (this) {
     PlayerUiStyle.VINYL,
-    PlayerUiStyle.VINYL_EDGE,
     PlayerUiStyle.CD_PLAYER,
     PlayerUiStyle.CD_TRAY,
     -> true
@@ -104,6 +103,7 @@ fun PlayerUiStyle.usesRotaryDiscMorph(): Boolean = when (this) {
     PlayerUiStyle.CASSETTE,
     PlayerUiStyle.DAZU_OSU,
     PlayerUiStyle.DAZHU_GD,
+    PlayerUiStyle.APPLE_MUSIC,
     -> false
 }
 

@@ -1359,9 +1359,9 @@ class ExperienceOverhaulTests {
         assertTrue(UiSoundEngine.shouldPlayPlayerUiSound(enabled = true))
         assertFalse(UiSoundEngine.shouldPlayPlayerUiSound(enabled = false))
 
-        // All 42 foley raw resources (Vinyl + Cassette + CD / CD Tray + seek-resist foley) must resolve cleanly
+        // All 48 foley raw resources (Vinyl + Cassette + Open Reel + CD / CD Tray + seek-resist foley) must resolve cleanly
         val app = ApplicationProvider.getApplicationContext<Application>()
-        assertEquals(42, PlayerUiSfx.entries.size)
+        assertEquals(48, PlayerUiSfx.entries.size)
         PlayerUiSfx.entries.forEach { sfx ->
             val typeName = app.resources.getResourceTypeName(sfx.rawResId)
             assertEquals("Expected raw resource for ${sfx.name}", "raw", typeName)

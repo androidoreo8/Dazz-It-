@@ -372,11 +372,6 @@ private fun OverviewStoryCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             RecapMetricPill(
-                label = "PLAYS",
-                value = "${summary.totalPlays}",
-                modifier = Modifier.weight(1f),
-            )
-            RecapMetricPill(
                 label = "DAYS",
                 value = "${summary.activeDaysCount}",
                 modifier = Modifier.weight(1f),
@@ -384,6 +379,11 @@ private fun OverviewStoryCard(
             RecapMetricPill(
                 label = "TRACKS",
                 value = "${summary.uniqueTracksCount}",
+                modifier = Modifier.weight(1f),
+            )
+            RecapMetricPill(
+                label = "ARTISTS",
+                value = "${summary.uniqueArtistsCount}",
                 modifier = Modifier.weight(1f),
             )
         }
@@ -515,7 +515,7 @@ private fun TopArtistsStoryCard(summary: DazzWazzItSummary) {
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = "${formatWrappedDuration(artist.listenMs)} · ${artist.plays}×",
+                                text = formatWrappedDuration(artist.listenMs),
                                 style = MonoSmStyle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -621,7 +621,7 @@ private fun TopTracksStoryCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "${stat.artist} · ${formatWrappedDuration(stat.listenMs)} · ${stat.plays}×",
+                                text = "${stat.artist} · ${formatWrappedDuration(stat.listenMs)}",
                                 style = MonoSmStyle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

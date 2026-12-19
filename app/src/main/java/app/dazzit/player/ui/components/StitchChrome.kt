@@ -168,6 +168,8 @@ data class LibraryBrowserItem(
     val primaryTrack: LibraryTrack,
     val tracks: List<LibraryTrack> = listOf(primaryTrack),
     val customPlaylistId: String? = null,
+    val playlistCoverKey: String? = null,
+    val sourceFilterTag: app.dazzit.player.data.LibrarySourceFilter = app.dazzit.player.data.LibrarySourceFilter.LOCAL,
 )
 
 private val EmptyPlaylistPlaceholderTrack = LibraryTrack(
@@ -194,6 +196,10 @@ fun buildCategoryItems(
     streamingRecentlyAddedLimit: Int = 50,
     likedTracks: List<LibraryTrack> = emptyList(),
     spotifyPlaylists: List<app.dazzit.player.stream.spotify.SpotifySyncedPlaylist> = emptyList(),
+    youtubeMusicPlaylists: List<app.dazzit.player.stream.YoutubeMusicSyncedPlaylist> = emptyList(),
+    playlistCoverOverrides: Map<String, String> = emptyMap(),
+    homeFeedMode: app.dazzit.player.data.HomeFeedMode = app.dazzit.player.data.HomeFeedMode.MIXED,
+    sourceFilter: app.dazzit.player.data.LibrarySourceFilter = app.dazzit.player.data.LibrarySourceFilter.ALL,
 ): Pair<String, List<LibraryBrowserItem>> {
     val cleanQuery = query.trim().lowercase(Locale.US)
     val trackMatchesQuery: (LibraryTrack) -> Boolean = { t ->
@@ -204,11 +210,33 @@ fun buildCategoryItems(
             t.codec.name.lowercase(Locale.US).contains(cleanQuery)
     }
 
+    val includeLocal = homeFeedMode != app.dazzit.player.data.HomeFeedMode.ONLINE
+    val includeOnline = homeFeedMode != app.dazzit.player.data.HomeFeedMode.LOCAL
+
+    val effectiveQueue = when (homeFeedMode) {
+        app.dazzit.player.data.HomeFeedMode.LOCAL -> queue.filter { it.videoId == null }
+        app.dazzit.player.data.HomeFeedMode.ONLINE -> {
+            val onlineFromQueue = queue.filter { it.videoId != null }
+            val onlineFromPlaylists = youtubeMusicPlaylists.flatMap { it.tracks } +
+                spotifyPlaylists.flatMap { pl -> pl.tracks.map { it.toLibraryTrack() } }
+            (onlineFromQueue + savedTracks + likedTracks.filter { it.videoId != null } + onlineFromPlaylists)
+                .distinctBy { it.videoId ?: it.id }
+        }
+        app.dazzit.player.data.HomeFeedMode.MIXED -> queue
+    }.filter { track ->
+        when (sourceFilter) {
+            app.dazzit.player.data.LibrarySourceFilter.ALL -> true
+            app.dazzit.player.data.LibrarySourceFilter.LOCAL -> track.videoId == null && !track.id.startsWith("sp_")
+            app.dazzit.player.data.LibrarySourceFilter.YOUTUBE -> track.videoId != null
+            app.dazzit.player.data.LibrarySourceFilter.SPOTIFY -> track.id.startsWith("sp_")
+        }
+    }
+
     val hasAnyItemsForCategory = when (category) {
-        LibraryCategory.PLAYLISTS -> queue.isNotEmpty() || customPlaylists.isNotEmpty() || spotifyPlaylists.isNotEmpty()
+        LibraryCategory.PLAYLISTS -> effectiveQueue.isNotEmpty() || customPlaylists.isNotEmpty() || spotifyPlaylists.isNotEmpty() || youtubeMusicPlaylists.isNotEmpty()
         LibraryCategory.SAVED -> savedTracks.isNotEmpty()
         LibraryCategory.LIKED -> likedTracks.isNotEmpty()
-        else -> queue.isNotEmpty()
+        else -> effectiveQueue.isNotEmpty()
     }
     if (!hasAnyItemsForCategory) {
         val emptyHeader = when (category) {
@@ -225,7 +253,7 @@ fun buildCategoryItems(
 
     val rawItems: List<LibraryBrowserItem> = when (category) {
         LibraryCategory.SONGS -> {
-            queue.filter(trackMatchesQuery).map { track ->
+            effectiveQueue.filter(trackMatchesQuery).map { track ->
                 val hiRes = track.codec.isLossless() &&
                     (track.format.sampleRate >= 48_000 || track.format.bitDepth >= 24)
                 val rateKhz = if (track.format.sampleRate % 1000 == 0) {
@@ -249,7 +277,7 @@ fun buildCategoryItems(
         }
 
         LibraryCategory.ALBUMS -> {
-            val groupedAlbums = AlbumGrouping.groupByAlbum(queue)
+            val groupedAlbums = AlbumGrouping.groupByAlbum(effectiveQueue)
             groupedAlbums.mapNotNull { group ->
                 val album = group.albumTitle
                 val tracks = group.tracks
@@ -281,7 +309,7 @@ fun buildCategoryItems(
         }
 
         LibraryCategory.ARTISTS -> {
-            val grouped = queue.groupBy { it.artist.ifBlank { "Unknown Artist" } }
+            val grouped = effectiveQueue.groupBy { it.artist.ifBlank { "Unknown Artist" } }
             grouped.entries.mapNotNull { (artist, tracks) ->
                 if (cleanQuery.isNotEmpty() &&
                     !artist.lowercase(Locale.US).contains(cleanQuery) &&
@@ -307,43 +335,60 @@ fun buildCategoryItems(
 
         LibraryCategory.PLAYLISTS -> {
             val trackById = queue.associateBy { it.id }
-            val customItems = customPlaylists.mapNotNull { pl ->
-                val plTracks = pl.trackIds.mapNotNull { trackById[it] }
-                if (cleanQuery.isNotEmpty() &&
-                    !pl.name.lowercase(Locale.US).contains(cleanQuery) &&
-                    plTracks.none(trackMatchesQuery)
-                ) {
-                    return@mapNotNull null
+            val customItems = if (!includeLocal) {
+                emptyList()
+            } else {
+                customPlaylists.mapNotNull { pl ->
+                    val plTracks = pl.trackIds.mapNotNull { trackById[it] }
+                    if (cleanQuery.isNotEmpty() &&
+                        !pl.name.lowercase(Locale.US).contains(cleanQuery) &&
+                        plTracks.none(trackMatchesQuery)
+                    ) {
+                        return@mapNotNull null
+                    }
+                    val overrideCover = playlistCoverOverrides[pl.id]
+                    val lead = (plTracks.firstOrNull() ?: EmptyPlaylistPlaceholderTrack.copy(title = pl.name))
+                        .let { if (!overrideCover.isNullOrBlank()) it.copy(coverUrl = overrideCover) else it }
+                    val sourceTag = when {
+                        pl.id.startsWith("ytm_") -> app.dazzit.player.data.LibrarySourceFilter.YOUTUBE
+                        pl.id.startsWith("sp_") -> app.dazzit.player.data.LibrarySourceFilter.SPOTIFY
+                        else -> app.dazzit.player.data.LibrarySourceFilter.LOCAL
+                    }
+                    LibraryBrowserItem(
+                        id = "custom_playlist_${pl.id}",
+                        title = pl.name,
+                        subtitle = "${plTracks.size} ${if (plTracks.size == 1) "Track" else "Tracks"}",
+                        codecLabel = when (sourceTag) {
+                            app.dazzit.player.data.LibrarySourceFilter.YOUTUBE -> "YOUTUBE"
+                            app.dazzit.player.data.LibrarySourceFilter.SPOTIFY -> "SPOTIFY"
+                            else -> if (plTracks.isEmpty()) "LOCAL" else if (plTracks.all { it.codec.isLossless() }) "LOSSLESS" else "LOCAL"
+                        },
+                        isHiRes = plTracks.isNotEmpty() && plTracks.all { it.codec.isLossless() },
+                        durationLabel = formatDurationMs(plTracks.sumOf { it.durationMs }),
+                        bitrateLabel = if (plTracks.isEmpty()) "Local" else lead.format.formatted(),
+                        letter = pl.name.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: 'P',
+                        primaryTrack = lead,
+                        tracks = plTracks,
+                        customPlaylistId = pl.id,
+                        playlistCoverKey = pl.id,
+                        sourceFilterTag = sourceTag,
+                    )
                 }
-                val lead = plTracks.firstOrNull() ?: EmptyPlaylistPlaceholderTrack.copy(title = pl.name)
-                LibraryBrowserItem(
-                    id = "custom_playlist_${pl.id}",
-                    title = pl.name,
-                    subtitle = "${plTracks.size} ${if (plTracks.size == 1) "Track" else "Tracks"}",
-                    codecLabel = if (plTracks.isEmpty()) "CUSTOM" else if (plTracks.all { it.codec.isLossless() }) "LOSSLESS" else "MIXED",
-                    isHiRes = plTracks.isNotEmpty() && plTracks.all { it.codec.isLossless() },
-                    durationLabel = formatDurationMs(plTracks.sumOf { it.durationMs }),
-                    bitrateLabel = if (plTracks.isEmpty()) "Local" else lead.format.formatted(),
-                    letter = pl.name.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: 'P',
-                    primaryTrack = lead,
-                    tracks = plTracks,
-                    customPlaylistId = pl.id,
-                )
             }
-            val smartBuckets = if (queue.isEmpty()) {
+            val smartBuckets = if (!includeLocal || effectiveQueue.isEmpty()) {
                 emptyList()
             } else {
                 val safeLimit = localRecentlyAddedLimit.coerceIn(10, 500)
-                val recentlyAdded = queue
+                val recentlyAdded = effectiveQueue
                     .filter { !it.isReferenceTone }
                     .sortedByDescending { it.addedAtMs }
                     .take(safeLimit)
                 buildList {
                     if (recentlyAdded.isNotEmpty()) add("Recently Added" to recentlyAdded)
-                    add("Active Queue" to queue)
-                    val lossless = queue.filter { it.codec.isLossless() }
+                    add("Active Queue" to effectiveQueue)
+                    val lossless = effectiveQueue.filter { it.codec.isLossless() }
                     if (lossless.isNotEmpty()) add("Lossless Master" to lossless)
-                    val hiRes = queue.filter { it.format.sampleRate >= 96_000 || it.format.bitDepth >= 24 }
+                    val hiRes = effectiveQueue.filter { it.format.sampleRate >= 96_000 || it.format.bitDepth >= 24 }
                     if (hiRes.isNotEmpty()) add("Hi-Res 24-Bit" to hiRes)
                 }.mapNotNull { (name, tracks) ->
                     if (cleanQuery.isNotEmpty() &&
@@ -364,34 +409,81 @@ fun buildCategoryItems(
                         letter = name.firstOrNull()?.uppercaseChar() ?: 'P',
                         primaryTrack = lead,
                         tracks = tracks,
+                        sourceFilterTag = app.dazzit.player.data.LibrarySourceFilter.LOCAL,
                     )
                 }
             }
-            val spotifyItems = spotifyPlaylists.mapNotNull { spPl ->
-                val plTracks = spPl.tracks.map { it.toLibraryTrack() }
-                if (cleanQuery.isNotEmpty() &&
-                    !spPl.name.lowercase(Locale.US).contains(cleanQuery) &&
-                    plTracks.none(trackMatchesQuery)
-                ) {
-                    return@mapNotNull null
+            val ytmItems = if (!includeOnline) {
+                emptyList()
+            } else {
+                youtubeMusicPlaylists.mapNotNull { ytPl ->
+                    val plTracks = ytPl.tracks
+                    if (cleanQuery.isNotEmpty() &&
+                        !ytPl.name.lowercase(Locale.US).contains(cleanQuery) &&
+                        plTracks.none(trackMatchesQuery)
+                    ) {
+                        return@mapNotNull null
+                    }
+                    val coverKey = "ytm_${ytPl.id}"
+                    val overrideCover = playlistCoverOverrides[coverKey]
+                    val lead = (plTracks.firstOrNull()
+                        ?: EmptyPlaylistPlaceholderTrack.copy(title = ytPl.name, coverUrl = ytPl.coverUrl))
+                        .let { if (!overrideCover.isNullOrBlank()) it.copy(coverUrl = overrideCover) else it }
+                    LibraryBrowserItem(
+                        id = "ytm_playlist_${ytPl.id}",
+                        title = ytPl.name,
+                        subtitle = "YouTube · ${plTracks.size} ${if (plTracks.size == 1) "Track" else "Tracks"}",
+                        codecLabel = "YOUTUBE",
+                        isHiRes = false,
+                        durationLabel = formatDurationMs(plTracks.sumOf { it.durationMs }),
+                        bitrateLabel = "Synced",
+                        letter = ytPl.name.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: 'Y',
+                        primaryTrack = lead,
+                        tracks = plTracks,
+                        playlistCoverKey = coverKey,
+                        sourceFilterTag = app.dazzit.player.data.LibrarySourceFilter.YOUTUBE,
+                    )
                 }
-                val lead = plTracks.firstOrNull()
-                    ?: EmptyPlaylistPlaceholderTrack.copy(title = spPl.name, coverUrl = spPl.coverUrl)
-                val count = maxOf(spPl.totalTracks, plTracks.size)
-                LibraryBrowserItem(
-                    id = "spotify_playlist_${spPl.id}",
-                    title = spPl.name,
-                    subtitle = "Spotify · $count ${if (count == 1) "Track" else "Tracks"}",
-                    codecLabel = "SPOTIFY",
-                    isHiRes = false,
-                    durationLabel = formatDurationMs(plTracks.sumOf { it.durationMs }),
-                    bitrateLabel = spPl.ownerName.ifBlank { "Synced" },
-                    letter = spPl.name.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: 'S',
-                    primaryTrack = lead,
-                    tracks = plTracks,
-                )
             }
-            customItems + spotifyItems + smartBuckets
+            val spotifyItems = if (!includeOnline) {
+                emptyList()
+            } else {
+                spotifyPlaylists.mapNotNull { spPl ->
+                    val plTracks = spPl.tracks.map { it.toLibraryTrack() }
+                    if (cleanQuery.isNotEmpty() &&
+                        !spPl.name.lowercase(Locale.US).contains(cleanQuery) &&
+                        plTracks.none(trackMatchesQuery)
+                    ) {
+                        return@mapNotNull null
+                    }
+                    val coverKey = "sp_${spPl.id}"
+                    val overrideCover = playlistCoverOverrides[coverKey]
+                    val lead = (plTracks.firstOrNull()
+                        ?: EmptyPlaylistPlaceholderTrack.copy(title = spPl.name, coverUrl = spPl.coverUrl))
+                        .let { if (!overrideCover.isNullOrBlank()) it.copy(coverUrl = overrideCover) else it }
+                    val count = maxOf(spPl.totalTracks, plTracks.size)
+                    LibraryBrowserItem(
+                        id = "spotify_playlist_${spPl.id}",
+                        title = spPl.name,
+                        subtitle = "Spotify · $count ${if (count == 1) "Track" else "Tracks"}",
+                        codecLabel = "SPOTIFY",
+                        isHiRes = false,
+                        durationLabel = formatDurationMs(plTracks.sumOf { it.durationMs }),
+                        bitrateLabel = spPl.ownerName.ifBlank { "Synced" },
+                        letter = spPl.name.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: 'S',
+                        primaryTrack = lead,
+                        tracks = plTracks,
+                        playlistCoverKey = coverKey,
+                        sourceFilterTag = app.dazzit.player.data.LibrarySourceFilter.SPOTIFY,
+                    )
+                }
+            }
+            val combinedPlaylists = customItems + ytmItems + spotifyItems + smartBuckets
+            if (sourceFilter == app.dazzit.player.data.LibrarySourceFilter.ALL) {
+                combinedPlaylists
+            } else {
+                combinedPlaylists.filter { it.sourceFilterTag == sourceFilter }
+            }
         }
 
         LibraryCategory.SAVED -> {
@@ -418,27 +510,53 @@ fun buildCategoryItems(
         }
 
         LibraryCategory.LIKED -> {
-            likedTracks.filter(trackMatchesQuery).map { track ->
-                val hiRes = track.codec.isLossless() &&
-                    (track.format.sampleRate >= 48_000 || track.format.bitDepth >= 24)
-                val rateKhz = if (track.format.sampleRate % 1000 == 0) {
-                    "${track.format.sampleRate / 1000}"
-                } else {
-                    String.format(Locale.US, "%.1f", track.format.sampleRate / 1000f)
+            likedTracks
+                .filter { track ->
+                    val src = when {
+                        track.id.startsWith("sp_") -> app.dazzit.player.data.LibrarySourceFilter.SPOTIFY
+                        track.videoId != null -> app.dazzit.player.data.LibrarySourceFilter.YOUTUBE
+                        else -> app.dazzit.player.data.LibrarySourceFilter.LOCAL
+                    }
+                    val modeOk = when (homeFeedMode) {
+                        app.dazzit.player.data.HomeFeedMode.MIXED -> true
+                        app.dazzit.player.data.HomeFeedMode.LOCAL -> src == app.dazzit.player.data.LibrarySourceFilter.LOCAL
+                        app.dazzit.player.data.HomeFeedMode.ONLINE -> src != app.dazzit.player.data.LibrarySourceFilter.LOCAL
+                    }
+                    modeOk && (sourceFilter == app.dazzit.player.data.LibrarySourceFilter.ALL || src == sourceFilter)
                 }
-                LibraryBrowserItem(
-                    id = "liked_${track.id}",
-                    title = track.title,
-                    subtitle = track.artist,
-                    codecLabel = "${track.codec.name} ${track.format.bitDepth}/$rateKhz",
-                    isHiRes = hiRes,
-                    durationLabel = formatDurationMs(track.durationMs),
-                    bitrateLabel = if (track.bitrateKbps > 0) "${track.bitrateKbps}kbps" else if (track.videoId != null) "YT MUSIC" else "LIKED",
-                    letter = track.title.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: '#',
-                    primaryTrack = track,
-                    tracks = listOf(track),
-                )
-            }
+                .filter(trackMatchesQuery)
+                .map { track ->
+                    val src = when {
+                        track.id.startsWith("sp_") -> app.dazzit.player.data.LibrarySourceFilter.SPOTIFY
+                        track.videoId != null -> app.dazzit.player.data.LibrarySourceFilter.YOUTUBE
+                        else -> app.dazzit.player.data.LibrarySourceFilter.LOCAL
+                    }
+                    val hiRes = track.codec.isLossless() &&
+                        (track.format.sampleRate >= 48_000 || track.format.bitDepth >= 24)
+                    val rateKhz = if (track.format.sampleRate % 1000 == 0) {
+                        "${track.format.sampleRate / 1000}"
+                    } else {
+                        String.format(Locale.US, "%.1f", track.format.sampleRate / 1000f)
+                    }
+                    LibraryBrowserItem(
+                        id = "liked_${track.id}",
+                        title = track.title,
+                        subtitle = track.artist,
+                        codecLabel = "${track.codec.name} ${track.format.bitDepth}/$rateKhz",
+                        isHiRes = hiRes,
+                        durationLabel = formatDurationMs(track.durationMs),
+                        bitrateLabel = when {
+                            src == app.dazzit.player.data.LibrarySourceFilter.SPOTIFY -> "SPOTIFY"
+                            src == app.dazzit.player.data.LibrarySourceFilter.YOUTUBE -> "YT MUSIC"
+                            track.bitrateKbps > 0 -> "${track.bitrateKbps}kbps"
+                            else -> "LIKED"
+                        },
+                        letter = track.title.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: '#',
+                        primaryTrack = track,
+                        tracks = listOf(track),
+                        sourceFilterTag = src,
+                    )
+                }
         }
 
         LibraryCategory.FOLDERS -> {
@@ -680,7 +798,6 @@ fun StitchTrackArtwork(
 fun PlayerUiStyle.usesAnalogOverlayLayers(): Boolean = when (this) {
     PlayerUiStyle.CASSETTE,
     PlayerUiStyle.VINYL,
-    PlayerUiStyle.VINYL_EDGE,
     PlayerUiStyle.CD_PLAYER,
     PlayerUiStyle.CD_TRAY,
     -> true
@@ -688,6 +805,7 @@ fun PlayerUiStyle.usesAnalogOverlayLayers(): Boolean = when (this) {
     PlayerUiStyle.COVERFLOW,
     PlayerUiStyle.DAZU_OSU,
     PlayerUiStyle.DAZHU_GD,
+    PlayerUiStyle.APPLE_MUSIC,
     -> false
 }
 
@@ -751,14 +869,13 @@ fun computeMorphCornerRadiusPx(
     val minDim = minOf(boundsWidthPx, boundsHeightPx).coerceAtLeast(0f)
     val targetRadiusPx = when (playerUiStyle) {
         PlayerUiStyle.VINYL,
-        PlayerUiStyle.VINYL_EDGE,
         PlayerUiStyle.CD_PLAYER,
         PlayerUiStyle.CD_TRAY,
         -> minDim * 0.5f
         PlayerUiStyle.CASSETTE -> 8f * densityPx
         PlayerUiStyle.COVERFLOW -> 14f * densityPx
         PlayerUiStyle.DAZU_OSU, PlayerUiStyle.DAZHU_GD -> 22f * densityPx
-        PlayerUiStyle.DEFAULT -> 0f
+        PlayerUiStyle.DEFAULT, PlayerUiStyle.APPLE_MUSIC -> 0f
     }
     return (startRadiusPx + (targetRadiusPx - startRadiusPx) * t).coerceIn(0f, minDim * 0.5f)
 }

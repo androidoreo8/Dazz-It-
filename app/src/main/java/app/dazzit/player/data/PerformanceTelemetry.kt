@@ -107,7 +107,7 @@ private class MutableLocationAccumulator(val location: String) {
         val avgDraw = (totalDrawMs / count).toFloat()
         val jankPct = (slowFrames * 100f / count.toFloat())
         val severePct = (jankFrames * 100f / count.toFloat())
-        val fps = if (avg > 0.1f) (1000f / avg).coerceIn(1f, 120f) else 60f
+        val fps = if (avg > 0.1f) (1000f / avg).coerceIn(1f, 185f) else 60f
         // Weighted lagginess score: combines avg frame duration over 16.6ms + slow% + severe stutter%
         val overBudget = (avg - 11f).coerceAtLeast(0f) * 1.4f
         val score = (overBudget + jankPct * 1.25f + severePct * 2.5f).coerceIn(0f, 100f)

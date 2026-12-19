@@ -767,16 +767,37 @@ fun VinylNowPlayingScreen(
             val sizedRadiusPx = (maxSafeRadiusPx * vinylCfg.uiSize.coerceIn(0.50f, 1.0f))
                 .coerceAtLeast(with(density) { 78.dp.toPx() })
             val effectiveScale = vinylCfg.uiScale.coerceIn(0.70f, (maxSafeRadiusPx / sizedRadiusPx).coerceIn(1.0f, 1.15f))
-            val platterRadiusPx = (sizedRadiusPx * effectiveScale).coerceAtMost(maxSafeRadiusPx)
+            val isEdgeZoomed = vinylCfg.deckVariation == app.dazzit.player.data.VinylDeckVariation.EDGE_ZOOMED
+            val platterRadiusPx = if (isEdgeZoomed) {
+                ((stageH * 0.56f).coerceAtLeast(sizedRadiusPx * effectiveScale * 1.28f))
+                    .coerceAtMost(with(density) { 460.dp.toPx() })
+            } else {
+                (sizedRadiusPx * effectiveScale).coerceAtMost(maxSafeRadiusPx)
+            }
             val platterDiameterDp = with(density) { (platterRadiusPx * 2f).toDp() }
             val discDiameterDp = platterDiameterDp * (380f / 400f)
             val labelDiameterDp = discDiameterDp * (128f / 380f)
 
-            val topMarginPx = ((stageH - platterRadiusPx * 2.34f) * 0.42f).coerceAtLeast(with(density) { 4.dp.toPx() })
-            val platterCenter = Offset(x = stageW * 0.5f, y = topMarginPx + platterRadiusPx)
+            val topMarginPx = if (isEdgeZoomed) {
+                (stageH - platterRadiusPx * 2f) * 0.42f
+            } else {
+                ((stageH - platterRadiusPx * 2.34f) * 0.42f).coerceAtLeast(with(density) { 4.dp.toPx() })
+            }
+            val platterCenter = Offset(
+                x = if (isEdgeZoomed) stageW * 0.14f else stageW * 0.5f,
+                y = topMarginPx + platterRadiusPx,
+            )
             val pivot = Offset(
-                x = platterCenter.x + (VINYL_PIVOT_REL_X_REF / 200f) * platterRadiusPx,
-                y = platterCenter.y + (VINYL_PIVOT_REL_Y_REF / 200f) * platterRadiusPx,
+                x = if (isEdgeZoomed) {
+                    (platterCenter.x + platterRadiusPx * 0.92f).coerceAtMost(stageW - with(density) { 28.dp.toPx() })
+                } else {
+                    platterCenter.x + (VINYL_PIVOT_REL_X_REF / 200f) * platterRadiusPx
+                },
+                y = if (isEdgeZoomed) {
+                    (platterCenter.y + platterRadiusPx * 0.65f).coerceAtMost(stageH - with(density) { 36.dp.toPx() })
+                } else {
+                    platterCenter.y + (VINYL_PIVOT_REL_Y_REF / 200f) * platterRadiusPx
+                },
             )
             val scale = platterRadiusPx / 200f
             val stylusTip = vinylStylusPositionOffset(
@@ -813,7 +834,7 @@ fun VinylNowPlayingScreen(
                 label = "vinylDiscInteractScale",
             )
 
-            // Bezel-Free Centered 12-inch Vinyl Disc Stage (bare spindle underneath, framed only by subtle disc shadow)
+            // Bezel-Free Centered 12-inch Vinyl Disc Stage (or Edge-Zoomed variation shifted left)
             Box(
                 modifier = Modifier
                     .offset {

@@ -157,6 +157,7 @@ import app.dazzit.player.ui.components.BatchSelectionCheckBadge
 import app.dazzit.player.ui.components.BatchTrackSelectionState
 import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.spotlightAnchorBounds
 import app.dazzit.player.ui.components.dragSlideBatchSelection
 import app.dazzit.player.ui.components.rememberBatchTrackSelectionState
 import app.dazzit.player.ui.theme.AlbumCoverShape
@@ -1120,6 +1121,7 @@ internal fun MusicHomeFeedList(
                     .clip(RoundedCornerShape(14.dp))
                     .background(rowBg)
                     .defaultMinSize(minHeight = 62.dp)
+                    .spotlightAnchorBounds(song.id)
                     .combinedClickable(
                         onClick = {
                             if (batchSelection.isActive) {
@@ -1165,6 +1167,9 @@ internal fun MusicHomeFeedList(
                             maxDimPx = 0,
                             modifier = Modifier.fillMaxSize(),
                         )
+                    }
+                    if (isCurrent) {
+                        app.dazzit.player.ui.components.AnimatedPlayingThumbnailOverlay(isPlaying = uiState.isPlaying)
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {

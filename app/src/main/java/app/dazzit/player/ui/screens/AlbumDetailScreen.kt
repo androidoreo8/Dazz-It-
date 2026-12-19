@@ -71,6 +71,7 @@ import app.dazzit.player.ui.components.BatchSelectionFloatingBar
 import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.SpotlightContextMenuHost
 import app.dazzit.player.ui.components.SpotlightMenuTarget
+import app.dazzit.player.ui.components.spotlightAnchorBounds
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
@@ -143,8 +144,17 @@ fun AlbumDetailScreen(
         isLoading = false
     }
 
-    val tracks = remember(localTracks, remoteTracks) {
-        (localTracks + remoteTracks).distinctBy { it.videoId ?: it.id }
+    var sortOption by remember { mutableStateOf(uiState.settings.detailSortOption) }
+    var sortAscending by remember { mutableStateOf(true) }
+    val tracks = remember(localTracks, remoteTracks, sortOption, sortAscending, uiState.playCountsById) {
+        val merged = (localTracks + remoteTracks).distinctBy { it.videoId ?: it.id }
+        app.dazzit.player.ui.components.sortLibraryTracks(
+            tracks = merged,
+            option = sortOption,
+            ascending = sortAscending,
+            playCountsById = uiState.playCountsById,
+            query = albumTitle,
+        )
     }
     val lead = tracks.firstOrNull()
     val effectiveArtist = artistName.ifBlank { lead?.artist.orEmpty() }
@@ -537,6 +547,19 @@ fun AlbumDetailScreen(
                         }
                     }
                 } else {
+                    item(key = "album_sort_bar") {
+                        app.dazzit.player.ui.components.DetailSortBar(
+                            selected = sortOption,
+                            ascending = sortAscending,
+                            onSelect = { opt ->
+                                sortOption = opt
+                                sortAscending = opt == app.dazzit.player.data.DetailSortOption.ALPHABET
+                                vm.setDetailSortOption(opt)
+                            },
+                            onToggleOrder = { sortAscending = !sortAscending },
+                            modifier = Modifier.padding(horizontal = hPad),
+                        )
+                    }
                     itemsIndexed(tracks, key = { idx, t -> "alb_t_${t.id}_$idx" }) { idx, track ->
                         val isCurrent = uiState.activeTrack?.id == track.id
                         val isSelected = batchSelection.isSelected(track.id)
@@ -553,6 +576,7 @@ fun AlbumDetailScreen(
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(rowBg)
                                     .defaultMinSize(minHeight = 58.dp)
+                                    .spotlightAnchorBounds(track.id)
                                     .combinedClickable(
                                         onClick = {
                                             if (batchSelection.isActive) {
@@ -579,12 +603,18 @@ fun AlbumDetailScreen(
                                     visible = batchSelection.isActive,
                                 )
                                 if (isCurrent) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.GraphicEq,
-                                        contentDescription = "Now playing",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(6.dp)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        app.dazzit.player.ui.components.AnimatedPlayingThumbnailOverlay(
+                                            isPlaying = uiState.isPlaying,
+                                            barColor = MaterialTheme.colorScheme.primary,
+                                            scrimAlpha = 0.14f,
+                                        )
+                                    }
                                 } else {
                                     Text(
                                         text = "${idx + 1}".padStart(2, '0'),

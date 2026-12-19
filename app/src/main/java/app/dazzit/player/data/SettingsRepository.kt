@@ -658,6 +658,17 @@ data class UserSettings(
     val webModulesEnabled: Boolean = false,
     val subsonicServersJson: String = "[]",
     val networkSharesJson: String = "[]",
+    val appleMusicPlayerConfig: AppleMusicPlayerConfig = AppleMusicPlayerConfig(),
+    val playerElementColorStyle: PlayerElementColorStyle = PlayerElementColorStyle.DEFAULT,
+    val playerBackgroundStyle: PlayerBackgroundStyle = PlayerBackgroundStyle.DEFAULT,
+    val miniLyricsStyle: MiniLyricsStyle = MiniLyricsStyle.SEAMLESS_BORDERLESS,
+    val swapRomanizationAsMain: Boolean = false,
+    val displayRefreshRateTarget: DisplayRefreshRateTarget = DisplayRefreshRateTarget.AUTO,
+    val playlistCoverOverrides: Map<String, String> = emptyMap(),
+    val detailSortOption: DetailSortOption = DetailSortOption.ALPHABET,
+    val librarySourceFilter: LibrarySourceFilter = LibrarySourceFilter.ALL,
+    val activeThemePackName: String? = null,
+    val previousThemeSnapshotJson: String? = null,
 )
 
 private val ConfigJson = Json {
@@ -811,6 +822,17 @@ class SettingsRepository(private val context: Context) {
         val WEB_MODULES_ENABLED = booleanPreferencesKey("web_modules_enabled")
         val SUBSONIC_SERVERS_JSON = stringPreferencesKey("subsonic_servers_json")
         val NETWORK_SHARES_JSON = stringPreferencesKey("network_shares_json")
+        val APPLE_MUSIC_PLAYER_CONFIG_JSON = stringPreferencesKey("apple_music_player_config_json")
+        val PLAYER_ELEMENT_COLOR_STYLE = stringPreferencesKey("player_element_color_style")
+        val PLAYER_BACKGROUND_STYLE = stringPreferencesKey("player_background_style")
+        val MINI_LYRICS_STYLE = stringPreferencesKey("mini_lyrics_style")
+        val SWAP_ROMANIZATION_AS_MAIN = booleanPreferencesKey("swap_romanization_as_main")
+        val DISPLAY_REFRESH_RATE_TARGET = stringPreferencesKey("display_refresh_rate_target")
+        val PLAYLIST_COVER_OVERRIDES_JSON = stringPreferencesKey("playlist_cover_overrides_json")
+        val DETAIL_SORT_OPTION = stringPreferencesKey("detail_sort_option")
+        val LIBRARY_SOURCE_FILTER = stringPreferencesKey("library_source_filter")
+        val ACTIVE_THEME_PACK_NAME = stringPreferencesKey("active_theme_pack_name")
+        val PREVIOUS_THEME_SNAPSHOT_JSON = stringPreferencesKey("previous_theme_snapshot_json")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data
@@ -878,7 +900,15 @@ class SettingsRepository(private val context: Context) {
             defaultPlayerConfig = decodeOrDefault(prefs[Keys.DEFAULT_PLAYER_CONFIG_JSON]) { DefaultPlayerConfig() }.clamped(),
             coverFlowPlayerConfig = decodeOrDefault(prefs[Keys.COVERFLOW_PLAYER_CONFIG_JSON]) { CoverFlowPlayerConfig() }.clamped(),
             cassettePlayerConfig = decodeOrDefault(prefs[Keys.CASSETTE_PLAYER_CONFIG_JSON]) { CassettePlayerConfig() }.clamped(),
-            vinylPlayerConfig = decodeOrDefault(prefs[Keys.VINYL_PLAYER_CONFIG_JSON]) { VinylPlayerConfig() }.clamped(),
+            vinylPlayerConfig = decodeOrDefault(prefs[Keys.VINYL_PLAYER_CONFIG_JSON]) { VinylPlayerConfig() }
+                .clamped()
+                .let { cfg ->
+                    if (prefs[Keys.PLAYER_UI_STYLE] == "VINYL_EDGE") {
+                        cfg.copy(deckVariation = VinylDeckVariation.EDGE_ZOOMED)
+                    } else {
+                        cfg
+                    }
+                },
             cdPlayerConfig = decodeOrDefault(prefs[Keys.CD_PLAYER_CONFIG_JSON]) { CdPlayerConfig() }.clamped(),
             cdTrayPlayerConfig = decodeOrDefault(prefs[Keys.CD_TRAY_PLAYER_CONFIG_JSON]) { CdTrayPlayerConfig() }.clamped(),
             dazuVisualizerConfig = decodeOrDefault(prefs[Keys.DAZU_VISUALIZER_CONFIG_JSON]) { DazuVisualizerConfig() }.clamped(),
@@ -899,7 +929,15 @@ class SettingsRepository(private val context: Context) {
             autoRomanizeLyrics = prefs[Keys.AUTO_ROMANIZE_LYRICS] ?: true,
             lyricsAnimationStyle = LyricsAnimationStyle.fromStoredName(prefs[Keys.LYRICS_ANIMATION_STYLE]),
             lyricsWindowStyle = LyricsWindowStyle.fromStoredName(prefs[Keys.LYRICS_WINDOW_STYLE]),
-            lyricsBehavior = decodeOrDefault(prefs[Keys.LYRICS_BEHAVIOR_JSON]) { LyricsBehaviorConfig() },
+            lyricsBehavior = run {
+                val rawJson = prefs[Keys.LYRICS_BEHAVIOR_JSON]
+                val decoded = decodeOrDefault(rawJson) { LyricsBehaviorConfig() }
+                if (rawJson?.contains("SINGLE_LINE_FOCUS") == true) {
+                    decoded.copy(mode = LyricsBehaviorMode.LINE_SCROLL, singleLineOnly = true)
+                } else {
+                    decoded
+                }
+            },
             lyricsOffsetMs = (prefs[Keys.LYRICS_OFFSET_MS] ?: 0).coerceIn(-5_000, 5_000),
             lyricsFontScale = (prefs[Keys.LYRICS_FONT_SCALE] ?: 1.0f).coerceIn(0.80f, 1.50f),
             lyricsCenterAligned = prefs[Keys.LYRICS_CENTER_ALIGNED] ?: true,
@@ -997,6 +1035,17 @@ class SettingsRepository(private val context: Context) {
             webModulesEnabled = prefs[Keys.WEB_MODULES_ENABLED] ?: false,
             subsonicServersJson = prefs[Keys.SUBSONIC_SERVERS_JSON] ?: "[]",
             networkSharesJson = prefs[Keys.NETWORK_SHARES_JSON] ?: "[]",
+            appleMusicPlayerConfig = decodeOrDefault(prefs[Keys.APPLE_MUSIC_PLAYER_CONFIG_JSON]) { AppleMusicPlayerConfig() }.clamped(),
+            playerElementColorStyle = PlayerElementColorStyle.fromStoredName(prefs[Keys.PLAYER_ELEMENT_COLOR_STYLE]),
+            playerBackgroundStyle = PlayerBackgroundStyle.fromStoredName(prefs[Keys.PLAYER_BACKGROUND_STYLE]),
+            miniLyricsStyle = MiniLyricsStyle.fromStoredName(prefs[Keys.MINI_LYRICS_STYLE]),
+            swapRomanizationAsMain = prefs[Keys.SWAP_ROMANIZATION_AS_MAIN] ?: false,
+            displayRefreshRateTarget = DisplayRefreshRateTarget.fromStoredName(prefs[Keys.DISPLAY_REFRESH_RATE_TARGET]),
+            playlistCoverOverrides = decodeOrDefault(prefs[Keys.PLAYLIST_COVER_OVERRIDES_JSON]) { emptyMap<String, String>() },
+            detailSortOption = DetailSortOption.fromStoredName(prefs[Keys.DETAIL_SORT_OPTION]),
+            librarySourceFilter = LibrarySourceFilter.fromStoredName(prefs[Keys.LIBRARY_SOURCE_FILTER]),
+            activeThemePackName = prefs[Keys.ACTIVE_THEME_PACK_NAME]?.takeIf { it.isNotBlank() },
+            previousThemeSnapshotJson = prefs[Keys.PREVIOUS_THEME_SNAPSHOT_JSON]?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -1726,5 +1775,60 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setNetworkSharesJson(json: String) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.NETWORK_SHARES_JSON] = json }
+    }
+
+    suspend fun setAppleMusicPlayerConfig(config: AppleMusicPlayerConfig) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.APPLE_MUSIC_PLAYER_CONFIG_JSON] = ConfigJson.encodeToString(config.clamped())
+        }
+    }
+
+    suspend fun resetAppleMusicPlayerConfig() = setAppleMusicPlayerConfig(AppleMusicPlayerConfig())
+
+    suspend fun setPlayerElementColorStyle(style: PlayerElementColorStyle) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAYER_ELEMENT_COLOR_STYLE] = style.name }
+    }
+
+    suspend fun setPlayerBackgroundStyle(style: PlayerBackgroundStyle) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAYER_BACKGROUND_STYLE] = style.name }
+    }
+
+    suspend fun setMiniLyricsStyle(style: MiniLyricsStyle) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.MINI_LYRICS_STYLE] = style.name }
+    }
+
+    suspend fun setSwapRomanizationAsMain(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.SWAP_ROMANIZATION_AS_MAIN] = enabled }
+    }
+
+    suspend fun setDisplayRefreshRateTarget(target: DisplayRefreshRateTarget) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.DISPLAY_REFRESH_RATE_TARGET] = target.name }
+    }
+
+    suspend fun setPlaylistCoverOverride(playlistId: String, uriString: String?) {
+        if (playlistId.isBlank()) return
+        context.dazzitDataStore.edit { prefs ->
+            val current = decodeOrDefault(prefs[Keys.PLAYLIST_COVER_OVERRIDES_JSON]) { emptyMap<String, String>() }
+            val next = current.toMutableMap()
+            if (uriString.isNullOrBlank()) next.remove(playlistId) else next[playlistId] = uriString
+            prefs[Keys.PLAYLIST_COVER_OVERRIDES_JSON] = ConfigJson.encodeToString(next)
+        }
+    }
+
+    suspend fun setDetailSortOption(option: DetailSortOption) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.DETAIL_SORT_OPTION] = option.name }
+    }
+
+    suspend fun setLibrarySourceFilter(filter: LibrarySourceFilter) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.LIBRARY_SOURCE_FILTER] = filter.name }
+    }
+
+    suspend fun setActiveThemePackMeta(name: String?, previousSnapshotJson: String?) {
+        context.dazzitDataStore.edit { prefs ->
+            if (name.isNullOrBlank()) prefs.remove(Keys.ACTIVE_THEME_PACK_NAME)
+            else prefs[Keys.ACTIVE_THEME_PACK_NAME] = name
+            if (previousSnapshotJson.isNullOrBlank()) prefs.remove(Keys.PREVIOUS_THEME_SNAPSHOT_JSON)
+            else prefs[Keys.PREVIOUS_THEME_SNAPSHOT_JSON] = previousSnapshotJson
+        }
     }
 }

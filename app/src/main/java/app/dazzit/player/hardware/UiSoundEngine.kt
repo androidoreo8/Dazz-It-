@@ -73,6 +73,14 @@ enum class PlayerUiSfx(
     CD_SEEK_RESIST(R.raw.sfx_cd_seek_resist, 0.78f),
     CD_TRAY_OUT(R.raw.sfx_cd_tray_out, 0.76f),
     CD_TRAY_IN(R.raw.sfx_cd_tray_in, 0.80f),
+
+    // Open Reel tape deck mechanical cues (clean-room synthesized)
+    REEL_MOUNT(R.raw.sfx_reel_mount, 0.84f),
+    REEL_THREAD(R.raw.sfx_reel_thread, 0.72f),
+    REEL_ENGAGE(R.raw.sfx_reel_engage, 0.82f),
+    REEL_SPINUP(R.raw.sfx_reel_spinup, 0.62f),
+    REEL_STOP(R.raw.sfx_reel_stop, 0.78f),
+    REEL_REWIND(R.raw.sfx_reel_rewind, 0.66f),
 }
 
 /**
@@ -130,14 +138,15 @@ object UiSoundEngine {
                 else -> settings.cdPlayerConfig.uiSoundsEnabled || settings.cdTrayPlayerConfig.uiSoundsEnabled
             }
             sfx.name.startsWith("VINYL_") -> settings.vinylPlayerConfig.uiSoundsEnabled
-            sfx.name.startsWith("CASSETTE_") -> settings.cassettePlayerConfig.uiSoundsEnabled
+            sfx.name.startsWith("CASSETTE_") || sfx.name.startsWith("REEL_") -> settings.cassettePlayerConfig.uiSoundsEnabled
             else -> when (settings.playerUiStyle) {
                 PlayerUiStyle.DEFAULT -> settings.defaultPlayerConfig.uiSoundsEnabled
                 PlayerUiStyle.COVERFLOW -> settings.coverFlowPlayerConfig.uiSoundsEnabled
                 PlayerUiStyle.CASSETTE -> settings.cassettePlayerConfig.uiSoundsEnabled
-                PlayerUiStyle.VINYL, PlayerUiStyle.VINYL_EDGE -> settings.vinylPlayerConfig.uiSoundsEnabled
+                PlayerUiStyle.VINYL -> settings.vinylPlayerConfig.uiSoundsEnabled
                 PlayerUiStyle.CD_PLAYER -> settings.cdPlayerConfig.uiSoundsEnabled
                 PlayerUiStyle.CD_TRAY -> settings.cdTrayPlayerConfig.uiSoundsEnabled
+                PlayerUiStyle.APPLE_MUSIC -> settings.appleMusicPlayerConfig.uiSoundsEnabled
                 PlayerUiStyle.DAZU_OSU, PlayerUiStyle.DAZHU_GD -> true
             }
         }

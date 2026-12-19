@@ -2,12 +2,8 @@ package app.dazzit.player.ui.components
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,13 +13,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,21 +44,41 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
+import coil.compose.AsyncImage
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 data class SpotlightMenuAction(
     val id: String,
@@ -76,7 +94,149 @@ data class SpotlightMenuTarget(
     val subtitle: String = track.artist,
     val badge: String? = null,
     val actions: List<SpotlightMenuAction>,
+    val anchorBounds: Rect? = null,
 )
+
+enum class AnchoredMenuPlacement {
+    ABOVE,
+    BELOW,
+    CLAMPED_SHIFT,
+}
+
+data class AnchoredMenuLayout(
+    val placement: AnchoredMenuPlacement,
+    val itemTopPx: Float,
+    val menuTopPx: Float,
+    val itemHeightPx: Float,
+)
+
+/**
+ * Pure placement solver for Apple-style anchored long-press preview + popup menu.
+ *
+ * Rules:
+ * - If item sits in the lower half of the safe viewport and menu fits above -> open ABOVE in place.
+ * - If item sits in the upper half and menu fits below -> open BELOW in place.
+ * - If preferred side doesn't fit, try the opposite side in place.
+ * - If neither side fits in place, smoothly translate the item to the nearest safe-area position
+ *   where both the item and menu fit together.
+ */
+fun computeAnchoredMenuPlacement(
+    anchorTopPx: Float,
+    anchorHeightPx: Float,
+    menuHeightPx: Float,
+    viewportHeightPx: Float,
+    topInsetPx: Float,
+    bottomInsetPx: Float,
+    gapPx: Float,
+): AnchoredMenuLayout {
+    val safeTop = topInsetPx.coerceAtLeast(0f)
+    val safeBottom = (viewportHeightPx - bottomInsetPx).coerceAtLeast(safeTop + anchorHeightPx + 1f)
+    val safeMidY = (safeTop + safeBottom) * 0.5f
+    val anchorCenterY = anchorTopPx + anchorHeightPx * 0.5f
+
+    val spaceAbove = (anchorTopPx - gapPx) - safeTop
+    val spaceBelow = safeBottom - (anchorTopPx + anchorHeightPx + gapPx)
+    val fitsAbove = spaceAbove >= menuHeightPx
+    val fitsBelow = spaceBelow >= menuHeightPx
+    val preferAbove = anchorCenterY >= safeMidY
+
+    if (preferAbove && fitsAbove) {
+        return AnchoredMenuLayout(
+            placement = AnchoredMenuPlacement.ABOVE,
+            itemTopPx = anchorTopPx,
+            menuTopPx = anchorTopPx - gapPx - menuHeightPx,
+            itemHeightPx = anchorHeightPx,
+        )
+    }
+    if (!preferAbove && fitsBelow) {
+        return AnchoredMenuLayout(
+            placement = AnchoredMenuPlacement.BELOW,
+            itemTopPx = anchorTopPx,
+            menuTopPx = anchorTopPx + anchorHeightPx + gapPx,
+            itemHeightPx = anchorHeightPx,
+        )
+    }
+    if (fitsAbove) {
+        return AnchoredMenuLayout(
+            placement = AnchoredMenuPlacement.ABOVE,
+            itemTopPx = anchorTopPx,
+            menuTopPx = anchorTopPx - gapPx - menuHeightPx,
+            itemHeightPx = anchorHeightPx,
+        )
+    }
+    if (fitsBelow) {
+        return AnchoredMenuLayout(
+            placement = AnchoredMenuPlacement.BELOW,
+            itemTopPx = anchorTopPx,
+            menuTopPx = anchorTopPx + anchorHeightPx + gapPx,
+            itemHeightPx = anchorHeightPx,
+        )
+    }
+
+    // Neither side fits cleanly without moving the popped item -> shift minimally to nearest safe position.
+    val totalHeight = anchorHeightPx + gapPx + menuHeightPx
+    val maxGroupTop = (safeBottom - totalHeight).coerceAtLeast(safeTop)
+    val itemAboveCandidateTop = anchorTopPx.coerceIn(safeTop, maxGroupTop)
+    val itemBelowCandidateTop = (anchorTopPx - menuHeightPx - gapPx).coerceIn(safeTop, maxGroupTop)
+
+    val distIfMenuBelow = abs(itemAboveCandidateTop - anchorTopPx)
+    val distIfMenuAbove = abs((itemBelowCandidateTop + menuHeightPx + gapPx) - anchorTopPx)
+
+    return if (distIfMenuAbove <= distIfMenuBelow) {
+        AnchoredMenuLayout(
+            placement = AnchoredMenuPlacement.CLAMPED_SHIFT,
+            itemTopPx = (itemBelowCandidateTop + menuHeightPx + gapPx).coerceAtMost(safeBottom - anchorHeightPx),
+            menuTopPx = itemBelowCandidateTop,
+            itemHeightPx = anchorHeightPx,
+        )
+    } else {
+        AnchoredMenuLayout(
+            placement = AnchoredMenuPlacement.CLAMPED_SHIFT,
+            itemTopPx = itemAboveCandidateTop,
+            menuTopPx = (itemAboveCandidateTop + anchorHeightPx + gapPx).coerceAtMost(safeBottom - menuHeightPx).coerceAtLeast(safeTop),
+            itemHeightPx = anchorHeightPx,
+        )
+    }
+}
+
+/**
+ * Lightweight registry mapping track IDs to their latest window-space bounds so long-pressed
+ * rows automatically lift straight from their exact on-screen coordinates.
+ */
+class SpotlightAnchorRegistry {
+    private val boundsMap = HashMap<String, Rect>()
+
+    fun put(trackId: String, rect: Rect) {
+        if (rect.width > 0f && rect.height > 0f) {
+            boundsMap[trackId] = rect
+        }
+    }
+
+    fun get(trackId: String): Rect? = boundsMap[trackId]
+
+    fun remove(trackId: String) {
+        boundsMap.remove(trackId)
+    }
+}
+
+val LocalSpotlightAnchorRegistry = compositionLocalOf<SpotlightAnchorRegistry?> { null }
+
+/**
+ * Reports a track row's exact window bounds to the enclosing [SpotlightContextMenuHost]
+ * so the long-press popup lifts and pops from that exact position.
+ */
+@Composable
+fun Modifier.spotlightAnchorBounds(trackId: String): Modifier {
+    val registry = LocalSpotlightAnchorRegistry.current ?: return this
+    DisposableEffect(registry, trackId) {
+        onDispose { registry.remove(trackId) }
+    }
+    return this.onGloballyPositioned { coords ->
+        if (coords.isAttached) {
+            registry.put(trackId, coords.boundsInWindow())
+        }
+    }
+}
 
 /**
  * Standard ordered action list for Library & Discovery track long-press spotlight menus.
@@ -96,7 +256,6 @@ fun buildStandardTrackSpotlightActions(
     onRepairMetadata: ((LibraryTrack) -> Unit)? = null,
     onRemove: ((LibraryTrack) -> Unit)? = null,
 ): List<SpotlightMenuAction> = buildList {
-    // 1st action (MANDATORY in Library UIs): Add to Queue
     add(
         SpotlightMenuAction(
             id = "add_to_queue",
@@ -105,7 +264,6 @@ fun buildStandardTrackSpotlightActions(
             onClick = { onAddToQueue(track) },
         ),
     )
-    // 2nd action (MANDATORY in Library UIs): Add to Playlist
     add(
         SpotlightMenuAction(
             id = "add_to_playlist",
@@ -216,9 +374,13 @@ fun buildStandardTrackSpotlightActions(
 }
 
 /**
- * Apple Music-style full-screen spotlight context menu host.
- * Blurs the entire underlying screen (`Modifier.blur(20.dp)` on Android 12+ with rich scrim fallback)
- * while spotlighting the long-pressed item cleanly in sharp focus above a compact "More" action card.
+ * Apple Music-style anchored long-press spotlight context menu host.
+ *
+ * When a track is long-pressed:
+ * - Underlying screen smoothly blurs while a sharp, slightly scaled copy lifts right from its exact coordinates.
+ * - The popup menu attaches directly above (lower on screen), below (higher on screen), or shifts the item
+ *   smoothly to the nearest safe-area position where both fit.
+ * - One synchronized damped Apple-smooth spring drives blur, pop scale, item translation, and menu reveal.
  */
 @Composable
 fun SpotlightContextMenuHost(
@@ -228,185 +390,300 @@ fun SpotlightContextMenuHost(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
-    val isActive = target != null
-    val blurRadius by animateDpAsState(
-        targetValue = if (isActive) 20.dp else 0.dp,
-        animationSpec = motion.tweenSpec(220),
-        label = "spotlightBgBlur",
+    val density = LocalDensity.current
+    val anchorRegistry = remember { SpotlightAnchorRegistry() }
+
+    // Keep last target alive briefly during reverse dismiss spring so both item and menu settle back smoothly.
+    var retainedTarget by remember { mutableStateOf<SpotlightMenuTarget?>(null) }
+    var visibleState by remember { mutableStateOf(false) }
+
+    LaunchedEffect(target) {
+        if (target != null) {
+            retainedTarget = target
+            visibleState = true
+        } else {
+            visibleState = false
+        }
+    }
+
+    val springSpec = if (motion.enabled) {
+        spring<Float>(dampingRatio = 0.78f, stiffness = 360f)
+    } else {
+        spring<Float>(dampingRatio = 1f, stiffness = 10_000f)
+    }
+    val progress by animateFloatAsState(
+        targetValue = if (visibleState) 1f else 0f,
+        animationSpec = springSpec,
+        finishedListener = { finalValue ->
+            if (finalValue <= 0.01f && !visibleState) {
+                retainedTarget = null
+            }
+        },
+        label = "appleSpotlightProgress",
     )
 
-    BackHandler(enabled = isActive, onBack = onDismiss)
+    val activeTarget = retainedTarget
+    val showOverlay = activeTarget != null && (visibleState || progress > 0.01f)
+    val blurDp = (22f * progress.coerceIn(0f, 1f)).dp
 
-    Box(modifier = modifier.fillMaxSize()) {
+    var hostHeightPx by remember { mutableIntStateOf(0) }
+    var hostWidthPx by remember { mutableIntStateOf(0) }
+    var measuredItemHeightPx by remember { mutableIntStateOf(0) }
+    var measuredMenuHeightPx by remember { mutableIntStateOf(0) }
+
+    BackHandler(enabled = target != null, onBack = onDismiss)
+
+    CompositionLocalProvider(LocalSpotlightAnchorRegistry provides anchorRegistry) {
         Box(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxSize()
-                .then(
-                    if (blurRadius > 0.5.dp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        Modifier.blur(blurRadius)
-                    } else {
-                        Modifier
-                    },
-                ),
-            content = content,
-        )
-
-        AnimatedVisibility(
-            visible = isActive,
-            enter = fadeIn(motion.tweenSpec(180)),
-            exit = fadeOut(motion.tweenSpec(160)),
-            modifier = Modifier.fillMaxSize(),
+                .onSizeChanged {
+                    hostWidthPx = it.width
+                    hostHeightPx = it.height
+                },
         ) {
-            val activeTarget = target ?: return@AnimatedVisibility
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.44f else 0.72f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onDismiss,
-                    )
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 20.dp)
-                    .testTag("spotlight_context_menu_overlay"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
+                    .then(
+                        if (blurDp > 0.4.dp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            Modifier.blur(blurDp)
+                        } else {
+                            Modifier
+                        },
+                    ),
+                content = content,
+            )
+
+            if (showOverlay && activeTarget != null) {
+                val topInsetPx = WindowInsets.statusBars.getTop(density).toFloat() + with(density) { 12.dp.toPx() }
+                val bottomInsetPx = WindowInsets.navigationBars.getBottom(density).toFloat() + with(density) { 14.dp.toPx() }
+                val gapPx = with(density) { 10.dp.toPx() }
+                val sidePadPx = with(density) { 20.dp.toPx() }
+
+                val anchorRect = activeTarget.anchorBounds ?: anchorRegistry.get(activeTarget.track.id)
+                val fallbackItemH = with(density) { 86.dp.toPx() }
+                val fallbackMenuH = with(density) { (activeTarget.actions.size.coerceAtMost(8) * 50).dp.toPx() }
+                val itemH = if (measuredItemHeightPx > 0) measuredItemHeightPx.toFloat() else (anchorRect?.height ?: fallbackItemH)
+                val menuH = if (measuredMenuHeightPx > 0) measuredMenuHeightPx.toFloat() else fallbackMenuH
+                val vpH = if (hostHeightPx > 0) hostHeightPx.toFloat() else 2000f
+
+                val anchorStartTop = anchorRect?.top ?: ((vpH - itemH) * 0.46f)
+                val layout = computeAnchoredMenuPlacement(
+                    anchorTopPx = anchorStartTop,
+                    anchorHeightPx = itemH,
+                    menuHeightPx = menuH,
+                    viewportHeightPx = vpH,
+                    topInsetPx = topInsetPx,
+                    bottomInsetPx = bottomInsetPx,
+                    gapPx = gapPx,
+                )
+
+                val p = progress.coerceIn(0f, 1.08f)
+                val clampedP = p.coerceIn(0f, 1f)
+                val currentItemTopPx = anchorStartTop + (layout.itemTopPx - anchorStartTop) * clampedP
+                val itemScale = 1f + 0.045f * p
+                val menuOpensAbove = layout.menuTopPx < layout.itemTopPx
+                val menuOriginY = if (menuOpensAbove) 1f else 0f
+                val menuScale = 0.84f + 0.16f * p
+                val menuSlideOffsetPx = (if (menuOpensAbove) 18f else -18f) * (1f - clampedP) * with(density) { 1.dp.toPx() }
+
+                val horizontalPaddingDp = with(density) { sidePadPx.toDp() }
+                val cardMaxWidthDp = 360.dp
+                val overlayWidthPx = (hostWidthPx - sidePadPx * 2f).coerceAtLeast(100f)
+                val desiredWidthPx = minOf(overlayWidthPx, with(density) { cardMaxWidthDp.toPx() })
+                val itemStartX = if (anchorRect != null && anchorRect.width > 120f) {
+                    anchorRect.left.coerceIn(sidePadPx, (hostWidthPx - desiredWidthPx - sidePadPx).coerceAtLeast(sidePadPx))
+                } else {
+                    ((hostWidthPx - desiredWidthPx) * 0.5f).coerceAtLeast(sidePadPx)
+                }
+
+                // Full-screen blurred-background scrim tap target to dismiss
+                Box(
                     modifier = Modifier
-                        .widthIn(max = 360.dp)
+                        .fillMaxSize()
+                        .background(
+                            Color.Black.copy(
+                                alpha = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.42f else 0.70f) * clampedP,
+                            ),
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismiss,
+                        )
+                        .testTag("spotlight_context_menu_overlay"),
+                )
+
+                // Sharp, popped preview copy of the exact long-pressed track item
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 10.dp,
+                    shadowElevation = (20f * clampedP).dp,
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = itemStartX.roundToInt(),
+                                y = currentItemTopPx.roundToInt(),
+                            )
+                        }
+                        .widthIn(max = cardMaxWidthDp)
                         .fillMaxWidth()
+                        .padding(end = if (anchorRect == null) horizontalPaddingDp * 2 else 0.dp)
+                        .onSizeChanged { measuredItemHeightPx = it.height }
+                        .graphicsLayer {
+                            scaleX = itemScale
+                            scaleY = itemScale
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        }
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f * clampedP),
+                            RoundedCornerShape(18.dp),
+                        )
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {},
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        )
+                        .testTag("spotlight_preview_card"),
                 ) {
-                    // Sharp, unblurred spotlight card of the long-pressed item
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        tonalElevation = 8.dp,
-                        shadowElevation = 18.dp,
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-                                RoundedCornerShape(18.dp),
-                            )
-                            .testTag("spotlight_preview_card"),
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Row(
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                .size(60.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer),
                         ) {
-                            StitchTrackArtwork(
-                                uri = activeTarget.track.uri,
-                                contentDescription = activeTarget.title,
-                                maxDimPx = 0,
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(RoundedCornerShape(8.dp)),
+                            if (activeTarget.track.coverUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = upgradeYouTubeArtworkUrl(activeTarget.track.coverUrl),
+                                    contentDescription = activeTarget.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                StitchTrackArtwork(
+                                    uri = activeTarget.track.uri,
+                                    contentDescription = activeTarget.title,
+                                    maxDimPx = 0,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = activeTarget.title,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
+                            if (activeTarget.subtitle.isNotBlank()) {
                                 Text(
-                                    text = activeTarget.title,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
+                                    text = activeTarget.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                if (activeTarget.subtitle.isNotBlank()) {
-                                    Text(
-                                        text = activeTarget.subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (!activeTarget.badge.isNullOrBlank()) {
-                                    Text(
-                                        text = activeTarget.badge,
-                                        style = MonoSmStyle,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                    )
-                                }
+                            }
+                            if (!activeTarget.badge.isNullOrBlank()) {
+                                Text(
+                                    text = activeTarget.badge,
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                )
                             }
                         }
                     }
+                }
 
-                    // Crisp floating Apple-style action menu
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                        tonalElevation = 10.dp,
-                        shadowElevation = 20.dp,
+                // Attached Apple-smooth popup menu emerging from the shared edge
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                    tonalElevation = 12.dp,
+                    shadowElevation = (22f * clampedP).dp,
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = itemStartX.roundToInt(),
+                                y = (layout.menuTopPx + menuSlideOffsetPx).roundToInt(),
+                            )
+                        }
+                        .widthIn(max = cardMaxWidthDp)
+                        .fillMaxWidth()
+                        .padding(end = if (anchorRect == null) horizontalPaddingDp * 2 else 0.dp)
+                        .onSizeChanged { measuredMenuHeightPx = it.height }
+                        .graphicsLayer {
+                            alpha = clampedP
+                            scaleX = menuScale
+                            scaleY = menuScale
+                            transformOrigin = TransformOrigin(0.5f, menuOriginY)
+                        }
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                            RoundedCornerShape(18.dp),
+                        )
+                        .testTag("spotlight_actions_card"),
+                ) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                RoundedCornerShape(18.dp),
-                            )
-                            .testTag("spotlight_actions_card"),
+                            .verticalScroll(rememberScrollState()),
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState()),
-                        ) {
-                            activeTarget.actions.forEachIndexed { idx, action ->
-                                val tint = if (action.isDestructive) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 50.dp)
-                                        .clickable {
-                                            onDismiss()
-                                            action.onClick()
-                                        }
-                                        .padding(horizontal = 18.dp, vertical = 12.dp)
-                                        .testTag("spotlight_action_${action.id}"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = action.label,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = if (idx < 2) FontWeight.SemiBold else FontWeight.Medium,
-                                        ),
-                                        color = tint,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Icon(
-                                        imageVector = action.icon,
-                                        contentDescription = action.label,
-                                        tint = if (action.isDestructive) tint else MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                                if (idx < activeTarget.actions.lastIndex) {
-                                    HorizontalDivider(
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f),
-                                        thickness = 0.75.dp,
-                                    )
-                                }
+                        activeTarget.actions.forEachIndexed { idx, action ->
+                            val tint = if (action.isDestructive) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clickable {
+                                        onDismiss()
+                                        action.onClick()
+                                    }
+                                    .padding(horizontal = 18.dp, vertical = 12.dp)
+                                    .testTag("spotlight_action_${action.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = action.label,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = if (idx < 2) FontWeight.SemiBold else FontWeight.Medium,
+                                    ),
+                                    color = tint,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Icon(
+                                    imageVector = action.icon,
+                                    contentDescription = action.label,
+                                    tint = if (action.isDestructive) tint else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            if (idx < activeTarget.actions.lastIndex) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+                                    thickness = 0.75.dp,
+                                )
                             }
                         }
                     }

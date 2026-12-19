@@ -106,6 +106,7 @@ enum class CassetteShellStyle(val title: String) {
 enum class CassetteDeckLayout(val title: String, val subtitle: String) {
     CLASSIC_DECK("Classic Deck", "Vertical Walkman deck with hinged cassette door"),
     PORTABLE_WALKMAN("Portable Walkman", "Two-tone brushed chassis with horizontal slider & tactile keys"),
+    OPEN_REEL("Open Reel", "Clear spinning flanged reels with interactive mounting & tape threading"),
 }
 
 @Serializable
@@ -204,6 +205,73 @@ enum class VinylTonearmFinish(val title: String) {
     CHAMPAGNE_GOLD("Gold"),
 }
 
+enum class VinylDeckVariation(val title: String, val subtitle: String) {
+    STANDARD("Full Platter", "Centered turntable deck with full record silhouette"),
+    EDGE_ZOOMED("Edge Deck", "Zoomed left-cropped platter with tonearm along the right side"),
+}
+
+enum class PlayerElementColorStyle(val title: String, val subtitle: String) {
+    DEFAULT("Default", "Theme neutral controls & surfaces"),
+    SHADED("Shaded", "Deep tonal tint sampled from album art"),
+    COLORED("Colored", "Vibrant artwork accent across buttons & progress"),
+    GRADIENT("Gradient", "Smooth artwork palette sweep on active controls"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): PlayerElementColorStyle =
+            entries.firstOrNull { it.name == raw } ?: DEFAULT
+    }
+}
+
+enum class PlayerBackgroundStyle(val title: String, val subtitle: String) {
+    DEFAULT("Default", "Standard player surface backdrop"),
+    SHADED("Shaded", "Dark muted vignette derived from artwork"),
+    COLORED("Colored", "Rich dominant artwork wash"),
+    GRADIENT("Gradient", "Multi-stop radial & vertical palette blend"),
+    APPLE_BLURRED("Apple-Style Blurred", "Soft luminous ambient artwork mesh"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): PlayerBackgroundStyle =
+            entries.firstOrNull { it.name == raw } ?: DEFAULT
+    }
+}
+
+enum class DisplayRefreshRateTarget(
+    val title: String,
+    val targetHz: Int,
+) {
+    AUTO("Auto", 0),
+    HZ_60("60 Hz", 60),
+    HZ_90("90 Hz", 90),
+    HZ_120("120 Hz", 120),
+    HZ_144("144 Hz", 144),
+    HZ_165("165 Hz", 165),
+    HZ_185("185 Hz", 185),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): DisplayRefreshRateTarget =
+            entries.firstOrNull { it.name == raw } ?: AUTO
+    }
+}
+
+@Serializable
+data class AppleMusicPlayerConfig(
+    val blurDissolveHeightFraction: Float = 0.28f,
+    val ambientWashIntensity: Float = 0.85f,
+    val showLosslessBadge: Boolean = true,
+    val showQuickVolumeSlider: Boolean = false,
+    val artworkTopFraction: Float = 0.56f,
+    val uiSoundsEnabled: Boolean = true,
+) {
+    fun clamped(): AppleMusicPlayerConfig = copy(
+        blurDissolveHeightFraction = blurDissolveHeightFraction.coerceIn(0.14f, 0.45f),
+        ambientWashIntensity = ambientWashIntensity.coerceIn(0.25f, 1.0f),
+        artworkTopFraction = artworkTopFraction.coerceIn(0.42f, 0.68f),
+    )
+}
+
 @Serializable
 data class VinylPlayerConfig(
     val uiSize: Float = 0.75f,
@@ -216,6 +284,7 @@ data class VinylPlayerConfig(
     val grooveSheenIntensity: Float = 1.0f,
     val enableMotorBacklash: Boolean = true,
     val uiSoundsEnabled: Boolean = true,
+    val deckVariation: VinylDeckVariation = VinylDeckVariation.STANDARD,
     val edgeDiscMaterial: VinylEdgeDiscMaterial = VinylEdgeDiscMaterial.FROSTED_CLEAR,
     val colorMode: VinylColorMode = VinylColorMode.BLACK,
     val customVinylColorArgb: Long = 0xFFE05A6DL,

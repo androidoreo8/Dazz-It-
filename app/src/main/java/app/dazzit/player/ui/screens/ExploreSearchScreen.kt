@@ -74,6 +74,7 @@ import app.dazzit.player.ui.components.BatchSelectionFloatingBar
 import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.SpotlightContextMenuHost
 import app.dazzit.player.ui.components.SpotlightMenuTarget
+import app.dazzit.player.ui.components.spotlightAnchorBounds
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
@@ -252,8 +253,17 @@ fun ExploreSearchScreen(
         }
     }
 
-    val combinedResults = remember(remoteResults, localMatches) {
-        (remoteResults + localMatches).distinctBy { it.videoId ?: it.id }
+    var sortOption by remember { mutableStateOf(app.dazzit.player.data.DetailSortOption.RELEVANCE) }
+    var sortAscending by remember { mutableStateOf(true) }
+    val combinedResults = remember(remoteResults, localMatches, sortOption, sortAscending, activeQuery, uiState.playCountsById) {
+        val merged = (remoteResults + localMatches).distinctBy { it.videoId ?: it.id }
+        app.dazzit.player.ui.components.sortLibraryTracks(
+            tracks = merged,
+            option = sortOption,
+            ascending = sortAscending,
+            playCountsById = uiState.playCountsById,
+            query = activeQuery,
+        )
     }
 
     val autocompleteSuggestions = remember(draft, activeQuery, uiState.queue) {
@@ -752,22 +762,37 @@ fun ExploreSearchScreen(
 
                         // Results section kicker + batch gesture hint
                         item(key = "explore_results_header") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = hPad),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(
-                                    text = "TRACKS · ${combinedResults.size}",
-                                    style = MonoSmStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = "Hold & slide to batch select",
-                                    style = MonoSmStyle,
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = hPad),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "TRACKS · ${combinedResults.size}",
+                                        style = MonoSmStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = "Hold & slide to batch select",
+                                        style = MonoSmStyle,
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                    )
+                                }
+                                app.dazzit.player.ui.components.DetailSortBar(
+                                    selected = sortOption,
+                                    ascending = sortAscending,
+                                    onSelect = { opt ->
+                                        sortOption = opt
+                                        sortAscending = opt == app.dazzit.player.data.DetailSortOption.ALPHABET || opt == app.dazzit.player.data.DetailSortOption.RELEVANCE
+                                    },
+                                    onToggleOrder = { sortAscending = !sortAscending },
+                                    modifier = Modifier.padding(horizontal = hPad),
                                 )
                             }
                         }
@@ -788,6 +813,7 @@ fun ExploreSearchScreen(
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(rowBg)
                                     .defaultMinSize(minHeight = 64.dp)
+                                    .spotlightAnchorBounds(track.id)
                                     .combinedClickable(
                                         onClick = {
                                             if (batchSelection.isActive) {

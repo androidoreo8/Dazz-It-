@@ -88,17 +88,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.data.AppleMusicPlayerConfig
 import app.dazzit.player.data.CassettePlayerConfig
 import app.dazzit.player.data.CdPlayerConfig
 import app.dazzit.player.data.CdTrayPlayerConfig
 import app.dazzit.player.data.CoverFlowPlayerConfig
+import app.dazzit.player.data.DeclarativeThemePack
 import app.dazzit.player.data.DefaultPlayerConfig
+import app.dazzit.player.data.DisplayRefreshRateTarget
+import app.dazzit.player.data.MiniLyricsStyle
 import app.dazzit.player.data.MiniplayerTransitionStyle
+import app.dazzit.player.data.PlayerBackgroundStyle
 import app.dazzit.player.data.PlayerDockAction
+import app.dazzit.player.data.PlayerElementColorStyle
 import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.data.UiSoundOutputChannel
 import app.dazzit.player.data.UserSettings
+import app.dazzit.player.data.VinylDeckVariation
 import app.dazzit.player.data.VinylEdgeDiscMaterial
 import app.dazzit.player.data.VinylPlayerConfig
 import app.dazzit.player.data.CassetteShellStyle
@@ -159,6 +166,14 @@ fun PlayerUiStudioScreen(
     onResetDazuVisualizerConfig: () -> Unit = {},
     onUpdateDazhuVisualizerConfig: (DazhuVisualizerConfig) -> Unit = {},
     onResetDazhuVisualizerConfig: () -> Unit = {},
+    onUpdateAppleMusicPlayerConfig: (AppleMusicPlayerConfig) -> Unit = {},
+    onResetAppleMusicPlayerConfig: () -> Unit = {},
+    onSetPlayerElementColorStyle: (PlayerElementColorStyle) -> Unit = {},
+    onSetPlayerBackgroundStyle: (PlayerBackgroundStyle) -> Unit = {},
+    onSetMiniLyricsStyle: (MiniLyricsStyle) -> Unit = {},
+    onSetDisplayRefreshRateTarget: (DisplayRefreshRateTarget) -> Unit = {},
+    onApplyDeclarativeThemePack: (DeclarativeThemePack) -> Unit = {},
+    onRevertDeclarativeThemePack: () -> Unit = {},
     onSetPlayerDockActionIds: (List<String>) -> Unit = {},
 ) {
     val settings = uiState.settings
@@ -174,11 +189,12 @@ fun PlayerUiStudioScreen(
             PlayerUiStyle.DEFAULT -> onResetDefaultPlayerConfig()
             PlayerUiStyle.COVERFLOW -> onResetCoverFlowPlayerConfig()
             PlayerUiStyle.CASSETTE -> onResetCassettePlayerConfig()
-            PlayerUiStyle.VINYL, PlayerUiStyle.VINYL_EDGE -> onResetVinylPlayerConfig()
+            PlayerUiStyle.VINYL -> onResetVinylPlayerConfig()
             PlayerUiStyle.CD_PLAYER -> onResetCdPlayerConfig()
             PlayerUiStyle.CD_TRAY -> onResetCdTrayPlayerConfig()
             PlayerUiStyle.DAZU_OSU -> onResetDazuVisualizerConfig()
             PlayerUiStyle.DAZHU_GD -> onResetDazhuVisualizerConfig()
+            PlayerUiStyle.APPLE_MUSIC -> onResetAppleMusicPlayerConfig()
         }
     }
 
@@ -318,7 +334,7 @@ fun PlayerUiStudioScreen(
                             val cue = when (activeStyle) {
                                 PlayerUiStyle.CD_PLAYER, PlayerUiStyle.CD_TRAY ->
                                     if (previewPlaying) PlayerUiSfx.CD_SPIN_UP else PlayerUiSfx.CD_SPIN_DOWN
-                                PlayerUiStyle.VINYL, PlayerUiStyle.VINYL_EDGE ->
+                                PlayerUiStyle.VINYL ->
                                     if (previewPlaying) PlayerUiSfx.VINYL_ARM_DROP else PlayerUiSfx.VINYL_ARM_LIFT
                                 PlayerUiStyle.CASSETTE ->
                                     if (previewPlaying) PlayerUiSfx.CASSETTE_KEY_PLAY else PlayerUiSfx.CASSETTE_KEY_STOP
@@ -612,7 +628,7 @@ fun PlayerUiStudioScreen(
                                 )
                             }
 
-                            PlayerUiStyle.VINYL, PlayerUiStyle.VINYL_EDGE -> {
+                            PlayerUiStyle.VINYL -> {
                                 val cfg = settings.vinylPlayerConfig
                                 VinylAppearanceCard(
                                     cfg = cfg,
@@ -621,7 +637,7 @@ fun PlayerUiStudioScreen(
                                         emitPlayerSfx(PlayerUiSfx.UI_TICK)
                                     },
                                 )
-                                if (activeStyle == PlayerUiStyle.VINYL_EDGE) {
+                                if (cfg.deckVariation == VinylDeckVariation.EDGE_ZOOMED) {
                                     Surface(
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(16.dp),
@@ -1042,11 +1058,65 @@ fun PlayerUiStudioScreen(
                                     onToggle = { onUpdateDazhuVisualizerConfig(cfg.copy(enableModePortals = it)) },
                                 )
                             }
+
+                            PlayerUiStyle.APPLE_MUSIC -> {
+                                val cfg = settings.appleMusicPlayerConfig
+                                StudioSliderCard(
+                                    title = "Progressive Blur Dissolve",
+                                    valueText = "${(cfg.blurDissolveHeightFraction * 100f).roundToInt()}%",
+                                    value = cfg.blurDissolveHeightFraction,
+                                    range = 0.14f..0.45f,
+                                    tag = "apple_music_blur_slider",
+                                    onValueChange = { onUpdateAppleMusicPlayerConfig(cfg.copy(blurDissolveHeightFraction = it)) },
+                                )
+                                StudioSliderCard(
+                                    title = "Top Artwork Height Ratio",
+                                    valueText = "${(cfg.artworkTopFraction * 100f).roundToInt()}%",
+                                    value = cfg.artworkTopFraction,
+                                    range = 0.42f..0.68f,
+                                    tag = "apple_music_artwork_height_slider",
+                                    onValueChange = { onUpdateAppleMusicPlayerConfig(cfg.copy(artworkTopFraction = it)) },
+                                )
+                                SettingsSwitchRow(
+                                    icon = Icons.Outlined.VolumeUp,
+                                    title = "Show Quick Volume Slider",
+                                    checked = cfg.showQuickVolumeSlider,
+                                    tag = "apple_music_volume_toggle",
+                                    onToggle = { onUpdateAppleMusicPlayerConfig(cfg.copy(showQuickVolumeSlider = it)) },
+                                )
+                                SettingsSwitchRow(
+                                    icon = Icons.Outlined.AutoAwesome,
+                                    title = "Show Lossless Badge",
+                                    checked = cfg.showLosslessBadge,
+                                    tag = "apple_music_lossless_badge_toggle",
+                                    onToggle = { onUpdateAppleMusicPlayerConfig(cfg.copy(showLosslessBadge = it)) },
+                                )
+                            }
                         }
                     }
                 }
 
-                // Swipe Bar Actions Customizer (shared across all 6 Player UIs)
+                // Artwork Color Styling, Mini-Lyrics Look & High Refresh Rate (60–185 Hz)
+                item(key = "artwork_styling_display_section") {
+                    ArtworkStylingAndDisplayCard(
+                        settings = settings,
+                        onSelectElementColorStyle = onSetPlayerElementColorStyle,
+                        onSelectBackgroundStyle = onSetPlayerBackgroundStyle,
+                        onSelectMiniLyricsStyle = onSetMiniLyricsStyle,
+                        onSelectRefreshRate = onSetDisplayRefreshRateTarget,
+                    )
+                }
+
+                // Declarative JSON Theme / Layout Pack Importer (Play-Policy compliant)
+                item(key = "declarative_theme_pack_section") {
+                    DeclarativeThemePackCard(
+                        settings = settings,
+                        onApplyThemePack = onApplyDeclarativeThemePack,
+                        onRevertThemePack = onRevertDeclarativeThemePack,
+                    )
+                }
+
+                // Swipe Bar Actions Customizer (shared across all Player UIs)
                 item(key = "player_dock_customizer_section") {
                     PlayerDockActionsCustomizerCard(
                         activeIds = settings.playerDockActionIds,
@@ -1144,7 +1214,7 @@ private fun PlayerUiLivePreviewCard(
     val spinDeg = rememberContinuousSpinAngle(
         isPlaying = isPlaying && !isMechanismOpen,
         degreesPerSecond = when (style) {
-            PlayerUiStyle.VINYL, PlayerUiStyle.VINYL_EDGE -> 66.67f * (settings.vinylPlayerConfig.platterRpm / 33.3f)
+            PlayerUiStyle.VINYL -> 66.67f * (settings.vinylPlayerConfig.platterRpm / 33.3f)
             PlayerUiStyle.CD_PLAYER, PlayerUiStyle.CD_TRAY -> 185f
             PlayerUiStyle.CASSETTE -> 96f * settings.cassettePlayerConfig.reelSpinSpeed
             else -> 0f
@@ -1194,11 +1264,12 @@ private fun PlayerUiLivePreviewCard(
                     PlayerUiStyle.DEFAULT -> settings.defaultPlayerConfig.uiSize * settings.defaultPlayerConfig.uiScale
                     PlayerUiStyle.COVERFLOW -> settings.coverFlowPlayerConfig.uiSize * settings.coverFlowPlayerConfig.uiScale
                     PlayerUiStyle.CASSETTE -> settings.cassettePlayerConfig.uiSize * settings.cassettePlayerConfig.uiScale
-                    PlayerUiStyle.VINYL, PlayerUiStyle.VINYL_EDGE -> settings.vinylPlayerConfig.uiSize * settings.vinylPlayerConfig.uiScale
+                    PlayerUiStyle.VINYL -> settings.vinylPlayerConfig.uiSize * settings.vinylPlayerConfig.uiScale
                     PlayerUiStyle.CD_PLAYER -> settings.cdPlayerConfig.uiSize * settings.cdPlayerConfig.uiScale
                     PlayerUiStyle.CD_TRAY -> settings.cdTrayPlayerConfig.uiSize * settings.cdTrayPlayerConfig.uiScale
                     PlayerUiStyle.DAZU_OSU -> 1f
                     PlayerUiStyle.DAZHU_GD -> 1f
+                    PlayerUiStyle.APPLE_MUSIC -> 1f
                 }.coerceIn(0.55f, 1.15f)
                 Box(
                     modifier = Modifier
@@ -1654,101 +1725,55 @@ private fun PlayerUiLivePreviewCard(
                         }
                     }
 
-                    PlayerUiStyle.VINYL_EDGE -> {
-                        val cfg = settings.vinylPlayerConfig
-                        val isClear = cfg.edgeDiscMaterial == VinylEdgeDiscMaterial.FROSTED_CLEAR
+                    PlayerUiStyle.APPLE_MUSIC -> {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(14.dp)),
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to colorScheme.primary.copy(alpha = 0.55f),
+                                        0.62f to colorScheme.surfaceContainerHighest,
+                                        1f to Color(0xFF0A0C12),
+                                    ),
+                                ),
                         ) {
-                            // Oversized left-cropped vinyl disc matching Reference Image 1
+                            StitchTrackArtwork(
+                                uri = track?.uri,
+                                contentDescription = "Apple Music style preview",
+                                maxDimPx = 320,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(142.dp)
+                                    .align(Alignment.TopCenter),
+                            )
                             Box(
                                 modifier = Modifier
-                                    .size(214.dp)
-                                    .align(Alignment.CenterStart)
-                                    .offset(x = (-54).dp)
-                                    .clip(CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer { rotationZ = spinDeg }
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (isClear) Color(0xFFD6DDE2).copy(alpha = 0.72f)
-                                            else Color(0xFF0D1114),
+                                    .fillMaxWidth()
+                                    .height(100.dp)
+                                    .align(Alignment.BottomCenter)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0f to Color.Transparent,
+                                            0.45f to Color(0xFF0B0D14).copy(alpha = 0.85f),
+                                            1f to Color(0xFF07080C),
                                         ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(116.dp)
-                                            .clip(CircleShape),
-                                    ) {
-                                        StitchTrackArtwork(
-                                            uri = track?.uri,
-                                            contentDescription = "Vinyl edge label preview",
-                                            maxDimPx = 240,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .alpha(cfg.artworkOpacity.coerceIn(0.15f, 1.0f)),
-                                        )
-                                    }
-                                    Canvas(modifier = Modifier.fillMaxSize()) {
-                                        val c = Offset(size.width * 0.5f, size.height * 0.5f)
-                                        val r = size.minDimension * 0.5f
-                                        val sheen = cfg.grooveSheenIntensity
-                                        var gr = r * 0.54f
-                                        while (gr < r - 2.dp.toPx()) {
-                                            drawCircle(
-                                                color = if (isClear) {
-                                                    Color(0xFF28343B).copy(alpha = (0.14f * sheen).coerceIn(0f, 0.30f))
-                                                } else {
-                                                    Color.White.copy(alpha = (0.09f * sheen).coerceIn(0f, 0.28f))
-                                                },
-                                                radius = gr,
-                                                center = c,
-                                                style = Stroke(0.75.dp.toPx()),
-                                            )
-                                            gr += 3.5.dp.toPx()
-                                        }
-                                    }
-                                }
-                                Canvas(modifier = Modifier.fillMaxSize()) {
-                                    drawCircle(
-                                        color = if (isClear) Color.White.copy(alpha = 0.75f)
-                                        else colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                        style = Stroke(1.6.dp.toPx()),
+                                    ),
+                                contentAlignment = Alignment.BottomStart,
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = track?.title ?: "Edge-to-Edge Artwork",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                }
-                            }
-                            // Top-right machined aluminum tonearm (resting along right edge when paused)
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val pivot = Offset(size.width * 0.88f, size.height * 0.17f)
-                                val armLen = size.height * 0.64f
-                                drawRoundRect(
-                                    color = Color(0xFF14181C),
-                                    topLeft = Offset(pivot.x - 12.dp.toPx(), pivot.y - 12.dp.toPx()),
-                                    size = Size(24.dp.toPx(), 32.dp.toPx()),
-                                    cornerRadius = CornerRadius(10.dp.toPx()),
-                                )
-                                drawCircle(Color(0xFFC9D2D9), 7.dp.toPx(), pivot)
-                                val armAngle = if (isPlaying) 24f else 6f
-                                rotate(armAngle, pivot = pivot) {
-                                    drawLine(
-                                        color = Color(0xFFE3EAF0),
-                                        start = pivot,
-                                        end = Offset(pivot.x, pivot.y + armLen),
-                                        strokeWidth = 3.2.dp.toPx(),
-                                        cap = StrokeCap.Round,
-                                    )
-                                    drawRoundRect(
-                                        color = Color(0xFF1A1F24),
-                                        topLeft = Offset(pivot.x - 4.5.dp.toPx(), pivot.y + armLen - 3.dp.toPx()),
-                                        size = Size(9.dp.toPx(), 15.dp.toPx()),
-                                        cornerRadius = CornerRadius(2.5.dp.toPx()),
+                                    Text(
+                                        text = "Progressive Blur · Ambient Backdrop",
+                                        style = MonoSmStyle,
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        maxLines = 1,
                                     )
                                 }
                             }

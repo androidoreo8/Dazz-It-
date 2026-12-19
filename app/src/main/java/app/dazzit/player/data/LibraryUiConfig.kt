@@ -40,18 +40,18 @@ enum class PlayerUiStyle(
     COVERFLOW("Cover Flow", "Stage"),
     CASSETTE("Cassette Tape", "Analog"),
     VINYL("Vinyl Turntable", "Analog"),
-    VINYL_EDGE("Vinyl Edge Deck", "Analog"),
     CD_PLAYER("CD Player", "Disc"),
     CD_TRAY("CD Tray", "Deck"),
     DAZU_OSU("dazu!", "Rhythm"),
     DAZHU_GD("dazhu", "Dash"),
+    APPLE_MUSIC("Apple Music", "Stage"),
     ;
 
     val isMechanicalGateStyle: Boolean
-        get() = this == VINYL || this == VINYL_EDGE || this == CASSETTE || this == CD_PLAYER || this == CD_TRAY
+        get() = this == VINYL || this == CASSETTE || this == CD_PLAYER || this == CD_TRAY
 
     fun mechanicalMiniplayerLeadInMs(): Long = when (this) {
-        VINYL, VINYL_EDGE -> 360L
+        VINYL -> 360L
         CASSETTE -> 220L
         CD_PLAYER -> 240L
         CD_TRAY -> 280L
@@ -60,6 +60,7 @@ enum class PlayerUiStyle(
 
     companion object {
         fun fromStoredName(raw: String?): PlayerUiStyle {
+            if (raw == "VINYL_EDGE") return VINYL
             return entries.firstOrNull { it.name == raw } ?: DEFAULT
         }
     }
@@ -228,6 +229,10 @@ enum class LyricsAnimationStyle(
     KARAOKE_WIPE("Word Sweep", "Beta"),
     TYPEWRITER_PULSE("Beat Pulse", "Sync"),
     CINETYPE_FLOAT("Cinetype Float", "Motion"),
+    PER_WORD_LIFT("Per-Word Lift", "Lift"),
+    PER_LINE_LIFT("Per-Line Lift", "Lift"),
+    GLOW_RISE("Glow & Rise", "Glow"),
+    JAPANESE_KARAOKE("Japanese Karaoke", "Ball"),
     ;
 
     companion object {
@@ -326,3 +331,39 @@ enum class LibrarySortBy(
     }
 }
 
+/**
+ * Sorting choices for Album Detail, Artist Detail, and Search Results pages.
+ * Play Count uses silent tracking data without surfacing play-count badges or albums.
+ */
+enum class DetailSortOption(
+    val title: String,
+    val badge: String,
+) {
+    RELEVANCE("Relevance", "Match"),
+    ALPHABET("Alphabet", "A–Z"),
+    DATE_ADDED("Date Added", "Recent"),
+    YEAR("Year", "Release"),
+    PLAY_COUNT("Play Count", "Silent"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): DetailSortOption =
+            entries.firstOrNull { it.name == raw } ?: ALPHABET
+    }
+}
+
+/**
+ * Source filter chips used on Library sections when Mixed or Online mode is active.
+ */
+enum class LibrarySourceFilter(val title: String) {
+    ALL("All"),
+    LOCAL("Local"),
+    YOUTUBE("YouTube"),
+    SPOTIFY("Spotify"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): LibrarySourceFilter =
+            entries.firstOrNull { it.name == raw } ?: ALL
+    }
+}
