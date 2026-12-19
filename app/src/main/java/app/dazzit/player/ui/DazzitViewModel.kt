@@ -3508,9 +3508,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun applyGraphicEqPreset(gainsDb: List<Float>) {
-        val fixed = List(DspToneAndGraphicState.GRAPHIC_EQ_FREQS_HZ.size) { idx ->
-            (gainsDb.getOrNull(idx) ?: 0f).coerceIn(-12f, 12f)
-        }
+        val fixed = DspToneAndGraphicState.sanitize(gainsDb)
         _uiState.update { it.copy(settings = it.settings.copy(graphicEqBandsDb = fixed)) }
         syncDspChain()
         syncMediaSession(force = true)
@@ -3828,6 +3826,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             snapshot = MediaSessionSnapshot(
                 track = st.activeTrack,
                 isPlaying = st.isPlaying,
+                buffering = st.playbackState is PlaybackState.Buffering,
                 isPaused = st.playbackState is PlaybackState.Paused,
                 positionMs = st.positionMs,
                 durationMs = st.durationMs,

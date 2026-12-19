@@ -1,5 +1,11 @@
 # Status
 
+## EQ and playback follow-up
+
+Y700 user report on the previous bridge build: gapless passed, swiping away the task stopped playback. Keep the media service and player during buffering and publish foreground state before requesting focus. Retest Recents during playback and track changes. Device-specific cause still unknown.
+
+Graphic EQ now supports 1–64 bands (legacy default 10). Squig starts without a target. Search public target listings separately in Targets. Models includes Dart and follows published reviewer links in All. Unlinked sites may still need Custom.
+
 ## Reconciliation of #14 and #15
 
 Keep the current USB/DSD transport, streaming receiver and Gemini controls. Playback state now outlives task removal while playing. Restored the 64-band limit and native catalog, tag, LRC and EQ interfaces. Use the existing Web Modules install flow with a raw HTTPS dazzit-source.json or static M3U link. Probe reloads tracks into the session library. Range requests share the module allowlist and audit stack. The older Oboe renderer remains separate. Verify swipe-away, resume, USB handback and Squig fitting before closing the legacy PRs.

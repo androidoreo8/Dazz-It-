@@ -26,6 +26,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -77,15 +80,15 @@ fun GraphicEqDeckCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("10-Band Graphic EQ", style = MaterialTheme.typography.titleMedium)
+                Text("${bandsDb.size}-Band Graphic EQ", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = if (enabled) "10-band active" else "Bypassed",
+                    text = if (enabled) "${bandsDb.size}-band active" else "Bypassed",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             TextButton(
-                onClick = { onApplyPreset(DspToneAndGraphicState.DEFAULT_GRAPHIC_GAINS) },
+                onClick = { onApplyPreset(List(bandsDb.size) { 0f }) },
                 modifier = Modifier.testTag("geq_reset_flat_button"),
             ) {
                 Text("Reset Flat")
@@ -97,7 +100,16 @@ fun GraphicEqDeckCard(
             )
         }
 
-        // 10 vertical faders arranged in a scrollable console rack
+        var count by remember(bandsDb.size) { mutableStateOf(bandsDb.size) }
+        Text("Bands · $count", style = MaterialTheme.typography.labelMedium)
+        Slider(
+            value = count.toFloat(),
+            onValueChange = { count = it.roundToInt() },
+            onValueChangeFinished = { onApplyPreset(DspToneAndGraphicState.resize(bandsDb, count)) },
+            valueRange = 1f..64f,
+            steps = 62,
+            modifier = Modifier.testTag("geq_band_count"),
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -105,7 +117,12 @@ fun GraphicEqDeckCard(
                 .padding(vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            DspToneAndGraphicState.GRAPHIC_EQ_LABELS.forEachIndexed { index, freqLabel ->
+            DspToneAndGraphicState.frequencies(bandsDb.size).forEachIndexed { index, hz ->
+                val freqLabel = when {
+                    bandsDb.size == 10 -> DspToneAndGraphicState.GRAPHIC_EQ_LABELS[index]
+                    hz >= 1000 -> String.format(Locale.US, "%.1fk", hz / 1000)
+                    else -> hz.roundToInt().toString()
+                }
                 val gain = (bandsDb.getOrNull(index) ?: 0f).coerceIn(-12f, 12f)
                 VerticalFaderColumn(
                     freqLabel = freqLabel,

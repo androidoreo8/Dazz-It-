@@ -25,7 +25,7 @@ internal object PlaybackOwner : ViewModelStoreOwner {
     fun detach(changing: Boolean) {
         activities--
         recreating = changing
-        if (!PlaybackSessionBridge.currentSnapshot().isPlaying) releaseIfUnused()
+        if (!PlaybackSessionBridge.currentSnapshot().needsForeground) releaseIfUnused()
     }
 
     fun serviceDestroyed() = releaseIfUnused()

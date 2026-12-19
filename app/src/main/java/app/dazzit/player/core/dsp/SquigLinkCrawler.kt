@@ -4,8 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -50,7 +48,7 @@ data class SquigPhoneEntry(
         }
 
     val uniqueId: String
-        get() = "${site.subdomain}|$fileKey|$suffix"
+        get() = "${site.baseUrl}/${site.dataPath}|$fileKey|$suffix"
 }
 
 data class FrPoint(
@@ -76,7 +74,8 @@ object SquigLinkCrawler {
         OkHttpClient.Builder()
             .connectTimeout(7, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
-            .followRedirects(true)
+            .followRedirects(false)
+            .callTimeout(12, TimeUnit.SECONDS)
             .build()
     }
 
@@ -120,6 +119,7 @@ object SquigLinkCrawler {
      * main squig.link directory.
      */
     val unindexedCommunitySites: List<SquigReviewerSite> = listOf(
+        site("dart", "Dart", SquigSiteOrigin.COMMUNITY_UNINDEXED),
         site("aftersound", "Aftersound", SquigSiteOrigin.COMMUNITY_UNINDEXED),
         site("ankramutt", "Ankramutt", SquigSiteOrigin.COMMUNITY_UNINDEXED),
         site("atechreviews", "Atech Reviews", SquigSiteOrigin.COMMUNITY_UNINDEXED),
@@ -193,79 +193,79 @@ object SquigLinkCrawler {
         val baseSites = if (!forceRefresh && cachedDiscoveredSites != null) {
             cachedDiscoveredSites!!
         } else {
-            val discovered = LinkedHashMap<String, SquigReviewerSite>()
-            officialIndexedSeedSites.forEach { discovered[it.subdomain] = it }
-
-            // Crawl squig.link index page + JSON endpoints to pick up newly added indexed reviewers
-            val scrapedSubdomains = scrapeSquigDirectorySubdomains()
-            scrapedSubdomains.forEach { (sub, label) ->
-                if (!discovered.containsKey(sub)) {
-                    discovered[sub] = site(sub, label, SquigSiteOrigin.OFFICIAL_INDEXED)
-                }
-            }
-
-            // Append built-in unindexed community sites if not already present
-            unindexedCommunitySites.forEach { community ->
-                if (!discovered.containsKey(community.subdomain)) {
-                    discovered[community.subdomain] = community
-                }
-            }
-
-            discovered.values.toList().also { cachedDiscoveredSites = it }
+            val directory = fetchString("https://squig.link/squigsites.json")
+                ?.let { runCatching { directorySites(it) }.getOrNull() }.orEmpty()
+            fetchString("https://squig.link/")?.let(::learnLinks)
+            val indexed = directory.map { it.baseUrl }.toSet()
+            val seeds = (unindexedCommunitySites + officialIndexedSeedSites).filter { it.baseUrl !in indexed }
+            (seeds + directory).distinctBy { it.baseUrl }.also { cachedDiscoveredSites = it }
         }
 
-        if (customSubdomains.isEmpty()) return@withContext baseSites
+        if (customSubdomains.isEmpty()) return@withContext baseSites + linkedSites.values.filter { link -> baseSites.none { it.baseUrl == link.baseUrl } }
 
         val merged = LinkedHashMap<String, SquigReviewerSite>()
-        baseSites.forEach { merged[it.subdomain] = it }
+        (baseSites + linkedSites.values).forEach { merged[it.baseUrl] = it }
         customSubdomains.mapNotNull { buildCustomSubdomainSite(it) }.forEach { custom ->
-            if (!merged.containsKey(custom.subdomain)) {
-                merged[custom.subdomain] = custom
-            }
+            merged[custom.baseUrl] = custom
         }
         merged.values.toList()
     }
 
-    private fun scrapeSquigDirectorySubdomains(): List<Pair<String, String>> {
-        val found = LinkedHashMap<String, String>()
-        val urls = listOf(
-            "https://squig.link/squigsites.json",
-            "https://squig.link/data/sites.json",
-            "https://squig.link/",
-        )
-        val subdomainRegex = Regex("""https?://([a-z0-9][a-z0-9-]{0,40})\.squig\.link""", RegexOption.IGNORE_CASE)
-        for (url in urls) {
-            val body = fetchString(url) ?: continue
-            // Try JSON first
-            if (body.trimStart().startsWith("[") || body.trimStart().startsWith("{")) {
-                runCatching {
-                    val arr = if (body.trimStart().startsWith("[")) {
-                        JSONArray(body)
-                    } else {
-                        JSONObject(body).optJSONArray("sites") ?: JSONArray()
-                    }
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.optJSONObject(i) ?: continue
-                        val rawUrl = obj.optString("url", obj.optString("link", ""))
-                        val name = obj.optString("name", obj.optString("username", "")).trim()
-                        val match = subdomainRegex.find(rawUrl)
-                        val sub = match?.groupValues?.getOrNull(1)?.lowercase(Locale.US)
-                            ?: obj.optString("username", "").lowercase(Locale.US).takeIf { it.isNotBlank() }
-                        if (!sub.isNullOrBlank() && sub != "www" && sub != "api") {
-                            found.putIfAbsent(sub, name.ifBlank { sub.replaceFirstChar { it.uppercase(Locale.US) } })
-                        }
-                    }
-                }
+    private val linkedSites = ConcurrentHashMap<String, SquigReviewerSite>()
+    private val targetBooks = ConcurrentHashMap<String, List<String>>()
+
+    internal fun directorySites(body: String) = buildList {
+        val rows = JSONArray(body.trimStart('\uFEFF'))
+        for (i in 0 until rows.length()) {
+            val obj = rows.optJSONObject(i) ?: continue
+            val user = obj.optString("username").lowercase(Locale.US)
+            if (!user.matches(Regex("[a-z0-9][a-z0-9-]{0,62}"))) continue
+            val root = when (obj.optString("urlType")) {
+                "root" -> "https://squig.link"
+                "labFolder" -> "https://squig.link/lab/$user"
+                "subdomain" -> "https://$user.squig.link"
+                else -> continue
             }
-            // Regex fallback across HTML/JSON text
-            subdomainRegex.findAll(body).forEach { m ->
-                val sub = m.groupValues[1].lowercase(Locale.US)
-                if (sub != "www" && sub != "api" && sub != "cdn") {
-                    found.putIfAbsent(sub, sub.replaceFirstChar { it.uppercase(Locale.US) })
-                }
+            val databases = obj.optJSONArray("dbs")
+            for (j in 0 until maxOf(1, databases?.length() ?: 0)) {
+                val db = databases?.optJSONObject(j)
+                val folder = db?.optString("folder").orEmpty().trim('/')
+                if (!folder.matches(Regex("[A-Za-z0-9_/-]*"))) continue
+                val path = if (folder.isBlank()) root else "$root/$folder"
+                val label = listOfNotNull(obj.optString("name", user), db?.optString("type")).joinToString(" · ")
+                add(SquigReviewerSite(user, label, path, origin = SquigSiteOrigin.OFFICIAL_INDEXED))
             }
         }
-        return found.entries.map { it.key to it.value }
+    }
+
+    // Only follow published reviewer links. Never execute JavaScript or probe guessed names.
+    private fun learnLinks(body: String) {
+        Regex("""https://([a-z0-9-]{1,63})\.squig\.link(?=[/?"'\s])""", RegexOption.IGNORE_CASE)
+            .findAll(body).take(128).forEach {
+                val candidate = buildCustomSubdomainSite(it.groupValues[1]) ?: return@forEach
+                val sub = candidate.subdomain
+                if (sub !in setOf("www", "cdn", "api")) {
+                    linkedSites.putIfAbsent(sub, site(sub, sub, SquigSiteOrigin.COMMUNITY_UNINDEXED))
+                }
+            }
+    }
+
+    internal fun targetNames(config: String): List<String> {
+        val block = config.substringAfter("const targets", "").substringBefore(";")
+            .lineSequence().map { it.substringBefore("//") }.joinToString("\n")
+        return Regex("""\bfiles\s*:\s*\[([^]]*)]""").findAll(block).flatMap { group ->
+            Regex("""["']([^"'\\/\r\n]{1,140})["']""").findAll(group.groupValues[1])
+                .map { it.groupValues[1].trim() }
+        }.filter { it.isNotEmpty() }.distinct().take(128).toList()
+    }
+
+    private fun targets(site: SquigReviewerSite): List<SquigPhoneEntry> {
+        val names = targetBooks[site.baseUrl] ?: run {
+            val config = fetchString("${site.baseUrl}/config.js") ?: return emptyList()
+            learnLinks(config)
+            targetNames(config).also { targetBooks[site.baseUrl] = it }
+        }
+        return names.map { SquigPhoneEntry(site, "", it, "$it Target") }
     }
 
     /**
@@ -276,22 +276,12 @@ object SquigLinkCrawler {
         forceRefresh: Boolean = false,
     ): List<SquigPhoneEntry> = withContext(Dispatchers.IO) {
         if (!forceRefresh) {
-            phoneBookCache[site.subdomain]?.let { return@withContext it }
+            phoneBookCache[site.baseUrl]?.let { return@withContext it }
         }
-        val candidatePaths = listOf(
-            "${site.baseUrl}/${site.dataPath}/phone_book.json",
-            "${site.baseUrl}/data_5128/phone_book.json",
-            "${site.baseUrl}/lab/data/phone_book.json",
-        )
-        for (url in candidatePaths) {
-            val raw = fetchString(url) ?: continue
-            val parsed = parsePhoneBookJson(site, raw)
-            if (parsed.isNotEmpty()) {
-                phoneBookCache[site.subdomain] = parsed
-                return@withContext parsed
-            }
-        }
-        emptyList()
+        val url = "${site.baseUrl}/${site.dataPath}/phone_book.json"
+        val raw = fetchString(url) ?: return@withContext emptyList()
+        learnLinks(raw)
+        parsePhoneBookJson(site, raw).also { phoneBookCache[site.baseUrl] = it }
     }
 
     /**
@@ -301,32 +291,43 @@ object SquigLinkCrawler {
     suspend fun crawlAndSearch(
         query: String,
         sites: List<SquigReviewerSite>,
-        maxSitesToCrawl: Int = 18,
+        targetsOnly: Boolean = false,
+        includeLinked: Boolean = true,
+        progress: (List<SquigPhoneEntry>, Int, Int) -> Unit = { _, _, _ -> },
     ): List<SquigPhoneEntry> = coroutineScope {
-        val tokens = query.trim().lowercase(Locale.US).split(Regex("\\s+")).filter { it.isNotBlank() }
-        val targetSites = sites.take(maxSitesToCrawl)
-        val semaphore = Semaphore(6)
-        val books = targetSites.map { targetSite ->
-            async(Dispatchers.IO) {
-                semaphore.withPermit {
-                    runCatching { fetchSitePhoneBook(targetSite) }.getOrDefault(emptyList())
+        val tokens = query.lowercase(Locale.US).split(Regex("\\s+")).filter { it.isNotBlank() }
+        val order = compareByDescending<SquigPhoneEntry> {
+            it.displayLabel.startsWith(query.trim(), ignoreCase = true)
+        }.thenBy { it.displayLabel.length }
+        val seen = mutableSetOf<String>()
+        var pending = sites.distinctBy { it.baseUrl }
+        var hits = emptyList<SquigPhoneEntry>()
+        while (pending.isNotEmpty()) {
+            val batch = pending.take(8)
+            val matches = batch.map { reviewer ->
+                async(Dispatchers.IO) {
+                    try {
+                        val entries = if (targetsOnly) targets(reviewer) else fetchSitePhoneBook(reviewer)
+                        entries.filter { entry ->
+                            val label = "${entry.displayLabel} ${reviewer.displayName} ${reviewer.subdomain}".lowercase(Locale.US)
+                            tokens.all { it in label }
+                        }
+                    } catch (cancel: kotlinx.coroutines.CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) {
+                        emptyList<SquigPhoneEntry>()
+                    }
                 }
+            }.awaitAll().flatten()
+            hits = (hits + matches).sortedWith(order).take(120)
+            batch.forEach { seen.add(it.baseUrl) }
+            pending = pending.drop(batch.size)
+            if (includeLinked) {
+                pending = (pending + linkedSites.values.filter { it.baseUrl !in seen }).distinctBy { it.baseUrl }
             }
-        }.awaitAll().flatten()
-
-        if (tokens.isEmpty()) {
-            books.take(80)
-        } else {
-            books.filter { entry ->
-                val haystack = "${entry.brand} ${entry.model} ${entry.suffix} ${entry.site.displayName} ${entry.site.subdomain}"
-                    .lowercase(Locale.US)
-                tokens.all { token -> haystack.contains(token) }
-            }.sortedWith(
-                compareByDescending<SquigPhoneEntry> {
-                    it.displayLabel.lowercase(Locale.US).startsWith(tokens.first())
-                }.thenBy { it.displayLabel.length }
-            ).take(120)
+            progress(hits, seen.size, seen.size + pending.size)
         }
+        hits
     }
 
     /**
@@ -387,6 +388,13 @@ object SquigLinkCrawler {
      * Fetches a measurement curve (averaging L/R channels when available, otherwise single `.txt`)
      * and normalizes it to 0 dB at 1000 Hz.
      */
+    suspend fun fetchTarget(entry: SquigPhoneEntry): SquigFrCurve? = withContext(Dispatchers.IO) {
+        val url = "${entry.site.baseUrl}/${entry.site.dataPath}/${encodeFileSegment(entry.fileKey)}.txt"
+        val points = fetchString(url)?.let(::parseFrText).orEmpty()
+        if (points.size < 8) return@withContext null
+        SquigFrCurve(entry.uniqueId, entry.model, entry.site.host, normalizeCurveAt1kHz(points), true)
+    }
+
     suspend fun fetchMeasurementCurve(entry: SquigPhoneEntry): SquigFrCurve? = withContext(Dispatchers.IO) {
         curveCache[entry.uniqueId]?.let { return@withContext it }
 
@@ -412,7 +420,7 @@ object SquigLinkCrawler {
         SquigFrCurve(
             id = entry.uniqueId,
             name = entry.displayLabel,
-            sourceLabel = "${entry.site.subdomain}.squig.link",
+            sourceLabel = entry.site.host,
             points = normalized,
             isTarget = false,
         ).also { curveCache[entry.uniqueId] = it }
@@ -463,7 +471,8 @@ object SquigLinkCrawler {
             .build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
-            resp.body?.string()
+            val input = resp.body?.source() ?: return@use null
+            if (input.request(4_194_305L)) null else input.readUtf8()
         }
     }.getOrNull()
 

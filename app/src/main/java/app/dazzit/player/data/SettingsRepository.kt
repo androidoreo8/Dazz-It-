@@ -956,9 +956,7 @@ class SettingsRepository(private val context: Context) {
             graphicEqEnabled = prefs[Keys.GRAPHIC_EQ_ENABLED] ?: false,
             graphicEqBandsDb = decodeOrDefault(prefs[Keys.GRAPHIC_EQ_BANDS_JSON]) { DspToneAndGraphicState.DEFAULT_GRAPHIC_GAINS }
                 .let { list ->
-                    List(DspToneAndGraphicState.GRAPHIC_EQ_FREQS_HZ.size) { idx ->
-                        (list.getOrNull(idx) ?: 0.0f).coerceIn(-12.0f, 12.0f)
-                    }
+                    DspToneAndGraphicState.sanitize(list)
                 },
             toneEnabled = prefs[Keys.TONE_ENABLED] ?: false,
             bassDb = (prefs[Keys.BASS_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
@@ -1445,9 +1443,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setGraphicEqBandsDb(bandsDb: List<Float>) {
-        val clamped = List(DspToneAndGraphicState.GRAPHIC_EQ_FREQS_HZ.size) { idx ->
-            (bandsDb.getOrNull(idx) ?: 0.0f).coerceIn(-12.0f, 12.0f)
-        }
+        val clamped = DspToneAndGraphicState.sanitize(bandsDb)
         context.dazzitDataStore.edit { prefs ->
             prefs[Keys.GRAPHIC_EQ_BANDS_JSON] = ConfigJson.encodeToString(clamped)
         }

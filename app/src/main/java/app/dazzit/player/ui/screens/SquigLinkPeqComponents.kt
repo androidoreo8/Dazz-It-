@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -404,7 +405,12 @@ fun SquigLinkStudioCard(
     var statusMessage by remember { mutableStateOf("Ready to crawl squig.link & community databases.") }
 
     var selectedMeasurement by remember { mutableStateOf<SquigFrCurve?>(null) }
-    var selectedTarget by remember { mutableStateOf<SquigFrCurve>(SquigLinkCrawler.builtInTargets.first()) }
+    var selectedTarget by remember { mutableStateOf<SquigFrCurve?>(null) }
+    var targetQuery by remember { mutableStateOf("") }
+    var targetHits by remember { mutableStateOf<List<SquigPhoneEntry>>(emptyList()) }
+    var targetStatus by remember { mutableStateOf("") }
+    var searchingTargets by remember { mutableStateOf(false) }
+    var targetJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var isLoadingCurve by remember { mutableStateOf(false) }
 
     // Initialized strictly to squig.link's canonical defaults
@@ -431,11 +437,15 @@ fun SquigLinkStudioCard(
         }
         scope.launch {
             isCrawling = true
-            statusMessage = "Crawling ${sitesToSearch.size.coerceAtMost(18)} squig.link databases..."
+            statusMessage = "Crawling ${sitesToSearch.size} squig.link databases..."
             val hits = SquigLinkCrawler.crawlAndSearch(
                 query = searchQuery,
                 sites = sitesToSearch,
-                maxSitesToCrawl = 18,
+                includeLinked = siteFilter == SquigSiteFilter.ALL && sitesToSearch == discoveredSites,
+                progress = { results, done, total ->
+                    searchResults = results
+                    statusMessage = "Searching $done/$total databases"
+                },
             )
             searchResults = hits
             isCrawling = false
@@ -704,10 +714,10 @@ fun SquigLinkStudioCard(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(max = 220.dp),
+                                    .heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                searchResults.take(8).forEach { entry ->
+                                searchResults.forEach { entry ->
                                     val isChosen = selectedMeasurement?.id == entry.uniqueId
                                     Surface(
                                         modifier = Modifier
@@ -784,14 +794,66 @@ fun SquigLinkStudioCard(
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            selectedTarget?.let { current ->
+                                TextButton(onClick = {
+                                    targetJob?.cancel()
+                                    selectedTarget = null
+                                }) { Text("Clear ${current.name} · ${current.sourceLabel}") }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = targetQuery,
+                                    onValueChange = { targetQuery = it },
+                                    label = { Text("Target or reviewer") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Button(
+                                    enabled = !searchingTargets && discoveredSites.isNotEmpty(),
+                                    onClick = {
+                                        searchingTargets = true
+                                        targetHits = emptyList()
+                                        scope.launch {
+                                            try {
+                                                SquigLinkCrawler.crawlAndSearch(
+                                                    targetQuery, discoveredSites, targetsOnly = true,
+                                                ) { hits, done, total ->
+                                                    targetHits = hits
+                                                    targetStatus = if (done == total) "${hits.size} results" else "Searching $done/$total"
+                                                }
+                                            } finally {
+                                                searchingTargets = false
+                                            }
+                                        }
+                                    },
+                                ) { Text("Search targets") }
+                            }
+                            if (targetStatus.isNotBlank()) Text(targetStatus)
+                            if (targetHits.isNotEmpty()) {
+                                Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                                    targetHits.forEach { entry ->
+                                        TextButton(onClick = {
+                                            targetJob?.cancel()
+                                            targetJob = scope.launch {
+                                                val curve = SquigLinkCrawler.fetchTarget(entry)
+                                                if (curve != null) selectedTarget = curve
+                                                else targetStatus = "Unavailable on ${entry.site.host}"
+                                            }
+                                        }) { Text("${entry.model} · ${entry.site.host}") }
+                                    }
+                                }
+                            }
                             SquigLinkCrawler.builtInTargets.forEach { target ->
-                                val isSelected = selectedTarget.id == target.id
+                                val isSelected = selectedTarget?.id == target.id
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .clickable { selectedTarget = target }
+                                        .clickable {
+                                            targetJob?.cancel()
+                                            selectedTarget = if (isSelected) null else target
+                                        }
                                         .testTag("squig_target_${target.id}"),
                                     shape = RoundedCornerShape(12.dp),
                                     color = if (isSelected) {
@@ -941,10 +1003,11 @@ fun SquigLinkStudioCard(
                             Button(
                                 onClick = {
                                     val meas = selectedMeasurement
-                                    if (meas != null) {
+                                    val goal = selectedTarget
+                                    if (meas != null && goal != null) {
                                         val solved = SquigAutoEq.solveAutoEq(
                                             measurement = meas,
-                                            target = selectedTarget,
+                                            target = goal,
                                             params = autoEqParams,
                                             sampleRate = sampleRate,
                                         )
@@ -954,7 +1017,7 @@ fun SquigLinkStudioCard(
                                         statusMessage = "Select a headphone/IEM measurement in Models first."
                                     }
                                 },
-                                enabled = selectedMeasurement != null,
+                                enabled = selectedMeasurement != null && selectedTarget != null,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .minimumInteractiveComponentSize()
@@ -964,8 +1027,8 @@ fun SquigLinkStudioCard(
                                 Icon(Icons.Outlined.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = if (selectedMeasurement != null) {
-                                        "AutoEQ to ${selectedTarget.name}"
+                                    text = if (selectedTarget == null) "Choose a target" else if (selectedMeasurement != null) {
+                                        "AutoEQ to ${selectedTarget?.name}"
                                     } else {
                                         "Choose Measurement in Models First"
                                     },

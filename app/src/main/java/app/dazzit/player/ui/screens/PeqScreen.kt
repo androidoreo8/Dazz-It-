@@ -82,7 +82,7 @@ import kotlin.math.ln
 import kotlin.math.pow
 
 private enum class DspSectionTab(val label: String) {
-    GRAPHIC_10("10-Band GEQ"),
+    GRAPHIC_10("Graphic EQ"),
     PARAMETRIC("Squig / PEQ"),
     TONE_DITHER("Tone & DSP"),
 }
@@ -275,7 +275,7 @@ fun PeqScreen(
                 }
 
                 item {
-                    // Section switcher tabs: Parametric / 10-Band GEQ / Tone & Dither
+                    // Section switcher tabs: Parametric / Graphic EQ / Tone & Dither
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
