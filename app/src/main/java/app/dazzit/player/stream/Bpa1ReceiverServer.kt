@@ -743,6 +743,7 @@ class Bpa1ReceiverServer(
                 if (packetCredit) {
                     val result = if (listener.awaitDrain()) Bpa1Protocol.ControlMessage.TrackEnd
                     else Bpa1Protocol.ControlMessage.Error("Receiver did not drain")
+                    if (transport == Bpa1TransportMode.USB_AOA) listener.onStop()
                     writeControlMessage(replyOut, result)
                 }
                 _snapshot.update {

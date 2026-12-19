@@ -1604,6 +1604,9 @@ class MainActivity : ComponentActivity() {
                                 onDisconnectPeer = vm::disconnectStreamPeer,
                                 onRefreshNetworkAndUsb = vm::refreshStreamNetworkAndUsb,
                                 onAttachUsbAccessory = vm::attachUsbAccessoryForStream,
+                                onSendLan = vm::sendLocalTrack,
+                                onSendUsb = vm::sendLocalTrackUsb,
+                                onStopSending = vm::stopStreamSender,
                                 onShowTransientStatus = vm::setTransientStatus,
                             )
                         }

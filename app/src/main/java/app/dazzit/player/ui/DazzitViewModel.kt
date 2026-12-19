@@ -267,6 +267,7 @@ data class DazzitUiState(
     val streamUnderruns: Int = 0,
     val streamTargetBufferMs: Int = 240,
     val streamSequenceGaps: Int = 0,
+    val sendingTrack: String? = null,
     val receiverSnapshot: Bpa1ReceiverSnapshot = Bpa1ReceiverSnapshot(),
     val rustFidelityActive: Boolean = false,
     val rustCoreHello: String = "",
@@ -5698,10 +5699,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun stopStreamSender() {
         outgoing.getAndSet(null)?.close()
+        _uiState.update { it.copy(sendingTrack = null) }
     }
 
     fun sendLocalTrack(track: LibraryTrack, pairingUri: String): Boolean {
-        val endpoint = Bpa1Protocol.parsePairingUri(pairingUri) ?: return false
+        val endpoint = runCatching { Bpa1Protocol.parsePairingUri(pairingUri.trim()) }.getOrNull() ?: return false
         return sendFile(track) { sender, start, source ->
             sender.sendLan(endpoint, start, source::nextPacket)
         }
@@ -5721,6 +5723,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         if (uri.scheme !in listOf("content", "file") || track.cueStartMs != 0L || track.cueEndMs != 0L) return false
         val sender = Bpa1Sender()
         if (!outgoing.compareAndSet(null, sender)) return false
+        _uiState.update { it.copy(sendingTrack = track.title) }
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val resolver = getApplication<Application>().contentResolver
@@ -5742,7 +5745,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 if (outgoing.get() === sender) _uiState.update { it.copy(transientStatus = e.message ?: "Transfer failed") }
             } finally {
                 sender.close()
-                outgoing.compareAndSet(sender, null)
+                if (outgoing.compareAndSet(sender, null)) _uiState.update { it.copy(sendingTrack = null) }
             }
         }
         return true

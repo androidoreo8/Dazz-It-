@@ -7,7 +7,7 @@ The player owns the source. No system capture, notification access, or sender mu
 - LAN uses DazzitViewModel.sendLocalTrack(track, pairingUri) with the URI displayed by the receiver.
 - USB uses Bpa1UsbHost.enterAccessoryMode(manager, selectedPhone) on an IO thread with permission for the explicitly chosen Android peer. Never run it on a DAC. After re-enumeration request permission again, attach on the receiver and call sendLocalTrackUsb(track, accessoryDevice, token).
 - Both methods return whether the job was started. stopStreamSender() closes the session. Errors and completion use transientStatus. The source starts at frame zero, independently of local playback. No background guarantee, queue, seek, CUE range support or automatic reconnection yet.
-- This backend has no new screen. Real playback and long-run transport tests are pending. Do not infer bit-perfect output from transport alone.
+- Open Stream Receiver, leave the receiver toggle off on the sender and tap Send with a paused local track. Real playback and long-run transport tests are pending. Do not infer bit-perfect output from transport alone.
 
 ## Wire contract
 
