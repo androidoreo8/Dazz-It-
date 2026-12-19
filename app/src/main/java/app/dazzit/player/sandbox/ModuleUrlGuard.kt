@@ -280,8 +280,19 @@ object ModuleUrlGuard {
         isRedirectFromHttps: Boolean = false,
     ): UrlGuardResult {
         val normalizedOrigin = normalizeHost(policy.originHost)
-        val parsed = parseUrlParts(targetUrl)
-            ?: return blockedUrl("", "", "", SandboxBlockCode.INVALID_URL, "Malformed URL rejected by module sandbox")
+        val parsed = parseUrlParts(targetUrl) ?: run {
+            val unsupported = extractUnsupportedScheme(targetUrl)
+            if (unsupported != null) {
+                return blockedUrl(
+                    unsupported,
+                    "",
+                    "",
+                    SandboxBlockCode.UNSUPPORTED_SCHEME,
+                    "Unsupported scheme '$unsupported' blocked",
+                )
+            }
+            return blockedUrl("", "", "", SandboxBlockCode.INVALID_URL, "Malformed URL rejected by module sandbox")
+        }
 
         val host = normalizeHost(parsed.host)
         val path = parsed.path.ifEmpty { "/" }
@@ -777,6 +788,16 @@ object ModuleUrlGuard {
         val parsed = parseUrlParts(url) ?: return null
         if (parsed.hasUserinfo || (parsed.scheme != "https" && parsed.scheme != "http")) return null
         return parsed
+    }
+
+    private fun extractUnsupportedScheme(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.any { it.code < 0x20 || it.code == 0x7F }) return null
+        val schemeEnd = trimmed.indexOf("://")
+        if (schemeEnd <= 0) return null
+        val scheme = trimmed.substring(0, schemeEnd).lowercase(Locale.US)
+        val valid = scheme.all { it in 'a'..'z' || it in '0'..'9' || it == '+' || it == '-' || it == '.' }
+        return if (valid && scheme != "https" && scheme != "http") scheme else null
     }
 
     internal fun parseUrlParts(raw: String): ParsedUrl? {

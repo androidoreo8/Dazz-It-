@@ -326,10 +326,7 @@ class DazuDazhuAudiophileAndJpLyricsTest {
 
         val fileBlock = ModuleUrlGuard.evaluateUrl(policy = policy, targetUrl = "file:///etc/passwd")
         assertFalse(fileBlock.allowed)
-        assertTrue(
-            fileBlock.blockCode == SandboxBlockCode.UNSUPPORTED_SCHEME ||
-                fileBlock.blockCode == SandboxBlockCode.INVALID_URL,
-        )
+        assertEquals(SandboxBlockCode.UNSUPPORTED_SCHEME, fileBlock.blockCode)
 
         val contentBlock = ModuleUrlGuard.evaluateUrl(policy = policy, targetUrl = "content://com.android.providers.media/audio")
         assertFalse(contentBlock.allowed)

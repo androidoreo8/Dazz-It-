@@ -212,6 +212,15 @@ pub fn evaluate_module_url(
     let parsed = match parse_url_parts(target_url) {
         Some(p) => p,
         None => {
+            if let Some(scheme) = extract_unsupported_scheme(target_url) {
+                return blocked_url(
+                    &scheme,
+                    "",
+                    "",
+                    ModuleBlockCode::UnsupportedScheme,
+                    format!("Unsupported scheme '{scheme}' blocked"),
+                );
+            }
             return blocked_url(
                 "",
                 "",
@@ -701,6 +710,24 @@ fn parse_http_url(url: &str) -> Option<ParsedUrl> {
         return None;
     }
     Some(parsed)
+}
+
+fn extract_unsupported_scheme(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.bytes().any(|b| b.is_ascii_control()) {
+        return None;
+    }
+    let scheme_end = trimmed.find("://")?;
+    let scheme = trimmed[..scheme_end].to_ascii_lowercase();
+    let valid = !scheme.is_empty()
+        && scheme
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'-' || b == b'.');
+    if valid && scheme != "https" && scheme != "http" {
+        Some(scheme)
+    } else {
+        None
+    }
 }
 
 fn parse_url_parts(raw: &str) -> Option<ParsedUrl> {
@@ -1292,7 +1319,9 @@ mod tests {
             "{{\"id\":\"big\",\"name\":\"{}\"}}",
             "a".repeat(MAX_MANIFEST_BYTES + 64)
         );
-        assert!(parse_and_validate_manifest(&huge_manifest, "https://mod.acme.org/m.json").is_err());
+        assert!(
+            parse_and_validate_manifest(&huge_manifest, "https://mod.acme.org/m.json").is_err()
+        );
         assert_eq!(MAX_MODULE_PAYLOAD_BYTES, 8 * 1024 * 1024);
         assert_eq!(MAX_MODULE_TIMEOUT_MS, 12_000);
     }

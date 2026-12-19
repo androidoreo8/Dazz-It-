@@ -98,6 +98,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Assemble Debug APK
+        id: assemble_apk
         env:
           DAZZIT_AUTH_ORIGIN: ${{ vars.DAZZIT_AUTH_ORIGIN }}
         run: |
@@ -108,7 +109,7 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest
 
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: steps.assemble_apk.outcome == 'success'
         with:
           name: dazzit-debug-apk
           path: app/build/outputs/apk/debug/*.apk
