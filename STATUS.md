@@ -2,7 +2,7 @@
 
 ## P5/P6 sender and receiver integration
 
-Initial backend for single local stereo WAV (integer PCM), FLAC or ALAC over paired LAN and USB AOA. See docs/BPA1-SENDER.md. Rust builds packets under receiver credit. Short streams now drain below the priming threshold. Send is available inside the current Stream Receiver screen. Next are discovery, physical USB and Wi-Fi verification, and sustained throughput testing. DACIt v6 is a source reference, not a compatible peer.
+CI passed for Rust and Android, including TCP loopback and AOA pipe tests. No physical verification yet. Initial backend for single local stereo WAV (integer PCM), FLAC or ALAC over paired LAN and USB AOA. See docs/BPA1-SENDER.md. Rust builds packets under receiver credit. Short streams now drain below the priming threshold. Send is available inside the current Stream Receiver screen. Next are discovery, physical USB and Wi-Fi verification, and sustained throughput testing. DACIt v6 is a source reference, not a compatible peer.
 
 ## EQ and playback follow-up
 

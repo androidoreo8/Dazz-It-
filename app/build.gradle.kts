@@ -57,7 +57,8 @@ android {
             )
         }
         debug {
-            if (providers.environmentVariable("GITHUB_HEAD_REF").orNull == "codex/reconcile-audio") {
+            val branch = providers.environmentVariable("GITHUB_HEAD_REF").orNull
+            if (branch == "codex/reconcile-audio" || branch == "codex/p6-bpa1-sender") {
                 applicationIdSuffix = ".bridge"
             }
             signingConfig = signingConfigs.getByName("debug")
