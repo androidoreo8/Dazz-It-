@@ -422,6 +422,7 @@ pub struct ReceiverRingBuffer {
     underruns: u32,
     sequence_gaps: u32,
     primed: bool,
+    finished: bool,
 }
 
 impl ReceiverRingBuffer {
@@ -442,6 +443,7 @@ impl ReceiverRingBuffer {
             underruns: 0,
             sequence_gaps: 0,
             primed: false,
+            finished: false,
         }
     }
 
@@ -451,6 +453,7 @@ impl ReceiverRingBuffer {
 
     pub fn reset(&mut self, starting_sequence: Option<u32>) {
         self.samples.clear();
+        self.finished = false;
         self.expected_sequence = starting_sequence;
         self.primed = false;
     }
@@ -473,12 +476,19 @@ impl ReceiverRingBuffer {
 
         let free_samples = self.capacity_samples.saturating_sub(self.samples.len());
         let accepted = interleaved_i32.len().min(free_samples);
+        self.finished = false;
         self.samples
             .extend(interleaved_i32[..accepted].iter().copied());
         if self.samples.len() >= self.start_watermark_samples {
             self.primed = true;
         }
         Ok(accepted)
+    }
+
+    /// Allow the consumer to read a short final block below the start watermark.
+    pub fn finish_input(&mut self) {
+        self.finished = true;
+        self.primed = !self.samples.is_empty();
     }
 
     pub fn drain_samples(&mut self, max_samples: usize) -> Vec<i32> {
@@ -499,6 +509,9 @@ impl ReceiverRingBuffer {
             if let Some(s) = self.samples.pop_front() {
                 out.push(s);
             }
+        }
+        if self.finished && self.samples.is_empty() {
+            self.primed = false;
         }
         out
     }
@@ -548,6 +561,24 @@ impl ReceiverRingBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_tail_drains_without_false_underrun() {
+        let header = Bpa1Header {
+            sample_rate: 48000,
+            bit_depth: 24,
+            channels: 2,
+            payload_bytes: 6,
+            sequence: 0,
+        };
+        let mut ring = ReceiverRingBuffer::new(header.audio_format(), 240, 960);
+        ring.push_frame(&header, &[256, -256]).unwrap();
+        assert!(!ring.is_primed());
+        ring.finish_input();
+        assert_eq!(ring.drain_samples(128), [256, -256]);
+        assert!(!ring.is_primed());
+        assert_eq!(ring.underruns(), 0);
+    }
 
     #[test]
     fn bpa1_header_and_frame_round_trip_exact_samples() {

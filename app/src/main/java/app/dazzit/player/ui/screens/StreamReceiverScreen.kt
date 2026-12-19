@@ -1,5 +1,20 @@
 package app.dazzit.player.ui.screens
 
+import android.app.PendingIntent
+import android.content.Intent
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import app.dazzit.player.stream.Bpa1UsbHost
+import app.dazzit.player.ui.LibraryTrack
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -77,6 +92,12 @@ fun StreamReceiverScreen(
     onRefreshNetworkAndUsb: () -> Unit,
     onAttachUsbAccessory: () -> Unit,
     onShowTransientStatus: (String) -> Unit,
+    onSendLan: (LibraryTrack, String, Boolean) -> Boolean = { _, _, _ -> false },
+    onSendUsb: (LibraryTrack, UsbDevice, String, Boolean) -> Boolean = { _, _, _, _ -> false },
+    onStopSending: () -> Unit = {},
+    onSenderPause: () -> Unit = {},
+    onSenderNext: () -> Unit = {},
+    onDacIt: (LibraryTrack, String) -> Boolean = { _, _ -> false },
 ) {
     val context = LocalContext.current
     val motion = LocalDazzitMotion.current
@@ -205,6 +226,7 @@ fun StreamReceiverScreen(
                                 }
                                 Switch(
                                     checked = snap.listening,
+                                    enabled = uiState.sendingTrack == null,
                                     onCheckedChange = { enable ->
                                         if (enable) onStartReceiver() else onStopReceiver()
                                     },
@@ -221,6 +243,10 @@ fun StreamReceiverScreen(
                             )
                         }
                     }
+                }
+
+                item(key = "sender") {
+                    StreamSendCard(uiState, onSendLan, onSendUsb, onStopSending, onSenderPause, onSenderNext, onDacIt, onShowTransientStatus)
                 }
 
                 item {
@@ -514,6 +540,159 @@ fun StreamReceiverScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreamSendCard(
+    state: DazzitUiState,
+    sendLan: (LibraryTrack, String, Boolean) -> Boolean,
+    sendUsb: (LibraryTrack, UsbDevice, String, Boolean) -> Boolean,
+    stop: () -> Unit,
+    pause: () -> Unit,
+    next: () -> Unit,
+    dacIt: (LibraryTrack, String) -> Boolean,
+    status: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val manager = remember(context) { context.getSystemService(UsbManager::class.java) }
+    val scope = rememberCoroutineScope()
+    var expanded by remember { mutableStateOf(false) }
+    var usb by remember { mutableStateOf(false) }
+    var queue by remember { mutableStateOf(false) }
+    var legacy by remember { mutableStateOf(false) }
+    var ip by remember { mutableStateOf("") }
+    var link by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    var devices by remember { mutableStateOf(emptyList<UsbDevice>()) }
+    var switching by remember { mutableStateOf(false) }
+    var hint by remember { mutableStateOf("") }
+    val track = state.activeTrack
+    val sending = state.sendingTrack
+    val ready = track?.uri != null && !state.isPlaying && !state.receiverSnapshot.listening
+    fun refresh() {
+        devices = manager?.deviceList?.values.orEmpty().filter { device ->
+            Bpa1UsbHost.isAccessory(device) || (0 until device.interfaceCount).none {
+                device.getInterface(it).interfaceClass == android.hardware.usb.UsbConstants.USB_CLASS_AUDIO
+            }
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp).animateContentSize(LocalDazzitMotion.current.microSpringSpec()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (sending == null) "SEND TRACK" else "SENDING", style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
+                    Text(sending ?: track?.title ?: "Select a local track", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                FilledTonalButton(
+                    onClick = { if (sending != null) stop() else expanded = !expanded },
+                    modifier = Modifier.testTag("stream_send_toggle"),
+                ) { Text(if (sending != null) "Stop" else if (expanded) "Close" else "Send") }
+            }
+            if (sending != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = pause) { Text(if (state.senderPaused) "Resume" else "Pause") }
+                    if (state.senderHasNext) OutlinedButton(onClick = next) { Text("Next") }
+                }
+            }
+            if (expanded && sending == null) {
+                if (!ready || track == null) {
+                    Text(when {
+                        state.receiverSnapshot.listening -> "Turn off Receiver on this device."
+                        track?.uri == null -> "Select a local FLAC, ALAC or WAV."
+                        else -> "Pause playback to send from the start."
+                    })
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { usb = false }) {
+                            Icon(Icons.Outlined.WifiTethering, null, Modifier.size(16.dp))
+                            Text("  Wi-Fi")
+                        }
+                        OutlinedButton(onClick = { usb = true; refresh() }) {
+                            Icon(Icons.Outlined.Usb, null, Modifier.size(16.dp))
+                            Text("  USB")
+                        }
+                    }
+                    if (!usb) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("DACIt v6", Modifier.weight(1f))
+                            Switch(checked = legacy, onCheckedChange = { legacy = it })
+                        }
+                    }
+                    if (usb || !legacy) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Continue queue", Modifier.weight(1f))
+                            Switch(checked = queue, onCheckedChange = { queue = it })
+                        }
+                    }
+                    if (!usb && legacy) {
+                        Text("Single track · 16/24-bit · trusted LAN only", style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(value = ip, onValueChange = { ip = it }, singleLine = true,
+                            label = { Text("DACIt receiver IP") })
+                        Button(enabled = ip.isNotBlank(), onClick = {
+                            if (!dacIt(track, ip)) status("Choose a local file.")
+                        }) { Text("Send to DACIt") }
+                    } else if (!usb) {
+                        NearbyReceivers { uri ->
+                            if (!sendLan(track, uri, queue)) status("Check receiver and local file.")
+                        }
+                        OutlinedTextField(
+                            value = link, onValueChange = { link = it }, singleLine = true,
+                            label = { Text("Receiver pairing link") }, modifier = Modifier.fillMaxWidth(),
+                        )
+                        Button(enabled = link.isNotBlank(), onClick = {
+                            if (!sendLan(track, link, queue)) status("Check the pairing link and local file.")
+                        }) { Text("Send over Wi-Fi") }
+                    } else if (manager != null) {
+                        Text("Choose the receiving phone or tablet.", style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(
+                            value = token, onValueChange = { token = it.trim() }, singleLine = true,
+                            label = { Text("Receiver token") }, modifier = Modifier.fillMaxWidth(),
+                        )
+                        devices.forEach { device ->
+                            val accessory = Bpa1UsbHost.isAccessory(device)
+                            val action = if (accessory) "Send" else "Set up"
+                            OutlinedButton(enabled = !switching, onClick = {
+                                when {
+                                    !manager.hasPermission(device) -> {
+                                        val pi = PendingIntent.getBroadcast(context, 402,
+                                            Intent("app.dazzit.player.SENDER_PERMISSION").setPackage(context.packageName),
+                                            PendingIntent.FLAG_IMMUTABLE)
+                                        hint = runCatching {
+                                            manager.requestPermission(device, pi)
+                                            "Allow access, then tap again."
+                                        }.getOrDefault("USB permission unavailable.")
+                                    }
+                                    !accessory -> scope.launch {
+                                        switching = true
+                                        hint = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                Bpa1UsbHost.enterAccessoryMode(manager, device)
+                                                "Refresh here and tap Attach on the receiver."
+                                            }.getOrDefault("Could not start accessory mode.")
+                                        }
+                                        switching = false
+                                    }
+                                    token.isBlank() -> hint = "Enter the receiver token."
+                                    !sendUsb(track, device, token, queue) -> hint = "Check the local file."
+                                    else -> hint = ""
+                                }
+                            }) { Text("$action · ${device.productName ?: device.deviceName}") }
+                        }
+                        if (hint.isNotBlank()) Text(hint, style = MaterialTheme.typography.bodySmall)
+                        FilledTonalButton(onClick = { refresh() }) { Text("Refresh USB") }
                     }
                 }
             }

@@ -121,6 +121,7 @@ class PcmReceiverOutput(
             this.callbacks = callbacks
         }
         paused.set(false)
+        drained.set(false)
         eofSignaled.set(false)
         running.set(true)
 
@@ -166,8 +167,17 @@ class PcmReceiverOutput(
     }
 
     fun markTrackEnd() {
+        synchronized(lock) { ringSession }?.finishInput()
         eofSignaled.set(true)
     }
+
+    fun awaitDrain(): Boolean {
+        val worker = consumerThread ?: return false
+        worker.join(5000)
+        return !worker.isAlive && drained.get()
+    }
+
+    private val drained = java.util.concurrent.atomic.AtomicBoolean(false)
 
     fun queryBufferReport(): Bpa1Protocol.ControlMessage.BufferReport? {
         val session = synchronized(lock) { ringSession } ?: return null
@@ -294,14 +304,14 @@ class PcmReceiverOutput(
                     if (it.playState != AudioTrack.PLAYSTATE_PLAYING) it.play()
                 }
 
-                val primed = session.isPrimed() || (eofSignaled.get() && session.bufferedMs() > 0)
+                val primed = session.isPrimed()
                 if (primed != lastPrimed) {
                     lastPrimed = primed
                     cb.onPrimedStateChanged(primed)
                 }
 
                 if (!primed) {
-                    if (eofSignaled.get() && session.bufferedMs() == 0) {
+                    if (eofSignaled.get() && !session.isPrimed()) {
                         break
                     }
                     Thread.sleep(10)
@@ -491,6 +501,7 @@ class PcmReceiverOutput(
                 }
             }
             usbSink?.markEndOfStream()
+            drained.set(eofSignaled.get() && running.get())
         } catch (e: Exception) {
             if (running.get()) {
                 cb.onError(e.message ?: "Receiver playback failure")

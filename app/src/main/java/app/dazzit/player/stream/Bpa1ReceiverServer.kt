@@ -93,6 +93,7 @@ class Bpa1ReceiverServer(
         fun onTrackStart(track: Bpa1IncomingTrack, peerName: String, transport: Bpa1TransportMode)
         fun onAudioFrame(rawFrameBytes: ByteArray, decoded: Bpa1Protocol.DecodedAudioFrame)
         fun onTrackEnd()
+        fun awaitDrain(): Boolean = true
         fun onPause()
         fun onResume()
         fun onFlush()
@@ -112,6 +113,7 @@ class Bpa1ReceiverServer(
     private val running = AtomicBoolean(false)
     private val peerAuthenticated = AtomicBoolean(false)
     private val activePeerAddress = AtomicReference<InetAddress?>(null)
+    @Volatile private var packetCredit = false
     private val controlWriteLock = Any()
     private val sessionLock = Any()
 
@@ -326,6 +328,7 @@ class Bpa1ReceiverServer(
     }
 
     fun sendBufferReportNow(): Boolean {
+        if (packetCredit) return false
         val out = activeControlOut ?: return false
         val report = listener.queryBufferReport() ?: return false
         return writeControlMessage(out, report)
@@ -402,6 +405,7 @@ class Bpa1ReceiverServer(
                 detachUsbAccessory()
                 disconnectActivePeerInternal(notifyListener = false, reason = null, detachAoa = false)
                 activeControlSocket = socket
+                packetCredit = first.capabilities and Bpa1Protocol.CAPABILITY_PACKET_CREDIT != 0
                 activeControlOut = output
                 activePeerAddress.set(socket.inetAddress)
                 peerAuthenticated.set(true)
@@ -415,7 +419,7 @@ class Bpa1ReceiverServer(
                     accepted = true,
                     deviceName = deviceDisplayName,
                     audioPort = audioPortNow,
-                    capabilities = Bpa1Protocol.CAPABILITY_PCM_EXACT or Bpa1Protocol.CAPABILITY_FLOW_CONTROL,
+                    capabilities = negotiatedCapabilities(),
                     reason = "",
                 ),
             )
@@ -484,6 +488,7 @@ class Bpa1ReceiverServer(
     }
 
     private fun readAudioSocket(socket: Socket) {
+        val control = activeControlOut ?: return socket.close()
         try {
             socket.tcpNoDelay = true
             val dataIn = DataInputStream(BufferedInputStream(socket.getInputStream(), 32 * 1024))
@@ -501,7 +506,9 @@ class Bpa1ReceiverServer(
                     dataIn.readFully(fullFrame, Bpa1Protocol.HEADER_BYTES, hdr.payloadBytes)
                 }
                 val decoded = Bpa1Protocol.decodeAudioFrame(fullFrame)
+                if (activeControlOut !== control || activeAudioSocket !== socket) break
                 listener.onAudioFrame(fullFrame, decoded)
+                acknowledgePacket(control)
                 _snapshot.update {
                     it.copy(
                         framesReceived = it.framesReceived + 1L,
@@ -614,6 +621,7 @@ class Bpa1ReceiverServer(
                     }
                     val decoded = Bpa1Protocol.decodeAudioFrame(fullFrame)
                     listener.onAudioFrame(fullFrame, decoded)
+                    acknowledgePacket(output)
                     _snapshot.update {
                         it.copy(
                             framesReceived = it.framesReceived + 1L,
@@ -648,6 +656,7 @@ class Bpa1ReceiverServer(
                         }
                         if (ok) {
                             synchronized(sessionLock) {
+                                packetCredit = msg.capabilities and Bpa1Protocol.CAPABILITY_PACKET_CREDIT != 0
                                 activeControlOut = output
                                 peerAuthenticated.set(true)
                             }
@@ -669,6 +678,7 @@ class Bpa1ReceiverServer(
                                 accepted = ok,
                                 deviceName = deviceDisplayName,
                                 audioPort = 0,
+                                capabilities = negotiatedCapabilities(),
                                 reason = reason,
                             ),
                         )
@@ -730,6 +740,12 @@ class Bpa1ReceiverServer(
             }
             Bpa1Protocol.ControlMessage.TrackEnd -> {
                 listener.onTrackEnd()
+                if (packetCredit) {
+                    val result = if (listener.awaitDrain()) Bpa1Protocol.ControlMessage.TrackEnd
+                    else Bpa1Protocol.ControlMessage.Error("Receiver did not drain")
+                    if (transport == Bpa1TransportMode.USB_AOA) listener.onStop()
+                    writeControlMessage(replyOut, result)
+                }
                 _snapshot.update {
                     it.copy(connectionState = Bpa1ConnectionState.CONNECTED)
                 }
@@ -764,6 +780,26 @@ class Bpa1ReceiverServer(
         }
     }
 
+    private fun negotiatedCapabilities(): Int =
+        Bpa1Protocol.CAPABILITY_PCM_EXACT or Bpa1Protocol.CAPABILITY_FLOW_CONTROL or
+            (if (packetCredit) Bpa1Protocol.CAPABILITY_PACKET_CREDIT else 0)
+
+    // Withhold the next credit while above the target. No audio or control lock
+    // is held while waiting for the hardware clock to consume samples.
+    private fun acknowledgePacket(out: OutputStream) {
+        if (!packetCredit) return
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (activeControlOut === out && peerAuthenticated.get()) {
+            val report = listener.queryBufferReport() ?: throw IOException("No active PCM sink")
+            if (report.bufferedMs <= report.targetMs && report.freeBytes > 0) {
+                if (!writeControlMessage(out, report)) throw IOException("Credit write failed")
+                return
+            }
+            if (System.nanoTime() >= deadline) throw IOException("Receiver stalled")
+            Thread.sleep(3)
+        }
+    }
+
     private fun telemetryLoop() {
         while (running.get()) {
             try {
@@ -772,7 +808,7 @@ class Bpa1ReceiverServer(
                 break
             }
             if (!running.get()) break
-            if (peerAuthenticated.get()) {
+            if (peerAuthenticated.get() && !packetCredit) {
                 val out = activeControlOut ?: continue
                 val report = listener.queryBufferReport() ?: continue
                 writeControlMessage(out, report)
@@ -805,6 +841,7 @@ class Bpa1ReceiverServer(
             activeAudioSocket = null
             activeControlSocket = null
             activeControlOut = null
+            packetCredit = false
             if (detachAoa) {
                 runCatching { aoaPfd?.close() }
                 aoaPfd = null

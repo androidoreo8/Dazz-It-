@@ -267,6 +267,9 @@ data class DazzitUiState(
     val streamUnderruns: Int = 0,
     val streamTargetBufferMs: Int = 240,
     val streamSequenceGaps: Int = 0,
+    val sendingTrack: String? = null,
+    val senderPaused: Boolean = false,
+    val senderHasNext: Boolean = false,
     val receiverSnapshot: Bpa1ReceiverSnapshot = Bpa1ReceiverSnapshot(),
     val rustFidelityActive: Boolean = false,
     val rustCoreHello: String = "",
@@ -832,8 +835,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         override fun onAudioFrame(rawFrameBytes: ByteArray, decoded: Bpa1Protocol.DecodedAudioFrame) {
-            pcmReceiverOutput.pushFrame(rawFrameBytes)
+            check(pcmReceiverOutput.pushFrame(rawFrameBytes) == decoded.samplesMsbI32.size) { "Receiver rejected PCM" }
         }
+
+        override fun awaitDrain(): Boolean = pcmReceiverOutput.awaitDrain()
 
         override fun onTrackEnd() {
             pcmReceiverOutput.markTrackEnd()
@@ -1067,6 +1072,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        stopStreamSender()
         persistPlaybackCheckpoint(force = true)
         flushListeningBuffer()
         discordClient.disconnect()
@@ -5688,6 +5694,101 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 ),
             )
         }
+    }
+
+    // Player-owned local file only. No system capture or change to the local output route.
+    private val outgoing = java.util.concurrent.atomic.AtomicReference<Bpa1Sender?>(null)
+
+    fun stopStreamSender() {
+        outgoing.getAndSet(null)?.close()
+        _uiState.update { it.copy(sendingTrack = null) }
+    }
+
+    fun toggleSenderPause() {
+        val sender = outgoing.get() ?: return
+        sender.paused = !sender.paused
+        _uiState.update { it.copy(senderPaused = sender.paused) }
+    }
+
+    fun skipSenderTrack() {
+        if (!_uiState.value.senderHasNext) return
+        outgoing.get()?.next()
+        _uiState.update { it.copy(senderPaused = false) }
+    }
+
+    fun sendLocalTrack(track: LibraryTrack, pairingUri: String, queue: Boolean): Boolean {
+        val endpoint = runCatching { Bpa1Protocol.parsePairingUri(pairingUri.trim()) }.getOrNull() ?: return false
+        return sendFiles(track, queue) { sender, item ->
+            sender.sendLan(endpoint, item.start, item.packet)
+        }
+    }
+
+    fun sendDacIt(track: LibraryTrack, address: String): Boolean =
+        sendFiles(track, false) { sender, item -> sender.sendDacIt(address.trim(), item) }
+
+    fun sendLocalTrackUsb(track: LibraryTrack, device: android.hardware.usb.UsbDevice, token: String, queue: Boolean): Boolean =
+        sendFiles(track, queue) { sender, item ->
+            val manager = requireNotNull(getApplication<Application>().getSystemService(UsbManager::class.java))
+            Bpa1UsbHost.send(sender, manager, device, token, item.start, item.packet)
+        }
+
+    private fun sendFiles(
+        track: LibraryTrack,
+        includeQueue: Boolean,
+        transfer: (Bpa1Sender, Bpa1Sender.Item) -> Long,
+    ): Boolean {
+        fun supported(t: LibraryTrack) = t.uri?.scheme in listOf("content", "file") &&
+            t.cueStartMs == 0L && t.cueEndMs == 0L && t.codec in listOf(LocalCodec.FLAC, LocalCodec.WAV, LocalCodec.ALAC)
+        val state = _uiState.value
+        if (!supported(track) || state.receiverSnapshot.listening || state.isPlaying) return false
+        val index = state.queue.indexOfFirst { it.id == track.id }
+        val tail = if (!includeQueue) emptyList() else state.upNextQueue.ifEmpty {
+            if (index >= 0) state.queue.drop(index + 1) else emptyList()
+        }.filter(::supported)
+        val sender = Bpa1Sender()
+        if (!outgoing.compareAndSet(null, sender)) return false
+        _uiState.update { it.copy(sendingTrack = track.title, senderPaused = false, senderHasNext = tail.isNotEmpty()) }
+        viewModelScope.launch(Dispatchers.IO) {
+            var source: uniffi.dazzit_core.Bpa1FileSource? = null
+            try {
+                val resolver = getApplication<Application>().contentResolver
+                fun open(t: LibraryTrack): Bpa1Sender.Item {
+                    source?.close()
+                    source = null
+                    val native = requireNotNull(resolver.openFileDescriptor(requireNotNull(t.uri), "r")).use { fd ->
+                        uniffi.dazzit_core.Bpa1FileSource(fd.fd)
+                    }
+                    source = native
+                    val fmt = native.format()
+                    val start = Bpa1Protocol.ControlMessage.TrackStart(
+                        AudioFormat(fmt.sampleRate.toInt(), fmt.bitDepth.toInt(), fmt.channels.toInt()),
+                        t.durationMs.coerceAtLeast(0), 0u, t.title, t.artist, t.album,
+                    )
+                    return Bpa1Sender.Item(start, native::nextPacket)
+                }
+                val rest = tail.iterator()
+                sender.advance = {
+                    if (outgoing.get() !== sender || !rest.hasNext()) null else {
+                        val next = rest.next()
+                        val item = open(next)
+                        _uiState.update { stateNow ->
+                            if (outgoing.get() === sender) stateNow.copy(sendingTrack = next.title, senderHasNext = rest.hasNext())
+                            else stateNow
+                        }
+                        item
+                    }
+                }
+                transfer(sender, open(track))
+                if (outgoing.get() === sender) _uiState.update { it.copy(transientStatus = "Transfer complete") }
+            } catch (e: Exception) {
+                if (outgoing.get() === sender) _uiState.update { it.copy(transientStatus = e.message ?: "Transfer failed") }
+            } finally {
+                source?.close()
+                sender.close()
+                if (outgoing.compareAndSet(sender, null)) _uiState.update { it.copy(sendingTrack = null) }
+            }
+        }
+        return true
     }
 
     // ---- P5 BPA1 Streaming Receiver ----
