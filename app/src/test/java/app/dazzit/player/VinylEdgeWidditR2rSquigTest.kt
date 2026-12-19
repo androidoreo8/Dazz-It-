@@ -228,7 +228,7 @@ class VinylEdgeWidditR2rSquigTest {
         assertTrue("Jan and Dec Sony calendar themes should differ", jan.midSweep != dec.midSweep)
     }
 
-    // 5. Squig.link crawler, FR parser, 32-band 1Hz-28kHz PEQ, and Squig defaults
+    // 5. Squig.link crawler, FR parser, 64-band 1Hz-28kHz PEQ, and Squig defaults
     @Test
     fun squigLinkCrawlerAutoEqAndWideRangePeqWork() {
         assertTrue(SquigLinkCrawler.officialIndexedSeedSites.size >= 20)
@@ -281,20 +281,20 @@ class VinylEdgeWidditR2rSquigTest {
         assertEquals(0.5f, defaults.minQ, 0.01f)
         assertEquals(5.0f, defaults.maxQ, 0.01f)
 
-        // Wide PEQ bounds (32 bands, 1Hz-28kHz, ±30 dB, Q 0.05-40)
-        assertEquals(32, PeqEngine.MAX_BANDS)
+        // Wide PEQ bounds (64 bands, 1Hz-28kHz, ±30 dB, Q 0.05-40)
+        assertEquals(64, PeqEngine.MAX_BANDS)
         assertEquals(1f, PeqEngine.MIN_FREQ_HZ, 0.01f)
         assertEquals(28_000f, PeqEngine.MAX_FREQ_HZ, 0.01f)
         assertEquals(0.05f, PeqEngine.MIN_Q, 0.001f)
         assertEquals(40f, PeqEngine.MAX_Q, 0.01f)
         assertEquals(30f, PeqEngine.MAX_UI_GAIN_DB, 0.01f)
 
-        // AutoEQ solves a 32-band preset cleanly and produces finite biquad responses even at 1 Hz and 28 kHz
+        // AutoEQ solves a 64-band preset cleanly and produces finite biquad responses even at 1 Hz and 28 kHz
         val target = SquigLinkCrawler.builtInTargets.first()
         val measurement = SquigFrCurve("m1", "Test IEM", "Test", frPoints)
-        val solved = SquigAutoEq.solveAutoEq(measurement, target, defaults)
+        val solved = SquigAutoEq.solveAutoEq(measurement, target, defaults.copy(bandCount = 64))
         assertTrue(solved.bands.isNotEmpty())
-        assertTrue(solved.bands.size <= defaults.bandCount)
+        assertTrue(solved.bands.size <= PeqEngine.MAX_BANDS)
 
         val extremeBand = PeqBand(true, FilterKind.PEAKING, 28_000f, 6f, 1.41f)
         val magAt48k = PeqEngine.responseDb(PeqPreset("Extreme", 0f, listOf(extremeBand)), 48_000, 1000f)

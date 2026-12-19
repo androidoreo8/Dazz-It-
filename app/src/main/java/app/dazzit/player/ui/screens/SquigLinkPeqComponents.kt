@@ -375,7 +375,7 @@ private fun SquigLegendChip(
  * - Crawls all official indexed squig.link databases + built-in unindexed community list + custom
  *   (name).squig.link subdomains.
  * - Previews Measurements & Targets on [SquigFrGraphCard] with faded PEQ overlay.
- * - Runs AutoEQ initialized to squig.link defaults (expandable up to 32 bands & 1 Hz – 28 kHz)
+ * - Runs AutoEQ initialized to squig.link defaults (expandable up to 64 bands & 1 Hz – 28 kHz)
  *   and imports directly into Dazzit's active PEQ preset.
  */
 @Composable
@@ -837,7 +837,7 @@ fun SquigLinkStudioCard(
                     }
 
                     SquigPanelTab.EQUALIZER -> {
-                        // Squig.link AutoEQ configuration panel (initialized to squig.link defaults, expandable to 32 bands & 1Hz-28kHz)
+                        // Squig.link AutoEQ configuration panel (initialized to squig.link defaults, expandable to 64 bands & 1Hz-28kHz)
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -858,7 +858,7 @@ fun SquigLinkStudioCard(
                                 }
                             }
 
-                            // Max Bands (default 10, max 32)
+                            // Max Bands (default 10, max 64)
                             SquigParamSliderRow(
                                 label = "Filter Bands",
                                 valueText = "${autoEqParams.bandCount} / ${PeqEngine.MAX_BANDS}",

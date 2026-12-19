@@ -1,5 +1,9 @@
 # Status
 
+## Reconciliation of #14 and #15
+
+Keep the current USB/DSD transport, streaming receiver and Gemini controls. Playback state now outlives task removal while playing. Restored the 64-band limit and native catalog, tag, LRC and EQ interfaces. The older Oboe renderer remains separate. Verify swipe-away, resume, USB handback and Squig fitting before closing the legacy PRs.
+
 *Last reviewed: 2026-12-19. One page. Update the table and the "Next steps" list whenever something is verified; move old detail into the decisions log, not into new sections.*
 
 **Current phase:** **P5 — Streaming receiver (implemented, reviewed & loopback-verified; ready for CI Rust check -> P6 — Streaming sender)**. Core USB PCM, high-rate PCM/FLAC Bit-Perfect, UAC2 hardware volume, and native DSD64 paths remain verified on the Deveci Bench target, with all remaining on-device endurance/DoP/YouTube/UI/multi-device checks batched into **P8**.

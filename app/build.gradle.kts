@@ -57,6 +57,9 @@ android {
             )
         }
         debug {
+            if (providers.environmentVariable("GITHUB_HEAD_REF").orNull == "codex/reconcile-audio") {
+                applicationIdSuffix = ".bridge"
+            }
             signingConfig = signingConfigs.getByName("debug")
         }
     }

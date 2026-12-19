@@ -344,6 +344,68 @@ pub fn peq_recommended_preamp_db(preset: PeqPreset, sample_rate: u32) -> f32 {
     crate::dsp::peq::recommended_preamp_db(&preset, sample_rate)
 }
 
+/// Graphic EQ fixes centre frequency and bandwidth. Only the gain is editable.
+#[uniffi::export]
+pub fn graphic_eq(gains: Vec<f32>) -> Result<PeqPreset, PlayerError> {
+    crate::dsp::peq::graphic(&gains)
+}
+
+#[uniffi::export]
+pub fn eq_band_limit() -> u32 {
+    crate::dsp::peq::MAX_BANDS as u32
+}
+
+#[uniffi::export]
+pub fn measurement_curve(text: String) -> Result<Vec<f32>, PlayerError> {
+    crate::dsp::measurement::curve(&text)
+}
+
+#[derive(Clone, uniffi::Record)]
+pub struct FitOptions {
+    pub advanced: bool,
+    pub shelves: bool,
+    pub bands: u32,
+    pub low_hz: f32,
+    pub high_hz: f32,
+    pub min_q: f32,
+    pub max_q: f32,
+    pub cut_db: f32,
+    pub boost_db: f32,
+    pub strength: f32,
+}
+
+#[derive(uniffi::Record)]
+pub struct FitResult {
+    pub preset: PeqPreset,
+    pub before_db: f32,
+    pub after_db: f32,
+}
+
+#[uniffi::export]
+pub fn fit_equalizer(
+    measured: Vec<f32>,
+    target: Vec<f32>,
+    options: FitOptions,
+) -> Result<FitResult, PlayerError> {
+    crate::dsp::autoeq::fit(&measured, &target, &options)
+}
+
+/// Batch preview for the Android editor. First value is guarded preamp,
+/// followed by 121 evenly log-spaced response samples from 20 Hz to 20 kHz.
+#[uniffi::export]
+pub fn eq_preview(mut preset: PeqPreset) -> Vec<f32> {
+    let rate = 48000;
+    preset.preamp_db = preset
+        .preamp_db
+        .min(crate::dsp::peq::recommended_preamp_db(&preset, rate));
+    let mut points = vec![preset.preamp_db];
+    for step in 0..=120 {
+        let hz = 20. * 10f32.powf(step as f32 / 40.);
+        points.push(crate::dsp::peq::response_db(&preset, rate, hz).clamp(-60., 60.));
+    }
+    points
+}
+
 /// Understand a DAC from the raw USB descriptors Android hands to Kotlin.
 #[uniffi::export]
 pub fn parse_usb_descriptors(raw: Vec<u8>) -> Result<UsbDacInfo, PlayerError> {
@@ -1202,4 +1264,84 @@ pub fn evaluate_module_url_guard(
 #[uniffi::export]
 pub fn evaluate_module_redirect_guard(req: ModuleRedirectRequest) -> ModuleRedirectDecision {
     crate::module_sandbox::evaluate_redirect(&req)
+}
+
+#[derive(uniffi::Record)]
+pub struct TrackTags {
+    pub lyrics: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub seconds: u64,
+    pub sample_rate: u32,
+    pub bits: u8,
+}
+
+/// Caller keeps the freshly opened document descriptor alive until return.
+#[uniffi::export]
+pub fn inspect_music(fd: i32) -> Option<TrackTags> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::FromRawFd;
+        let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) };
+        if copy < 0 {
+            return None;
+        }
+        // SAFETY: fcntl returned a new owned descriptor.
+        let file = unsafe { std::fs::File::from_raw_fd(copy) };
+        crate::library::read(file)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = fd;
+        None
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct TagEdit {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub cover: Option<Vec<u8>>,
+}
+
+/// Only pass a private, disposable copy. Never write the user's source.
+#[uniffi::export]
+pub fn tag_copy(path: String, edit: TagEdit) -> Result<(), PlayerError> {
+    crate::library::write_copy(&path, edit).map_err(|msg| PlayerError::Io { msg })
+}
+
+#[derive(uniffi::Record, Debug, PartialEq)]
+pub struct LyricLine {
+    pub ms: u64,
+    pub text: String,
+}
+#[uniffi::export]
+pub fn parse_lrc(text: String) -> Vec<LyricLine> {
+    crate::library::parse_lrc(&text)
+}
+
+#[derive(Debug, serde::Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
+pub struct SourceTrack {
+    pub title: String,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub album: String,
+    pub url: String,
+}
+
+#[derive(Debug, serde::Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
+pub struct SourceCatalog {
+    pub version: u32,
+    pub name: String,
+    pub tracks: Vec<SourceTrack>,
+}
+
+#[uniffi::export]
+pub fn parse_source_catalog(text: String) -> Result<SourceCatalog, PlayerError> {
+    crate::byos::parse(&text).map_err(|msg| PlayerError::Network { msg: msg.into() })
 }

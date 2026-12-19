@@ -279,6 +279,7 @@ class PlaybackService : Service() {
 
     override fun onDestroy() {
         PlaybackSessionBridge.attachService(null)
+        PlaybackOwner.serviceDestroyed()
         artworkJob?.cancel()
         serviceScope.cancel()
         if (noisyRegistered) {
