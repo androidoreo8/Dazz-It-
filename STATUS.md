@@ -1,5 +1,9 @@
 # Status
 
+## P5/P6 sender and receiver integration
+
+Initial backend for single local stereo WAV (integer PCM), FLAC or ALAC over paired LAN and USB AOA. See docs/BPA1-SENDER.md. Rust builds packets under receiver credit. Short streams now drain below the priming threshold. No edits to Gemini screens. Next are sender controls, discovery, physical USB and Wi-Fi verification, and sustained throughput testing. DACIt v6 is a source reference, not a compatible peer.
+
 ## EQ and playback follow-up
 
 Y700 user report on the previous bridge build: gapless passed, swiping away the task stopped playback. Keep the media service and player during buffering and publish foreground state before requesting focus. Retest Recents during playback and track changes. Device-specific cause still unknown.
@@ -8,11 +12,11 @@ Graphic EQ now supports 1–64 bands (legacy default 10). Squig starts without a
 
 ## Reconciliation of #14 and #15
 
-Keep the current USB/DSD transport, streaming receiver and Gemini controls. Playback state now outlives task removal while playing. Restored the 64-band limit and native catalog, tag, LRC and EQ interfaces. Use the existing Web Modules install flow with a raw HTTPS dazzit-source.json or static M3U link. Probe reloads tracks into the session library. Range requests share the module allowlist and audit stack. The older Oboe renderer remains separate. Verify swipe-away, resume, USB handback and Squig fitting before closing the legacy PRs.
+Keep the current USB/DSD transport, streaming receiver and Gemini controls. Y700 retest still stops playback on task removal. Cause unknown. Restored the 64-band limit and native catalog, tag, LRC and EQ interfaces. Use the existing Web Modules install flow with a raw HTTPS dazzit-source.json or static M3U link. Probe reloads tracks into the session library. Range requests share the module allowlist and audit stack. The older Oboe renderer remains separate. Verify swipe-away, resume, USB handback and Squig fitting before closing the legacy PRs.
 
 *Last reviewed: 2026-12-19. One page. Update the table and the "Next steps" list whenever something is verified; move old detail into the decisions log, not into new sections.*
 
-**Current phase:** **P5 — Streaming receiver (implemented, reviewed & loopback-verified; ready for CI Rust check -> P6 — Streaming sender)**. Core USB PCM, high-rate PCM/FLAC Bit-Perfect, UAC2 hardware volume, and native DSD64 paths remain verified on the Deveci Bench target, with all remaining on-device endurance/DoP/YouTube/UI/multi-device checks batched into **P8**.
+**Current phase:** **P5 — Streaming receiver (implemented, reviewed & loopback-verified; P6 streaming sender backend in progress)**. Core USB PCM, high-rate PCM/FLAC Bit-Perfect, UAC2 hardware volume, and native DSD64 paths remain verified on the Deveci Bench target, with all remaining on-device endurance/DoP/YouTube/UI/multi-device checks batched into **P8**.
 
 ## Test hardware (Confirmed Deveci Bench Targets)
 - Tablet: Lenovo TB321FU (Legion Y700 line), Android 15 (API 35)

@@ -832,8 +832,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         override fun onAudioFrame(rawFrameBytes: ByteArray, decoded: Bpa1Protocol.DecodedAudioFrame) {
-            pcmReceiverOutput.pushFrame(rawFrameBytes)
+            check(pcmReceiverOutput.pushFrame(rawFrameBytes) == decoded.samplesMsbI32.size) { "Receiver rejected PCM" }
         }
+
+        override fun awaitDrain(): Boolean = pcmReceiverOutput.awaitDrain()
 
         override fun onTrackEnd() {
             pcmReceiverOutput.markTrackEnd()
@@ -1067,6 +1069,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        stopStreamSender()
         persistPlaybackCheckpoint(force = true)
         flushListeningBuffer()
         discordClient.disconnect()
@@ -5688,6 +5691,61 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 ),
             )
         }
+    }
+
+    // Player-owned local file only. No system capture or change to the local output route.
+    private val outgoing = java.util.concurrent.atomic.AtomicReference<Bpa1Sender?>(null)
+
+    fun stopStreamSender() {
+        outgoing.getAndSet(null)?.close()
+    }
+
+    fun sendLocalTrack(track: LibraryTrack, pairingUri: String): Boolean {
+        val endpoint = Bpa1Protocol.parsePairingUri(pairingUri) ?: return false
+        return sendFile(track) { sender, start, source ->
+            sender.sendLan(endpoint, start, source::nextPacket)
+        }
+    }
+
+    fun sendLocalTrackUsb(track: LibraryTrack, device: android.hardware.usb.UsbDevice, token: String): Boolean =
+        sendFile(track) { sender, start, source ->
+            val manager = requireNotNull(getApplication<Application>().getSystemService(android.hardware.usb.UsbManager::class.java))
+            Bpa1UsbHost.send(sender, manager, device, token, start, source::nextPacket)
+        }
+
+    private fun sendFile(
+        track: LibraryTrack,
+        transfer: (Bpa1Sender, Bpa1Protocol.ControlMessage.TrackStart, uniffi.dazzit_core.Bpa1FileSource) -> Long,
+    ): Boolean {
+        val uri = track.uri ?: return false
+        if (uri.scheme !in listOf("content", "file") || track.cueStartMs != 0L || track.cueEndMs != 0L) return false
+        val sender = Bpa1Sender()
+        if (!outgoing.compareAndSet(null, sender)) return false
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val resolver = getApplication<Application>().contentResolver
+                requireNotNull(resolver.openFileDescriptor(uri, "r")).use { fd ->
+                    val source = uniffi.dazzit_core.Bpa1FileSource(fd.fd)
+                    try {
+                        val fmt = source.format()
+                        val start = Bpa1Protocol.ControlMessage.TrackStart(
+                            app.dazzit.player.core.AudioFormat(fmt.sampleRate.toInt(), fmt.bitDepth.toInt(), fmt.channels.toInt()),
+                            track.durationMs.coerceAtLeast(0), 0u, track.title, track.artist, track.album,
+                        )
+                        transfer(sender, start, source)
+                    } finally {
+                        source.close()
+                    }
+                }
+                if (outgoing.get() === sender) _uiState.update { it.copy(transientStatus = "Transfer complete") }
+            } catch (e: Exception) {
+                if (outgoing.get() === sender) _uiState.update { it.copy(transientStatus = e.message ?: "Transfer failed") }
+            } finally {
+                sender.close()
+                outgoing.compareAndSet(sender, null)
+            }
+        }
+        return true
     }
 
     // ---- P5 BPA1 Streaming Receiver ----

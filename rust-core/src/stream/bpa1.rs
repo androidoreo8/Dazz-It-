@@ -481,6 +481,11 @@ impl ReceiverRingBuffer {
         Ok(accepted)
     }
 
+    /// Allow the consumer to read a short final block below the start watermark.
+    pub fn finish_input(&mut self) {
+        self.primed = !self.samples.is_empty();
+    }
+
     pub fn drain_samples(&mut self, max_samples: usize) -> Vec<i32> {
         if !self.primed {
             return Vec::new();

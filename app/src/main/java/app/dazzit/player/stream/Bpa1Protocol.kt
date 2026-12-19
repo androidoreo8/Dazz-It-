@@ -31,6 +31,8 @@ object Bpa1Protocol {
     const val MDNS_SERVICE_TYPE = "_dazzit-bpa1._tcp."
     const val CAPABILITY_PCM_EXACT = 0x01
     const val CAPABILITY_FLOW_CONTROL = 0x02
+    // Opt-in: initial credit, one report per accepted packet, TrackEnd echoed after drain.
+    const val CAPABILITY_PACKET_CREDIT = 0x04
 
     private val random = SecureRandom()
 
@@ -578,6 +580,11 @@ class Bpa1RingSession(
             }
             return accepted
         }
+    }
+
+    fun finishInput() {
+        if (rustSession != null) rustSession.finishInput()
+        else synchronized(lock) { primedFlag = count > 0 }
     }
 
     fun drainSamples(maxSamples: Int): IntArray {

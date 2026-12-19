@@ -1055,6 +1055,28 @@ pub fn bpa1_decode_audio_frame(frame_bytes: Vec<u8>) -> Result<Bpa1DecodedFrame,
     })
 }
 
+/// Pull one native, frame-aligned BPA1 packet at a time from a borrowed local descriptor.
+#[derive(uniffi::Object)]
+pub struct Bpa1FileSource {
+    inner: Mutex<crate::local::PacketSource>,
+}
+
+#[uniffi::export]
+impl Bpa1FileSource {
+    #[uniffi::constructor]
+    pub fn new(input_fd: i32) -> Result<Self, PlayerError> {
+        Ok(Self {
+            inner: Mutex::new(crate::local::PacketSource::open(input_fd)?),
+        })
+    }
+    pub fn format(&self) -> AudioFormat {
+        self.inner.lock().unwrap().format()
+    }
+    pub fn next_packet(&self, max_bytes: u32) -> Result<Option<Vec<u8>>, PlayerError> {
+        self.inner.lock().unwrap().next_packet(max_bytes)
+    }
+}
+
 /// Receiver-clock-mastered BPA1 ring buffer session backed by `stream::bpa1::ReceiverRingBuffer`.
 #[derive(uniffi::Object)]
 pub struct Bpa1StreamSession {
@@ -1082,6 +1104,10 @@ impl Bpa1StreamSession {
             .push_frame(&hdr, &samples)
             .map_err(|msg| PlayerError::Decode { msg: msg.into() })?;
         Ok(accepted as u32)
+    }
+
+    pub fn finish_input(&self) {
+        self.inner.lock().unwrap().finish_input();
     }
 
     pub fn drain_samples(&self, max_samples: u32) -> Vec<i32> {
