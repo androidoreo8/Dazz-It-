@@ -543,6 +543,7 @@ class Bpa1RingSession(
     private var underrunCount = 0
     private var gapCount = 0
     private var primedFlag = false
+    private var finished = false
 
     init {
         val capFrames = ((sampleRate.toLong() * max(capacityMs, max(targetMs, 80)).toLong()) / 1000L).toInt().coerceAtLeast(1)
@@ -563,6 +564,7 @@ class Bpa1RingSession(
             "BPA1 frame format ${decoded.header.audioFormat} != active track format $format"
         }
         synchronized(lock) {
+            finished = false
             val prevExpected = expectedSeq
             if (prevExpected != null && decoded.header.sequence != prevExpected) {
                 gapCount++
@@ -584,7 +586,10 @@ class Bpa1RingSession(
 
     fun finishInput() {
         if (rustSession != null) rustSession.finishInput()
-        else synchronized(lock) { primedFlag = count > 0 }
+        else synchronized(lock) {
+            finished = true
+            primedFlag = count > 0
+        }
     }
 
     fun drainSamples(maxSamples: Int): IntArray {
@@ -608,6 +613,7 @@ class Bpa1RingSession(
                 readPos = (readPos + 1) % capacitySamples
                 count--
             }
+            if (finished && count == 0) primedFlag = false
             return out
         }
     }
@@ -648,6 +654,7 @@ class Bpa1RingSession(
         synchronized(lock) {
             readPos = 0
             count = 0
+            finished = false
             expectedSeq = startingSequence
             primedFlag = false
         }
