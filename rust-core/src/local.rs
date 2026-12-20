@@ -212,6 +212,157 @@ pub fn play(_: &LocalCheck, _: i32, _: i32, _: Vec<u8>) -> Result<String, Player
     Err(error("Requires USB on Android or Linux"))
 }
 
+pub(crate) struct PacketSource {
+    track: Track,
+    block: Vec<i32>,
+    offset: usize,
+    sent: u64,
+    sequence: u32,
+}
+
+impl PacketSource {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    pub(crate) fn open(fd: i32) -> Result<Self, PlayerError> {
+        Ok(Self {
+            track: Track::open(duplicate_input(fd)?)?,
+            block: Vec::new(),
+            offset: 0,
+            sent: 0,
+            sequence: 0,
+        })
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    pub(crate) fn open(_: i32) -> Result<Self, PlayerError> {
+        Err(error("File descriptors require Android or Linux"))
+    }
+    pub(crate) fn format(&self) -> crate::api::AudioFormat {
+        crate::api::AudioFormat {
+            sample_rate: self.track.rate,
+            bit_depth: u16::from(self.track.bits),
+            channels: self.track.channels,
+        }
+    }
+    // Advance within a freshly opened file without transferring discarded PCM over FFI.
+    pub(crate) fn skip_frames(&mut self, requested: u64) -> Result<u64, PlayerError> {
+        let ch = usize::from(self.track.channels);
+        let mut left = requested;
+        while left > 0 {
+            if self.offset == self.block.len() {
+                let Some(next) = self.track.next()? else {
+                    break;
+                };
+                self.block = next;
+                self.offset = 0;
+            }
+            let frames = left.min(((self.block.len() - self.offset) / ch) as u64);
+            if frames == 0 {
+                return Err(error("Unaligned PCM source"));
+            }
+            self.offset += frames as usize * ch;
+            self.sent += frames;
+            left -= frames;
+        }
+        Ok(requested - left)
+    }
+
+    pub(crate) fn next_packet(&mut self, max_bytes: u32) -> Result<Option<Vec<u8>>, PlayerError> {
+        use crate::stream::bpa1::Bpa1Header;
+        let slot = self.track.bits / 8;
+        let frame = usize::from(slot) * usize::from(self.track.channels);
+        let limit = (max_bytes.min(u32::from(u16::MAX)) as usize / frame)
+            .min(self.track.rate as usize / 40);
+        if limit == 0 {
+            return Err(error("Insufficient BPA1 frame credit"));
+        }
+        let mut packet = Vec::with_capacity(16 + limit * frame);
+        packet.resize(16, 0);
+        while packet.len() < 16 + limit * frame {
+            if self.offset == self.block.len() {
+                let Some(next) = self.track.next()? else {
+                    if self.track.expected.is_some_and(|n| n != self.sent) {
+                        return Err(error("Incomplete PCM source"));
+                    }
+                    break;
+                };
+                self.block = next;
+                self.offset = 0;
+            }
+            let frames = ((self.block.len() - self.offset) / usize::from(self.track.channels))
+                .min(limit - (packet.len() - 16) / frame);
+            if frames == 0 {
+                return Err(error("Unaligned PCM source"));
+            }
+            let end = self.offset + frames * usize::from(self.track.channels);
+            crate::usb::pcm::pack(&self.block[self.offset..end], slot, &mut packet);
+            self.sent += frames as u64;
+            self.offset = end;
+        }
+        if packet.len() == 16 {
+            return Ok(None);
+        }
+        let header = Bpa1Header {
+            sample_rate: self.track.rate,
+            bit_depth: self.track.bits,
+            channels: self.track.channels,
+            payload_bytes: (packet.len() - 16) as u16,
+            sequence: self.sequence,
+        };
+        packet[..16].copy_from_slice(&header.encode().map_err(error)?);
+        self.sequence = self.sequence.wrapping_add(1);
+        Ok(Some(packet))
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod packet_tests {
+    use super::*;
+    use std::os::fd::AsRawFd;
+    #[test]
+    fn source_respects_credit_sequence_and_final_partial_frame_block() {
+        for bits in [16u16, 24, 32] {
+            let width = bits / 8;
+            let len = u32::from(width) * 2 * 503;
+            let mut data = b"RIFF".to_vec();
+            data.extend((36 + len).to_le_bytes());
+            data.extend(b"WAVEfmt ");
+            data.extend(16u32.to_le_bytes());
+            data.extend(1u16.to_le_bytes());
+            data.extend(2u16.to_le_bytes());
+            data.extend(48000u32.to_le_bytes());
+            data.extend((96000 * u32::from(width)).to_le_bytes());
+            data.extend((width * 2).to_le_bytes());
+            data.extend(bits.to_le_bytes());
+            data.extend(b"data");
+            data.extend(len.to_le_bytes());
+            data.extend((0..len).map(|n| n as u8));
+            let path = std::env::temp_dir().join(format!("bpa1-{}-{bits}.wav", std::process::id()));
+            std::fs::write(&path, &data).unwrap();
+            let file = File::open(&path).unwrap();
+            let second = File::open(&path).unwrap();
+            let mut seek = PacketSource::open(second.as_raw_fd()).unwrap();
+            assert_eq!(seek.skip_frames(501).unwrap(), 501);
+            let tail = seek.next_packet(257).unwrap().unwrap();
+            let start = 44 + 501 * 2 * usize::from(width);
+            assert_eq!(&tail[16..], &data[start..]);
+            std::fs::remove_file(&path).unwrap();
+            let mut src = PacketSource::open(file.as_raw_fd()).unwrap();
+            drop(file);
+            assert!(src.next_packet(1).is_err());
+            let mut bytes = Vec::new();
+            let mut sequence = 0;
+            while let Some(packet) = src.next_packet(257).unwrap() {
+                let (h, pcm) = crate::stream::bpa1::decode_audio_frame(&packet).unwrap();
+                assert_eq!(h.sequence, sequence);
+                assert!(h.payload_bytes <= 257);
+                sequence += 1;
+                crate::usb::pcm::pack(&pcm, width as u8, &mut bytes);
+            }
+            assert_eq!(bytes, &data[44..]);
+            assert_eq!(src.skip_frames(1).unwrap(), 0);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,79 @@
+package app.dazzit.player.stream
+
+import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+
+/** AOA handshake adapted from the owner's DACIt v6 UsbLink. Only an explicitly selected phone. */
+object Bpa1UsbHost {
+    fun isAccessory(device: UsbDevice): Boolean =
+        device.vendorId == 0x18d1 && device.productId in 0x2d00..0x2d01
+
+    // Call only after user selection/permission. Re-enumeration requires a fresh device and grant.
+    fun enterAccessoryMode(manager: UsbManager, device: UsbDevice) {
+        require(!isAccessory(device) && manager.hasPermission(device))
+        val conn = manager.openDevice(device) ?: throw IOException("Cannot open selected phone")
+        try {
+            val version = ByteArray(2)
+            require(conn.controlTransfer(0xc0, 51, 0, 0, version, 2, 1000) == 2 && version[0].toInt() in 1..2)
+            listOf("Dazz It", "BPA1", "PCM sender", "1.0", "https://github.com/androidoreo8/Dazz-It-", "BPA1")
+                .forEachIndexed { index, value ->
+                    val bytes = (value + "\u0000").toByteArray()
+                    check(conn.controlTransfer(0x40, 52, 0, index, bytes, bytes.size, 1000) == bytes.size)
+                }
+            check(conn.controlTransfer(0x40, 53, 0, 0, null, 0, 1000) == 0)
+        } finally {
+            conn.close()
+        }
+    }
+
+    fun send(
+        sender: Bpa1Sender,
+        manager: UsbManager,
+        device: UsbDevice,
+        token: String,
+        track: Bpa1Protocol.ControlMessage.TrackStart,
+        nextPacket: (UInt) -> ByteArray?,
+    ): Long {
+        require(isAccessory(device) && manager.hasPermission(device))
+        val iface = (0 until device.interfaceCount).map(device::getInterface).first {
+            it.interfaceClass == 255 && it.interfaceSubclass == 255 && it.interfaceProtocol == 0
+        }
+        val bulk = (0 until iface.endpointCount).map(iface::getEndpoint).filter {
+            it.type == UsbConstants.USB_ENDPOINT_XFER_BULK
+        }
+        val rx = bulk.single { it.direction == UsbConstants.USB_DIR_IN }
+        val tx = bulk.single { it.direction == UsbConstants.USB_DIR_OUT }
+        val conn = manager.openDevice(device) ?: throw IOException("Cannot open AOA")
+        try {
+            check(conn.claimInterface(iface, false))
+            val input = object : InputStream() {
+                override fun read(): Int = ByteArray(1).let { read(it, 0, 1); it[0].toInt() and 255 }
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    if (len == 0) return 0
+                    val n = conn.bulkTransfer(rx, b, off, minOf(len, 16384), 8000)
+                    if (n <= 0) throw IOException("AOA read failed")
+                    return n
+                }
+            }
+            val output = object : OutputStream() {
+                override fun write(b: Int) = write(byteArrayOf(b.toByte()))
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    var pos = off
+                    while (pos < off + len) {
+                        val n = conn.bulkTransfer(tx, b, pos, minOf(off + len - pos, 16384), 5000)
+                        if (n <= 0) throw IOException("AOA write failed")
+                        pos += n
+                    }
+                }
+            }
+            return sender.sendUsb(input, output, token, track, nextPacket)
+        } finally {
+            runCatching { conn.releaseInterface(iface) }
+            conn.close()
+        }
+    }
+}

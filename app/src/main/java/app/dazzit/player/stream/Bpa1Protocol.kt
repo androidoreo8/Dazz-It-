@@ -31,6 +31,9 @@ object Bpa1Protocol {
     const val MDNS_SERVICE_TYPE = "_dazzit-bpa1._tcp."
     const val CAPABILITY_PCM_EXACT = 0x01
     const val CAPABILITY_FLOW_CONTROL = 0x02
+    // Opt-in: initial credit, one report per accepted packet, TrackEnd echoed after drain.
+    const val CAPABILITY_PACKET_CREDIT = 0x04
+    const val CAPABILITY_WINDOW = 0x08
 
     private val random = SecureRandom()
 
@@ -541,6 +544,7 @@ class Bpa1RingSession(
     private var underrunCount = 0
     private var gapCount = 0
     private var primedFlag = false
+    private var finished = false
 
     init {
         val capFrames = ((sampleRate.toLong() * max(capacityMs, max(targetMs, 80)).toLong()) / 1000L).toInt().coerceAtLeast(1)
@@ -561,6 +565,7 @@ class Bpa1RingSession(
             "BPA1 frame format ${decoded.header.audioFormat} != active track format $format"
         }
         synchronized(lock) {
+            finished = false
             val prevExpected = expectedSeq
             if (prevExpected != null && decoded.header.sequence != prevExpected) {
                 gapCount++
@@ -580,10 +585,21 @@ class Bpa1RingSession(
         }
     }
 
+    fun finishInput() {
+        if (rustSession != null) rustSession.finishInput()
+        else synchronized(lock) {
+            finished = true
+            primedFlag = count > 0
+        }
+    }
+
     fun drainSamples(maxSamples: Int): IntArray {
         if (rustSession != null) {
-            val list = rustSession.drainSamples(maxSamples.coerceAtLeast(0).toUInt())
-            return IntArray(list.size) { i -> list[i] }
+            val bytes = rustSession.drainPcmBytes(maxSamples.coerceAtLeast(0).toUInt())
+            val samples = IntArray(bytes.size / 4)
+            java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .asIntBuffer().get(samples)
+            return samples
         }
         synchronized(lock) {
             if (!primedFlag) return IntArray(0)
@@ -601,6 +617,7 @@ class Bpa1RingSession(
                 readPos = (readPos + 1) % capacitySamples
                 count--
             }
+            if (finished && count == 0) primedFlag = false
             return out
         }
     }
@@ -641,6 +658,7 @@ class Bpa1RingSession(
         synchronized(lock) {
             readPos = 0
             count = 0
+            finished = false
             expectedSeq = startingSequence
             primedFlag = false
         }
