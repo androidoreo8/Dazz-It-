@@ -13,9 +13,17 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** One blocking send per instance. Call close from another thread to cancel. */
 class Bpa1Sender : Closeable {
     data class Item(val start: ControlMessage.TrackStart, val packet: (UInt) -> ByteArray?)
+    var positionBase = 0L
+    var sourceKind = 0
     var progress: (Long) -> Unit = {}
     var advance: () -> Item? = { null }
-    @Volatile var paused = false
+    private val gate = app.dazzit.player.core.PlaybackPause()
+    var paused: Boolean
+        get() = gate.get()
+        set(value) { gate.set(value) }
+
+    internal fun awaitResume() = gate.awaitResume { closed.get() || skip.get() }
+
     private val skip = AtomicBoolean()
     fun consumeSwitch() = skip.getAndSet(false)
     fun next() { skip.set(true); paused = false }
@@ -34,6 +42,7 @@ class Bpa1Sender : Closeable {
 
     override fun close() {
         closed.set(true)
+        paused = false
         links.forEach { runCatching { it.close() } }
         links.clear()
     }
@@ -89,35 +98,14 @@ class Bpa1Sender : Closeable {
         }
     }
 
-    // DACIt v6 ReceiverMixer expects DAC1 over TCP with raw little-endian stereo PCM.
-    // The DAC1 protocol has no token or sample acknowledgement. Explicit private LAN only.
-    fun sendDacIt(host: String, item: Item): Long = use {
-        val address = java.net.InetAddress.getByName(host)
-        require(address.isSiteLocalAddress) { "Use the receiver's private LAN address" }
-        val socket = connectWithRetry(InetSocketAddress(address, 7345))
-        val output = socket.getOutputStream()
-        output.write(dacHeader(item.start.format))
-        val bytesPerSecond = item.start.format.run { sampleRate * channels * (bitDepth / 8) }
-        var due = System.nanoTime()
-        var total = 0L
-        while (!closed.get()) {
-            while (paused && !closed.get()) {
-                Thread.sleep(25)
-                due = System.nanoTime()
-            }
-            if (closed.get()) throw IOException("Cancelled")
-            val frame = item.packet(65535u) ?: break
-            val header = Bpa1Protocol.Bpa1Header.decode(frame)
-            require(header.audioFormat == item.start.format)
-            output.write(frame, Bpa1Protocol.HEADER_BYTES, header.payloadBytes)
-            total += header.payloadBytes
-            due += header.payloadBytes * 1_000_000_000L / bytesPerSecond
-            val delay = due - System.nanoTime()
-            if (delay > 0) java.util.concurrent.TimeUnit.NANOSECONDS.sleep(delay)
-            if (delay < -100_000_000L) due = System.nanoTime()
-        }
-        total
+    internal fun link(address: InetSocketAddress) = connectWithRetry(address)
+    internal fun <T : Closeable> trackLink(link: T) = own(link)
+    internal fun release(link: Closeable) {
+        links.remove(link)
+        runCatching { link.close() }
     }
+    internal val cancelled get() = closed.get()
+    internal fun switching() = skip.get()
 
     internal fun dacHeader(format: app.dazzit.player.core.AudioFormat): ByteArray {
         require(format.channels == 2 && format.bitDepth in listOf(16, 24)) { "DACIt requires 16/24-bit stereo" }
@@ -178,7 +166,7 @@ class Bpa1Sender : Closeable {
                 if (paused) {
                     barrier()
                     write(ControlMessage.Pause)
-                    while (paused && !closed.get() && !skip.get()) Thread.sleep(25)
+                    awaitResume()
                     if (closed.get()) throw IOException("Cancelled")
                     write(ControlMessage.Resume)
                 }

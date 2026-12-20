@@ -1016,6 +1016,11 @@ mod tests {
         let accepted = session.push_frame_bytes(frame).unwrap();
         assert_eq!(accepted as usize, samples.len());
         assert!(session.is_primed());
+        let stats = session.buffer_stats();
+        assert_eq!(stats.buffered_ms, 60);
+        assert_eq!(stats.target_ms, session.target_ms());
+        assert_eq!(stats.underruns, 0);
+        assert_eq!(stats.free_bytes, session.free_bytes());
         let bytes = session.drain_pcm_bytes(5760);
         assert_eq!(crate::usb::pcm::unpack(&bytes, 4).unwrap(), samples);
     }
@@ -1080,6 +1085,15 @@ impl Bpa1FileSource {
     }
 }
 
+/// One coherent receiver report per UniFFI call, even while output drains.
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct ReceiverBufferStats {
+    pub buffered_ms: u32,
+    pub target_ms: u32,
+    pub underruns: u32,
+    pub free_bytes: u32,
+}
+
 /// Receiver-clock-mastered BPA1 ring buffer session backed by `stream::bpa1::ReceiverRingBuffer`.
 #[derive(uniffi::Object)]
 pub struct Bpa1StreamSession {
@@ -1134,6 +1148,16 @@ impl Bpa1StreamSession {
 
     pub fn target_ms(&self) -> u32 {
         self.inner.lock().unwrap().target_ms()
+    }
+
+    pub fn buffer_stats(&self) -> ReceiverBufferStats {
+        let ring = self.inner.lock().unwrap();
+        ReceiverBufferStats {
+            buffered_ms: ring.buffered_ms(),
+            target_ms: ring.target_ms(),
+            underruns: ring.underruns(),
+            free_bytes: ring.free_bytes(),
+        }
     }
 
     pub fn free_bytes(&self) -> u32 {
@@ -1381,4 +1405,54 @@ pub struct SourceCatalog {
 #[uniffi::export]
 pub fn parse_source_catalog(text: String) -> Result<SourceCatalog, PlayerError> {
     crate::byos::parse(&text).map_err(|msg| PlayerError::Network { msg: msg.into() })
+}
+
+/// Independently decodable stereo IMA blocks for the paired RFCOMM link.
+#[uniffi::export]
+pub fn bt_pack(pcm: Vec<u8>, bits: u16, divisor: u8) -> Result<Vec<u8>, PlayerError> {
+    crate::bt::pack(&pcm, bits, divisor)
+}
+
+#[uniffi::export]
+pub fn bt_unpack(block: Vec<u8>) -> Result<Vec<u8>, PlayerError> {
+    crate::bt::unpack(&block)
+}
+
+/// Adapt Android decoder output for the player-only remote PCM route.
+#[uniffi::export]
+pub fn player_stereo(pcm: Vec<u8>, width: u8, channels: u8) -> Result<Vec<u8>, PlayerError> {
+    crate::remote::stereo(&pcm, width, channels)
+}
+
+/// A per-track rate converter and optional Opus encoder for remote playback.
+#[derive(uniffi::Object)]
+pub struct LinkEncoder(Mutex<crate::link::Encoder>);
+
+#[uniffi::export]
+impl LinkEncoder {
+    #[uniffi::constructor]
+    pub fn new(input: u32, bits: u16, output: u32, kbps: u32) -> Result<Self, PlayerError> {
+        Ok(Self(Mutex::new(crate::link::Encoder::new(
+            input, bits, output, kbps,
+        )?)))
+    }
+
+    pub fn push(&self, bytes: Vec<u8>, end: bool) -> Result<Vec<Vec<u8>>, PlayerError> {
+        self.0.lock().unwrap().push(&bytes, end)
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct LinkDecoder(Mutex<opus::Decoder>);
+
+#[uniffi::export]
+impl LinkDecoder {
+    #[uniffi::constructor]
+    pub fn new() -> Result<Self, PlayerError> {
+        Ok(Self(Mutex::new(crate::link::decoder()?)))
+    }
+
+    pub fn decode(&self, packet: Vec<u8>) -> Result<Vec<u8>, PlayerError> {
+        crate::link::decode(&mut self.0.lock().unwrap(), &packet)
+    }
 }

@@ -1,0 +1,241 @@
+package app.dazzit.player
+
+import app.dazzit.player.stream.*
+import app.dazzit.player.stream.dacit.*
+import java.io.*
+import java.net.DatagramPacket
+import java.nio.ByteBuffer
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class DacItTransportTest {
+    @Test fun foregroundRouteDoesNotRequireTrackOrPlayback() {
+        val idle = app.dazzit.player.hardware.MediaSessionSnapshot(null, false, false, 0L, 0L,
+            app.dazzit.player.core.OutputStatus.IDLE)
+        assertFalse(idle.needsForeground)
+        assertTrue(idle.copy(route = "Sending").needsForeground)
+        assertTrue(idle.copy(route = "Receiving").needsForeground)
+    }
+
+    @Test fun connectionPrecedesSelectionWithoutSendingDummyAudio() {
+        val output = ByteArrayOutputStream()
+        val input = PipedInputStream()
+        PipedOutputStream(input).use {
+            Bpa1Sender().use { sender ->
+                var ready = false
+                val tx = DacItSender(sender, {}, {}, ready = { ready = true })
+                sender.advance = {
+                    assertTrue(ready)
+                    assertEquals(4, output.size())
+                    assertEquals(SESSION, ByteBuffer.wrap(output.toByteArray()).int)
+                    null
+                }
+                assertEquals(0L, tx.session(listOf(input to output), null, false))
+                assertTrue(ready)
+            }
+        }
+    }
+
+    @Test fun discoveryBindsOneJoinToOneAddress() {
+        val a = trustedPeer("192.168.1.2")
+        val b = trustedPeer("192.168.1.3")
+        val tickets = JoinTickets()
+        val first = tickets.issue(a, 0L)
+        assertFalse(tickets.consume(b, first, 1L))
+        assertFalse(tickets.consume(a, first, 16_000_000_000L))
+        val fresh = tickets.issue(a, 17_000_000_000L)
+        assertTrue(tickets.consume(a, fresh, 17_000_000_001L))
+        assertFalse(tickets.consume(a, fresh, 17_000_000_002L))
+    }
+
+    @Test fun windowIgnoresStaleAndImpossibleAcknowledgements() {
+        val window = PlaybackWindow()
+        val rate = 192000
+        window.reserve(32000, rate) { false }
+        assertEquals(0L, window.available(rate))
+        window.acknowledge(33000)
+        assertEquals(0L, window.available(rate))
+        window.acknowledge(20000)
+        window.acknowledge(1000)
+        assertEquals(20000L, window.available(rate))
+        window.reserve(20000, rate) { false }
+        assertThrows(IOException::class.java) { window.reserve(1000, rate) { true } }
+        window.acknowledge(52000)
+        assertEquals(32000L, window.available(rate))
+    }
+
+    @Test fun privatePeersOnly() {
+        assertEquals("192.168.4.1", trustedPeer("192.168.4.1").hostAddress)
+        for (host in listOf("example.com", "127.0.0.1", "8.8.8.8", "10.0.0.256", "10.0.0", "::1"))
+            assertTrue(runCatching { trustedPeer(host) }.isFailure)
+    }
+
+    @Test fun fragmentedMetadataAndSeek() {
+        var title = ""
+        var command = 0
+        val parser = ControlStreamParser({ command = it }, { kind, bytes ->
+            assertEquals(EXT_META, kind)
+            title = requireNotNull(ControlEnvelope.decodeMeta(bytes)).title
+        })
+        ControlEnvelope.encodeMeta("Test", "", "", "", 1200, 0, true, "").forEach { parser.feed(it.toInt()) }
+        parser.feed(encodeSeekStepCmd(false, 500))
+        assertEquals("Test", title)
+        assertEquals(false to 60, decodeSeekStepCmd(command))
+        assertThrows(IOException::class.java) { parser.feedBytes(byteArrayOf(-16, 1, 0, 4, 0, 1)) }
+    }
+
+    @Test fun udpReorderingDuplicatesAndExpiry() {
+        val seq = mutableListOf<Int>()
+        val window = UdpWindow { seq.add(it.seq) }
+        fun send(index: Int) {
+            val bytes = ByteBuffer.allocate(24).putInt(MAGIC_UDP).putInt(101).putInt(index)
+                .putInt(96000).put(2).put(ENC_PCM_24.toByte()).array()
+            window.offer(DatagramAudio.parse(DatagramPacket(bytes, bytes.size)), 1L)
+        }
+        listOf(1, 0, 1, 3).forEach(::send)
+        assertEquals(listOf(0, 1), seq)
+        window.flush(40_000_000L)
+        assertEquals(listOf(0, 1, 3), seq)
+        assertEquals(1L, window.lost)
+    }
+
+    @Test fun framedSenderKeepsPcmAndMetadataSeparate() {
+        val format = pcmFormat(44100, 2, ENC_PCM_24)
+        val start = Bpa1Protocol.ControlMessage.TrackStart(format, 1, 0u, "Silent", "", "")
+        val packet = Bpa1Protocol.Bpa1Header(44100, 24, 2, 264, 0u).encode().copyOf(280)
+        val bytes = ByteArrayOutputStream()
+        var read = false
+        Bpa1Sender().use { sender ->
+            val item = Bpa1Sender.Item(start) { if (read) null else packet.also { read = true } }
+            val tx = DacItSender(sender, {}, {})
+            assertEquals(264L, tx.framed(ByteArray(0).inputStream(), bytes, item))
+        }
+        val input = DataInputStream(bytes.toByteArray().inputStream())
+        assertEquals(format, readHeader(input, true))
+        var audio = 0
+        var title = ""
+        var ended = false
+        val parser = ControlStreamParser({ if (it == CMD_SHUTDOWN) ended = true }, { type, body ->
+            if (type == EXT_META) title = requireNotNull(ControlEnvelope.decodeMeta(body)).title
+        })
+        while (input.available() > 0) {
+            val kind = input.read()
+            val payload = ByteArray(input.readInt())
+            input.readFully(payload)
+            if (kind == PKT_CMD) parser.feedBytes(payload)
+            else {
+                assertEquals(PKT_AUDIO, kind)
+                assertArrayEquals(ByteArray(264), payload)
+                audio++
+            }
+        }
+        assertEquals("Silent", title)
+        assertEquals(1, audio)
+        assertTrue(ended)
+    }
+
+    @Test fun sessionSwitchesFormatsWithoutReconnectingAndAcceptsReverseControls() {
+        val bytes = ByteArrayOutputStream()
+        val events = mutableListOf<String>()
+        fun item(rate: Int, bits: Int): Bpa1Sender.Item {
+            val format = app.dazzit.player.core.AudioFormat(rate, bits, 2)
+            val start = Bpa1Protocol.ControlMessage.TrackStart(format, 100, 0u, "Test $bits", "", "")
+            val packet = Bpa1Protocol.Bpa1Header(rate, bits, 2, 960, 0u).encode().copyOf(976)
+            var emitted = false
+            return Bpa1Sender.Item(start) { if (emitted) null else packet.also { emitted = true } }
+        }
+        val commands = java.util.concurrent.LinkedBlockingQueue<Long>()
+        val reverse = byteArrayOf(CMD_PAUSE.toByte(), CMD_PLAY.toByte(), CMD_NEXT.toByte(), CMD_PREV.toByte()) + absoluteSeek(154321L)
+        Bpa1Sender().use { sender ->
+            var next: Bpa1Sender.Item? = item(96000, 24)
+            sender.advance = { next.also { next = null } }
+            val tx = DacItSender(sender, { commands.add(it.toLong()) }, {}, { commands.add(it) })
+            assertEquals(1920L, tx.session(listOf(reverse.inputStream() to bytes), item(44100, 16), false))
+            for (value in listOf(2L, 1L, 3L, 4L, 154321L)) {
+                assertEquals(value, requireNotNull(commands.poll(3, java.util.concurrent.TimeUnit.SECONDS)))
+            }
+        }
+        val listener = object : Bpa1ReceiverServer.Listener {
+            override fun onTrackStart(track: Bpa1IncomingTrack, peerName: String, transport: Bpa1TransportMode) {
+                events.add(track.title)
+            }
+            override fun onPacket(bytes: ByteArray, header: Bpa1Protocol.Bpa1Header) {
+                assertEquals(0u, header.sequence)
+                assertArrayEquals(ByteArray(960), bytes.copyOfRange(16, bytes.size))
+                events.add(header.sampleRate.toString())
+            }
+            override fun onPause() = Unit
+            override fun onResume() = Unit
+            override fun onTrackEnd() { events.add("end") }
+            override fun onStop() = Unit
+            override fun onFlush() = Unit
+            override fun onPeerDisconnected(reason: String?) = Unit
+            override fun queryBufferReport() = Bpa1Protocol.ControlMessage.BufferReport(0, 480, 0, 64000L)
+        }
+        DacItReceiver(listener, {}, {}).use { it.framed(bytes.toByteArray().inputStream(), ByteArrayOutputStream(), "USB") }
+        assertEquals(listOf("Test 16", "44100", "end", "Test 24", "96000", "end"), events)
+    }
+
+    @Test fun framedSilentPcmAndStop() {
+        val bytes = ByteArrayOutputStream()
+        val mux = FramedTransportMux(bytes)
+        mux.audioOut.write(ByteBuffer.allocate(16).putInt(MAGIC_FRAMED).putInt(48000).putInt(2).putInt(ENC_PCM_16).array())
+        mux.cmdOut.write(CMD_STATE_PAUSED)
+        mux.cmdOut.write(CMD_STATE_PLAYING)
+        mux.audioOut.write(ByteArray(960))
+        mux.cmdOut.write(CMD_SHUTDOWN)
+        val events = mutableListOf<String>()
+        val listener = object : Bpa1ReceiverServer.Listener {
+            override fun onTrackStart(track: Bpa1IncomingTrack, peerName: String, transport: Bpa1TransportMode) { events.add("start") }
+            override fun onPacket(bytes: ByteArray, header: Bpa1Protocol.Bpa1Header) {
+                assertEquals(header, Bpa1Protocol.Bpa1Header.decode(bytes))
+                assertArrayEquals(ByteArray(960), bytes.copyOfRange(16, bytes.size))
+                events.add("pcm")
+            }
+            override fun onPause() { events.add("pause") }
+            override fun onResume() { events.add("resume") }
+            override fun onTrackEnd() { events.add("end") }
+            override fun onStop() { events.add("stop") }
+            override fun onFlush() = Unit
+            override fun onPeerDisconnected(reason: String?) = Unit
+            override fun queryBufferReport() = Bpa1Protocol.ControlMessage.BufferReport(0, 480, 0, 64000L)
+        }
+        DacItReceiver(listener, {}, {}).use { it.framed(bytes.toByteArray().inputStream(), ByteArrayOutputStream(), "USB") }
+        assertEquals(listOf("start", "pause", "resume", "pcm", "end", "stop"), events)
+    }
+
+    @Test fun rateNegotiationAndAdaptiveBuffer() {
+        val rates = listOf(listOf(44100, 48000, 96000), listOf(48000, 96000))
+        assertEquals(96000, chooseRate(192000, 0, rates))
+        assertEquals(48000, chooseRate(48000, 0, rates))
+        assertEquals(96000, chooseRate(48000, -1, rates))
+        assertTrue(runCatching { chooseRate(192000, -2, rates) }.isFailure)
+        val lead = AdaptiveLead(BufferMode.AUTO)
+        val first = lead.observe(1L, 0)
+        assertTrue(lead.observe(150000000L, 0) > first)
+        assertEquals(100, AdaptiveLead(BufferMode.LOW).observe(300000000L, 4))
+    }
+
+    @Test fun roomsAreSeparateFromStandardDiscovery() {
+        assertArrayEquals(QUERY.toByteArray(), roomProbe(null))
+        assertFalse(roomProbe("123456").contentEquals(roomProbe("123457")))
+        assertFalse(roomProbe("123456").contentEquals(roomProbe(null)))
+        assertTrue(runCatching { roomProbe("x") }.isFailure)
+        assertFalse(DacItOptions(DacLink.TCP, "", room = "123456").guestControl)
+    }
+
+    @Test fun smallHeapArtworkBudgetAndOneLargeFrame() {
+        assertEquals(8 shl 20, app.dazzit.player.ui.components.artBudget(64L shl 20))
+        assertEquals(40 shl 20, app.dazzit.player.ui.components.artBudget(512L shl 20))
+        val window = PlaybackWindow()
+        window.reserve(12288, 48000) { false }
+        assertEquals(0L, window.available(48000))
+        window.acknowledge(12288)
+        assertEquals(8000L, window.available(48000))
+    }
+}

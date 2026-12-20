@@ -163,13 +163,17 @@ object DspChainComposer {
         peqPreset: PeqPreset,
         extras: DspToneAndGraphicState,
     ): Boolean {
+        if (nonEqActive(extras)) return true
+        val composed = composeEffectivePreset(peqEnabled, peqPreset, extras) ?: return false
+        return PeqEngine.changesAudio(composed)
+    }
+
+    fun nonEqActive(extras: DspToneAndGraphicState): Boolean {
         if (PcmDither.isAudiblyChanging(extras.ditherSettings)) return true
         if (PcmDither.isAudiblyChanging(extras.ditherMode)) return true
         if (extras.tuning432.enabled) return true
         if (extras.tubeAmp.isAudiblyChanging()) return true
         if (extras.r2rDac.isAudiblyChanging()) return true
-        if (extras.replayGain.isActive()) return true
-        val composed = composeEffectivePreset(peqEnabled, peqPreset, extras) ?: return false
-        return PeqEngine.changesAudio(composed)
+        return extras.replayGain.isActive()
     }
 }

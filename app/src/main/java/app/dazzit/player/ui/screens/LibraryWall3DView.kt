@@ -676,7 +676,16 @@ fun Wall3DLibraryStage(
                 val cullHalfW = (maxWidthPx * 0.55f) / cullZoomFloor + cellPx * 2.0f
                 val cullHalfH = (maxHeightPx * 0.55f) / cullZoomFloor + cellPx * 2.2f
 
-                for (linearIdx in 0 until visibleCount) {
+                val pixels = coverPixels(tilePx * effectiveZoom, safeConfig.artResolution.maxDimPx)
+                val range = if (isHorizontal) wallRange(visibleCount, rows, centerCol, panX, cullHalfW, cellPx)
+                    else wallRange(visibleCount, cols, centerRow, panY, cullHalfH, cellPx)
+                val margin = (if (isHorizontal) rows else cols) * 4
+                val ahead = remember(range, margin, visibleCount) {
+                    (maxOf(0, range.first - margin) until range.first).reversed().toList() +
+                        (range.last + 1 until minOf(visibleCount, range.last + 1 + margin))
+                }
+                WarmSpatialCovers(items, ahead, pixels)
+                for (linearIdx in range) {
                     val r = if (isHorizontal) linearIdx % rows else linearIdx / cols
                     val c = if (isHorizontal) linearIdx / rows else linearIdx % cols
                     val approxX = (c - centerCol) * cellPx + panX
@@ -768,7 +777,7 @@ fun Wall3DLibraryStage(
                                     StitchTrackArtwork(
                                         uri = item.primaryTrack.uri,
                                         contentDescription = "${item.title} artwork",
-                                        maxDimPx = safeConfig.artResolution.maxDimPx,
+                                        maxDimPx = pixels,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 } else {
@@ -777,7 +786,7 @@ fun Wall3DLibraryStage(
                                         trackKey = item.id,
                                         contentDescription = "${item.title} artwork",
                                         gradientStyle = safeConfig.gradientStyle,
-                                        resolutionPx = safeConfig.artResolution.maxDimPx,
+                                        resolutionPx = pixels,
                                         isHorizontalGradient = false,
                                         isFocused = isSelected,
                                         shape = RoundedCornerShape(6.dp),
@@ -802,7 +811,7 @@ fun Wall3DLibraryStage(
                                     StitchTrackArtwork(
                                         uri = item.primaryTrack.uri,
                                         contentDescription = null,
-                                        maxDimPx = min(safeConfig.artResolution.maxDimPx.takeIf { it > 0 } ?: 160, 160),
+                                        maxDimPx = if (pixels in 1..336) pixels else 160,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                     Box(

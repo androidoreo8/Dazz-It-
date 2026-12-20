@@ -137,6 +137,10 @@ import app.dazzit.player.ui.screens.VinylNowPlayingScreen
 import app.dazzit.player.ui.screens.XmbNowPlayingScreen
 import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
+import app.dazzit.player.dap.DapControls
+import app.dazzit.player.dap.Action as DapAction
+import app.dazzit.player.dap.dapPlayback
+import app.dazzit.player.dap.DapApps
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
 import kotlinx.coroutines.Dispatchers
@@ -198,6 +202,25 @@ data class ModuleDetailsRoute(val moduleId: String)
 
 class MainActivity : ComponentActivity() {
 
+    private val dapControls by lazy { DapControls(this) }
+    private val showDapApps = androidx.compose.runtime.mutableStateOf(false)
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (hasWindowFocus() && dapControls.dispatch(event, { super.dispatchKeyEvent(it) }) { action ->
+                when (action) {
+                    DapAction.BACK -> onBackPressedDispatcher.onBackPressed()
+                    DapAction.APPS -> showDapApps.value = true
+                    else -> player.dapPlayback(action)
+                }
+            }) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) dapControls.clear()
+    }
+
     private val player by lazy { PlaybackOwner.player(application) }
 
     override fun onDestroy() {
@@ -210,6 +233,14 @@ class MainActivity : ComponentActivity() {
         player.setAppVisible(true)
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        app.dazzit.player.ui.components.EmbeddedArtCache.trim(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            app.dazzit.player.hardware.LyricsRomanizer.releaseDictionary()
+        }
+    }
+
     override fun onStop() {
         if (!isChangingConfigurations) player.setAppVisible(false)
         super.onStop()
@@ -217,6 +248,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME) && hasWindowFocus()) showDapApps.value = true
         setIntent(intent)
         player.muzoConnect.handle(intent.data)
         player.setAppVisible(true)
@@ -482,6 +514,7 @@ class MainActivity : ComponentActivity() {
                 onUiSoundTick = vm::playUiNavigationTick,
                 onPlayerUiSfx = vm::playPlayerUiSfx,
             ) {
+                if (showDapApps.value) DapApps { showDapApps.value = false }
                 if (uiState.nativePrompt) {
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { vm.confirmNative(false) },
@@ -1610,6 +1643,9 @@ class MainActivity : ComponentActivity() {
                                 onSenderPause = vm::toggleSenderPause,
                                 onSenderNext = vm::skipSenderTrack,
                                 onDacIt = vm::sendDacIt,
+                            onReceiveDacIt = vm::receiveDacIt,
+                            onControlDacIt = vm::controlDacIt,
+                            onSeekDacIt = vm::seekTo,
                                 onShowTransientStatus = vm::setTransientStatus,
                             )
                         }
@@ -2479,6 +2515,8 @@ class MainActivity : ComponentActivity() {
                     )
                     if (showOutputHubSheet) {
                         OutputCastWidditSheet(
+                    offlineActive = uiState.offlineRoom != null,
+                    offlineContent = { app.dazzit.player.ui.components.OfflinePanel(uiState, vm) },
                             outputStatus = uiState.outputStatus,
                             currentTrack = uiState.activeTrack,
                             widditState = widditState,

@@ -1,0 +1,222 @@
+package app.dazzit.player.ui
+
+import app.dazzit.player.stream.dacit.*
+import app.dazzit.player.stream.*
+import app.dazzit.player.stream.spotify.SpotifySyncedPlaylist
+import android.net.Uri
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.LocalCodec
+import app.dazzit.player.core.OutputDeviceType
+import app.dazzit.player.core.OutputFacts
+import app.dazzit.player.core.OutputStatus
+import app.dazzit.player.core.PeqPreset
+import app.dazzit.player.core.PlaybackState
+import app.dazzit.player.core.Uac2VolumeRange
+import app.dazzit.player.core.UsbDacInfo
+import app.dazzit.player.core.dsp.DspToneAndGraphicState
+import app.dazzit.player.core.dsp.PeqEngine
+import app.dazzit.player.core.smart.SmartPlaylist
+import app.dazzit.player.data.CustomPlaylist
+import app.dazzit.player.data.DazzWazzItSummary
+import app.dazzit.player.data.LibraryFolderEntry
+import app.dazzit.player.data.ModuleSecuritySnapshot
+import app.dazzit.player.integrations.DiscordStatusSnapshot
+import app.dazzit.player.integrations.ScrobbleStatusSnapshot
+import app.dazzit.player.data.UserSettings
+import app.dazzit.player.hardware.DuplicateGroup
+import app.dazzit.player.hardware.MetadataCoverConflict
+import app.dazzit.player.hardware.OnlineMetadataCandidate
+import app.dazzit.player.hardware.TrackLyrics
+import app.dazzit.player.ui.components.PrimaryNavTab
+
+enum class PlaybackMode(val label: String) {
+    SMART_SHUFFLE("Smart Shuffle"),
+    SMART_DJ("Smart DJ"),
+    SHUFFLE("Shuffle"),
+    REPEAT_ALL("Repeat All"),
+    REPEAT_ONE("Repeat One"),
+    SEQUENTIAL("Sequential"),
+}
+
+data class LibraryTrack(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val codec: LocalCodec,
+    val format: AudioFormat,
+    val durationMs: Long,
+    val bitrateKbps: Int,
+    val uri: Uri? = null,
+    val isReferenceTone: Boolean = false,
+    val videoId: String? = null,
+    val coverUrl: String = "",
+    val albumArtist: String = "",
+    val addedAtMs: Long = 0L,
+    val cueStartMs: Long = 0L,
+    val cueEndMs: Long = 0L,
+    val replayGainTrackDb: Float? = null,
+    val replayGainTrackPeak: Float? = null,
+    val replayGainAlbumDb: Float? = null,
+    val replayGainAlbumPeak: Float? = null,
+    val needsTagFix: Boolean = false,
+)
+
+data class AppUpdateState(
+    val updateAvailable: Boolean = false,
+    val latestVersion: String? = null,
+    val downloadUrl: String? = null,
+)
+
+data class BatchEnrichProgress(
+    val isRunning: Boolean = false,
+    val processed: Int = 0,
+    val total: Int = 0,
+    val lyricsWritten: Int = 0,
+    val coverWritten: Int = 0,
+    val metadataWritten: Int = 0,
+    val conflictsFound: Int = 0,
+    val summaryMessage: String? = null,
+)
+
+data class DazzitUiState(
+    val streaming: StreamSettings = StreamSettings(),
+    val opusReport: String = "Awaiting playback",
+    val activeTrack: LibraryTrack? = null,
+    val queue: List<LibraryTrack> = emptyList(),
+    val homePlaylists: List<SmartPlaylist> = emptyList(),
+    val playbackState: PlaybackState = PlaybackState.Stopped,
+    val outputStatus: OutputStatus = OutputStatus.IDLE,
+    val outputFacts: OutputFacts? = null,
+    val isPlaying: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val volume: Float = 0.68f,
+    val playbackMode: PlaybackMode = PlaybackMode.SMART_SHUFFLE,
+    val showLyrics: Boolean = false,
+    val xmbDockIndex: Int = 2,
+    val transientStatus: String? = null,
+    val eqEnabled: Boolean = false,
+    val eqPreset: PeqPreset = PeqEngine.flatDefault(),
+    val eqError: String? = null,
+    val settings: UserSettings = UserSettings(),
+    val isMiniplayerVisible: Boolean = true,
+    val smartDjActive: Boolean = false,
+    val smartDjChapterTitle: String? = null,
+    val smartDjNote: String? = null,
+    val smartDjUpcoming: List<LibraryTrack> = emptyList(),
+    val upNextQueue: List<LibraryTrack> = emptyList(),
+    val customPlaylists: List<CustomPlaylist> = emptyList(),
+    val activeLyrics: TrackLyrics? = null,
+    val isLoadingLyrics: Boolean = false,
+    val lyricsLookupFailedPromptToken: Int = 0,
+    val cassetteSimulationPositionsMs: Map<String, Long> = emptyMap(),
+    val dazzWazzItSummary: DazzWazzItSummary = DazzWazzItSummary(),
+    val libraryFolders: List<LibraryFolderEntry> = emptyList(),
+    val includeAllStorageInIndex: Boolean = false,
+    val isScanningLibrary: Boolean = false,
+    val scanProgressLabel: String? = null,
+    val lastScanEpochMs: Long = 0L,
+    val probeLog: String = "",
+    val activeOutputDeviceType: OutputDeviceType = OutputDeviceType.SPEAKER,
+    val activeOutputDeviceName: String = "Device Speaker",
+    val usbDacInfo: UsbDacInfo? = null,
+    val usbDacName: String? = null,
+    val usbHardwareVolumeRange: Uac2VolumeRange? = null,
+    val usbHardwareVolumeDb: Float = 0f,
+    val usbHardwareMuted: Boolean = false,
+    val allowDopFallback: Boolean = false,
+    val nativePrompt: Boolean = false,
+    val directDsdPath: String? = null,
+    val dsdReport: String? = null,
+    val usbTakeoverEnabled: Boolean = false,
+    val usbSupportedRatesHz: List<Int> = emptyList(),
+    val usbLockedRateHz: Int? = null,
+    val usbSelectedAltSummary: String? = null,
+    val streamBufferMs: Int = 0,
+    val outputUnderruns: Int = 0,
+    val longestPacketGapMs: Long = 0L,
+    val streamUnderruns: Int = 0,
+    val streamTargetBufferMs: Int = 240,
+    val streamSequenceGaps: Int = 0,
+    val sendingTrack: String? = null,
+    val senderPaused: Boolean = false,
+    val senderIdle: Boolean = false,
+    val senderHasNext: Boolean = false,
+    val offlineRoom: String? = null,
+    val muteHost: Boolean = false,
+    val guestControl: Boolean = false,
+    val dacItStatus: String? = null,
+    val dacItSending: Boolean = false,
+    val wireFormat: String? = null,
+    val dacItRtt: Long? = null,
+    val receiverSnapshot: Bpa1ReceiverSnapshot = Bpa1ReceiverSnapshot(),
+    val rustFidelityActive: Boolean = false,
+    val rustCoreHello: String = "",
+    val savedSongCount: Int = 0,
+    val savedTracks: List<LibraryTrack> = emptyList(),
+    val youtubeLikedTracks: List<LibraryTrack> = emptyList(),
+    val appUpdate: AppUpdateState = AppUpdateState(),
+    val metadataConflicts: List<MetadataCoverConflict> = emptyList(),
+    val isScanningConflicts: Boolean = false,
+    val potentialDuplicates: List<DuplicateGroup> = emptyList(),
+    val isScanningDuplicates: Boolean = false,
+    val repairSearchResults: List<OnlineMetadataCandidate> = emptyList(),
+    val isSearchingRepairMetadata: Boolean = false,
+    val batchEnrichProgress: BatchEnrichProgress? = null,
+    val isStartupReady: Boolean = false,
+    val previousNavTab: PrimaryNavTab? = null,
+    val mechanicalGateToken: Long = 0L,
+    val mechanicalGateKind: MechanicalGateKind = MechanicalGateKind.NONE,
+    val isMechanicalGatePending: Boolean = false,
+    val activeSpotifyCanvasUrl: String? = null,
+    val spotifyPlaylists: List<SpotifySyncedPlaylist> = emptyList(),
+    val sleepTimerRemainingMinutes: Int? = null,
+    val moduleSecurity: ModuleSecuritySnapshot = ModuleSecuritySnapshot(),
+    val scrobbleStatus: ScrobbleStatusSnapshot = ScrobbleStatusSnapshot(),
+    val discordStatus: DiscordStatusSnapshot = DiscordStatusSnapshot(),
+    val storageSummary: app.dazzit.player.hardware.StorageLocationsSummary? = null,
+    val activeDownloadLabel: String? = null,
+    val isSyncingYoutubePlaylists: Boolean = false,
+    val lastYoutubeSyncSummary: String? = null,
+    val lastSpotifySyncSummary: String? = null,
+    val youtubeMusicPlaylists: List<app.dazzit.player.stream.YoutubeMusicSyncedPlaylist> = emptyList(),
+    val playCountsById: Map<String, Int> = emptyMap(),
+) {
+    /**
+     * Liked tracks imported from Spotify when the unofficial Spotify integration toggle is enabled.
+     * Strictly empty whenever Spotify is disabled.
+     */
+    val spotifyLikedTracks: List<LibraryTrack>
+        get() = if (!settings.spotifyUnofficialEnabled) {
+            emptyList()
+        } else {
+            spotifyPlaylists
+                .firstOrNull { it.isLikedSongs }
+                ?.tracks
+                ?.map { it.toLibraryTrack() }
+                .orEmpty()
+        }
+
+    fun dspExtras(): DspToneAndGraphicState = dspExtras(settings)
+
+    internal fun dspExtras(settings: UserSettings): DspToneAndGraphicState = DspToneAndGraphicState(
+        graphicEqEnabled = settings.graphicEqEnabled,
+        graphicEqBandsDb = settings.graphicEqBandsDb,
+        toneEnabled = settings.toneEnabled,
+        bassDb = settings.bassDb,
+        trebleDb = settings.trebleDb,
+        ditherMode = settings.ditherMode,
+        ditherSettings = settings.ditherSettings,
+        tuning432 = settings.tuning432,
+        tubeAmp = settings.tubeAmp,
+        r2rDac = settings.r2rDac,
+        replayGain = settings.replayGainProfile(),
+    )
+}
+
+enum class MechanicalGateKind {
+    NONE,
+    TRACK_LOAD,
+    RESUME,
+}

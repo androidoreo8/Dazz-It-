@@ -53,8 +53,9 @@ data class MediaSessionSnapshot(
     val durationMs: Long,
     val outputStatus: OutputStatus,
     val buffering: Boolean = false,
+    val route: String? = null,
 ) {
-    val needsForeground: Boolean get() = track != null && (isPlaying || (buffering && !isPaused))
+    val needsForeground: Boolean get() = route != null || (track != null && (isPlaying || (buffering && !isPaused)))
 }
 
 /**
@@ -139,6 +140,7 @@ class PlaybackService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var artworkJob: Job? = null
+    private val publication = SessionPublication()
     private var cachedArtUriKey: String? = null
     private var cachedArtBitmap: Bitmap? = null
 
@@ -275,6 +277,7 @@ class PlaybackService : Service() {
         android.util.Log.i("DazzItPlayback", "Task removed, active=${snap.needsForeground}, foreground=$isForegroundStarted")
         if (snap.needsForeground) {
             // Keep foreground mediaPlayback service alive seamlessly when swiped from Recents.
+            publication.reset()
             publishSessionAndNotification(snap)
         } else {
             stopPlaybackForeground()
@@ -300,11 +303,20 @@ class PlaybackService : Service() {
     }
 
     fun applySnapshot(snapshot: MediaSessionSnapshot) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            serviceScope.launch { applySnapshot(PlaybackSessionBridge.currentSnapshot()) }
+            return
+        }
         val track = snapshot.track
+        if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused) {
+            clearArtwork()
+            publishSessionAndNotification(snapshot)
+            return
+        }
         if (track == null || (!snapshot.needsForeground && !snapshot.isPaused)) {
-            if (isForegroundStarted) {
-                stopPlaybackForeground()
-            }
+            clearArtwork()
+            publication.reset()
+            if (isForegroundStarted) stopPlaybackForeground()
             return
         }
 
@@ -316,7 +328,7 @@ class PlaybackService : Service() {
             if (track.uri != null) {
                 artworkJob = serviceScope.launch {
                     val bmp = ArtworkLoader.loadNotificationBitmap(applicationContext, track.uri, 512)
-                    if (cachedArtUriKey == uriKey) {
+                    if (bmp != null && cachedArtUriKey == uriKey && PlaybackSessionBridge.currentSnapshot().track?.uri == track.uri) {
                         cachedArtBitmap = bmp
                         publishSessionAndNotification(PlaybackSessionBridge.currentSnapshot())
                     }
@@ -325,10 +337,32 @@ class PlaybackService : Service() {
         }
 
         publishSessionAndNotification(snapshot)
-        if (snapshot.isPlaying) requestAudioFocusIfNeeded()
+        if (snapshot.isPlaying && snapshot.route != "Sending") requestAudioFocusIfNeeded()
     }
 
     private fun publishSessionAndNotification(snapshot: MediaSessionSnapshot) {
+        if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused) {
+            if (!publication.changed(snapshot, null)) return
+            mediaSession.setMetadata(null)
+            mediaSession.setPlaybackState(AndroidPlaybackState.Builder()
+                .setState(AndroidPlaybackState.STATE_STOPPED, 0L, 0f)
+                .setActions(AndroidPlaybackState.ACTION_STOP).build())
+            val stop = servicePendingIntent(5, ACTION_STOP)
+            val notification = Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle("Dazz It · ${snapshot.route}")
+                .setContentText("Waiting for playback")
+                .setContentIntent(PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                .setOnlyAlertOnce(true).setOngoing(true)
+                .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Disconnect", stop).build())
+                .build()
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            } else startForeground(NOTIFICATION_ID, notification)
+            isForegroundStarted = true
+            return
+        }
         val track = snapshot.track ?: return
 
         val stateCode = when {
@@ -357,6 +391,7 @@ class PlaybackService : Service() {
                 .build()
         )
 
+        if (!publication.changed(snapshot, cachedArtBitmap)) return
         val metaBuilder = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, track.title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, track.artist)
@@ -374,7 +409,8 @@ class PlaybackService : Service() {
                     startForeground(
                         NOTIFICATION_ID,
                         notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                        if (snapshot.route != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                    else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
                     )
                 } else {
                     startForeground(NOTIFICATION_ID, notification)
@@ -390,7 +426,16 @@ class PlaybackService : Service() {
         }
     }
 
+    private fun clearArtwork() {
+        artworkJob?.cancel()
+        artworkJob = null
+        cachedArtBitmap = null
+        cachedArtUriKey = null
+    }
+
     fun stopPlaybackForeground() {
+        clearArtwork()
+        publication.reset()
         abandonAudioFocus()
         if (isForegroundStarted) {
             stopForeground(STOP_FOREGROUND_REMOVE)

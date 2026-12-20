@@ -6,7 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import net.crizin.KoreanRomanizer
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
 
 /**
  * Song-level CJK language context used to disambiguate full-Kanji Japanese lyric lines
@@ -61,7 +61,18 @@ object LyricsRomanizer {
     private var tokenizerInstance: Tokenizer? = null
     private val tokenizerLock = Any()
 
-    private val lineCache = ConcurrentHashMap<String, String>()
+    // Evict old lines individually so a full cache never invalidates an entire song.
+    private val lineCache = Collections.synchronizedMap(
+        object : LinkedHashMap<String, String>(128, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+                size > MAX_CACHE_SIZE
+        }
+    )
+
+    internal fun releaseDictionary() {
+        // A worker already tokenizing retains its local reference. Never wait for it on the UI thread.
+        tokenizerInstance = null
+    }
 
     private fun getOrInitTokenizer(): Tokenizer {
         tokenizerInstance?.let { return it }
@@ -149,7 +160,6 @@ object LyricsRomanizer {
         text: String,
         languageContext: CjkLanguageContext = CjkLanguageContext.AUTO,
     ): String? = lineCache[cacheKey(text, languageContext)]
-        ?: if (languageContext == CjkLanguageContext.AUTO) lineCache[text] else null
 
     /**
      * Clears the in-memory romanization cache (primarily useful for tests or memory pressure).
@@ -194,13 +204,7 @@ object LyricsRomanizer {
             } else {
                 romanizeKoreanAndChineseSegments(text)
             }
-            if (lineCache.size >= MAX_CACHE_SIZE) {
-                lineCache.clear()
-            }
-            lineCache[key] = result
-            if (languageContext == CjkLanguageContext.AUTO) {
-                lineCache[text] = result
-            }
+            if (key.length + result.length <= 4096) lineCache[key] = result
             result
         }
     }
@@ -226,10 +230,7 @@ object LyricsRomanizer {
         } else {
             romanizeKoreanAndChineseSegments(text)
         }
-        if (lineCache.size >= MAX_CACHE_SIZE) {
-            lineCache.clear()
-        }
-        lineCache[key] = result
+        if (key.length + result.length <= 4096) lineCache[key] = result
         return result
     }
 

@@ -1,0 +1,281 @@
+package app.dazzit.player.ui.screens
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.Alignment
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.usb.UsbManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import app.dazzit.player.stream.Bpa1UsbHost
+import app.dazzit.player.stream.dacit.*
+import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.LibraryTrack
+import kotlinx.coroutines.*
+
+@Composable
+internal fun DacItPanel(
+    state: DazzitUiState,
+    send: (LibraryTrack?, DacItOptions) -> Boolean,
+    receive: (DacItOptions) -> Boolean,
+    command: (Int) -> Unit,
+    seek: (Long) -> Unit,
+    startPaired: () -> Unit,
+    pairedSender: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val recent = remember(context) { context.getSharedPreferences("dacit_peers", 0) }
+    var advanced by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    var pairedMode by remember { mutableStateOf(false) }
+    var link by remember { mutableStateOf(DacLink.TCP) }
+    var legacy by remember(link) { mutableStateOf(false) }
+
+    var peers by remember(link, legacy, pairedMode) { mutableStateOf(emptyMap<String, String>()) }
+    var queue by remember { mutableStateOf(true) }
+    var hint by remember(link, legacy, pairedMode) { mutableStateOf("") }
+    var pc by remember { mutableStateOf(false) }
+    var address by remember(link, pc) { mutableStateOf(if (pc) "" else recent.getString(link.name, "").orEmpty()) }
+    var prefs by remember { mutableStateOf(LinkPreferences.load(context)) }
+    val options = DacItOptions(link, address.trim(), queue = queue, enhanced = !legacy,
+        pc = pc, preferences = prefs, exclusive = prefs.path == ReceiverPath.USB)
+    val quick = options.session && link == DacLink.TCP
+    val status = state.dacItStatus
+    val busy = status != null || state.sendingTrack != null
+    LaunchedEffect(sending, link, legacy, pc, pairedMode, busy) {
+        if (busy || !sending || pairedMode || !options.network) return@LaunchedEffect
+        while (isActive) {
+            peers = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (quick) QuickLan.search().entries.associate { it.key.hostAddress.orEmpty() to it.value.first }
+                    else DacItPlatform.discover()
+                }.getOrDefault(emptyMap())
+            }
+            delay(2200)
+        }
+    }
+    fun paired() {
+        peers = runCatching { DacItPlatform.paired(context) }.getOrDefault(emptyMap())
+        hint = if (peers.isEmpty()) "Pair a device in Android settings." else ""
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it && link == DacLink.BLUETOOTH) paired()
+    }
+    fun startSend(config: DacItOptions) {
+        val track = state.activeTrack
+        hint = if (send(track, config)) {
+            if (!pc) recent.edit().putString(link.name, config.address).apply()
+            ""
+        } else if (config.session) "Disconnect the current stream first." else "Select a local file."
+    }
+    fun startReceive() {
+        if (!receive(if (quick) options.copy(address = "") else options)) hint = "Disconnect the current session first."
+        else if (!quick && !pc) recent.edit().putString(link.name, options.address).apply()
+    }
+    if (state.sendingTrack != null && !state.dacItSending) {
+        pairedSender()
+        return
+    }
+    Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (busy) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (state.dacItSending) "Sending" else "Receiving", Modifier.weight(1f))
+                    OutlinedButton(onClick = { command(0) }) { Text("Stop") }
+                }
+                Text(status ?: if (state.senderIdle) state.sendingTrack.orEmpty() else state.dacItRtt?.let { "Round trip · $it ms" } ?: "Connecting…")
+                if (state.dacItSending) state.wireFormat?.let { Text(it) }
+                if ((state.dacItSending && !state.senderIdle) || (status != null && !status.startsWith("Visible") && !status.endsWith("Connected") && state.activeTrack?.id?.startsWith("peer:") == true)) {
+                    Text(state.activeTrack?.title.orEmpty(), maxLines = 1)
+                    if (state.durationMs > 0) {
+                        var scrub by remember(state.activeTrack?.id) { mutableStateOf<Float?>(null) }
+                        Slider(value = scrub ?: (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f),
+                            onValueChange = { scrub = it },
+                            onValueChangeFinished = {
+                                scrub?.let { seek((it * state.durationMs).toLong()) }
+                                scrub = null
+                            })
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf("Prev" to CMD_PREV, "−5 s" to CMD_SEEK_BACK,
+                        (if (state.isPlaying) "Pause" else "Play") to (if (state.isPlaying) CMD_PAUSE else CMD_PLAY),
+                        "+5 s" to CMD_SEEK_FWD, "Next" to CMD_NEXT,
+                        "Vol −" to CMD_VOL_DOWN, "Vol +" to CMD_VOL_UP).forEach { (label, code) ->
+                        IconButton(onClick = { command(code) }) {
+                            val icon = when (code) {
+                                CMD_PREV -> Icons.Outlined.SkipPrevious
+                                CMD_NEXT -> Icons.Outlined.SkipNext
+                                CMD_PAUSE -> Icons.Outlined.Pause
+                                CMD_PLAY -> Icons.Outlined.PlayArrow
+                                CMD_VOL_DOWN -> Icons.Outlined.VolumeDown
+                                CMD_VOL_UP -> Icons.Outlined.VolumeUp
+                                CMD_SEEK_BACK -> Icons.Outlined.Replay5
+                                else -> Icons.Outlined.Forward5
+                            }
+                            Icon(icon, label)
+                        }
+                    }
+                }
+                }
+                if (status != null && state.streamBufferMs > 0) {
+                    Text("Buffer ${state.streamBufferMs} ms · Underruns ${state.streamUnderruns}",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                return@Column
+            }
+
+            val method = when {
+                pc -> "PC / OBS"
+                pairedMode -> "BPA1"
+                link == DacLink.BLUETOOTH -> "Bluetooth"
+                quick -> "Wi-Fi"
+                legacy -> "DACIt · ${link.name}"
+                else -> link.name
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(method, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+                IconButton(onClick = { advanced = !advanced }) { Icon(Icons.Outlined.Tune, "Connection settings") }
+            }
+            if (advanced) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = pc, onClick = {
+                        pc = true; link = DacLink.TCP; legacy = false; pairedMode = false; sending = false
+                    }, label = { Text("PC / OBS") })
+                    (DacLink.values().toList() + listOf(null)).forEach { choice ->
+                        FilterChip(selected = !pc && (if (pairedMode) choice == null else choice == link),
+                            onClick = {
+                                sending = false
+                                pc = false
+                                pairedMode = choice == null
+                                link = choice ?: DacLink.TCP
+                            }, label = { Text(when (choice) {
+                                null -> "BPA1"
+                                DacLink.TCP -> "Wi-Fi"
+                                DacLink.BLUETOOTH -> "Bluetooth"
+                                else -> choice.name
+                            }) })
+                    }
+                }
+                if (!pairedMode) {
+                    if (!pc && link != DacLink.UDP) Option("Original DACIt", legacy) { legacy = it }
+                    if (pc) {
+                        Text("Connect over Wi-Fi or USB tethering.", style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = {
+                            prefs = prefs.copy(sampleRate = 48000, buffer = BufferMode.LOW, codec = StreamCodec.PCM)
+                            prefs.save(context)
+                        }) { Text("OBS preset · 48 kHz") }
+                    }
+                    LinkSettings(options) { prefs = it; it.save(context) }
+                    if (options.session || options.network) Option("Continue queue", queue) { queue = it }
+                }
+            }
+            if (pairedMode || options.network || link == DacLink.BLUETOOTH) {
+                if (!pairedMode && link == DacLink.BLUETOOTH) {
+                    TextButton(onClick = {
+                        val name = "android.permission.BLUETOOTH_CONNECT"
+                        if (Build.VERSION.SDK_INT >= 31 && context.checkSelfPermission(name) != PackageManager.PERMISSION_GRANTED)
+                            permission.launch(name) else paired()
+                    }) { Text("Paired devices") }
+                    peers.forEach { (ip, name) ->
+                        FilterChip(selected = address == ip, onClick = { address = ip }, label = { Text(name) })
+                    }
+                }
+                if (!pairedMode && options.network && (advanced || !quick)) {
+                    OutlinedTextField(address, { address = it }, singleLine = true,
+                        label = { Text(if (pc) "PC IP (optional)" else if (quick) "Receiver IPs" else "Peer IP") })
+                }
+                val valid = if (options.network) runCatching {
+                    address.split(',').map(::trustedPeer).size in 1..4
+                }.getOrDefault(false) else address in peers
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        hint = ""
+                        if (!pairedMode && link == DacLink.BLUETOOTH) startSend(options)
+                        else sending = !sending
+                    }, enabled = pairedMode || options.network || valid,
+                        modifier = Modifier.weight(1f).testTag("stream_send_toggle")) {
+                        Text(if (sending) "Cancel" else "Send")
+                    }
+                    OutlinedButton(onClick = {
+                        sending = false
+                        if (pairedMode) startPaired() else startReceive()
+                    }, enabled = (pc && address.isBlank()) || pairedMode || quick || (valid && ',' !in address),
+                        modifier = Modifier.weight(1f).testTag("stream_receiver_toggle")) { Text("Receive") }
+                }
+                if (pairedMode) {
+                    if (sending) pairedSender()
+                } else if (options.network) {
+                    if (!sending && quick) Text("Use Receive on the device that plays the sound.",
+                        style = MaterialTheme.typography.bodySmall)
+                    if (sending) {
+                        Text(if (peers.isEmpty()) "Searching for receivers…" else "Choose a receiver")
+                        peers.forEach { (ip, name) ->
+                            OutlinedButton(onClick = { startSend(options.copy(address = ip)) },
+                                modifier = Modifier.fillMaxWidth()) { Text("$name · $ip") }
+                        }
+                        if ((advanced || !quick) && valid) {
+                            TextButton(onClick = { startSend(options) }) { Text("Connect by IP") }
+                        }
+                    }
+                }
+            } else {
+                    val usb = context.getSystemService(UsbManager::class.java)
+                    val grant = remember(context) { PendingIntent.getBroadcast(context, 405,
+                        Intent("app.dazzit.player.DACIT_USB").setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE) }
+                    var version by remember { mutableStateOf(0) }
+                    TextButton(onClick = { version++ }) { Text("Refresh USB") }
+                    key(version) {
+                        if (usb != null) {
+                            usb.accessoryList?.singleOrNull()?.let { accessory ->
+                                Button(onClick = {
+                                    if (usb.hasPermission(accessory)) startReceive()
+                                    else { usb.requestPermission(accessory, grant); hint = "Allow access and tap again." }
+                                }) { Text("Receive USB") }
+                            }
+                            usb.deviceList.values.filter { d -> Bpa1UsbHost.isAccessory(d) ||
+                                (0 until d.interfaceCount).none { d.getInterface(it).interfaceClass == 1 }
+                            }.forEach { device ->
+                                val ready = Bpa1UsbHost.isAccessory(device)
+                                OutlinedButton(onClick = {
+                                    if (!usb.hasPermission(device)) {
+                                        usb.requestPermission(device, grant)
+                                        hint = "Allow access, then tap again."
+                                    } else if (ready) startSend(options.copy(device = device))
+                                    else scope.launch {
+                                        hint = withContext(Dispatchers.IO) {
+                                            runCatching { Bpa1UsbHost.enterAccessoryMode(usb, device, dacIt = true) }
+                                                .fold({ "Refresh USB on both devices." }, { "Accessory setup failed." })
+                                        }
+                                    }
+                                }) { Text((if (ready) "Send to " else "Set up ") + device.deviceName) }
+                            }
+                        }
+                    }
+            }
+            if (hint.isNotEmpty()) Text(hint)
+        }
+    }
+}
+
+@Composable
+internal fun Option(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked, change)
+    }
+}

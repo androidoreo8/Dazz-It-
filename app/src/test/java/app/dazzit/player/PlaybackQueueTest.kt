@@ -1,0 +1,118 @@
+package app.dazzit.player
+
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.dsp.PcmEffects
+import app.dazzit.player.core.dsp.PeqEngine
+import app.dazzit.player.core.dsp.PeqProcessor
+import app.dazzit.player.core.dsp.Tuning432Settings
+import app.dazzit.player.core.dsp.TubeAmpSettings
+import app.dazzit.player.core.dsp.R2rDacSettings
+import app.dazzit.player.core.dsp.ReplayGainProcessor
+import app.dazzit.player.core.LocalCodec
+import app.dazzit.player.core.dsp.DspChainComposer
+import app.dazzit.player.core.dsp.ReplayGainMode
+import app.dazzit.player.core.dsp.ReplayGainSettings
+import app.dazzit.player.core.smart.SmartSessionMemory
+import app.dazzit.player.ui.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class PlaybackQueueTest {
+    private val a = LibraryTrack("a", "A", "", "", LocalCodec.FLAC, AudioFormat(44100, 16, 2), 5000L, 800)
+    private val b = a.copy(id = "b")
+    private val c = a.copy(id = "c")
+    private val initial = DazzitUiState(activeTrack = a, queue = listOf(a, b, c), playbackMode = PlaybackMode.SEQUENTIAL)
+
+    @Test fun savedMergeKeepsFirstMatchWithoutCollapsingQueueIds() {
+        val first = a.copy(videoId = "shared")
+        val next = b.copy(videoId = "shared")
+        assertEquals(listOf(first, c), uniqueTracks(listOf(first), listOf(next, c), listOf(c)))
+        assertEquals(listOf(first, next), uniqueTracks(listOf(first), listOf(next, first), byVideo = false))
+    }
+
+    @Test fun spectrumEdgesInvalidateAcrossRateAndBinChanges() {
+        val bus = app.dazzit.player.core.LiveAudioTelemetryBus
+        val magnitudes = FloatArray(1025) { -90f + it * .08f }
+        fun bins(rate: Int, count: Int) =
+            bus.mapToLogBins(magnitudes, rate, count, 20f, 20000f)
+        val original = bins(44100, 48)
+        assertNotEquals(original, bins(96000, 48))
+        assertEquals(24, bins(44100, 24).size)
+        assertEquals(original, bins(44100, 48))
+        assertEquals(original, bins(44100, 48))
+    }
+
+    @Test fun peekAndAdvanceAgreeAndEditsReplacePreloadedChoice() {
+        val flow = MutableStateFlow(initial)
+        val queue = PlaybackQueue(flow)
+        assertEquals(b, nextTrack(flow.value)?.track)
+        queue.enqueue(c, true)
+        queue.enqueue(c, true)
+        assertEquals(listOf(c), flow.value.upNextQueue)
+        val peek = nextTrack(flow.value)
+        assertEquals(c, peek?.track)
+        assertEquals(peek, queue.advance(false, SmartSessionMemory()))
+        assertTrue(flow.value.upNextQueue.isEmpty())
+        assertTrue(flow.value.smartDjUpcoming.isEmpty())
+    }
+
+    @Test fun repeatOneDoesNotConsumeExplicitQueueUntilManualSkip() {
+        val flow = MutableStateFlow(initial.copy(playbackMode = PlaybackMode.REPEAT_ONE))
+        val queue = PlaybackQueue(flow)
+        queue.enqueue(b, false)
+        assertEquals(a, queue.advance(false, SmartSessionMemory())?.track)
+        assertEquals(listOf(b), flow.value.upNextQueue)
+        assertEquals(b, queue.advance(true, SmartSessionMemory())?.track)
+        assertTrue(flow.value.upNextQueue.isEmpty())
+    }
+
+    @Test fun sequentialStopsAndManualNextWraps() {
+        val end = initial.copy(activeTrack = c)
+        assertNull(nextTrack(end))
+        assertEquals(a, nextTrack(end, manual = true)?.track)
+        assertEquals(a, nextTrack(end.copy(playbackMode = PlaybackMode.REPEAT_ALL))?.track)
+        val shuffle = initial.copy(playbackMode = PlaybackMode.SHUFFLE)
+        assertNull(nextTrack(shuffle))
+        assertEquals(c, nextTrack(shuffle) { c }?.track)
+    }
+
+    @Test fun gainFollowsTrackAndOrderAndBlocksDirectRouting() {
+        val tags = a.copy(replayGainTrackDb = -3f, replayGainAlbumDb = -7f)
+        val settings = initial.settings.copy(replayGainMode = "AUTO", replayGainPreampDb = 0f)
+        val gain = settings.replayGainProfile()
+        assertEquals(-7f, gain.trackGain(tags, PlaybackMode.SEQUENTIAL)!!, 0.001f)
+        assertEquals(-3f, gain.trackGain(tags, PlaybackMode.SMART_SHUFFLE)!!, 0.001f)
+        assertNull(ReplayGainSettings(mode = ReplayGainMode.OFF).trackGain(tags, PlaybackMode.SHUFFLE))
+        val state = initial.copy(settings = settings)
+        assertTrue(DspChainComposer.changesAudio(false, state.eqPreset, state.dspExtras()))
+    }
+
+    @Test fun sharedChainMatchesReferenceAcrossBlocksAndFormatChanges() {
+        val chain = PcmEffects()
+        val preset = PeqEngine.flatDefault().copy(preampDb = -4f)
+        val gain = ReplayGainProcessor().apply { configure(true, -3f) }
+        for ((rate, channels) in listOf(44100 to 2, 96000 to 2, 48000 to 1)) {
+            val reference = PeqProcessor(preset, rate, channels)
+            repeat(2) {
+                val samples = FloatArray(128 * channels).apply { this[0] = 0.25f }
+                val expected = samples.copyOf()
+                reference.processInterleaved(expected)
+                gain.processInPlace(expected)
+                assertTrue(chain.update(rate, channels, preset, TubeAmpSettings(), R2rDacSettings(), Tuning432Settings()))
+                chain.process(samples, gain)
+                assertArrayEquals(expected, samples, 0.000001f)
+            }
+        }
+        val clean = floatArrayOf(0.125f, -0.125f)
+        val actual = clean.copyOf()
+        assertFalse(chain.update(48000, 2, null, TubeAmpSettings(), R2rDacSettings(), Tuning432Settings()))
+        chain.process(actual)
+        assertArrayEquals(clean, actual, 0f)
+    }
+}

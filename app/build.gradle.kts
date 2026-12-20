@@ -28,6 +28,12 @@ android {
 
     defaultConfig {
         applicationId = "com.aistudio.dazzit.kxmpzq"
+        // Other ABIs may have JNA libraries but no matching Rust engine.
+        if (hasGeneratedUniffi) {
+            val nativeAbi = providers.environmentVariable("DAZZIT_ABI").orElse("arm64-v8a").get()
+            require(nativeAbi in setOf("arm64-v8a", "armeabi-v7a"))
+            ndk { abiFilters += nativeAbi }
+        }
         minSdk = 26
         targetSdk = 36
         val origin = providers.environmentVariable("DAZZIT_AUTH_ORIGIN").orNull.orEmpty()
@@ -59,10 +65,19 @@ android {
         debug {
             val branch = providers.environmentVariable("GITHUB_HEAD_REF").orNull
             if (branch == "codex/reconcile-audio" || branch == "codex/p6-bpa1-sender" ||
-                branch == "codex/library-import-and-player-polish") {
+                branch == "codex/library-import-and-player-polish" || branch == "codex/dacit-transport") {
                 applicationIdSuffix = ".bridge"
             }
             signingConfig = signingConfigs.getByName("debug")
+        }
+        // Side-by-side build outputs, same installation identity and data as debug.
+        create("compact") {
+            initWith(getByName("debug"))
+            matchingFallbacks += "debug"
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "compact-rules.pro")
         }
     }
 
@@ -116,7 +131,6 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
@@ -130,9 +144,21 @@ dependencies {
     implementation(libs.googleid)
     implementation(libs.kotlinx.coroutines.play.services)
 
-    debugImplementation(libs.androidx.compose.ui.tooling)
+    // Retain preview tooling in Android Studio, omit it from CI device builds.
+    if (providers.environmentVariable("GITHUB_ACTIONS").orNull != "true") {
+        debugImplementation(libs.androidx.compose.ui.tooling.preview)
+        debugImplementation(libs.androidx.compose.ui.tooling)
+    }
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+}
+
+// Public packaging entry point. Keep assembleDebug independent of the shrinker.
+val useFullPlayer = providers.gradleProperty("dazzit.fullBuild").map { it.toBooleanStrict() }.orElse(false)
+tasks.register("assemblePlayer") {
+    group = "build"
+    description = "Build Compact, or pass -Pdazzit.fullBuild=true for the full APK"
+    dependsOn(if (useFullPlayer.get()) "assembleDebug" else "assembleCompact")
 }

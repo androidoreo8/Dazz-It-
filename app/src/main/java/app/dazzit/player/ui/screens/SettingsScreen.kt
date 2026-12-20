@@ -601,12 +601,13 @@ fun SettingsScreen(
                                 )
                             }
                         }
-                        if (matches("scroll", "physics", "auto-play", "first-tap", "smart transition", "smart dj", "voice")) {
+                        if (matches("dap", "home", "launcher", "wheel", "buttons", "scroll", "physics", "auto-play", "first-tap", "smart transition", "smart dj", "voice")) {
                             matchCount++
                             item(key = "srch_behavior") {
                                 SectionHeader("Scroll & Smart DJ")
                                 Spacer(Modifier.height(6.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    DapSettingsRow()
                                     SettingsSwitchRow(Icons.Outlined.PlayCircleOutline, "Auto-Play Select", settings.autoPlayOnLibrarySelect, "settings_search_autoplay", onSetAutoPlayOnLibrarySelect)
                                     SettingsSwitchRow(Icons.Outlined.TouchApp, "First-Tap Play", settings.firstTapInstaPlay, "settings_search_first_tap", onSetFirstTapInstaPlay)
                                     SettingsSwitchRow(Icons.Outlined.AutoAwesome, "Smart Transitions", settings.smartTransitions, "settings_search_smart_transitions", onSetSmartTransitions)
@@ -1186,6 +1187,7 @@ fun SettingsScreen(
                                     tag = "settings_group_behavior",
                                     onClick = { handleSubmenuTap("behavior") },
                                 ) {
+                                    DapSettingsRow()
                                     SectionHeader("Scroll Physics")
                                     LibraryScrollMode.entries.forEach { scrollMode ->
                                         val icon = when (scrollMode) {
@@ -4133,3 +4135,10 @@ private fun LyricsCustomizationSection(
     }
 }
 
+
+@Composable
+private fun DapSettingsRow() {
+    val open = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    SettingsNavRow(Icons.Outlined.Tune, "DAP controls", "Buttons & Home", { open.value = true }, "settings_dap")
+    if (open.value) app.dazzit.player.dap.DapSettings { open.value = false }
+}

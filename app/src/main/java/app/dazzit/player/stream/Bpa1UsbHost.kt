@@ -13,14 +13,15 @@ object Bpa1UsbHost {
         device.vendorId == 0x18d1 && device.productId in 0x2d00..0x2d01
 
     // Call only after user selection/permission. Re-enumeration requires a fresh device and grant.
-    fun enterAccessoryMode(manager: UsbManager, device: UsbDevice) {
+    fun enterAccessoryMode(manager: UsbManager, device: UsbDevice, dacIt: Boolean = false) {
         require(!isAccessory(device) && manager.hasPermission(device))
         val conn = manager.openDevice(device) ?: throw IOException("Cannot open selected phone")
         try {
             val version = ByteArray(2)
             require(conn.controlTransfer(0xc0, 51, 0, 0, version, 2, 1000) == 2 && version[0].toInt() in 1..2)
-            listOf("Dazz It", "BPA1", "PCM sender", "1.0", "https://github.com/androidoreo8/Dazz-It-", "BPA1")
-                .forEachIndexed { index, value ->
+            val identity = if (dacIt) listOf("DapDac", "DAC", "Audio DAC", "1", "", "1")
+                else listOf("Dazz It", "BPA1", "PCM sender", "1.0", "https://github.com/androidoreo8/Dazz-It-", "BPA1")
+            identity.forEachIndexed { index, value ->
                     val bytes = (value + "\u0000").toByteArray()
                     check(conn.controlTransfer(0x40, 52, 0, index, bytes, bytes.size, 1000) == bytes.size)
                 }
@@ -37,6 +38,15 @@ object Bpa1UsbHost {
         token: String,
         track: Bpa1Protocol.ControlMessage.TrackStart,
         nextPacket: (UInt) -> ByteArray?,
+    ): Long = withAccessory(manager, device) { input, output ->
+        sender.sendUsb(input, output, token, track, nextPacket)
+    }
+
+    fun withAccessory(
+        manager: UsbManager,
+        device: UsbDevice,
+        commandOnly: Boolean = false,
+        transfer: (InputStream, OutputStream) -> Long,
     ): Long {
         require(isAccessory(device) && manager.hasPermission(device))
         val iface = (0 until device.interfaceCount).map(device::getInterface).first {
@@ -54,7 +64,7 @@ object Bpa1UsbHost {
                 override fun read(): Int = ByteArray(1).let { read(it, 0, 1); it[0].toInt() and 255 }
                 override fun read(b: ByteArray, off: Int, len: Int): Int {
                     if (len == 0) return 0
-                    val n = conn.bulkTransfer(rx, b, off, minOf(len, 16384), 8000)
+                    val n = conn.bulkTransfer(rx, b, off, minOf(len, 16384), if (commandOnly) 0 else 8000)
                     if (n <= 0) throw IOException("AOA read failed")
                     return n
                 }
@@ -70,7 +80,7 @@ object Bpa1UsbHost {
                     }
                 }
             }
-            return sender.sendUsb(input, output, token, track, nextPacket)
+            return transfer(input, output)
         } finally {
             runCatching { conn.releaseInterface(iface) }
             conn.close()

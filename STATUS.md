@@ -1,5 +1,91 @@
 # Status
 
+## Default APK and rollback
+
+Use :app:assemblePlayer for Compact. The usual CI artifact names now contain Compact. The matching -full artifacts retain the original unshrunk debug build, published before R8. Use CI → Run workflow → Build only the full APK to skip shrinking, or :app:assemblePlayer -Pdazzit.fullBuild=true locally. Keep the same application ID, ABI and signing certificate for an in-place update. Patch isolated shrinker issues with scoped keep rules. Retain the offline dictionary and native parity check.
+
+## Player overhead
+
+Kept Android context names distinct from the app package in extracted commands. Moved EQ, appearance and storage commands behind the existing ViewModel API. Saved-library refreshes coalesce on IO and merge sources in one pass. Spectrum bin positions are reused until analyzer settings change. Android CI trials ThinLTO for the native library. Compare APK bytes and check startup, large library refreshes, settings, EQ and streaming on a low-memory device.
+
+## Display timing and Squig graph navigation
+
+Dazu! and Dazhu now follow a shared visual timing algorithm driven by live RMS attacks. Fallback is 120 BPM. See docs/VISUALIZERS.md for limitations. Squig supports focal pinch, two-finger pan, X/Y controls and a common Hz/dB reference. Hz alignment applies to the active AutoEQ pair. dB is a display reference only and protective preamp remains in force. Verify touch handling, visual timing and large library performance on device.
+
+## Squig overlays
+
+Add simultaneous local or online measurements and targets. Select the active AutoEQ pair using graph chips. Lines & colors saves visibility, color and target stroke separately. Local copies can be reopened from Saved. Both search fields submit on Enter. Device checks pending.
+
+## Wall and Cluster
+
+Both views share zoom-sized thumbnails, prefetch beyond their edges and warm small overviews while stationary. Embedded and folder covers persist as atomic disk cache entries. New thumbnail buckets trim at 48 MiB. Wall traverses visible strips. Cluster uses an axial row index. Measure first-load, repeat swipes and cold restarts on hardware.
+
+## Lyric memory
+
+The offline Japanese dictionary remains in the APK. Release the tokenizer when the UI is hidden, and keep a bounded LRU of romanized lines instead of duplicating Auto entries and clearing the whole cache at capacity.
+
+## Queue and audio consolidation
+
+The same next-track policy now serves manual skip, natural completion, sender auto-advance and gapless preview. Shuffle is resolved only on selection. Queue changes invalidate stale preloads. Contiguous CUE slices reuse their decoder.
+
+Local PCM, decimated DSD and receiver PCM use one effects implementation with independent state per output. Pitch-shift state is allocated only when needed. ReplayGain uses track or album tags according to playback order and updates on gapless transitions. Direct path decisions include active ReplayGain. Verify on-device handover, skip, DSD and receiver EQ before merging.
+
+## Compact build trial
+
+The compact variant runs R8 and resource shrinking alongside the normal test build. CI compares native libraries and the eight Japanese dictionary files byte for byte. No obfuscation. Test playback, USB, online integrations, Japanese lyrics and restoring settings before considering it for distribution.
+
+## Paused playback and memory pressure
+
+Local and receiver playback, BPA1 and DACIt senders now block during pause until resume, skip or stop. A parked direct USB claim keeps its release-policy checks. Android memory callbacks trim cached artwork without recycling visible images. CI device builds omit Compose preview tooling. Physical wake-up, DAC release and memory measurements pending.
+
+## Playback overhead and architecture
+
+MediaSession position continues updating, while unchanged Android notifications and metadata skip rebuilding. Session artwork is released when playback ends. Settings commands, listening duration tracking and resume checkpoints now live outside DazzitViewModel. Checkpoints retain CUE bounds and ReplayGain and skip transient peer streams. Verify notification controls, resume after restart and memory use on hardware.
+
+## Older Android devices
+
+Android 8.0 (API 26) remains the declared minimum. Playback uses audio focus requests and notification channels. Cache handling uses java.nio.file. Native builds target API 26 for both the Rust core and libopus. Use DAZZIT_ABI=armeabi-v7a for 32-bit ARM across the Rust, binding and Gradle steps. The default is arm64-v8a. CI checks the ELF architecture of Rust and JNA in each separate APK. Physical Android 8 and 32-bit testing are pending.
+
+## Optional DAP mode
+
+Settings → Scroll & Smart DJ → DAP controls (or search DAP). Buttons work independently of Home registration. All mappings and the Home alias default off. Android owns the default Home choice. Choose another launcher before disabling the alias. Press Home while the player already has focus for the app list, or open Apps in DAP controls.
+
+The [SurFí](https://github.com/androidoreo8/SurFi-a-Surfans-F20-Pro-Plus-navigation-upgrade-app) F20 key families informed the preset. This implementation uses foreground Android key dispatch only. No Shizuku, accessibility filter, raw input or system-wide interception. Android may consume keys first. The firmware crash workaround in SurFí is not included. Physical F20 navigation, Home return and OEM media key handling need device tests.
+
+## Library and player state
+
+Moved player state models, playlist edits, lookup and radio selection out of DazzitViewModel. Playlist writes run serially after state changes. Queue merges avoid temporary concatenated lists. Radio samples other artists without shuffling the entire library. Existing player controls and screen layouts are unchanged. Large-library device measurements pending.
+
+## Resource use
+
+Artwork cache size follows the heap limit (8–40 MiB), with a bounded miss list. Scrolling no longer copies the whole cache to look up one cover. Concurrent requests for a cover share a decode. The receiver reuses float buffers and reads ring telemetry in a single Rust call. CPU, memory and underruns still require measurement on a device.
+
+## Stream settings and Widdit Offline
+
+PR #30 adds shared PCM rate selection, Opus bitrate, buffer profiles and Wi-Fi performance settings. PC / OBS uses DACIt TCP over LAN or USB tethering. Direct USB and HAL requests are strict. The public direct playback probe cannot verify vendor SRC bypass.
+
+Widdit Offline uses a six-digit discovery code and the DACIt session protocol. Host playback is enabled by default. Host mute and guest control are independent. One to four guests join before playback. Use only a trusted LAN. Device sync, PC routing, direct output and underruns under load still need hardware tests.
+
+## Transport codecs
+
+Added a per-track Rust sample-rate converter and Opus codec through UniFFI. Matching integer PCM bypasses conversion. Android links checksum-pinned libopus 1.6.1. The debug APK now uses an optimized Rust engine. Device and interoperability tests pending.
+
+## Connect before playback
+
+Dazz It sessions connect and start the device service without opening a song. The live queue waits for player selections and stays connected between tracks. Local stereo 16/24-bit FLAC, WAV and ALAC retain the Rust path. Other player sources use the existing decoder and a bounded PCM handoff, including prepared streams, CUE segments and DSD converted to PCM. Lossy and converted sources cannot claim bit-perfect output. No system capture. Test idle connection, navigation, switching and playback on the target devices.
+
+## Wi-Fi playback follow-up
+
+TCP stutter reported on physical hardware. Quick Wi-Fi uses receiver acknowledgements to refill after jitter, bounded in-flight audio, complete AudioTrack writes and a rate-scaled device buffer. One Send/Receive panel covers Wi-Fi and BPA1. Tap Receive on a trusted LAN, then Send and the receiver name on the source. No sender IP required. DZS2 requires both devices to update. Confirm steady playback and underrun counts on the A04.
+
+## Two-way playback sessions
+
+Dazz It peers default to persistent TCP, USB or paired RFCOMM sessions. The sender stays silent. Both screens offer playback, previous/next and absolute seek. Bluetooth uses independent lossy Rust IMA ADPCM blocks. The optional USB-only receiver stops on DSP or direct path failure. Original DACIt framing remains selectable. BPA1 still provides pairing tokens, receiver credits and the shared PCM buffer. Volume steps affect only managed receiver audio. Direct output keeps hardware volume. Verify hardware rate changes, controls and radio performance on both devices before merging.
+
+## DACIt compatibility
+
+Opt-in playback transport for Dazz It local files. TCP and UDP support a persistent silent sender, queue and up to four receivers. USB AOA and paired Bluetooth RFCOMM use single-track DAC2 framing. Includes LAN discovery, metadata, round trip, remote playback and network seek commands. No system capture, notification access, global volume control or system mute. The first build passed Android assembly, Kotlin tests and host Rust CI. Follow-up changes limit UDP bursts and match DACIt’s accessory identity. Device interoperability, latency and throughput need testing. See [transport notes](docs/DACIT.md).
+
 ## Library and player follow-up
 
 User confirmed the persistent DAC test works. No bit-perfect measurement inferred. The reported phantom track has no literal match in the source. Folder scans now require audio evidence on inspection, skip playlist containers and discard URI-less index rows. Automatic tag enrichment rejects ambiguous or weak matches. Full rescan and verify on the original folder.

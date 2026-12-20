@@ -26,6 +26,29 @@ data class DecodedArtwork(
  */
 object ArtworkLoader {
 
+    private val decodeDispatcher = Dispatchers.IO.limitedParallelism(2)
+    private data class ThumbKey(val path: String, val time: Long, val size: Long, val limit: Int)
+    private val thumbnails = object : android.util.LruCache<ThumbKey, DecodedArtwork>(
+        (Runtime.getRuntime().maxMemory() / 48).coerceIn(1024L * 1024, 6L * 1024 * 1024).toInt()
+    ) {
+        override fun sizeOf(key: ThumbKey, value: DecodedArtwork) = value.bitmap.allocationByteCount.coerceAtLeast(1)
+    }
+
+    internal fun clearThumbnails() = thumbnails.evictAll()
+
+    private fun fileArtwork(file: File, limit: Int): DecodedArtwork? {
+        if (!file.isFile || file.length() == 0L) return null
+        val key = ThumbKey(file.path, file.lastModified(), file.length(), limit)
+        thumbnails.get(key)?.takeUnless { it.bitmap.isRecycled }?.let { return it }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        val opts = sampleOptions(bounds, limit) ?: return null
+        val bitmap = fitThumbnail(BitmapFactory.decodeFile(file.path, opts) ?: return null, limit)
+        val result = DecodedArtwork(bitmap, sampleBitmapAccent(bitmap))
+        if (bitmap.allocationByteCount <= thumbnails.maxSize() / 3) thumbnails.put(key, result)
+        return result
+    }
+
     private val FOLDER_ART_NAMES = listOf(
         "cover.jpg",
         "cover.jpeg",
@@ -70,46 +93,42 @@ object ArtworkLoader {
         context: Context,
         uri: Uri,
         maxDimPx: Int = 0,
-    ): DecodedArtwork? = withContext(Dispatchers.IO) {
+    ): DecodedArtwork? = withContext(decodeDispatcher) {
         val startNs = System.nanoTime()
         if (uri.scheme == "file" && uri.lastPathSegment == "audio" && uri.path?.startsWith(context.cacheDir.path + "/songs/") == true) {
             val cover = resolveSongCacheCoverFile(context.cacheDir, uri.path) ?: return@withContext null
-            val bmp = runCatching { decodeDownsampled(cover.readBytes(), maxDimPx) }.getOrNull() ?: return@withContext null
-            return@withContext DecodedArtwork(bmp, sampleBitmapAccent(bmp))
+            return@withContext fileArtwork(cover, maxDimPx)
         }
 
         // 1. User-approved / repaired artwork override takes priority over older thumbnails
         val overrideFile = MetadataAndArtResolver.artworkOverrideFile(context, uri)
         if (overrideFile.exists() && overrideFile.length() > 0L) {
-            val overrideBytes = runCatching { overrideFile.readBytes() }.getOrNull()
-            val overrideBmp = overrideBytes?.let { decodeDownsampled(it, maxDimPx) }
-            if (overrideBmp != null) {
-                return@withContext DecodedArtwork(overrideBmp, sampleBitmapAccent(overrideBmp))
-            }
+            fileArtwork(overrideFile, maxDimPx)?.let { return@withContext it }
         }
 
         val diskFile = diskCacheFile(context, uri, maxDimPx)
         if (diskFile.exists() && diskFile.length() > 0L) {
-            val cachedBmp = runCatching { BitmapFactory.decodeFile(diskFile.absolutePath) }.getOrNull()
-            if (cachedBmp != null) {
-                return@withContext DecodedArtwork(cachedBmp, sampleBitmapAccent(cachedBmp))
-            }
+            fileArtwork(diskFile, maxDimPx)?.let { return@withContext it }
         }
 
         val autoOnlineFile = MetadataAndArtResolver.artworkAutoCacheFile(context, uri)
         val rawBytes = extractEmbeddedBytes(context, uri)
             ?: findSiblingFolderArtBytes(context, uri)
-            ?: autoOnlineFile.takeIf { it.exists() && it.length() > 0L }?.let { runCatching { it.readBytes() }.getOrNull() }
-        if (rawBytes == null || rawBytes.isEmpty()) {
+            ?: return@withContext fileArtwork(autoOnlineFile, maxDimPx)
+        if (rawBytes.isEmpty()) {
             return@withContext null
         }
 
-        val decoded = decodeDownsampled(rawBytes, maxDimPx) ?: return@withContext null
+        val decoded = fitThumbnail(decodeDownsampled(rawBytes, maxDimPx) ?: return@withContext null, maxDimPx)
         val accent = sampleBitmapAccent(decoded)
 
         runCatching {
-            FileOutputStream(diskFile).use { out ->
-                decoded.compress(Bitmap.CompressFormat.JPEG, 88, out)
+            val temp = File.createTempFile("cover-", ".tmp", diskFile.parentFile)
+            try {
+                val saved = FileOutputStream(temp).use { decoded.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                if (saved && temp.renameTo(diskFile)) trimSpatialCache(diskFile.parentFile)
+            } finally {
+                if (temp.exists()) temp.delete()
             }
         }
 
@@ -119,6 +138,7 @@ object ArtworkLoader {
     }
 
     fun invalidateUri(context: Context, uri: Uri) {
+        thumbnails.evictAll()
         val dir = File(context.cacheDir, "artwork_cache")
         if (!dir.exists()) return
         val prefix = uriHashPrefix(uri)
@@ -193,6 +213,18 @@ object ArtworkLoader {
     private fun decodeDownsampled(bytes: ByteArray, maxDimPx: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, sampleOptions(bounds, maxDimPx) ?: return null)
+    }
+
+    private fun fitThumbnail(source: Bitmap, limit: Int): Bitmap {
+        if (limit !in 1..336) return source
+        val edge = maxOf(source.width, source.height)
+        if (edge <= limit) return source
+        return Bitmap.createScaledBitmap(source, (source.width * limit / edge).coerceAtLeast(1),
+            (source.height * limit / edge).coerceAtLeast(1), true)
+    }
+
+    private fun sampleOptions(bounds: BitmapFactory.Options, maxDimPx: Int): BitmapFactory.Options? {
         val srcMax = maxOf(bounds.outWidth, bounds.outHeight)
         if (srcMax <= 0) return null
         val effectiveLimit = if (maxDimPx > 0) maxDimPx else 2048
@@ -201,18 +233,43 @@ object ArtworkLoader {
             while (srcMax / (s * 2) >= effectiveLimit) {
                 s *= 2
             }
-            s.coerceAtLeast(2)
+            if (maxDimPx in 1..336) s else s.coerceAtLeast(2)
         } else {
             1
         }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        return BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    }
+
+    private val writes = java.util.concurrent.atomic.AtomicInteger()
+    private fun trimSpatialCache(directory: File?) {
+        if (writes.getAndIncrement() % 128 != 0) return
+        val files = directory?.listFiles { file ->
+            when (file.name.substringAfterLast('_')) {
+                "96.jpg", "144.jpg", "224.jpg", "336.jpg" -> true
+                else -> false
+            }
+        } ?: return
+        var bytes = files.sumOf { it.length() }
+        if (bytes <= 48L * 1024 * 1024) return
+        for (file in files.sortedBy { it.lastModified() }) {
+            val length = file.length()
+            if (file.delete()) bytes -= length
+            if (bytes <= 40L * 1024 * 1024) break
+        }
     }
 
     private fun uriHashPrefix(uri: Uri): String {
         return MessageDigest.getInstance("SHA-1")
             .digest(uri.toString().toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+            .let { bytes ->
+                val hex = "0123456789abcdef"
+                buildString(bytes.size * 2) {
+                    for (byte in bytes) {
+                        append(hex[(byte.toInt() ushr 4) and 15])
+                        append(hex[byte.toInt() and 15])
+                    }
+                }
+            }
     }
 
     private fun diskCacheFile(context: Context, uri: Uri, maxDimPx: Int): File {

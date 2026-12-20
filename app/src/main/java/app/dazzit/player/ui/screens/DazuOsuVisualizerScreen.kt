@@ -108,15 +108,20 @@ object DazuBeatmapGenerator {
         durationMs: Long,
         density: Float = 1.0f,
     ): List<DazuHitObject> {
-        val safeDuration = durationMs.coerceIn(15_000L, 1_800_000L)
+        val safeDuration = durationMs.coerceIn(15_000L, 3_600_000L)
         val rng = Random(seed * 31 + 17)
-        // Estimate musical beat interval (112..152 BPM)
-        val bpm = 112 + (abs(seed) % 41)
-        val beatMs = (60_000.0 / bpm).toLong().coerceIn(360L, 580L)
-        val stepScale = (1f / density.coerceIn(0.4f, 1.5f))
+        // One 4/4 bar has 16 sixteenth-note slots in display time.
+        val strides = when {
+            density < .75f -> arrayOf(intArrayOf(4, 4, 4, 4), intArrayOf(4, 2, 2, 4, 4))
+            density > 1.2f -> arrayOf(intArrayOf(2, 1, 1, 2, 2, 1, 1, 1, 1, 4), intArrayOf(1, 1, 2, 4, 2, 2, 2, 2))
+            else -> arrayOf(intArrayOf(2, 2, 2, 2, 4, 2, 2), intArrayOf(2, 2, 4, 1, 1, 2, 4),
+                intArrayOf(2, 2, 2, 2, 2, 2, 2, 2), intArrayOf(4, 2, 2, 2, 1, 1, 4))
+        }
+        var step = 0
+        val rotation = rng.nextInt(strides.size)
 
         val list = ArrayList<DazuHitObject>()
-        var t = 1_600L // leave brief unblurred intro window for song start
+        var t = 2000L
         var curX = 0.50f
         var curY = 0.50f
         var flowAngle = rng.nextFloat() * (2f * PI.toFloat())
@@ -125,29 +130,31 @@ object DazuBeatmapGenerator {
         var colorIdx = 0
         var id = 0
 
-        while (t < safeDuration - 1_200L && list.size < 1_800) {
-            val phraseBeat = id % 16
-            // Start a New Combo on 8-beat phrase boundaries
-            if (id > 0 && phraseBeat % 8 == 0) {
+        while (t < safeDuration - 1200L) {
+            val bar = (t / 2000).toInt()
+            val start = t % 2000 == 0L
+            if (start) step = 0
+            if (start && bar % 2 == 0) {
                 comboNum = 1
                 colorIdx = (colorIdx + 1) % COMBO_PALETTE.size
                 flowSpinSign = -flowSpinSign
             }
 
-            val roll = rng.nextFloat()
+            val pattern = strides[(bar / 2 + rotation) % strides.size]
+            val dt = 125L * pattern[step++]
             val kind = when {
-                id > 12 && id % 36 == 0 && t + beatMs * 4 < safeDuration - 1_500L -> DazuObjectKind.SPINNER
-                roll < 0.30f -> DazuObjectKind.SLIDER
+                start && bar % 24 == 23 && t + 2000 < safeDuration -> DazuObjectKind.SPINNER
+                dt >= 500 && (density >= .75f || step == 2) -> DazuObjectKind.SLIDER
                 else -> DazuObjectKind.CIRCLE
             }
 
             if (kind == DazuObjectKind.SPINNER) {
-                val spinLen = (beatMs * 3L).coerceIn(1_100L, 1_900L)
+                val spinLen = 1250L
                 list += DazuHitObject(
                     id = id++,
                     kind = DazuObjectKind.SPINNER,
-                    hitTimeMs = t,
-                    endTimeMs = t + spinLen,
+                    hitTimeMs = t + 375L,
+                    endTimeMs = t + 375L + spinLen,
                     nx = 0.50f,
                     ny = 0.50f,
                     comboNumber = 1,
@@ -155,19 +162,13 @@ object DazuBeatmapGenerator {
                 )
                 comboNum = 1
                 colorIdx = (colorIdx + 1) % COMBO_PALETTE.size
-                // Recovery buffer after spinner
-                t += spinLen + (beatMs * 1.5f).toLong()
+                curX = .5f
+                curY = .5f
+                t += 2000L
                 continue
             }
 
-            // Circular flow step with distance snap
-            val subBeatMult = when {
-                roll > 0.84f -> 0.5f // quick burst double/stream
-                roll < 0.20f -> 1.5f
-                else -> 1.0f
-            }
-            val dt = (beatMs * subBeatMult * stepScale).toLong().coerceIn(180L, 900L)
-            val dist = (0.12f + (dt / 1800f)).coerceIn(0.11f, 0.34f)
+            val dist = (.075f + dt / 1950f).coerceIn(.13f, .30f)
             flowAngle += flowSpinSign * (0.38f + rng.nextFloat() * 0.42f)
             var nextX = curX + cos(flowAngle) * dist
             var nextY = curY + sin(flowAngle) * dist
@@ -184,15 +185,17 @@ object DazuBeatmapGenerator {
             nextY = nextY.coerceIn(0.20f, 0.80f)
 
             if (kind == DazuObjectKind.SLIDER) {
-                val sliderDur = (beatMs * (if (rng.nextFloat() < 0.35f) 1.5f else 1.0f)).toLong().coerceIn(360L, 950L)
+                val sliderDur = if (rng.nextBoolean()) 250L else 375L
                 val endAngle = flowAngle + flowSpinSign * 0.45f
                 val sliderLen = (0.20f + rng.nextFloat() * 0.16f)
-                val endX = (nextX + cos(endAngle) * sliderLen).coerceIn(0.16f, 0.84f)
-                val endY = (nextY + sin(endAngle) * sliderLen).coerceIn(0.20f, 0.80f)
+                fun bounce(value: Float, delta: Float, low: Float, high: Float) =
+                    if (value + delta in low..high) value + delta else (value - delta).coerceIn(low, high)
+                val endX = bounce(nextX, cos(endAngle) * sliderLen, .16f, .84f)
+                val endY = bounce(nextY, sin(endAngle) * sliderLen, .20f, .80f)
                 val midX = (nextX + endX) * 0.5f - sin(endAngle) * 0.11f * flowSpinSign
                 val midY = (nextY + endY) * 0.5f + cos(endAngle) * 0.11f * flowSpinSign
-                val reverse = rng.nextFloat() < 0.28f
-                val totalDur = if (reverse) sliderDur * 2L else sliderDur
+                val reverse = rng.nextFloat() < .14f
+                val totalDur = if (reverse) 375L else sliderDur
                 list += DazuHitObject(
                     id = id++,
                     kind = DazuObjectKind.SLIDER,
@@ -210,13 +213,13 @@ object DazuBeatmapGenerator {
                 )
                 curX = if (reverse) nextX else endX
                 curY = if (reverse) nextY else endY
-                t += totalDur + (beatMs * 0.75f * stepScale).toLong().coerceAtLeast(220L)
+                t += dt
             } else {
                 list += DazuHitObject(
                     id = id++,
                     kind = DazuObjectKind.CIRCLE,
                     hitTimeMs = t,
-                    endTimeMs = t + 140L,
+                    endTimeMs = t + minOf(65L, dt / 3),
                     nx = nextX,
                     ny = nextY,
                     comboNumber = comboNum++,
@@ -437,10 +440,12 @@ private fun DazuPlayfieldStage(
 ) {
     val beatmap = remember(track?.id, durationMs, cfg.beatDensity) {
         val seed = (track?.id ?: "dazu").hashCode()
-        DazuBeatmapGenerator.generate(seed = seed, durationMs = durationMs, density = cfg.beatDensity)
+        DazuBeatmapGenerator.generate(seed = seed, durationMs = durationMs.coerceIn(0L, 1_800_000L) * 2, density = cfg.beatDensity)
     }
 
     // Smooth 60/120fps local playback clock interpolated between MediaPlayer ticks
+    val grid = remember(track?.id) { RhythmGrid(positionMs) }
+    var sourceMs by remember(track?.id) { mutableLongStateOf(positionMs) }
     var smoothPosMs by remember(track?.id) { mutableLongStateOf(positionMs) }
     var audioEnergy by remember { mutableFloatStateOf(0f) }
     var songStarted by remember(track?.id) { mutableStateOf(false) }
@@ -454,8 +459,15 @@ private fun DazuPlayfieldStage(
     val cursorTrail = remember(track?.id) { mutableStateListOf<Offset>() }
 
     LaunchedEffect(positionMs, isPlaying, track?.id) {
-        if (abs(positionMs - smoothPosMs) > 140L || !isPlaying) {
-            smoothPosMs = positionMs
+        if (abs(positionMs - sourceMs) > 350L) {
+            sourceMs = positionMs
+            smoothPosMs = grid.seek(positionMs)
+            cursorTrail.clear()
+            feedbacks.clear()
+            hitObjectIds.clear()
+            combo = 0
+            hitCount = 0
+            totalJudged = 0
         }
         if (positionMs < 600L) {
             songStarted = false
@@ -467,10 +479,12 @@ private fun DazuPlayfieldStage(
         val clock = VisualizerClock()
         while (true) {
             withFrameNanos { ns ->
-                smoothPosMs += clock.advance(ns)
+                sourceMs += clock.advance(ns)
                 val liveRms = LiveAudioTelemetryBus.currentRmsLevel()
+                smoothPosMs = grid.advance(sourceMs, liveRms)
+
                 audioEnergy = audioEnergy * 0.82f + liveRms * 0.18f
-                if (!songStarted && DazuBeatmapGenerator.detectSongStarted(isPlaying, smoothPosMs, audioEnergy)) {
+                if (!songStarted && DazuBeatmapGenerator.detectSongStarted(isPlaying, sourceMs, audioEnergy)) {
                     songStarted = true
                 }
                 // Prune expired hit feedbacks
@@ -481,7 +495,7 @@ private fun DazuPlayfieldStage(
         }
     }
 
-    val approachWindowMs = (900f / cfg.approachSpeed.coerceIn(0.6f, 1.6f)).toLong().coerceIn(450L, 1400L)
+    val approachWindowMs = (710f / cfg.approachSpeed.coerceIn(0.6f, 1.6f)).toLong().coerceIn(450L, 1400L)
 
     Box(
         modifier = Modifier
@@ -511,11 +525,12 @@ private fun DazuPlayfieldStage(
                         val h = size.height.toFloat().coerceAtLeast(1f)
                         val now = smoothPosMs
                         val hitR = (minOf(w, h) * 0.088f * cfg.circleScale).coerceIn(20.dp.toPx(), 46.dp.toPx())
-                        val candidate = beatmap.firstOrNull { obj ->
-                            obj.id !in hitObjectIds &&
-                                abs(obj.hitTimeMs - now) <= 240L &&
-                                hypot(tap.x - obj.nx * w, tap.y - obj.ny * h) <= hitR * 1.45f
-                        }
+                        val candidate = beatmap.subList(
+                            beatmap.firstAt(now - 240L) { it.hitTimeMs },
+                            beatmap.firstAt(now + 241L) { it.hitTimeMs }
+                        ).filter { obj ->
+                            obj.id !in hitObjectIds && hypot(tap.x - obj.nx * w, tap.y - obj.ny * h) <= hitR * 1.45f
+                        }.minByOrNull { abs(it.hitTimeMs - now) }
                         if (candidate != null) {
                             hitObjectIds.add(candidate.id)
                             val delta = abs(candidate.hitTimeMs - now)
@@ -601,7 +616,7 @@ private fun DazuPlayfieldStage(
                             style = Stroke(3.dp.toPx()),
                         )
                         // Spinning spokes
-                        val spinRad = (now * 0.018f)
+                        val spinRad = frac * frac * (3f - 2f * frac) * 4f * PI.toFloat()
                         for (s in 0 until 6) {
                             val a = spinRad + s * (PI.toFloat() / 3f)
                             drawLine(
@@ -696,9 +711,10 @@ private fun DazuPlayfieldStage(
 
             // Auto-cursor following active/next object with glowing trail (when not in Interactive Mode)
             if (!cfg.interactiveMode && cfg.showCursorTrail && beatmap.isNotEmpty()) {
-                val active = beatmap.firstOrNull { now in it.hitTimeMs..it.endTimeMs }
-                val next = beatmap.firstOrNull { it.hitTimeMs > now }
-                val prev = beatmap.lastOrNull { it.endTimeMs <= now }
+                val after = beatmap.firstAt(now + 1L) { it.hitTimeMs }
+                val prev = beatmap.getOrNull(after - 1)
+                val next = beatmap.getOrNull(after)
+                val active = prev?.takeIf { now <= it.endTimeMs }
                 val cursorPt = when {
                     active != null && active.kind == DazuObjectKind.SLIDER -> {
                         val frac = (now - active.hitTimeMs).toFloat() / (active.endTimeMs - active.hitTimeMs).coerceAtLeast(1L)
@@ -706,8 +722,10 @@ private fun DazuPlayfieldStage(
                         Offset(bx * w, by * h)
                     }
                     active != null && active.kind == DazuObjectKind.SPINNER -> {
-                        val ang = now * 0.022f
-                        Offset(w * 0.5f + cos(ang) * minOf(w, h) * 0.14f, h * 0.5f + sin(ang) * minOf(w, h) * 0.14f)
+                        val u = (now - active.hitTimeMs).toFloat() / (active.endTimeMs - active.hitTimeMs)
+                        val ang = u * u * (3f - 2f * u) * 4f * PI.toFloat()
+                        val radius = sin(u * PI.toFloat()) * minOf(w, h) * .14f
+                        Offset(w * .5f + cos(ang) * radius, h * .5f + sin(ang) * radius)
                     }
                     active != null -> Offset(active.nx * w, active.ny * h)
                     prev != null && next != null -> {

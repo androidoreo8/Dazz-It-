@@ -100,84 +100,56 @@ object DazhuLevelGenerator {
         obstacleDensity: Float = 1.0f,
         enableModePortals: Boolean = true,
     ): List<DazhuLevelElement> {
-        val safeDuration = durationMs.coerceIn(15_000L, 1_800_000L)
+        val safeDuration = durationMs.coerceIn(15_000L, 3_600_000L)
         val rng = Random(seed * 97 + 23)
-        val bpm = 122 + (abs(seed) % 38)
-        val beatMs = (60_000.0 / bpm).toLong().coerceIn(360L, 520L)
-        val spacingScale = (1f / obstacleDensity.coerceIn(0.4f, 1.5f))
-
         val elements = ArrayList<DazhuLevelElement>()
-        var t = 1_500L
+        val pattern = rng.nextInt(4)
         var id = 0
-        var activeMode = DazhuVehicleMode.CUBE
-        var beatIndex = 0
-
-        while (t < safeDuration - 1_200L && elements.size < 1_600) {
-            // Section transition portals every 16 beats
-            if (enableModePortals && beatIndex > 0 && beatIndex % 16 == 0) {
-                val portalKind = when ((beatIndex / 16) % 4) {
-                    1 -> {
-                        activeMode = DazhuVehicleMode.SHIP
-                        DazhuFeatureKind.PORTAL_SHIP
-                    }
-                    2 -> {
-                        activeMode = DazhuVehicleMode.WAVE
-                        DazhuFeatureKind.PORTAL_WAVE
-                    }
-                    3 -> {
-                        activeMode = DazhuVehicleMode.UFO
-                        DazhuFeatureKind.PORTAL_UFO
-                    }
-                    else -> {
-                        activeMode = DazhuVehicleMode.CUBE
-                        DazhuFeatureKind.PORTAL_CUBE
-                    }
+        var mode = DazhuVehicleMode.CUBE
+        for (beat in 4 until ((safeDuration - 750) / 500).toInt()) {
+            val t = beat * 500L
+            val slot = beat % 16
+            if (enableModePortals && slot == 0) {
+                mode = DazhuVehicleMode.entries[(beat / 16) % 4]
+                val portal = when (mode) {
+                    DazhuVehicleMode.CUBE -> DazhuFeatureKind.PORTAL_CUBE
+                    DazhuVehicleMode.SHIP -> DazhuFeatureKind.PORTAL_SHIP
+                    DazhuVehicleMode.WAVE -> DazhuFeatureKind.PORTAL_WAVE
+                    DazhuVehicleMode.UFO -> DazhuFeatureKind.PORTAL_UFO
                 }
-                elements += DazhuLevelElement(id = id++, timeMs = t, kind = portalKind, elevationNorm = 0.45f)
-                t += (beatMs * 2L)
-                beatIndex += 2
+                elements += DazhuLevelElement(id++, t, portal, .45f)
                 continue
             }
-
-            val r = rng.nextFloat()
-            when (activeMode) {
-                DazhuVehicleMode.CUBE -> {
-                    when {
-                        r < 0.28f -> elements += DazhuLevelElement(id++, t, DazhuFeatureKind.SPIKE, 0f)
-                        r < 0.48f -> elements += DazhuLevelElement(id++, t, DazhuFeatureKind.DOUBLE_SPIKE, 0f)
-                        r < 0.66f -> {
-                            elements += DazhuLevelElement(id++, t, DazhuFeatureKind.PLATFORM, 0.24f, widthMs = beatMs * 2L)
-                            elements += DazhuLevelElement(id++, t + beatMs, DazhuFeatureKind.SPIKE, 0f)
-                        }
-                        r < 0.80f -> {
-                            elements += DazhuLevelElement(id++, t, DazhuFeatureKind.JUMP_PAD_YELLOW, 0f)
-                            elements += DazhuLevelElement(id++, t + beatMs, DazhuFeatureKind.PLATFORM, 0.44f, widthMs = beatMs)
-                        }
-                        else -> {
-                            val orb = if (rng.nextBoolean()) DazhuFeatureKind.JUMP_ORB_YELLOW else DazhuFeatureKind.JUMP_ORB_PINK
-                            elements += DazhuLevelElement(id++, t, orb, 0.36f)
-                            elements += DazhuLevelElement(id++, t, DazhuFeatureKind.SPIKE, 0f)
-                        }
+            // Keep a clear beat on each side of a vehicle change.
+            if (enableModePortals && (slot == 1 || slot == 15)) continue
+            val accent = (beat / 4 + pattern) % 4
+            if (beat % 2 != 0 && (obstacleDensity < .8f ||
+                (obstacleDensity <= 1.2f && beat % 4 != accent))) continue
+            if (mode == DazhuVehicleMode.CUBE) {
+                val kind = when ((beat + accent) % 8) {
+                    0 -> DazhuFeatureKind.JUMP_PAD_YELLOW
+                    2, 6 -> DazhuFeatureKind.DOUBLE_SPIKE
+                    3 -> DazhuFeatureKind.JUMP_ORB_PINK
+                    5 -> DazhuFeatureKind.JUMP_ORB_YELLOW
+                    else -> DazhuFeatureKind.SPIKE
+                }
+                val orb = kind == DazhuFeatureKind.JUMP_ORB_YELLOW || kind == DazhuFeatureKind.JUMP_ORB_PINK
+                elements += DazhuLevelElement(id++, t, kind, if (orb) .42f else 0f)
+                if (orb) elements += DazhuLevelElement(id++, t, DazhuFeatureKind.SPIKE)
+            } else {
+                val at = if (mode == DazhuVehicleMode.UFO && beat % 2 == 1) t + 250 else t
+                val path = computeAutoPilotElevation(mode, at, emptyList(), .5f)
+                val side = if (path < .5f) 1 else -1
+                elements += DazhuLevelElement(id++, at, DazhuFeatureKind.SAWBLADE, path + side * .33f)
+                if (mode == DazhuVehicleMode.WAVE || beat % 4 == 0) {
+                    val other = path - side * .26f
+                    if (other in .04f.. .96f) {
+                        elements += DazhuLevelElement(id++, at, DazhuFeatureKind.SAWBLADE, other)
+                    } else if (side < 0) {
+                        elements += DazhuLevelElement(id++, at, DazhuFeatureKind.PLATFORM, .10f, 250L)
                     }
                 }
-                DazhuVehicleMode.SHIP, DazhuVehicleMode.UFO -> {
-                    val elev = if (r < 0.5f) 0.16f + rng.nextFloat() * 0.22f else 0.62f + rng.nextFloat() * 0.22f
-                    elements += DazhuLevelElement(
-                        id = id++,
-                        timeMs = t,
-                        kind = if (r < 0.62f) DazhuFeatureKind.SAWBLADE else DazhuFeatureKind.PLATFORM,
-                        elevationNorm = elev,
-                        widthMs = beatMs,
-                    )
-                }
-                DazhuVehicleMode.WAVE -> {
-                    val gapCenter = 0.30f + rng.nextFloat() * 0.40f
-                    elements += DazhuLevelElement(id++, t, DazhuFeatureKind.SAWBLADE, (gapCenter + 0.28f).coerceAtMost(0.88f))
-                    elements += DazhuLevelElement(id++, t, DazhuFeatureKind.SAWBLADE, (gapCenter - 0.28f).coerceAtLeast(0.08f))
-                }
             }
-            t += (beatMs * (if (r > 0.72f) 1.5f else 2.0f) * spacingScale).toLong().coerceIn(380L, 1_100L)
-            beatIndex += 2
         }
         return elements
     }
@@ -198,10 +170,10 @@ object DazhuLevelGenerator {
                     (el.kind == DazhuFeatureKind.SPIKE || el.kind == DazhuFeatureKind.DOUBLE_SPIKE ||
                         el.kind == DazhuFeatureKind.JUMP_PAD_YELLOW || el.kind == DazhuFeatureKind.JUMP_ORB_YELLOW ||
                         el.kind == DazhuFeatureKind.JUMP_ORB_PINK) &&
-                        abs(el.timeMs - timeMs) <= 270L
+                        abs(el.timeMs - timeMs) <= 240L
                 }
                 if (nearHazard != null) {
-                    val u = ((timeMs - (nearHazard.timeMs - 270L)).toFloat() / 540f).coerceIn(0f, 1f)
+                    val u = ((timeMs - (nearHazard.timeMs - 240L)).toFloat() / 480f).coerceIn(0f, 1f)
                     val arc = 4f * u * (1f - u)
                     val height = if (nearHazard.kind == DazhuFeatureKind.JUMP_PAD_YELLOW) 0.56f else 0.42f
                     arc * height
@@ -213,18 +185,18 @@ object DazhuLevelGenerator {
                 }
             }
             DazhuVehicleMode.SHIP -> {
-                val wave = 0.48f + sin(timeMs * 0.0045f) * 0.24f + audioEnergy * 0.10f
+                val wave = 0.48f + sin((timeMs % 2000L) * 0.003141593f) * 0.24f + audioEnergy * 0.10f
                 wave.coerceIn(0.14f, 0.84f)
             }
             DazhuVehicleMode.WAVE -> {
                 // Crisp 45-degree triangular zig-zag wave path
-                val period = 640L
+                val period = 1000L
                 val phase = (timeMs % period).toFloat() / period.toFloat()
                 val tri = if (phase < 0.5f) phase * 2f else (1f - phase) * 2f
-                (0.22f + tri * 0.52f).coerceIn(0.14f, 0.86f)
+                (0.31f + tri * 0.38f).coerceIn(0.14f, 0.86f)
             }
             DazhuVehicleMode.UFO -> {
-                val hopPeriod = 460L
+                val hopPeriod = 500L
                 val u = (timeMs % hopPeriod).toFloat() / hopPeriod.toFloat()
                 (0.24f + 4f * u * (1f - u) * 0.36f).coerceIn(0.14f, 0.84f)
             }
@@ -341,12 +313,14 @@ private fun DazhuRunnerStage(
     val elements = remember(track?.id, durationMs, cfg.obstacleDensity, cfg.enableModePortals) {
         DazhuLevelGenerator.generate(
             seed = (track?.id ?: "dazhu").hashCode(),
-            durationMs = durationMs,
+            durationMs = durationMs.coerceIn(0L, 1_800_000L) * 2,
             obstacleDensity = cfg.obstacleDensity,
             enableModePortals = cfg.enableModePortals,
         ).sortedBy { it.timeMs }
     }
 
+    val grid = remember(track?.id) { RhythmGrid(positionMs) }
+    var sourceMs by remember(track?.id) { mutableLongStateOf(positionMs) }
     var smoothPosMs by remember(track?.id) { mutableLongStateOf(positionMs) }
     var audioEnergy by remember { mutableFloatStateOf(0f) }
     var songStarted by remember(track?.id) { mutableStateOf(false) }
@@ -360,8 +334,12 @@ private fun DazhuRunnerStage(
     val trailPoints = remember(track?.id) { mutableStateListOf<Float>() }
 
     LaunchedEffect(positionMs, isPlaying, track?.id) {
-        if (abs(positionMs - smoothPosMs) > 140L || !isPlaying) {
-            smoothPosMs = positionMs
+        if (abs(positionMs - sourceMs) > 350L) {
+            sourceMs = positionMs
+            smoothPosMs = grid.seek(positionMs)
+            trailPoints.clear()
+            playerVel = 0f
+            playerElev = 0f
         }
         if (positionMs < 600L) songStarted = false
     }
@@ -389,19 +367,20 @@ private fun DazhuRunnerStage(
     LaunchedEffect(isPlaying, track?.id, cfg.interactiveMode, elements) {
         if (!isPlaying) return@LaunchedEffect
         val clock = VisualizerClock()
-        var lastNs = 0L
         while (true) {
             withFrameNanos { ns ->
-                val dt = if (lastNs == 0L) 0.016f else ((ns - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-                lastNs = ns
-                smoothPosMs += clock.advance(ns)
+                sourceMs += clock.advance(ns)
+                val liveRms = LiveAudioTelemetryBus.currentRmsLevel()
+                val previousPosition = smoothPosMs
+                smoothPosMs = grid.advance(sourceMs, liveRms)
+                val dt = ((smoothPosMs - previousPosition) / 1000f).coerceIn(0f, .075f)
                 val nearby = elements.subList(
                     elements.firstAt(smoothPosMs - longestElement) { it.timeMs },
                     elements.firstAt(smoothPosMs + 271L) { it.timeMs },
                 )
-                val liveRms = LiveAudioTelemetryBus.currentRmsLevel()
+
                 audioEnergy = audioEnergy * 0.80f + liveRms * 0.20f
-                if (!songStarted && DazuBeatmapGenerator.detectSongStarted(isPlaying, smoothPosMs, audioEnergy)) {
+                if (!songStarted && DazuBeatmapGenerator.detectSongStarted(isPlaying, sourceMs, audioEnergy)) {
                     songStarted = true
                 }
                 if (hitFlash > 0f) hitFlash = (hitFlash - dt * 3.5f).coerceAtLeast(0f)
@@ -410,9 +389,9 @@ private fun DazhuRunnerStage(
                     when (currentMode) {
                         DazhuVehicleMode.CUBE -> {
                             if (isPressing && playerElev <= 0.01f) {
-                                playerVel = 2.65f
+                                playerVel = 3.5f
                             }
-                            playerVel -= 8.4f * dt
+                            playerVel -= 14.6f * dt
                             playerElev = (playerElev + playerVel * dt).coerceIn(0f, 0.90f)
                             if (playerElev <= 0f) playerVel = 0f
                         }

@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 enum class Bpa1TransportMode(val label: String) {
     IDLE("Idle"),
+    DACIT_TCP("DACIt TCP"), DACIT_UDP("DACIt UDP"), DACIT_BT("DACIt Bluetooth"),
     LAN_TCP("Wi-Fi / LAN (BPA1)"),
     USB_AOA("USB AOA"),
 }

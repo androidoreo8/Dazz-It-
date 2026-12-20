@@ -64,6 +64,10 @@ object LiveAudioTelemetryBus {
 
     private val leftRing = FloatArray(FFT_SIZE)
     private val rightRing = FloatArray(FFT_SIZE)
+    // Visualizers and meters can ask for the same audio block in a single frame.
+    private var previousSpectrum: Pair<List<Float>, Float?>? = null
+    private var spectrumEnd = 0
+    private var spectrumRate = 0
     private val writeIndex = AtomicInteger(0)
 
     private val sampleRateHzRef = AtomicInteger(48_000)
@@ -279,6 +283,7 @@ object LiveAudioTelemetryBus {
         resetClips()
         leftRing.fill(0f)
         rightRing.fill(0f)
+        synchronized(fftLock) { previousSpectrum = null }
         writeIndex.set(0)
         sampleRateHzRef.set(48_000)
         lastPushEpochMs.set(0L)
@@ -332,6 +337,10 @@ object LiveAudioTelemetryBus {
 
         val (binsDb, cutoffHz) = synchronized(fftLock) {
             val endIdx = writeIndex.get()
+            val cached = previousSpectrum
+            if (endIdx == spectrumEnd && sr == spectrumRate && cached != null && cached.first.size == binCount) {
+                return@synchronized cached
+            }
             val startIdx = endIdx - FFT_SIZE
             for (i in 0 until FFT_SIZE) {
                 val pos = (startIdx + i) and RING_MASK
@@ -361,7 +370,9 @@ object LiveAudioTelemetryBus {
                 magDb = magDbBuf,
                 sampleRateHz = sr,
             )
-            logBins to cutoff
+            spectrumEnd = endIdx
+            spectrumRate = sr
+            (logBins to cutoff).also { previousSpectrum = it }
         }
 
         return LiveAudioTelemetrySnapshot(
@@ -500,6 +511,25 @@ object LiveAudioTelemetryBus {
         }
     }
 
+    // One immutable table per active analyzer configuration. A second reader may replace
+    // the cache, but cannot change the table being used by an in-flight snapshot.
+    private class BinEdges(
+        val rate: Int, val count: Int, val low: Float, val high: Float, val size: Int, val half: Int,
+    ) {
+        val positions: FloatArray
+        init {
+            val start = ln(low.toDouble())
+            val span = ln(max(high, low * 2f).toDouble()) - start
+            val width = rate.toFloat() / size
+            positions = FloatArray(count + 1) { edge ->
+                val hz = kotlin.math.exp(start + span * (edge.toDouble() / count)).toFloat()
+                (hz / width).coerceIn(1f, half.toFloat())
+            }
+        }
+    }
+
+    @Volatile private var binEdges: BinEdges? = null
+
     internal fun mapToLogBins(
         magDb: FloatArray,
         sampleRateHz: Int,
@@ -509,16 +539,14 @@ object LiveAudioTelemetryBus {
         fftSize: Int = FFT_SIZE,
     ): List<Float> {
         val half = magDb.size - 1
-        val freqPerBin = sampleRateHz.toFloat() / fftSize.toFloat()
-        val logMin = ln(minFreqHz.toDouble())
-        val logMax = ln(max(maxFreqHz, minFreqHz * 2f).toDouble())
-        val logSpan = logMax - logMin
-
+        if (binCount == 0) return emptyList()
+        val edges = binEdges?.takeIf {
+            it.rate == sampleRateHz && it.count == binCount && it.low == minFreqHz &&
+                it.high == maxFreqHz && it.size == fftSize && it.half == half
+        } ?: BinEdges(sampleRateHz, binCount, minFreqHz, maxFreqHz, fftSize, half).also { binEdges = it }
         return List(binCount) { b ->
-            val f0 = kotlin.math.exp(logMin + logSpan * (b.toDouble() / binCount)).toFloat()
-            val f1 = kotlin.math.exp(logMin + logSpan * ((b + 1).toDouble() / binCount)).toFloat()
-            val k0 = (f0 / freqPerBin).coerceIn(1f, half.toFloat())
-            val k1 = (f1 / freqPerBin).coerceIn(k0, half.toFloat())
+            val k0 = edges.positions[b]
+            val k1 = edges.positions[b + 1]
             if (k1 - k0 < 1.15f) {
                 // Smoothly interpolate across adjacent FFT bins at low frequencies so the bass
                 // slope renders as a continuous studio curve instead of flat blocky staircases.
