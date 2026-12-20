@@ -16,3 +16,16 @@
 -keepclassmembers class app.dazzit.player.**$Companion {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Optional desktop integrations absent from Android. Dazz It uses JNA for UniFFI
+# and does not invoke AWT, Rhino JavaBeans serialization or JSR-223 discovery.
+-dontwarn java.awt.Component
+-dontwarn java.awt.GraphicsEnvironment
+-dontwarn java.awt.HeadlessException
+-dontwarn java.awt.Window
+-dontwarn java.beans.BeanDescriptor
+-dontwarn java.beans.BeanInfo
+-dontwarn java.beans.IntrospectionException
+-dontwarn java.beans.Introspector
+-dontwarn java.beans.PropertyDescriptor
+-dontwarn javax.script.ScriptEngineFactory

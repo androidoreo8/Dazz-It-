@@ -1,5 +1,15 @@
 # Status
 
+## Lyric memory
+
+The offline Japanese dictionary remains in the APK. Release the tokenizer when the UI is hidden, and keep a bounded LRU of romanized lines instead of duplicating Auto entries and clearing the whole cache at capacity.
+
+## Queue and audio consolidation
+
+The same next-track policy now serves manual skip, natural completion, sender auto-advance and gapless preview. Shuffle is resolved only on selection. Queue changes invalidate stale preloads. Contiguous CUE slices reuse their decoder.
+
+Local PCM, decimated DSD and receiver PCM use one effects implementation with independent state per output. Pitch-shift state is allocated only when needed. ReplayGain uses track or album tags according to playback order and updates on gapless transitions. Direct path decisions include active ReplayGain. Verify on-device handover, skip, DSD and receiver EQ before merging.
+
 ## Compact build trial
 
 The compact variant runs R8 and resource shrinking alongside the normal test build. CI compares native libraries and the eight Japanese dictionary files byte for byte. No obfuscation. Test playback, USB, online integrations, Japanese lyrics and restoring settings before considering it for distribution.

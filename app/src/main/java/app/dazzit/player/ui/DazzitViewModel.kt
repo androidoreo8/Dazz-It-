@@ -43,7 +43,6 @@ import app.dazzit.player.core.dsp.DitherMode
 import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.DspChainComposer
 import app.dazzit.player.core.dsp.DspToneAndGraphicState
-import app.dazzit.player.core.dsp.PcmDither
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.TubeAmpSettings
 import app.dazzit.player.core.dsp.Tuning432Settings
@@ -515,6 +514,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         PcmReceiverOutput(getApplication(), audioManager, audioProbe, usbProbe)
     }
 
+    private val playbackDsp by lazy { PlaybackDsp(corePlayer, localEngine, pcmReceiverOutput) }
+
     private val receiverListener = object : Bpa1ReceiverServer.Listener {
         override fun onTrackStart(
             track: Bpa1IncomingTrack,
@@ -551,22 +552,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             corePlayer.updatePlaybackState(PlaybackState.Buffering)
 
             val stSnapshot = _uiState.value
-            val effectiveEq = DspChainComposer.composeEffectivePreset(
-                peqEnabled = stSnapshot.eqEnabled,
-                peqPreset = stSnapshot.eqPreset,
-                extras = stSnapshot.dspExtras(),
-            )
-            pcmReceiverOutput.updateSettings(
-                tierABitPerfectEnabled = stSnapshot.settings.tierABitPerfectEnabled,
-                tierBUsbExclusiveEnabled = stSnapshot.settings.tierBUsbExclusiveEnabled,
-                usbTakeoverEnabled = stSnapshot.usbTakeoverEnabled,
-                eqPreset = effectiveEq,
-                ditherMode = stSnapshot.settings.ditherMode,
-                ditherSettings = stSnapshot.settings.ditherSettings,
-                tuning432 = stSnapshot.settings.tuning432,
-                tubeAmp = stSnapshot.settings.tubeAmp,
-                r2rDac = stSnapshot.settings.r2rDac,
-            )
+            playbackDsp.apply(stSnapshot, stSnapshot.settings, peerTrack)
 
             _uiState.update {
                 it.copy(
@@ -966,9 +952,12 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     // ---- Now Playing & Transport ----
 
+    private val playbackQueue by lazy { PlaybackQueue(_uiState) }
+
     private val gaplessBridge = object : GaplessQueueBridge {
         override fun peekNextCandidate(currentTrackId: String): GaplessTrackCandidate? {
-            val next = peekNextAutoPlayTrack(currentTrackId) ?: return null
+            val st = _uiState.value
+            val next = nextTrack(st, currentTrackId)?.track ?: return null
             val uri = next.uri ?: return null
             if (next.isReferenceTone || next.videoId != null || next.id.startsWith("byos:")) return null
             return GaplessTrackCandidate(
@@ -977,6 +966,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 format = next.format,
                 cueStartMs = next.cueStartMs,
                 cueEndMs = next.cueEndMs,
+                replayGainDb = st.settings.replayGainProfile().trackGain(next, st.playbackMode),
             )
         }
 
@@ -984,33 +974,6 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             mainHandler.post {
                 handleGaplessTrackStarted(trackId, durationMs)
             }
-        }
-    }
-
-    private fun peekNextAutoPlayTrack(currentTrackId: String): LibraryTrack? {
-        val state = _uiState.value
-        val active = state.queue.firstOrNull { it.id == currentTrackId } ?: state.activeTrack
-        if (state.playbackMode == PlaybackMode.REPEAT_ONE) {
-            return active
-        }
-        if (!state.smartDjActive && state.upNextQueue.isNotEmpty()) {
-            return state.upNextQueue.first()
-        }
-        return when (state.playbackMode) {
-            PlaybackMode.SMART_DJ -> state.smartDjUpcoming.firstOrNull()
-            PlaybackMode.SEQUENTIAL -> {
-                val idx = state.queue.indexOfFirst { it.id == currentTrackId }
-                if (idx in 0 until state.queue.lastIndex) state.queue[idx + 1] else null
-            }
-            PlaybackMode.REPEAT_ALL -> {
-                if (state.queue.size <= 1) null
-                else {
-                    val idx = state.queue.indexOfFirst { it.id == currentTrackId }
-                    val nextIdx = if (idx < 0) 0 else (idx + 1) % state.queue.size
-                    state.queue[nextIdx]
-                }
-            }
-            else -> null
         }
     }
 
@@ -1044,12 +1007,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             statsRepo.recordPlayStart(nextTrack, playHour, playDate)
         }
 
-        val popUpNext = state.upNextQueue.firstOrNull()?.id == nextTrack.id
-        val popSmartDj = state.smartDjUpcoming.firstOrNull()?.id == nextTrack.id
-        val newUpNext = if (popUpNext) state.upNextQueue.drop(1) else state.upNextQueue
-        val newSmartDj = if (popSmartDj) state.smartDjUpcoming.drop(1) else state.smartDjUpcoming
-
         _uiState.update { st ->
+            val consume = st.playbackMode != PlaybackMode.REPEAT_ONE
+            val newUpNext = if (consume && st.upNextQueue.firstOrNull()?.id == nextTrack.id)
+                st.upNextQueue.drop(1) else st.upNextQueue
+            val newSmartDj = if (st.smartDjUpcoming === st.upNextQueue) newUpNext
+                else if (consume && st.smartDjUpcoming.firstOrNull()?.id == nextTrack.id)
+                    st.smartDjUpcoming.drop(1) else st.smartDjUpcoming
             st.copy(
                 activeTrack = nextTrack,
                 durationMs = effectiveDur,
@@ -1571,6 +1535,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         corePlayer.loadSource(source, track.format)
 
         val stateSnapshot = _uiState.value
+        playbackDsp.apply(stateSnapshot, stateSnapshot.settings, track)
         val dsdMode = stateSnapshot.settings.dsdOutputMode
         val isDsdSource = track.codec.isDsd() && track.format.bitDepth == 1
         val decimatingRequested = isDsdSource && dsdMode == DsdOutputMode.PCM_DECIMATE
@@ -2394,14 +2359,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     fun playTrackList(tracks: List<LibraryTrack>, startIndex: Int = 0, shuffle: Boolean = false) {
         if (tracks.isEmpty()) return
-        val ordered = if (shuffle) {
-            tracks.shuffled()
-        } else {
-            val safeStart = startIndex.coerceIn(0, tracks.lastIndex)
-            tracks.drop(safeStart)
-        }
-        val first = ordered.firstOrNull() ?: return
-        val remaining = ordered.drop(1)
+        val ordered = if (shuffle) tracks.shuffled() else tracks
+        val start = if (shuffle) 0 else startIndex.coerceIn(0, ordered.lastIndex)
+        val first = ordered[start]
+        val remaining = ordered.drop(start + 1)
         _uiState.update {
             it.copy(
                 smartDjActive = false,
@@ -2412,79 +2373,14 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         selectTrackAndPlay(first)
     }
 
-    fun playNext(track: LibraryTrack) {
-        _uiState.update { state ->
-            val anchor = state.activeTrack ?: state.upNextQueue.firstOrNull()
-            if (!state.streaming.mixed && anchor != null && (anchor.videoId == null) != (track.videoId == null))
-                return@update state.copy(transientStatus = "Enable Mixed Queue")
-            val filtered = state.upNextQueue.filterNot { it.id == track.id }
-            val nextQueue = listOf(track) + filtered
-            state.copy(
-                upNextQueue = nextQueue,
-                smartDjUpcoming = nextQueue,
-                transientStatus = "Playing next",
-            )
-        }
-    }
-
-    fun enqueueTrack(track: LibraryTrack) {
-        _uiState.update { state ->
-            val anchor = state.activeTrack ?: state.upNextQueue.firstOrNull()
-            if (!state.streaming.mixed && anchor != null && (anchor.videoId == null) != (track.videoId == null))
-                return@update state.copy(transientStatus = "Enable Mixed Queue")
-            val filtered = state.upNextQueue.filterNot { it.id == track.id }
-            val nextQueue = filtered + track
-            state.copy(
-                upNextQueue = nextQueue,
-                smartDjUpcoming = nextQueue,
-                transientStatus = "Added to queue",
-            )
-        }
-    }
-
+    fun playNext(track: LibraryTrack) = playbackQueue.enqueue(track, first = true)
+    fun enqueueTrack(track: LibraryTrack) = playbackQueue.enqueue(track, first = false)
     fun playFromUpNext(index: Int) {
-        val current = _uiState.value.upNextQueue
-        if (index !in current.indices) return
-        val chosen = current[index]
-        val remaining = current.drop(index + 1)
-        _uiState.update {
-            it.copy(
-                upNextQueue = remaining,
-                smartDjUpcoming = remaining,
-            )
-        }
-        selectTrackAndPlay(chosen)
+        playbackQueue.take(index)?.let { selectTrackAndPlay(it) }
     }
-
-    fun removeFromUpNext(index: Int) {
-        _uiState.update { state ->
-            if (index !in state.upNextQueue.indices) return@update state
-            val updated = state.upNextQueue.toMutableList().apply { removeAt(index) }
-            state.copy(upNextQueue = updated, smartDjUpcoming = updated)
-        }
-    }
-
-    fun moveUpNext(fromIndex: Int, toIndex: Int) {
-        _uiState.update { state ->
-            val list = state.upNextQueue.toMutableList()
-            if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) {
-                return@update state
-            }
-            val item = list.removeAt(fromIndex)
-            list.add(toIndex, item)
-            state.copy(upNextQueue = list, smartDjUpcoming = list)
-        }
-    }
-
-    fun clearUpNext() {
-        _uiState.update {
-            it.copy(
-                upNextQueue = emptyList(),
-                smartDjUpcoming = emptyList(),
-                smartDjActive = false,
-            )
-        }
-    }
+    fun removeFromUpNext(index: Int) = playbackQueue.removeFromUpNext(index)
+    fun moveUpNext(fromIndex: Int, toIndex: Int) = playbackQueue.moveUpNext(fromIndex, toIndex)
+    fun clearUpNext() = playbackQueue.clearUpNext()
 
     fun removeTrackFromLibrary(track: LibraryTrack) {
         if (track.isReferenceTone) return
@@ -2867,41 +2763,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             smartMemory = smartMemory.recordEarlySkip(active, SmartAudioEngine.profileOf(active))
         }
 
-        val upcoming = state.upNextQueue
-        if (upcoming.isNotEmpty() && !state.smartDjActive) {
-            val next = upcoming.first()
-            val remaining = upcoming.drop(1)
-            _uiState.update { it.copy(upNextQueue = remaining, smartDjUpcoming = remaining) }
-            selectTrackAndPlay(next, bypassMechanicalGate = bypassMechanicalGate)
-            return
-        }
-
-        if (state.queue.isEmpty() || (active?.videoId != null && !state.streaming.mixed)) return
-        when (state.playbackMode) {
-            PlaybackMode.SMART_DJ -> advanceSmartDj()
-            PlaybackMode.SMART_SHUFFLE -> {
-                val chosen = SmartAudioEngine.pickNextSmartShuffle(
-                    queue = state.queue,
-                    currentTrack = active,
-                    memory = smartMemory,
-                ) ?: return
-                selectTrackAndPlay(chosen, bypassMechanicalGate = bypassMechanicalGate)
-            }
-            PlaybackMode.SHUFFLE -> {
-                val chosen = SmartAudioEngine.pickNextSmartShuffle(
-                    queue = state.queue,
-                    currentTrack = active,
-                    memory = smartMemory,
-                    temperature = 0.65f,
-                ) ?: return
-                selectTrackAndPlay(chosen, bypassMechanicalGate = bypassMechanicalGate)
-            }
-            else -> {
-                val currentIdx = state.queue.indexOfFirst { it.id == active?.id }
-                val nextIdx = if (currentIdx < 0) 0 else (currentIdx + 1) % state.queue.size
-                selectTrackAndPlay(state.queue[nextIdx], bypassMechanicalGate = bypassMechanicalGate)
-            }
-        }
+        advancePlayback(manual = true, bypassMechanicalGate = bypassMechanicalGate)
     }
 
     private fun recordPlayHistoryTrack(track: LibraryTrack) {
@@ -3165,26 +3027,6 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         _uiState.update { it.copy(xmbDockIndex = index) }
     }
 
-    private fun advanceSmartDj() {
-        val state = _uiState.value
-        val remaining = state.smartDjUpcoming
-        if (remaining.isNotEmpty()) {
-            val nextTrack = remaining.first()
-            val tail = remaining.drop(1)
-            _uiState.update {
-                it.copy(
-                    smartDjUpcoming = tail,
-                    upNextQueue = tail,
-                    smartDjNote = "${state.smartDjChapterTitle ?: "Smart DJ"} · Playing ${nextTrack.title}",
-                )
-            }
-            selectTrackAndPlay(nextTrack)
-        } else {
-            // Chapter finished -> spin up next curated Smart DJ chapter automatically!
-            startSmartDj(seedTracks = state.queue, moodPivotDelta = 1)
-        }
-    }
-
     private fun maybeSpeakDjTransition(cue: String) {
         if (outgoing.get()?.playerRoute == true) return
         if (!_uiState.value.settings.smartDjVoice) return
@@ -3197,57 +3039,28 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     private fun onTrackFinished() {
         listening.flush()
-        val state = _uiState.value
-        if (state.playbackMode == PlaybackMode.REPEAT_ONE) {
-            state.activeTrack?.let { selectTrackAndPlay(it, recordInHistory = false) }
+        advancePlayback(manual = false)
+    }
+
+    private fun advancePlayback(manual: Boolean, bypassMechanicalGate: Boolean = false) {
+        val next = playbackQueue.advance(manual, smartMemory)
+        if (next == null) {
+            val st = _uiState.value
+            if (st.playbackMode == PlaybackMode.SMART_DJ && st.queue.isNotEmpty() &&
+                (st.activeTrack?.videoId == null || st.streaming.mixed)) {
+                startSmartDj(seedTracks = st.queue, moodPivotDelta = 1)
+            } else if (!manual) markQueueStopped()
             return
         }
-        if (!state.smartDjActive && state.upNextQueue.isNotEmpty()) {
-            val next = state.upNextQueue.first()
-            if (next.videoId != null) {
-                corePlayer.updatePlaybackState(PlaybackState.Stopped)
-                _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
-                syncMediaSession(force = true)
-            }
-            val tail = state.upNextQueue.drop(1)
-            _uiState.update { it.copy(upNextQueue = tail, smartDjUpcoming = tail) }
-            selectTrackAndPlay(next)
-            return
-        }
-        if (state.activeTrack?.videoId != null && (!state.streaming.mixed || state.queue.isEmpty())) {
-            corePlayer.updatePlaybackState(PlaybackState.Stopped)
-            _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
-            syncMediaSession(force = true)
-            return
-        }
-        when (state.playbackMode) {
-            PlaybackMode.REPEAT_ONE -> state.activeTrack?.let { selectTrackAndPlay(it, recordInHistory = false) }
-            PlaybackMode.SMART_DJ -> advanceSmartDj()
-            PlaybackMode.SMART_SHUFFLE -> {
-                if (state.queue.size > 1) {
-                    val chosen = SmartAudioEngine.pickNextSmartShuffle(
-                        queue = state.queue,
-                        currentTrack = state.activeTrack,
-                        memory = smartMemory,
-                    )
-                    if (chosen != null) selectTrackAndPlay(chosen)
-                } else {
-                    _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
-                }
-            }
-            PlaybackMode.REPEAT_ALL, PlaybackMode.SHUFFLE -> {
-                if (state.queue.size > 1) skipNext()
-                else _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
-            }
-            PlaybackMode.SEQUENTIAL -> {
-                val idx = state.queue.indexOfFirst { it.id == state.activeTrack?.id }
-                if (idx in 0 until state.queue.lastIndex) {
-                    selectTrackAndPlay(state.queue[idx + 1])
-                } else {
-                    _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
-                }
-            }
-        }
+        if (!manual && next.origin == Origin.QUEUED && next.track.videoId != null) markQueueStopped()
+        selectTrackAndPlay(next.track, recordInHistory = next.origin != Origin.REPEAT,
+            bypassMechanicalGate = bypassMechanicalGate)
+    }
+
+    private fun markQueueStopped() {
+        corePlayer.updatePlaybackState(PlaybackState.Stopped)
+        _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
+        syncMediaSession(force = true)
     }
 
     // ---- Parametric EQ ----
@@ -3492,64 +3305,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     private fun syncDspChain(settings: UserSettings = _uiState.value.settings) {
         val st = _uiState.value
-        val rgMode = app.dazzit.player.core.dsp.ReplayGainMode.fromStoredName(settings.replayGainMode)
-        val rgSettings = app.dazzit.player.core.dsp.ReplayGainSettings(
-            mode = rgMode,
-            preampDb = settings.replayGainPreampDb,
-            fallbackGainDb = settings.replayGainFallbackDb,
-            preventClipping = settings.replayGainPreventClipping,
-        )
-        val rgGainDb = app.dazzit.player.core.dsp.ReplayGainEngine.resolveGainDb(
-            settings = rgSettings,
-            trackGainDb = st.activeTrack?.replayGainTrackDb,
-            trackPeak = st.activeTrack?.replayGainTrackPeak,
-            albumGainDb = st.activeTrack?.replayGainAlbumDb,
-            albumPeak = st.activeTrack?.replayGainAlbumPeak,
-        )
-        val extras = DspToneAndGraphicState(
-            graphicEqEnabled = settings.graphicEqEnabled,
-            graphicEqBandsDb = settings.graphicEqBandsDb,
-            toneEnabled = settings.toneEnabled,
-            bassDb = settings.bassDb,
-            trebleDb = settings.trebleDb,
-            ditherMode = settings.ditherMode,
-            ditherSettings = settings.ditherSettings,
-            tuning432 = settings.tuning432,
-            tubeAmp = settings.tubeAmp,
-            r2rDac = settings.r2rDac,
-            replayGain = rgSettings,
-        )
-        val composed = DspChainComposer.composeEffectivePreset(
-            peqEnabled = st.eqEnabled,
-            peqPreset = st.eqPreset,
-            extras = extras,
-        )
-        val nonEqDspActive = PcmDither.isAudiblyChanging(settings.ditherSettings) ||
-            PcmDither.isAudiblyChanging(settings.ditherMode) ||
-            settings.tuning432.enabled ||
-            settings.tubeAmp.isAudiblyChanging() ||
-            settings.r2rDac.isAudiblyChanging() ||
-            rgSettings.isActive()
-        corePlayer.setEq(composed)
-        corePlayer.setDitherActive(nonEqDspActive)
-        localEngine.setEqPreset(composed)
-        localEngine.setDitherSettings(settings.ditherSettings)
-        localEngine.setTuning432(settings.tuning432)
-        localEngine.setTubeAmp(settings.tubeAmp)
-        localEngine.setR2rDac(settings.r2rDac)
-        localEngine.setReplayGain(enabled = rgSettings.isActive(), gainDb = rgGainDb)
-        localEngine.setGaplessEnabled(settings.gaplessPlaybackEnabled)
-        pcmReceiverOutput.updateSettings(
-            tierABitPerfectEnabled = settings.tierABitPerfectEnabled,
-            tierBUsbExclusiveEnabled = settings.tierBUsbExclusiveEnabled,
-            usbTakeoverEnabled = st.usbTakeoverEnabled,
-            eqPreset = composed,
-            ditherMode = settings.ditherMode,
-            ditherSettings = settings.ditherSettings,
-            tuning432 = settings.tuning432,
-            tubeAmp = settings.tubeAmp,
-            r2rDac = settings.r2rDac,
-        )
+        playbackDsp.apply(st, settings, st.activeTrack)
         _uiState.update { it.copy(outputStatus = corePlayer.currentStatus()) }
     }
 

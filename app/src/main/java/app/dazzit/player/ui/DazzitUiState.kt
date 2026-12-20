@@ -198,7 +198,9 @@ data class DazzitUiState(
                 .orEmpty()
         }
 
-    fun dspExtras(): DspToneAndGraphicState = DspToneAndGraphicState(
+    fun dspExtras(): DspToneAndGraphicState = dspExtras(settings)
+
+    internal fun dspExtras(settings: UserSettings): DspToneAndGraphicState = DspToneAndGraphicState(
         graphicEqEnabled = settings.graphicEqEnabled,
         graphicEqBandsDb = settings.graphicEqBandsDb,
         toneEnabled = settings.toneEnabled,
@@ -209,6 +211,7 @@ data class DazzitUiState(
         tuning432 = settings.tuning432,
         tubeAmp = settings.tubeAmp,
         r2rDac = settings.r2rDac,
+        replayGain = settings.replayGainProfile(),
     )
 }
 

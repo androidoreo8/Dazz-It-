@@ -22,10 +22,8 @@ import app.dazzit.player.core.dsp.DitherMode
 import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.PcmDither
 import app.dazzit.player.core.dsp.PeqEngine
-import app.dazzit.player.core.dsp.PeqProcessor
-import app.dazzit.player.core.dsp.R2rDacProcessor
+import app.dazzit.player.core.dsp.PcmEffects
 import app.dazzit.player.core.dsp.R2rDacSettings
-import app.dazzit.player.core.dsp.TubeAmpProcessor
 import app.dazzit.player.core.dsp.TubeAmpSettings
 import app.dazzit.player.core.dsp.Tuning432Processor
 import app.dazzit.player.core.dsp.Tuning432Settings
@@ -324,16 +322,7 @@ class PcmReceiverOutput(
             var lastPrimed = false
             var lastTelemetryMs = 0L
             var framesPlayed = 0L
-            var peqRefSnapshot: PeqPreset? = eqPresetRef.get()
-            var peqProc: PeqProcessor? = peqRefSnapshot?.takeIf { PeqEngine.changesAudio(it) }
-                ?.let { PeqProcessor(it, format.sampleRate, ch) }
-            var tubeRefSnapshot: TubeAmpSettings = tubeAmpRef.get()
-            var tubeProc: TubeAmpProcessor? = tubeRefSnapshot.takeIf { it.isAudiblyChanging() }
-                ?.let { TubeAmpProcessor(it, format.sampleRate, ch) }
-            var r2rRefSnapshot: R2rDacSettings = r2rDacRef.get()
-            var r2rProc: R2rDacProcessor? = r2rRefSnapshot.takeIf { it.isAudiblyChanging() }
-                ?.let { R2rDacProcessor(it, format.sampleRate, ch) }
-            val tuning432Proc = Tuning432Processor(format.sampleRate, ch)
+            val effects = PcmEffects()
             var appliedLevel = 20
             var lastVarispeedRate: Int? = null
             var ditherStates = PcmDither.buildChannelStates(ch)
@@ -378,32 +367,11 @@ class PcmReceiverOutput(
                     continue
                 }
 
-                val curEq = eqPresetRef.get()
-                if (curEq !== peqRefSnapshot) {
-                    peqRefSnapshot = curEq
-                    peqProc = curEq?.takeIf { PeqEngine.changesAudio(it) }
-                        ?.let { PeqProcessor(it, format.sampleRate, ch) }
-                }
-                val curTube = tubeAmpRef.get()
-                if (curTube != tubeRefSnapshot) {
-                    tubeRefSnapshot = curTube
-                    tubeProc = curTube.takeIf { it.isAudiblyChanging() }
-                        ?.let { TubeAmpProcessor(it, format.sampleRate, ch) }
-                }
-                val curR2r = r2rDacRef.get()
-                if (curR2r != r2rRefSnapshot) {
-                    r2rRefSnapshot = curR2r
-                    r2rProc = curR2r.takeIf { it.isAudiblyChanging() }
-                        ?.let { R2rDacProcessor(it, format.sampleRate, ch) }
-                }
                 val curTuning = tuning432Ref.get()
                 val curDither = ditherSettingsRef.get()
-                val dspNowActive = (peqProc != null) ||
-                    PcmDither.isAudiblyChanging(curDither) ||
-                    PcmDither.isAudiblyChanging(ditherModeRef.get()) ||
-                    curTuning.enabled ||
-                    (tubeProc != null) ||
-                    (r2rProc != null)
+                val dspNowActive = effects.update(format.sampleRate, ch, eqPresetRef.get(),
+                    tubeAmpRef.get(), r2rDacRef.get(), curTuning) ||
+                    PcmDither.isAudiblyChanging(curDither) || PcmDither.isAudiblyChanging(ditherModeRef.get())
 
                 var wroteViaUsb = false
                 val activeUsb = usbSink?.takeIf { it.isNativeTransportActive }
@@ -477,12 +445,7 @@ class PcmReceiverOutput(
                     }
                     if (dspNowActive) {
                         val floats = asFloat(samples)
-                        peqProc?.processInterleaved(floats)
-                        tubeProc?.processInterleaved(floats)
-                        r2rProc?.processInterleaved(floats)
-                        if (curTuning.enabled && !curTuning.speedChangeEnabled) {
-                            tuning432Proc.processPitchShiftInPlace(floats)
-                        }
+                        effects.process(floats)
                         LiveAudioTelemetryBus.pushInterleavedFloat(floats, floats.size, format.sampleRate, ch)
                         when (audioTrackEncoding) {
                             AndroidFormat.ENCODING_PCM_FLOAT -> {
