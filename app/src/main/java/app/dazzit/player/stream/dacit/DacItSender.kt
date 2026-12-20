@@ -217,7 +217,7 @@ internal class DacItSender(
             if (sender.paused) {
                 monitor?.pause()
                 peers.forEach { it.signal(byteArrayOf(CMD_STATE_PAUSED.toByte())) }
-                while (!sender.cancelled && sender.paused && !sender.switching()) Thread.sleep(25)
+                sender.awaitResume()
                 if (sender.cancelled) break
                 monitor?.resume()
                 peers.forEach { it.signal(byteArrayOf(CMD_STATE_PLAYING.toByte())) }

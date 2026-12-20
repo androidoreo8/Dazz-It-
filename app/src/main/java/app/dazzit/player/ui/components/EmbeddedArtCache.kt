@@ -13,7 +13,30 @@ import kotlinx.coroutines.sync.withLock
 
 internal fun artBudget(heap: Long) = (heap / 10).coerceIn(8L shl 20, 40L shl 20).toInt()
 
+@Suppress("DEPRECATION")
+internal fun retainedArtBytes(level: Int, budget: Int): Int? {
+    val hidden = android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+    return when {
+        level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> 0
+        level >= hidden -> budget / 4
+        level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> 0
+        level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> budget / 2
+        else -> null
+    }
+}
+
 object EmbeddedArtCache {
+    /** Drop references only. Compose may still be drawing the same bitmaps. */
+    internal fun trim(level: Int) {
+        val target = retainedArtBytes(level, cache.maxSize()) ?: return
+        synchronized(sizes) { cache.trimToSize(target) }
+        app.dazzit.player.hardware.ArtworkLoader.clearThumbnails()
+        if (target == 0) {
+            accentCache.evictAll()
+            misses.evictAll()
+        }
+    }
+
     private val sizes = mutableMapOf<String, MutableSet<Int>>()
     private val cache = object : LruCache<String, ImageBitmap>(artBudget(Runtime.getRuntime().maxMemory())) {
         override fun sizeOf(key: String, value: ImageBitmap) =

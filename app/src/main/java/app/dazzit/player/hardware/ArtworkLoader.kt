@@ -34,6 +34,8 @@ object ArtworkLoader {
         override fun sizeOf(key: ThumbKey, value: DecodedArtwork) = value.bitmap.allocationByteCount.coerceAtLeast(1)
     }
 
+    internal fun clearThumbnails() = thumbnails.evictAll()
+
     private fun fileArtwork(file: File, limit: Int): DecodedArtwork? {
         if (!file.isFile || file.length() == 0L) return null
         val key = ThumbKey(file.path, file.lastModified(), file.length(), limit)

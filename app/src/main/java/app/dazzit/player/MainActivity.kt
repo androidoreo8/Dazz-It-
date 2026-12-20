@@ -233,6 +233,11 @@ class MainActivity : ComponentActivity() {
         player.setAppVisible(true)
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        app.dazzit.player.ui.components.EmbeddedArtCache.trim(level)
+    }
+
     override fun onStop() {
         if (!isChangingConfigurations) player.setAppVisible(false)
         super.onStop()

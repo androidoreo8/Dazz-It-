@@ -80,7 +80,7 @@ class LocalAudioEngine(
     private val audioManager: AudioManager,
 ) {
     private val isPlayingFlag = AtomicBoolean(false)
-    private val isPausedFlag = AtomicBoolean(false)
+    private val isPausedFlag = app.dazzit.player.core.PlaybackPause()
     private val stopRequested = AtomicBoolean(false)
     private val eqPresetRef = AtomicReference<PeqPreset?>(null)
     private val ditherModeRef = AtomicReference(DitherMode.OFF)
@@ -662,7 +662,7 @@ class LocalAudioEngine(
                     }
 
                     if (isPausedFlag.get()) {
-                        Thread.sleep(40)
+                        isPausedFlag.awaitResume { stopRequested.get() }
                         continue
                     }
 
@@ -1143,7 +1143,9 @@ class LocalAudioEngine(
                     if (usbPolicy.releasePaused(now - pausedAt, backgroundSince?.let { now - it }, focusLost)) {
                         idleUsb.getAndSet(null)?.close()
                     }
-                    Thread.sleep(40)
+                    // Keep checking the DAC deadline only while a direct USB claim is parked.
+                    if (idleUsb.get() != null) Thread.sleep(40)
+                    else isPausedFlag.awaitResume { stopRequested.get() }
                     continue
                 }
 

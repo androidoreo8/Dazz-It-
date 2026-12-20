@@ -17,7 +17,13 @@ class Bpa1Sender : Closeable {
     var sourceKind = 0
     var progress: (Long) -> Unit = {}
     var advance: () -> Item? = { null }
-    @Volatile var paused = false
+    private val gate = app.dazzit.player.core.PlaybackPause()
+    var paused: Boolean
+        get() = gate.get()
+        set(value) { gate.set(value) }
+
+    internal fun awaitResume() = gate.awaitResume { closed.get() || skip.get() }
+
     private val skip = AtomicBoolean()
     fun consumeSwitch() = skip.getAndSet(false)
     fun next() { skip.set(true); paused = false }
@@ -36,6 +42,7 @@ class Bpa1Sender : Closeable {
 
     override fun close() {
         closed.set(true)
+        paused = false
         links.forEach { runCatching { it.close() } }
         links.clear()
     }
@@ -159,7 +166,7 @@ class Bpa1Sender : Closeable {
                 if (paused) {
                     barrier()
                     write(ControlMessage.Pause)
-                    while (paused && !closed.get() && !skip.get()) Thread.sleep(25)
+                    awaitResume()
                     if (closed.get()) throw IOException("Cancelled")
                     write(ControlMessage.Resume)
                 }

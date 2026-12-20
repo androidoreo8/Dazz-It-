@@ -1,5 +1,9 @@
 # Status
 
+## Paused playback and memory pressure
+
+Local and receiver playback, BPA1 and DACIt senders now block during pause until resume, skip or stop. A parked direct USB claim keeps its release-policy checks. Android memory callbacks trim cached artwork without recycling visible images. CI device builds omit Compose preview tooling. Physical wake-up, DAC release and memory measurements pending.
+
 ## Playback overhead and architecture
 
 MediaSession position continues updating, while unchanged Android notifications and metadata skip rebuilding. Session artwork is released when playback ends. Settings commands, listening duration tracking and resume checkpoints now live outside DazzitViewModel. Checkpoints retain CUE bounds and ReplayGain and skip transient peer streams. Verify notification controls, resume after restart and memory use on hardware.

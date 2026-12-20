@@ -90,7 +90,7 @@ class PcmReceiverOutput(
     fun resetVolume() { level = 20 }
 
     private val running = AtomicBoolean(false)
-    private val paused = AtomicBoolean(false)
+    private val paused = app.dazzit.player.core.PlaybackPause()
     private val eofSignaled = AtomicBoolean(false)
     private val eqPresetRef = AtomicReference<PeqPreset?>(null)
     private val ditherModeRef = AtomicReference(DitherMode.OFF)
@@ -350,7 +350,7 @@ class PcmReceiverOutput(
                     audioTrack?.let {
                         if (it.playState == AudioTrack.PLAYSTATE_PLAYING) it.pause()
                     }
-                    Thread.sleep(20)
+                    paused.awaitResume { !running.get() }
                     continue
                 }
                 val primed = session.isPrimed()
