@@ -91,7 +91,10 @@ class Bpa1ReceiverServer(
 ) {
     interface Listener {
         fun onTrackStart(track: Bpa1IncomingTrack, peerName: String, transport: Bpa1TransportMode)
-        fun onAudioFrame(rawFrameBytes: ByteArray, decoded: Bpa1Protocol.DecodedAudioFrame)
+        fun onPacket(bytes: ByteArray, header: Bpa1Protocol.Bpa1Header) {
+            onAudioFrame(bytes, Bpa1Protocol.decodeAudioFrame(bytes))
+        }
+        fun onAudioFrame(rawFrameBytes: ByteArray, decoded: Bpa1Protocol.DecodedAudioFrame) = Unit
         fun onTrackEnd()
         fun awaitDrain(): Boolean = true
         fun onPause()
@@ -419,7 +422,8 @@ class Bpa1ReceiverServer(
                     accepted = true,
                     deviceName = deviceDisplayName,
                     audioPort = audioPortNow,
-                    capabilities = negotiatedCapabilities(),
+                    capabilities = negotiatedCapabilities() or
+                        (first.capabilities and Bpa1Protocol.CAPABILITY_WINDOW),
                     reason = "",
                 ),
             )
@@ -505,9 +509,9 @@ class Bpa1ReceiverServer(
                 if (hdr.payloadBytes > 0) {
                     dataIn.readFully(fullFrame, Bpa1Protocol.HEADER_BYTES, hdr.payloadBytes)
                 }
-                val decoded = Bpa1Protocol.decodeAudioFrame(fullFrame)
+
                 if (activeControlOut !== control || activeAudioSocket !== socket) break
-                listener.onAudioFrame(fullFrame, decoded)
+                listener.onPacket(fullFrame, hdr)
                 acknowledgePacket(control)
                 _snapshot.update {
                     it.copy(
@@ -619,8 +623,8 @@ class Bpa1ReceiverServer(
                         )
                         break
                     }
-                    val decoded = Bpa1Protocol.decodeAudioFrame(fullFrame)
-                    listener.onAudioFrame(fullFrame, decoded)
+
+                    listener.onPacket(fullFrame, hdr)
                     acknowledgePacket(output)
                     _snapshot.update {
                         it.copy(
@@ -743,7 +747,7 @@ class Bpa1ReceiverServer(
                 if (packetCredit) {
                     val result = if (listener.awaitDrain()) Bpa1Protocol.ControlMessage.TrackEnd
                     else Bpa1Protocol.ControlMessage.Error("Receiver did not drain")
-                    if (transport == Bpa1TransportMode.USB_AOA) listener.onStop()
+                    listener.onStop()
                     writeControlMessage(replyOut, result)
                 }
                 _snapshot.update {
@@ -796,7 +800,7 @@ class Bpa1ReceiverServer(
                 return
             }
             if (System.nanoTime() >= deadline) throw IOException("Receiver stalled")
-            Thread.sleep(3)
+            Thread.sleep((report.bufferedMs - report.targetMs).coerceIn(2, 20).toLong())
         }
     }
 

@@ -85,9 +85,47 @@ class Bpa1SenderTests {
             }
             assertEquals(36L, sender.sendLan(peer, start, ::packet))
             assertEquals(3, listener.starts)
-            assertEquals(1, listener.stops)
+            assertEquals(3, listener.stops) // skipped track and two drained tracks
         } finally {
             server.stop()
+        }
+    }
+
+    @Test(timeout = 8000) fun lanCanPipelineBeforeFirstPacketReportAndDrainsBeforeEnd() {
+        val loopback = InetAddress.getByName("127.0.0.1")
+        java.net.ServerSocket(0, 1, loopback).use { control ->
+            java.net.ServerSocket(0, 1, loopback).use { data ->
+                val receiver = java.util.concurrent.FutureTask {
+                    control.accept().use { sock ->
+                        val input = sock.getInputStream()
+                        fun send(msg: ControlMessage) = sock.getOutputStream().write(ControlMessage.encode(msg))
+                        val hello = ControlMessage.readFramed(input) as ControlMessage.Hello
+                        assertTrue(hello.capabilities and Bpa1Protocol.CAPABILITY_WINDOW != 0)
+                        send(ControlMessage.HelloAck(accepted = true, deviceName = "slow", audioPort = data.localPort,
+                            capabilities = hello.capabilities))
+                        assertEquals(start, ControlMessage.readFramed(input))
+                        val credit = ControlMessage.BufferReport(0, 480, 0, 18L)
+                        send(credit)
+                        data.accept().use { stream ->
+                            stream.soTimeout = 3000
+                            val reader = java.io.DataInputStream(stream.getInputStream())
+                            // All three must arrive without waiting for a network round trip per frame.
+                            expected.forEach { seq ->
+                                val frame = ByteArray(22)
+                                reader.readFully(frame)
+                                assertEquals(seq, Bpa1Protocol.Bpa1Header.decode(frame).sequence)
+                            }
+                            repeat(3) { send(credit) }
+                            assertEquals(ControlMessage.TrackEnd, ControlMessage.readFramed(input))
+                            send(ControlMessage.TrackEnd)
+                        }
+                    }
+                }
+                thread(isDaemon = true) { receiver.run() }
+                val peer = Bpa1Protocol.PairingEndpoint("127.0.0.1", control.localPort, "token", "Test")
+                assertEquals(18L, Bpa1Sender().sendLan(peer, start, ::packet))
+                receiver.get()
+            }
         }
     }
 

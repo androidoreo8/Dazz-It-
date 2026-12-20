@@ -517,7 +517,7 @@ fun StreamReceiverScreen(
 
                                 val receivedKb = String.format(Locale.US, "%.1f KB", snap.bytesReceived / 1024.0)
                                 Text(
-                                    text = "Frames ${snap.framesReceived} ($receivedKb) · Underruns ${uiState.streamUnderruns} · Gaps ${uiState.streamSequenceGaps}",
+                                    text = "Frames ${snap.framesReceived} ($receivedKb) · Gaps ${uiState.streamSequenceGaps}\nBuffer underruns ${uiState.streamUnderruns - uiState.outputUnderruns} · Output ${uiState.outputUnderruns}\nLongest packet interval ${uiState.longestPacketGapMs} ms",
                                     style = MonoSmStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -563,7 +563,7 @@ private fun StreamSendCard(
     val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf(false) }
     var usb by remember { mutableStateOf(false) }
-    var queue by remember { mutableStateOf(false) }
+    var queue by remember { mutableStateOf(true) }
     var legacy by remember { mutableStateOf(false) }
     var ip by remember { mutableStateOf("") }
     var link by remember { mutableStateOf("") }
@@ -573,7 +573,7 @@ private fun StreamSendCard(
     var hint by remember { mutableStateOf("") }
     val track = state.activeTrack
     val sending = state.sendingTrack
-    val ready = track?.uri != null && !state.isPlaying && !state.receiverSnapshot.listening
+    val ready = track?.uri != null && !state.receiverSnapshot.listening
     fun refresh() {
         devices = manager?.deviceList?.values.orEmpty().filter { device ->
             Bpa1UsbHost.isAccessory(device) || (0 until device.interfaceCount).none {
@@ -593,15 +593,15 @@ private fun StreamSendCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (sending == null) "SEND TRACK" else "SENDING", style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
+                    Text(if (sending == null) "SEND TRACK" else if (state.senderIdle) "DAC · IDLE" else "SENDING", style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
                     Text(sending ?: track?.title ?: "Select a local track", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 FilledTonalButton(
                     onClick = { if (sending != null) stop() else expanded = !expanded },
                     modifier = Modifier.testTag("stream_send_toggle"),
-                ) { Text(if (sending != null) "Stop" else if (expanded) "Close" else "Send") }
+                ) { Text(if (sending != null) "Disconnect" else if (expanded) "Close" else "Send") }
             }
-            if (sending != null) {
+            if (sending != null && !state.senderIdle) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = pause) { Text(if (state.senderPaused) "Resume" else "Pause") }
                     if (state.senderHasNext) OutlinedButton(onClick = next) { Text("Next") }
@@ -612,7 +612,7 @@ private fun StreamSendCard(
                     Text(when {
                         state.receiverSnapshot.listening -> "Turn off Receiver on this device."
                         track?.uri == null -> "Select a local FLAC, ALAC or WAV."
-                        else -> "Pause playback to send from the start."
+                        else -> "Select a local track."
                     })
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -632,6 +632,7 @@ private fun StreamSendCard(
                         }
                     }
                     if (usb || !legacy) {
+                        Text("Play on the receiver until you disconnect.", style = MaterialTheme.typography.bodySmall)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Continue queue", Modifier.weight(1f))
                             Switch(checked = queue, onCheckedChange = { queue = it })

@@ -264,11 +264,14 @@ data class DazzitUiState(
     val usbLockedRateHz: Int? = null,
     val usbSelectedAltSummary: String? = null,
     val streamBufferMs: Int = 0,
+    val outputUnderruns: Int = 0,
+    val longestPacketGapMs: Long = 0L,
     val streamUnderruns: Int = 0,
     val streamTargetBufferMs: Int = 240,
     val streamSequenceGaps: Int = 0,
     val sendingTrack: String? = null,
     val senderPaused: Boolean = false,
+    val senderIdle: Boolean = false,
     val senderHasNext: Boolean = false,
     val receiverSnapshot: Bpa1ReceiverSnapshot = Bpa1ReceiverSnapshot(),
     val rustFidelityActive: Boolean = false,
@@ -585,6 +588,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private val exploreSearchController = ExploreSearchSessionController()
     val exploreSearchState: StateFlow<ExploreSearchSessionState> = exploreSearchController.state
     private var exploreSearchJob: Job? = null
+    private val outgoing = java.util.concurrent.atomic.AtomicReference<DacSession?>(null)
     private val _uiState = MutableStateFlow(
         DazzitUiState(
             streaming = songs.settings,
@@ -729,7 +733,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     playbackState = PlaybackState.Buffering,
                     outputStatus = corePlayer.currentStatus(),
                     streamBufferMs = 0,
-                    streamTargetBufferMs = 240,
+                    streamTargetBufferMs = 480,
+                    outputUnderruns = 0,
+                    longestPacketGapMs = 0L,
                     streamUnderruns = 0,
                     streamSequenceGaps = 0,
                     isMiniplayerVisible = true,
@@ -762,6 +768,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                         targetMs: Int,
                         underruns: Int,
                         sequenceGaps: Int,
+                        outputUnderruns: Int,
+                        longestPacketGapMs: Long,
                     ) {
                         corePlayer.reportStreamStats(bufferedMs, underruns)
                         _uiState.update { cur ->
@@ -770,6 +778,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                                 streamTargetBufferMs = targetMs,
                                 streamUnderruns = underruns,
                                 streamSequenceGaps = sequenceGaps,
+                                outputUnderruns = outputUnderruns,
+                                longestPacketGapMs = longestPacketGapMs,
                             )
                         }
                     }
@@ -834,8 +844,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
 
-        override fun onAudioFrame(rawFrameBytes: ByteArray, decoded: Bpa1Protocol.DecodedAudioFrame) {
-            check(pcmReceiverOutput.pushFrame(rawFrameBytes) == decoded.samplesMsbI32.size) { "Receiver rejected PCM" }
+        override fun onPacket(bytes: ByteArray, header: Bpa1Protocol.Bpa1Header) {
+            check(pcmReceiverOutput.pushFrame(bytes) == header.payloadBytes / header.slotBytes) { "Receiver rejected PCM" }
         }
 
         override fun awaitDrain(): Boolean = pcmReceiverOutput.awaitDrain()
@@ -963,7 +973,15 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { refreshYoutubeLikedTracks() }
         }
         viewModelScope.launch(startupExceptionHandler) {
+            var lastUpdate = 0L
             receiverServer.snapshot.collect { snap ->
+                val now = android.os.SystemClock.elapsedRealtime()
+                val old = _uiState.value.receiverSnapshot
+                if (now - lastUpdate < 400 && snap.framesReceived > old.framesReceived &&
+                    snap.copy(framesReceived = old.framesReceived, bytesReceived = old.bytesReceived) == old) {
+                    return@collect
+                }
+                lastUpdate = now
                 _uiState.update { it.copy(receiverSnapshot = snap) }
             }
         }
@@ -1420,6 +1438,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun commitMechanicalPlayback(token: Long? = null) {
+        if (outgoing.get() != null) return
         val st = _uiState.value
         if (!st.isMechanicalGatePending) return
         if (token != null && token != st.mechanicalGateToken) return
@@ -1487,6 +1506,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         switching: Boolean,
         bypassMechanicalGate: Boolean = false,
     ) {
+        if (routeToDac(track)) return
         pcmReceiverOutput.stop()
         if (_uiState.value.receiverSnapshot.connectedPeerName != null) {
             receiverServer.disconnectPeer("Switched to local playback")
@@ -1843,6 +1863,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         observedFacts: OutputFacts,
         bypassMechanicalGate: Boolean = false,
     ) {
+        if (outgoing.get() != null) return
         smartMemory = smartMemory.recordPlay(track)
         lastTrackedTrackId = track.id
         lastTrackedPosMs = 0L
@@ -2119,6 +2140,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 },
                 onCompleted = { mainHandler.post {
+                    if (outgoing.get() != null) return@post
                     if (streamJob?.isActive == true) {
                         corePlayer.updatePlaybackState(PlaybackState.Stopped)
                         _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
@@ -2944,6 +2966,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun togglePlayPause(bypassMechanicalGate: Boolean = false) {
+        if (outgoing.get() != null) return toggleSenderPause()
         streamJob?.cancel()
         val state = _uiState.value
         val track = state.activeTrack
@@ -3224,6 +3247,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun seekTo(positionMs: Long) {
+        if (outgoing.get() != null) {
+            _uiState.value.activeTrack?.let { routeToDac(it, positionMs.coerceIn(0L, it.durationMs.coerceAtLeast(0L))) }
+            return
+        }
         flushListeningBuffer()
         val clamped = positionMs.coerceIn(0L, _uiState.value.durationMs.coerceAtLeast(1L))
         lastTrackedPosMs = clamped
@@ -3238,6 +3265,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun stopAndReset() {
+        stopStreamSender()
         streamJob?.cancel()
         cancelMechanicalGate()
         resumeSource = null
@@ -5697,24 +5725,55 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // Player-owned local file only. No system capture or change to the local output route.
-    private val outgoing = java.util.concurrent.atomic.AtomicReference<Bpa1Sender?>(null)
 
     fun stopStreamSender() {
-        outgoing.getAndSet(null)?.close()
-        _uiState.update { it.copy(sendingTrack = null) }
+        val session = outgoing.getAndSet(null) ?: return
+        session.close()
+        _uiState.update { it.copy(sendingTrack = null, senderPaused = false, senderIdle = false,
+            senderHasNext = false, isPlaying = false, playbackState = PlaybackState.Stopped) }
+        PlaybackSessionBridge.stopService(getApplication())
+    }
+
+    private fun routeToDac(track: LibraryTrack, position: Long = 0L): Boolean {
+        val session = outgoing.get() ?: return false
+        if (session.closed || !session.persistent || !DacSession.supports(track)) {
+            setTransientStatus(if (session.closed) "Disconnect the offline DAC first"
+                else "Disconnect to play this source locally")
+            return true
+        }
+        session.select(track, position)
+        recordPlayHistoryTrack(track)
+        showOutgoing(track, position, true)
+        return true
+    }
+
+    private fun showOutgoing(track: LibraryTrack, position: Long, persistent: Boolean) {
+        _uiState.update { it.copy(
+            activeTrack = track, durationMs = track.durationMs, positionMs = position,
+            sendingTrack = track.title, senderPaused = false, senderIdle = false,
+            senderHasNext = persistent, isPlaying = true, isMiniplayerVisible = true,
+            playbackState = PlaybackState.Playing(position, track.durationMs),
+            outputStatus = OutputStatus.IDLE, outputFacts = null,
+        ) }
+        syncMediaSession(force = true)
     }
 
     fun toggleSenderPause() {
-        val sender = outgoing.get() ?: return
-        sender.paused = !sender.paused
-        _uiState.update { it.copy(senderPaused = sender.paused) }
+        val session = outgoing.get() ?: return
+        if (session.closed) return
+        if (session.idle) {
+            session.selection?.let { routeToDac(it.track) }
+            return
+        }
+        val paused = !session.sender.paused
+        session.sender.paused = paused
+        _uiState.update { it.copy(senderPaused = paused, isPlaying = !paused,
+            playbackState = if (paused) PlaybackState.Paused(it.positionMs)
+                else PlaybackState.Playing(it.positionMs, it.durationMs)) }
+        syncMediaSession(force = true)
     }
 
-    fun skipSenderTrack() {
-        if (!_uiState.value.senderHasNext) return
-        outgoing.get()?.next()
-        _uiState.update { it.copy(senderPaused = false) }
-    }
+    fun skipSenderTrack() = skipNext()
 
     fun sendLocalTrack(track: LibraryTrack, pairingUri: String, queue: Boolean): Boolean {
         val endpoint = runCatching { Bpa1Protocol.parsePairingUri(pairingUri.trim()) }.getOrNull() ?: return false
@@ -5724,7 +5783,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun sendDacIt(track: LibraryTrack, address: String): Boolean =
-        sendFiles(track, false) { sender, item -> sender.sendDacIt(address.trim(), item) }
+        sendFiles(track, false, persistent = false) { sender, item -> sender.sendDacIt(address.trim(), item) }
 
     fun sendLocalTrackUsb(track: LibraryTrack, device: android.hardware.usb.UsbDevice, token: String, queue: Boolean): Boolean =
         sendFiles(track, queue) { sender, item ->
@@ -5735,57 +5794,51 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private fun sendFiles(
         track: LibraryTrack,
         includeQueue: Boolean,
+        persistent: Boolean = true,
         transfer: (Bpa1Sender, Bpa1Sender.Item) -> Long,
     ): Boolean {
-        fun supported(t: LibraryTrack) = t.uri?.scheme in listOf("content", "file") &&
-            t.cueStartMs == 0L && t.cueEndMs == 0L && t.codec in listOf(LocalCodec.FLAC, LocalCodec.WAV, LocalCodec.ALAC)
         val state = _uiState.value
-        if (!supported(track) || state.receiverSnapshot.listening || state.isPlaying) return false
-        val index = state.queue.indexOfFirst { it.id == track.id }
-        val tail = if (!includeQueue) emptyList() else state.upNextQueue.ifEmpty {
-            if (index >= 0) state.queue.drop(index + 1) else emptyList()
-        }.filter(::supported)
-        val sender = Bpa1Sender()
-        if (!outgoing.compareAndSet(null, sender)) return false
-        _uiState.update { it.copy(sendingTrack = track.title, senderPaused = false, senderHasNext = tail.isNotEmpty()) }
+        if (!DacSession.supports(track) || state.receiverSnapshot.listening || outgoing.get() != null) return false
+        val position = if (persistent && (state.isPlaying || state.playbackState is PlaybackState.Paused))
+            state.positionMs.coerceAtLeast(0L) else 0L
+        stopAndReset()
+        val session = DacSession(persistent, includeQueue)
+        outgoing.set(session)
+        session.select(track, position)
+        showOutgoing(track, position, persistent)
         viewModelScope.launch(Dispatchers.IO) {
-            var source: uniffi.dazzit_core.Bpa1FileSource? = null
             try {
-                val resolver = getApplication<Application>().contentResolver
-                fun open(t: LibraryTrack): Bpa1Sender.Item {
-                    source?.close()
-                    source = null
-                    val native = requireNotNull(resolver.openFileDescriptor(requireNotNull(t.uri), "r")).use { fd ->
-                        uniffi.dazzit_core.Bpa1FileSource(fd.fd)
-                    }
-                    source = native
-                    val fmt = native.format()
-                    val start = Bpa1Protocol.ControlMessage.TrackStart(
-                        AudioFormat(fmt.sampleRate.toInt(), fmt.bitDepth.toInt(), fmt.channels.toInt()),
-                        t.durationMs.coerceAtLeast(0), 0u, t.title, t.artist, t.album,
-                    )
-                    return Bpa1Sender.Item(start, native::nextPacket)
-                }
-                val rest = tail.iterator()
-                sender.advance = {
-                    if (outgoing.get() !== sender || !rest.hasNext()) null else {
-                        val next = rest.next()
-                        val item = open(next)
-                        _uiState.update { stateNow ->
-                            if (outgoing.get() === sender) stateNow.copy(sendingTrack = next.title, senderHasNext = rest.hasNext())
-                            else stateNow
+                session.run(getApplication<Application>().contentResolver,
+                    onProgress = { request, ms ->
+                        _uiState.update { cur ->
+                            if (outgoing.get() !== session || session.selection !== request || !cur.isPlaying) cur
+                            else cur.copy(positionMs = ms, playbackState = PlaybackState.Playing(ms, cur.durationMs))
                         }
-                        item
+                    },
+                    onFinished = { request ->
+                        mainHandler.post {
+                            if (outgoing.get() === session && session.selection === request && !session.closed) {
+                                _uiState.update { it.copy(isPlaying = false, senderIdle = true,
+                                    senderPaused = false, positionMs = it.durationMs, playbackState = PlaybackState.Stopped) }
+                                if (session.autoAdvance) onTrackFinished()
+                                if (session.idle) PlaybackSessionBridge.stopService(getApplication())
+                            }
+                        }
+                    },
+                    transfer = transfer,
+                )
+                mainHandler.post { if (outgoing.get() === session) stopStreamSender() }
+            } catch (e: Exception) {
+                session.close()
+                mainHandler.post {
+                    if (outgoing.get() === session) {
+                        // Stay silent until an explicit disconnect, including after link loss.
+                        _uiState.update { it.copy(sendingTrack = "Disconnected", senderIdle = true,
+                            isPlaying = false, playbackState = PlaybackState.Stopped,
+                            transientStatus = e.message ?: "Transfer failed") }
+                        PlaybackSessionBridge.stopService(getApplication())
                     }
                 }
-                transfer(sender, open(track))
-                if (outgoing.get() === sender) _uiState.update { it.copy(transientStatus = "Transfer complete") }
-            } catch (e: Exception) {
-                if (outgoing.get() === sender) _uiState.update { it.copy(transientStatus = e.message ?: "Transfer failed") }
-            } finally {
-                source?.close()
-                sender.close()
-                if (outgoing.compareAndSet(sender, null)) _uiState.update { it.copy(sendingTrack = null) }
             }
         }
         return true

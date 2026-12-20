@@ -1016,8 +1016,8 @@ mod tests {
         let accepted = session.push_frame_bytes(frame).unwrap();
         assert_eq!(accepted as usize, samples.len());
         assert!(session.is_primed());
-        let out = session.drain_samples(5760);
-        assert_eq!(out, samples);
+        let bytes = session.drain_pcm_bytes(5760);
+        assert_eq!(crate::usb::pcm::unpack(&bytes, 4).unwrap(), samples);
     }
 }
 
@@ -1072,6 +1072,9 @@ impl Bpa1FileSource {
     pub fn format(&self) -> AudioFormat {
         self.inner.lock().unwrap().format()
     }
+    pub fn skip_frames(&self, frames: u64) -> Result<u64, PlayerError> {
+        self.inner.lock().unwrap().skip_frames(frames)
+    }
     pub fn next_packet(&self, max_bytes: u32) -> Result<Option<Vec<u8>>, PlayerError> {
         self.inner.lock().unwrap().next_packet(max_bytes)
     }
@@ -1108,6 +1111,14 @@ impl Bpa1StreamSession {
 
     pub fn finish_input(&self) {
         self.inner.lock().unwrap().finish_input();
+    }
+
+    /// UniFFI lowers bytes as one buffer, avoiding a boxed Kotlin integer per sample.
+    pub fn drain_pcm_bytes(&self, max_samples: u32) -> Vec<u8> {
+        let samples = self.drain_samples(max_samples);
+        let mut bytes = Vec::with_capacity(samples.len() * 4);
+        crate::usb::pcm::pack(&samples, 4, &mut bytes);
+        bytes
     }
 
     pub fn drain_samples(&self, max_samples: u32) -> Vec<i32> {

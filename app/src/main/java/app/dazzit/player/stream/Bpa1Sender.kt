@@ -13,9 +13,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** One blocking send per instance. Call close from another thread to cancel. */
 class Bpa1Sender : Closeable {
     data class Item(val start: ControlMessage.TrackStart, val packet: (UInt) -> ByteArray?)
+    var progress: (Long) -> Unit = {}
     var advance: () -> Item? = { null }
     @Volatile var paused = false
     private val skip = AtomicBoolean()
+    fun consumeSwitch() = skip.getAndSet(false)
     fun next() { skip.set(true); paused = false }
 
     private val closed = AtomicBoolean()
@@ -142,12 +144,14 @@ class Bpa1Sender : Closeable {
         }
         val required = Bpa1Protocol.CAPABILITY_PCM_EXACT or Bpa1Protocol.CAPABILITY_FLOW_CONTROL or
             Bpa1Protocol.CAPABILITY_PACKET_CREDIT
-        write(ControlMessage.Hello(pairingToken = token, peerName = "Dazz It", capabilities = required))
+        write(ControlMessage.Hello(pairingToken = token, peerName = "Dazz It", capabilities = required or Bpa1Protocol.CAPABILITY_WINDOW))
         val ack = read() as? ControlMessage.HelloAck ?: throw IOException("Missing receiver handshake")
         if (!ack.accepted) throw IOException(ack.reason)
         require(ack.version == Bpa1Protocol.PROTOCOL_VERSION && (ack.capabilities and required) == required) {
             "Update the BPA1 receiver for packet credits"
         }
+        // Only LAN peers advertising windowed credits may have multiple writes pending.
+        val window = if ((ack.capabilities and Bpa1Protocol.CAPABILITY_WINDOW) != 0 && ack.audioPort > 0) 8 else 1
         val audio by lazy { openAudio(ack.audioPort) }
         var item = Item(track, nextPacket)
         var total = 0L
@@ -155,22 +159,43 @@ class Bpa1Sender : Closeable {
             write(item.start)
             var report = read() as? ControlMessage.BufferReport ?: throw IOException("No initial credit")
             var sequence = item.start.startingSequence
+            val pending = java.util.ArrayDeque<Int>()
+            var outstanding = 0L
+            var received = 0L
+            val format = item.start.format
+            val frameBytes = format.channels * (format.bitDepth / 8)
+            fun confirm() {
+                report = read() as? ControlMessage.BufferReport ?: throw IOException("Missing packet credit")
+                val bytes = pending.removeFirst()
+                outstanding -= bytes
+                received += bytes
+                progress((received / frameBytes * 1000 / format.sampleRate - report.bufferedMs).coerceAtLeast(0))
+            }
+            fun barrier() {
+                while (pending.isNotEmpty()) confirm()
+            }
             while (!closed.get()) {
                 if (paused) {
+                    barrier()
                     write(ControlMessage.Pause)
                     while (paused && !closed.get() && !skip.get()) Thread.sleep(25)
                     if (closed.get()) throw IOException("Cancelled")
                     write(ControlMessage.Resume)
                 }
                 if (skip.getAndSet(false)) {
+                    barrier()
                     write(ControlMessage.Stop)
                     break
                 }
-                val credit = report.freeBytes.coerceIn(0L, 65535L)
-                val format = item.start.format
-                require(credit >= format.channels * (format.bitDepth / 8))
+                if (pending.size >= window || report.freeBytes - outstanding < frameBytes) {
+                    check(pending.isNotEmpty()) { "No space for a PCM frame" }
+                    confirm()
+                    continue
+                }
+                val credit = (report.freeBytes - outstanding).coerceAtMost(65535L)
                 val packet = item.packet(credit.toUInt())
                 if (packet == null) {
+                    barrier()
                     write(ControlMessage.TrackEnd)
                     if (read() != ControlMessage.TrackEnd) throw IOException("Missing drain confirmation")
                     break
@@ -181,7 +206,8 @@ class Bpa1Sender : Closeable {
                     packet.size == Bpa1Protocol.HEADER_BYTES + header.payloadBytes)
                 audio.write(packet)
                 audio.flush()
-                report = read() as? ControlMessage.BufferReport ?: throw IOException("Missing packet credit")
+                pending.addLast(header.payloadBytes)
+                outstanding += header.payloadBytes
                 total += header.payloadBytes
                 sequence++
             }

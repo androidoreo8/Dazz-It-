@@ -242,6 +242,29 @@ impl PacketSource {
             channels: self.track.channels,
         }
     }
+    // Advance within a freshly opened file without transferring discarded PCM over FFI.
+    pub(crate) fn skip_frames(&mut self, requested: u64) -> Result<u64, PlayerError> {
+        let ch = usize::from(self.track.channels);
+        let mut left = requested;
+        while left > 0 {
+            if self.offset == self.block.len() {
+                let Some(next) = self.track.next()? else {
+                    break;
+                };
+                self.block = next;
+                self.offset = 0;
+            }
+            let frames = left.min(((self.block.len() - self.offset) / ch) as u64);
+            if frames == 0 {
+                return Err(error("Unaligned PCM source"));
+            }
+            self.offset += frames as usize * ch;
+            self.sent += frames;
+            left -= frames;
+        }
+        Ok(requested - left)
+    }
+
     pub(crate) fn next_packet(&mut self, max_bytes: u32) -> Result<Option<Vec<u8>>, PlayerError> {
         use crate::stream::bpa1::Bpa1Header;
         let slot = self.track.bits / 8;
@@ -315,6 +338,12 @@ mod packet_tests {
             let path = std::env::temp_dir().join(format!("bpa1-{}-{bits}.wav", std::process::id()));
             std::fs::write(&path, &data).unwrap();
             let file = File::open(&path).unwrap();
+            let second = File::open(&path).unwrap();
+            let mut seek = PacketSource::open(second.as_raw_fd()).unwrap();
+            assert_eq!(seek.skip_frames(501).unwrap(), 501);
+            let tail = seek.next_packet(257).unwrap().unwrap();
+            let start = 44 + 501 * 2 * usize::from(width);
+            assert_eq!(&tail[16..], &data[start..]);
             std::fs::remove_file(&path).unwrap();
             let mut src = PacketSource::open(file.as_raw_fd()).unwrap();
             drop(file);
@@ -329,6 +358,7 @@ mod packet_tests {
                 crate::usb::pcm::pack(&pcm, width as u8, &mut bytes);
             }
             assert_eq!(bytes, &data[44..]);
+            assert_eq!(src.skip_frames(1).unwrap(), 0);
         }
     }
 }

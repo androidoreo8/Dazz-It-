@@ -33,6 +33,7 @@ object Bpa1Protocol {
     const val CAPABILITY_FLOW_CONTROL = 0x02
     // Opt-in: initial credit, one report per accepted packet, TrackEnd echoed after drain.
     const val CAPABILITY_PACKET_CREDIT = 0x04
+    const val CAPABILITY_WINDOW = 0x08
 
     private val random = SecureRandom()
 
@@ -594,8 +595,11 @@ class Bpa1RingSession(
 
     fun drainSamples(maxSamples: Int): IntArray {
         if (rustSession != null) {
-            val list = rustSession.drainSamples(maxSamples.coerceAtLeast(0).toUInt())
-            return IntArray(list.size) { i -> list[i] }
+            val bytes = rustSession.drainPcmBytes(maxSamples.coerceAtLeast(0).toUInt())
+            val samples = IntArray(bytes.size / 4)
+            java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .asIntBuffer().get(samples)
+            return samples
         }
         synchronized(lock) {
             if (!primedFlag) return IntArray(0)

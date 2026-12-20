@@ -58,6 +58,8 @@ class PcmReceiverOutput(
             targetMs: Int,
             underruns: Int,
             sequenceGaps: Int,
+            outputUnderruns: Int,
+            longestPacketGapMs: Long,
         )
 
         fun onPlaybackPosition(positionMs: Long, durationMs: Long)
@@ -113,7 +115,7 @@ class PcmReceiverOutput(
     ) {
         stop()
         val format = track.format
-        val session = Bpa1RingSession(format = format, targetMs = 240, capacityMs = 960)
+        val session = Bpa1RingSession(format = format, targetMs = 480, capacityMs = 960)
         session.reset(track.startingSequence)
         synchronized(lock) {
             this.ringSession = session
@@ -123,6 +125,8 @@ class PcmReceiverOutput(
         paused.set(false)
         drained.set(false)
         eofSignaled.set(false)
+        lastPacketNs = 0L
+        longestGapMs = 0L
         running.set(true)
 
         val dspActive = (eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } == true) ||
@@ -133,6 +137,7 @@ class PcmReceiverOutput(
             r2rDacRef.get().isAudiblyChanging()
 
         val thread = Thread({
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
             runOutputLoop(track = track, session = session, allowDirectPaths = !dspActive, cb = callbacks)
         }, "Bpa1ReceiverOutput").apply {
             isDaemon = true
@@ -141,7 +146,14 @@ class PcmReceiverOutput(
         consumerThread = thread
     }
 
+    @Volatile private var lastPacketNs = 0L
+    @Volatile private var longestGapMs = 0L
+
     fun pushFrame(rawFrameBytes: ByteArray): Int? {
+        val now = System.nanoTime()
+        val previous = lastPacketNs
+        if (previous != 0L) longestGapMs = maxOf(longestGapMs, (now - previous) / 1_000_000L)
+        lastPacketNs = now
         val session = synchronized(lock) { ringSession } ?: return null
         return runCatching {
             session.pushFrameBytes(rawFrameBytes)
@@ -151,11 +163,13 @@ class PcmReceiverOutput(
     }
 
     fun pause() {
+        lastPacketNs = 0L
         paused.set(true)
         LiveAudioTelemetryBus.markIdle()
     }
 
     fun resume() {
+        lastPacketNs = 0L
         paused.set(false)
     }
 
@@ -485,7 +499,7 @@ class PcmReceiverOutput(
 
                 framesPlayed += (samples.size / ch).toLong()
                 val nowMs = System.currentTimeMillis()
-                if (nowMs - lastTelemetryMs >= 160L) {
+                if (nowMs - lastTelemetryMs >= 400L) {
                     lastTelemetryMs = nowMs
                     val usbUnderruns = usbSink?.health()?.underruns ?: 0
                     val trackUnderruns = audioTrack?.underrunCount ?: 0
@@ -497,6 +511,8 @@ class PcmReceiverOutput(
                         targetMs = session.targetMs(),
                         underruns = session.underruns() + usbUnderruns + trackUnderruns,
                         sequenceGaps = session.sequenceGaps(),
+                        outputUnderruns = usbUnderruns + trackUnderruns,
+                        longestPacketGapMs = longestGapMs,
                     )
                 }
             }
