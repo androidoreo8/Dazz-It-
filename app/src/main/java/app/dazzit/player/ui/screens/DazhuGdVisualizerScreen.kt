@@ -344,7 +344,7 @@ private fun DazhuRunnerStage(
             durationMs = durationMs,
             obstacleDensity = cfg.obstacleDensity,
             enableModePortals = cfg.enableModePortals,
-        )
+        ).sortedBy { it.timeMs }
     }
 
     var smoothPosMs by remember(track?.id) { mutableLongStateOf(positionMs) }
@@ -359,37 +359,46 @@ private fun DazhuRunnerStage(
     var hitFlash by remember { mutableFloatStateOf(0f) }
     val trailPoints = remember(track?.id) { mutableStateListOf<Float>() }
 
-    LaunchedEffect(positionMs) {
+    LaunchedEffect(positionMs, isPlaying, track?.id) {
         if (abs(positionMs - smoothPosMs) > 140L || !isPlaying) {
             smoothPosMs = positionMs
         }
         if (positionMs < 600L) songStarted = false
     }
 
-    val currentMode = remember(smoothPosMs, elements) {
-        var m = DazhuVehicleMode.CUBE
-        for (el in elements) {
-            if (el.timeMs > smoothPosMs) break
-            when (el.kind) {
-                DazhuFeatureKind.PORTAL_CUBE -> m = DazhuVehicleMode.CUBE
-                DazhuFeatureKind.PORTAL_SHIP -> m = DazhuVehicleMode.SHIP
-                DazhuFeatureKind.PORTAL_WAVE -> m = DazhuVehicleMode.WAVE
-                DazhuFeatureKind.PORTAL_UFO -> m = DazhuVehicleMode.UFO
-                else -> Unit
+    val longestElement = remember(elements) { maxOf(270L, elements.maxOfOrNull { it.widthMs } ?: 0L) }
+    val portals = remember(elements) {
+        elements.mapNotNull { el ->
+            val mode = when (el.kind) {
+                DazhuFeatureKind.PORTAL_CUBE -> DazhuVehicleMode.CUBE
+                DazhuFeatureKind.PORTAL_SHIP -> DazhuVehicleMode.SHIP
+                DazhuFeatureKind.PORTAL_WAVE -> DazhuVehicleMode.WAVE
+                DazhuFeatureKind.PORTAL_UFO -> DazhuVehicleMode.UFO
+                else -> return@mapNotNull null
             }
+            el.timeMs to mode
         }
-        m
+    }
+    val currentMode by remember(portals, track?.id) {
+        androidx.compose.runtime.derivedStateOf {
+            val next = portals.firstAt(smoothPosMs + 1) { it.first }
+            portals.getOrNull(next - 1)?.second ?: DazhuVehicleMode.CUBE
+        }
     }
 
-    LaunchedEffect(isPlaying, track?.id, cfg.interactiveMode) {
+    LaunchedEffect(isPlaying, track?.id, cfg.interactiveMode, elements) {
+        if (!isPlaying) return@LaunchedEffect
+        val clock = VisualizerClock()
         var lastNs = 0L
         while (true) {
             withFrameNanos { ns ->
                 val dt = if (lastNs == 0L) 0.016f else ((ns - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNs = ns
-                if (isPlaying) {
-                    smoothPosMs += (dt * 1000f).toLong()
-                }
+                smoothPosMs += clock.advance(ns)
+                val nearby = elements.subList(
+                    elements.firstAt(smoothPosMs - longestElement) { it.timeMs },
+                    elements.firstAt(smoothPosMs + 271L) { it.timeMs },
+                )
                 val liveRms = LiveAudioTelemetryBus.currentRmsLevel()
                 audioEnergy = audioEnergy * 0.80f + liveRms * 0.20f
                 if (!songStarted && DazuBeatmapGenerator.detectSongStarted(isPlaying, smoothPosMs, audioEnergy)) {
@@ -425,7 +434,7 @@ private fun DazhuRunnerStage(
                         }
                     }
                     // Lightweight collision check against spikes for streak/attempt feedback
-                    val colliding = elements.any { el ->
+                    val colliding = nearby.any { el ->
                         (el.kind == DazhuFeatureKind.SPIKE || el.kind == DazhuFeatureKind.DOUBLE_SPIKE) &&
                             abs(el.timeMs - smoothPosMs) < 55L &&
                             playerElev < 0.14f
@@ -438,7 +447,7 @@ private fun DazhuRunnerStage(
                     playerElev = DazhuLevelGenerator.computeAutoPilotElevation(
                         mode = currentMode,
                         timeMs = smoothPosMs,
-                        elements = elements,
+                        elements = nearby,
                         audioEnergy = audioEnergy,
                     )
                 }
@@ -473,13 +482,12 @@ private fun DazhuRunnerStage(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(cfg.interactiveMode) {
-                    if (!cfg.interactiveMode) return@pointerInput
+                .pointerInput(cfg.interactiveMode, isPlaying) {
+                    if (!cfg.interactiveMode || !isPlaying) return@pointerInput
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
                         isPressing = true
-                        waitForUpOrCancellation()
-                        isPressing = false
+                        try { waitForUpOrCancellation() } finally { isPressing = false }
                     }
                 },
         ) {
@@ -529,9 +537,12 @@ private fun DazhuRunnerStage(
 
             // Draw level obstacles, pads, orbs, sawblades, and mode portals
             val unit = (playH * 0.145f).coerceIn(18.dp.toPx(), 34.dp.toPx())
-            elements.forEach { el ->
+            val from = elements.firstAt(now - ((playerX + unit * 4f) / pxPerMs).toLong() - 1) { it.timeMs }
+            for (index in from until elements.size) {
+                val el = elements[index]
                 val x = playerX + (el.timeMs - now) * pxPerMs
-                if (x < -unit * 4f || x > w + unit * 3f) return@forEach
+                if (x > w + unit * 3f) break
+                if (x < -unit * 4f) continue
                 val baseY = groundY - el.elevationNorm * playH
 
                 when (el.kind) {

@@ -54,6 +54,7 @@ data class LoadedTrackInfo(
     val format: AudioFormat,
     val durationMs: Long,
     val bitrateKbps: Int,
+    val audioDetected: Boolean = false,
 )
 
 data class GaplessTrackCandidate(
@@ -121,9 +122,11 @@ class LocalAudioEngine(
         var durationMs = 0L
         var bitrateKbps = 0
 
+        var audioDetected = false
         val mmr = MediaMetadataRetriever()
         try {
             mmr.setDataSource(context, uri)
+            audioDetected = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
             mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { title = it }
             mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }?.let { artist = it }
             mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }?.let { album = it }
@@ -160,6 +163,7 @@ class LocalAudioEngine(
                     format = dsd.toAudioFormat(),
                     durationMs = dsd.durationMs,
                     bitrateKbps = dsd.bitrateKbps,
+                    audioDetected = true,
                 )
             }
         }
@@ -171,6 +175,7 @@ class LocalAudioEngine(
                 val fmt = extractor.getTrackFormat(i)
                 val trackMime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
                 if (trackMime.startsWith("audio/")) {
+                    audioDetected = true
                     codec = LocalCodec.fromMimeOrExtension(trackMime, fileName)
                     if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                         sampleRate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
@@ -210,6 +215,7 @@ class LocalAudioEngine(
             format = AudioFormat(sampleRate = sampleRate, bitDepth = bitDepth, channels = channels),
             durationMs = durationMs,
             bitrateKbps = bitrateKbps,
+            audioDetected = audioDetected,
         )
         // Fallback header inspection if extension was hidden behind a SAF document provider URI
         if (durationMs <= 0L && bitDepth == 16 && sampleRate == 44100) {
@@ -225,6 +231,7 @@ class LocalAudioEngine(
                     format = probeDsd.toAudioFormat(),
                     durationMs = probeDsd.durationMs,
                     bitrateKbps = probeDsd.bitrateKbps,
+                    audioDetected = true,
                 )
             }
         }

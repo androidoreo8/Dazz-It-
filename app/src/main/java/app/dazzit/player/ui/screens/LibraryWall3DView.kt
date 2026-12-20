@@ -823,19 +823,7 @@ fun Wall3DLibraryStage(
                 }
             }
 
-            // Soft edge horizon fades
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(28.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to MaterialTheme.colorScheme.surface,
-                            1.0f to Color.Transparent,
-                        ),
-                    ),
-            )
+            // Keep the floor fade. The top edge meets the source selector directly.
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

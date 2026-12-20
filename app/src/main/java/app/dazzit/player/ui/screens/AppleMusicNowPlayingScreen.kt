@@ -47,7 +47,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -169,32 +173,38 @@ fun AppleMusicNowPlayingScreen(
                 )
             }
 
-            // Layer 2: Multi-stop progressive blur band dissolving artwork's bottom edge seamlessly
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                listOf(10.dp to 0.45f, 22.dp to 0.72f, 36.dp to 0.92f).forEachIndexed { idx, (blurR, alphaV) ->
-                    val bandHeight = dissolveHeight * (1f - idx * 0.22f)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(bandHeight)
-                            .align(Alignment.BottomCenter)
-                            .blur(blurR)
-                            .alpha(alphaV * config.ambientWashIntensity),
-                    ) {
-                        if (!track?.coverUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = upgradeYouTubeArtworkUrl(track?.coverUrl.orEmpty()),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            StitchTrackArtwork(
-                                uri = track?.uri,
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+            // Keep the blur in the same crop as the sharp artwork. Only composite the lower band.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && config.ambientWashIntensity > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(dissolveHeight)
+                        .align(Alignment.BottomCenter)
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.Offscreen
+                            alpha = config.ambientWashIntensity.coerceIn(0f, 1f)
                         }
+                        .drawWithCache {
+                            val mask = Brush.verticalGradient(listOf(Color.Transparent, Color.Black))
+                            onDrawWithContent {
+                                drawContent()
+                                drawRect(mask, blendMode = BlendMode.DstIn)
+                            }
+                        }
+                        .blur(22.dp),
+                ) {
+                    val alignedArtwork = Modifier.fillMaxWidth()
+                        .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
+                        .height(artHeight)
+                    if (!track?.coverUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = upgradeYouTubeArtworkUrl(track?.coverUrl.orEmpty()),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = alignedArtwork,
+                        )
+                    } else {
+                        StitchTrackArtwork(uri = track?.uri, contentDescription = null, modifier = alignedArtwork)
                     }
                 }
             }

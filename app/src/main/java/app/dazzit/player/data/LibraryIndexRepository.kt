@@ -130,7 +130,7 @@ class LibraryIndexRepository(private val context: Context) {
         if (!file.exists()) return@withContext LibraryIndexState()
         return@withContext try {
             val saved = json.decodeFromString<LibraryIndexState>(file.readText())
-            val tracks = saved.tracks.filterNot { it.isReferenceTone || it.id == LEGACY_TONE_ID }
+            val tracks = saved.tracks.filterNot { it.isReferenceTone || it.id == LEGACY_TONE_ID || it.uriString.isNullOrBlank() }
             saved.copy(tracks = tracks)
         } catch (_: Exception) {
             LibraryIndexState()

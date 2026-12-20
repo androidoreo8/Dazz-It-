@@ -438,7 +438,26 @@ object MetadataAndArtResolver {
         return groups
     }
 
-    suspend fun findBestOnlineMatchForTrack(track: LibraryTrack): OnlineMetadataCandidate? = withContext(Dispatchers.IO) {
+    // Never let a weak search result silently rename a local file. Manual searches
+    // can still show alternatives and let the user choose.
+    internal fun automaticMatches(
+        title: String, artist: String, durationMs: Long, candidates: List<OnlineMetadataCandidate>,
+    ): List<OnlineMetadataCandidate> {
+        val name = normalizeForCompare(title)
+        val performer = normalizeForCompare(artist)
+        if (name.isBlank() || isPlaceholderTitle(title)) return emptyList()
+        val matches = candidates.filter { candidate ->
+            val length = candidate.durationMs ?: 0L
+            val comparable = durationMs > 0 && length > 0
+            normalizeForCompare(candidate.title) == name &&
+                !isPlaceholderArtist(candidate.artist) &&
+                (if (performer.isEmpty()) comparable else normalizeForCompare(candidate.artist) == performer) &&
+                (!comparable || abs(durationMs - length) <= 4000L)
+        }
+        return if (matches.map { normalizeForCompare(it.artist) }.distinct().size == 1) matches else emptyList()
+    }
+
+    suspend fun findBestOnlineMatchForTrack(track: LibraryTrack, automatic: Boolean = false): OnlineMetadataCandidate? = withContext(Dispatchers.IO) {
         val rawTitle = track.title.trim()
         val rawArtist = if (isPlaceholderArtist(track.artist)) "" else track.artist.trim()
         val rawAlbum = if (isPlaceholderAlbum(track.album)) "" else track.album.trim()
@@ -462,7 +481,8 @@ object MetadataAndArtResolver {
         val normTargetArtist = normalizeForCompare(rawArtist)
         val targetDur = track.durationMs
 
-        return@withContext candidates.maxByOrNull { cand ->
+        val eligible = if (automatic) automaticMatches(cleanedTitle, rawArtist, targetDur, candidates) else candidates
+        return@withContext eligible.maxByOrNull { cand ->
             var score = 0
             val ct = normalizeForCompare(cand.title)
             val ca = normalizeForCompare(cand.artist)

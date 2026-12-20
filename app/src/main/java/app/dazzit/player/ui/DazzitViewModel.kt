@@ -2220,8 +2220,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         if (uris.isEmpty()) return
         uris.forEach(::takePersistablePermission)
         val nowMs = System.currentTimeMillis()
-        val added = uris.map { uri ->
+        val added = uris.mapNotNull { uri ->
             val info = localEngine.inspectUri(uri)
+            if (!info.audioDetected) return@mapNotNull null
             LibraryTrack(
                 id = uri.toString(),
                 title = info.title,
@@ -2444,6 +2445,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 libraryIndexRepo.save(indexState)
 
                 val uiTracks = finalRecords.map { it.toLibraryTrack() }
+                val byId = uiTracks.associateBy { it.id }
                 val realCount = uiTracks.count { !it.isReferenceTone }
                 val summaryMsg = when {
                     silent -> null
@@ -2451,7 +2453,13 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     else -> "$reasonLabel · $realCount tracks"
                 }
                 _uiState.update { state ->
+                    val active = state.activeTrack
+                    val refreshSelection = active != null && !state.isPlaying &&
+                        state.playbackState is PlaybackState.Stopped && currentPersisted.any { it.id == active.id }
+                    val selected = if (refreshSelection) byId[active?.id] else active
                     state.copy(
+                        activeTrack = selected,
+                        durationMs = if (refreshSelection) selected?.durationMs ?: 0L else state.durationMs,
                         queue = uiTracks,
                         homePlaylists = SmartAudioEngine.generateHomePlaylists(uiTracks),
                         libraryFolders = foldersOverride,
@@ -2497,7 +2505,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun buildPersistedFromCurrentQueue(): List<PersistedLibraryTrack> {
         val prevById = indexState.tracks.associateBy { it.id }
-        return _uiState.value.queue.filterNot { it.id.startsWith("byos:") }.map { track ->
+        return _uiState.value.queue.filter { it.uri != null && it.videoId == null && !it.id.startsWith("byos:") }.map { track ->
             val old = prevById[track.id]
             PersistedLibraryTrack.fromLibraryTrack(
                 track = track,
@@ -5176,7 +5184,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     MetadataAndArtResolver.artworkAutoCacheFile(ctx, uri).let { it.exists() && it.length() > 0L }
                 if (!needsMeta && hasArt) continue
 
-                val candidate = MetadataAndArtResolver.findBestOnlineMatchForTrack(track) ?: continue
+                val candidate = MetadataAndArtResolver.findBestOnlineMatchForTrack(track, automatic = true) ?: continue
                 val eval = MetadataAndArtResolver.evaluateDiff(track, facts, candidate)
 
                 if (eval.fillCoverUrl != null) {
