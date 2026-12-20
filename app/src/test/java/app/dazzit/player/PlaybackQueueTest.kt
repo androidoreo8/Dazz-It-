@@ -29,6 +29,25 @@ class PlaybackQueueTest {
     private val c = a.copy(id = "c")
     private val initial = DazzitUiState(activeTrack = a, queue = listOf(a, b, c), playbackMode = PlaybackMode.SEQUENTIAL)
 
+    @Test fun savedMergeKeepsFirstMatchWithoutCollapsingQueueIds() {
+        val first = a.copy(videoId = "shared")
+        val next = b.copy(videoId = "shared")
+        assertEquals(listOf(first, c), uniqueTracks(listOf(first), listOf(next, c), listOf(c)))
+        assertEquals(listOf(first, next), uniqueTracks(listOf(first), listOf(next, first), byVideo = false))
+    }
+
+    @Test fun spectrumEdgesInvalidateAcrossRateAndBinChanges() {
+        val bus = app.dazzit.player.core.LiveAudioTelemetryBus
+        val magnitudes = FloatArray(1025) { -90f + it * .08f }
+        fun bins(rate: Int, count: Int) =
+            bus.mapToLogBins(magnitudes, rate, count, 20f, 20000f)
+        val original = bins(44100, 48)
+        assertNotEquals(original, bins(96000, 48))
+        assertEquals(24, bins(44100, 24).size)
+        assertEquals(original, bins(44100, 48))
+        assertEquals(original, bins(44100, 48))
+    }
+
     @Test fun peekAndAdvanceAgreeAndEditsReplacePreloadedChoice() {
         val flow = MutableStateFlow(initial)
         val queue = PlaybackQueue(flow)

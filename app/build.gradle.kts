@@ -154,3 +154,11 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
 }
+
+// Public packaging entry point. Keep assembleDebug independent of the shrinker.
+val useFullPlayer = providers.gradleProperty("dazzit.fullBuild").map { it.toBooleanStrict() }.orElse(false)
+tasks.register("assemblePlayer") {
+    group = "build"
+    description = "Build Compact, or pass -Pdazzit.fullBuild=true for the full APK"
+    dependsOn(if (useFullPlayer.get()) "assembleDebug" else "assembleCompact")
+}

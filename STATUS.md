@@ -1,5 +1,13 @@
 # Status
 
+## Default APK and rollback
+
+Use :app:assemblePlayer for Compact. The usual CI artifact names now contain Compact. The matching -full artifacts retain the original unshrunk debug build, published before R8. Use CI → Run workflow → Build only the full APK to skip shrinking, or :app:assemblePlayer -Pdazzit.fullBuild=true locally. Keep the same application ID, ABI and signing certificate for an in-place update. Patch isolated shrinker issues with scoped keep rules. Retain the offline dictionary and native parity check.
+
+## Player overhead
+
+Moved EQ, appearance and storage commands behind the existing ViewModel API. Saved-library refreshes coalesce on IO and merge sources in one pass. Spectrum bin positions are reused until analyzer settings change. Android CI trials ThinLTO for the native library. Compare APK bytes and check startup, large library refreshes, settings, EQ and streaming on a low-memory device.
+
 ## Display timing and Squig graph navigation
 
 Dazu! and Dazhu now follow a shared visual timing algorithm driven by live RMS attacks. Fallback is 120 BPM. See docs/VISUALIZERS.md for limitations. Squig supports focal pinch, two-finger pan, X/Y controls and a common Hz/dB reference. Hz alignment applies to the active AutoEQ pair. dB is a display reference only and protective preamp remains in force. Verify touch handling, visual timing and large library performance on device.

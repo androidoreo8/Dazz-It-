@@ -5,6 +5,11 @@ on:
     branches: [main, master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      full_build:
+        description: Build only the full APK (skip R8)
+        type: boolean
+        default: false
 
 jobs:
   rust:
@@ -74,7 +79,7 @@ jobs:
         run: cargo install cargo-ndk --locked
 
       - name: Build Rust for Android
-        run: DAZZIT_OUT=ui bash scripts/build-rust.sh
+        run: DAZZIT_OUT=ui CARGO_PROFILE_RELEASE_LTO=thin bash scripts/build-rust.sh
         env:
           DAZZIT_DEBUG: "0"
 
@@ -125,7 +130,7 @@ jobs:
           DAZZIT_AUTH_ORIGIN: ${{ vars.DAZZIT_AUTH_ORIGIN }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug
+          ./gradlew :app:assemblePlayer -Pdazzit.fullBuild=true
 
       - name: Verify APK native libraries
         run: |
@@ -149,15 +154,16 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.assemble_apk.outcome == 'success'
         with:
-          name: ${{ matrix.artifact }}
+          name: ${{ matrix.artifact }}-full
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       - name: Build and check compact APK
+        if: ${{ !inputs.full_build }}
         env:
           DAZZIT_AUTH_ORIGIN: ${{ vars.DAZZIT_AUTH_ORIGIN }}
         run: |
-          ./gradlew :app:assembleCompact --max-workers=2 -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8"
+          ./gradlew :app:assemblePlayer --max-workers=2 -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8"
           python3 - <<'PY'
           import hashlib, os, zipfile
           def inspect(variant):
@@ -173,7 +179,8 @@ jobs:
           PY
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.full_build }}
         with:
-          name: ${{ matrix.artifact }}-compact
+          name: ${{ matrix.artifact }}
           path: app/build/outputs/apk/compact/*.apk
           if-no-files-found: error
