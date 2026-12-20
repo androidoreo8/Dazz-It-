@@ -1382,3 +1382,14 @@ pub struct SourceCatalog {
 pub fn parse_source_catalog(text: String) -> Result<SourceCatalog, PlayerError> {
     crate::byos::parse(&text).map_err(|msg| PlayerError::Network { msg: msg.into() })
 }
+
+/// Independently decodable stereo IMA blocks for the paired RFCOMM link.
+#[uniffi::export]
+pub fn bt_pack(pcm: Vec<u8>, bits: u16, divisor: u8) -> Result<Vec<u8>, PlayerError> {
+    crate::bt::pack(&pcm, bits, divisor)
+}
+
+#[uniffi::export]
+pub fn bt_unpack(block: Vec<u8>) -> Result<Vec<u8>, PlayerError> {
+    crate::bt::unpack(&block)
+}

@@ -24,6 +24,13 @@ internal class DacItReceiver(
     @Volatile private var paused = false
     @Volatile private var finish = false
     private var sequence = 0u
+    @Volatile var enhanced = false
+        private set
+    @Volatile var lossy = false
+        private set
+    @Volatile var offsetMs = 0L
+        private set
+    var exclusive = false
 
     fun <T : Closeable> own(link: T): T {
         links.add(link)
@@ -47,7 +54,7 @@ internal class DacItReceiver(
         }.isSuccess
     }
 
-    private fun parser() = ControlStreamParser({ code ->
+    private fun parser(extension: (Int, ByteArray) -> Unit = { _, _ -> }) = ControlStreamParser({ code ->
         if (!closed) when (code) {
             CMD_STATE_PLAYING, CMD_RESUME_STREAM -> {
                 if (active && paused) listener.onResume()
@@ -65,12 +72,14 @@ internal class DacItReceiver(
             EXT_PING -> ControlEnvelope.decodePing(payload)?.let {
                 send(ControlEnvelope.encodePong(it, System.nanoTime()))
             }
+            else -> extension(type, payload)
         }
     })
 
     @Synchronized private fun begin(format: AudioFormat, label: String, mode: Bpa1TransportMode) {
         check(!closed)
         val m = meta
+        offsetMs = m?.positionMs?.coerceIn(0L, m.durationMs.coerceAtLeast(0)) ?: 0L
         sequence = 0u
         finish = false
         listener.onTrackStart(Bpa1IncomingTrack(m?.title?.takeIf { it.isNotBlank() } ?: "DACIt",
@@ -78,7 +87,7 @@ internal class DacItReceiver(
         active = true
         if (meta !== m) meta?.let(metadata)
         if (paused) listener.onPause()
-        status("$label · ${format.formatted()}")
+        status("$label · ${format.formatted()}" + if (lossy) " · Lossy" else "")
     }
 
     private fun push(format: AudioFormat, data: ByteArray, length: Int) {
@@ -97,10 +106,10 @@ internal class DacItReceiver(
         synchronized(this) { if (!closed) listener.onPacket(packet, header) }
     }
 
-    private fun end() {
+    private fun end(discard: Boolean = false) {
         val previous = meta
         if (active && !closed) {
-            if (!paused) {
+            if (!paused && !discard) {
                 listener.onTrackEnd()
                 listener.awaitDrain()
             }
@@ -164,6 +173,13 @@ internal class DacItReceiver(
                 audioReply = socket.getOutputStream()
                 socket.soTimeout = 5000
                 val input = DataInputStream(socket.getInputStream().buffered(65536))
+                input.mark(4)
+                if (input.readInt() == SESSION) {
+                    socket.soTimeout = 0
+                    session(input, address, Bpa1TransportMode.DACIT_TCP)
+                    return@serve
+                }
+                input.reset()
                 val fmt = readHeader(input, false)
                 socket.soTimeout = 0
                 begin(fmt, address, Bpa1TransportMode.DACIT_TCP)
@@ -233,8 +249,68 @@ internal class DacItReceiver(
         }
     }
 
+    // One ordered stream carries format boundaries, metadata, controls and PCM.
+    // The reverse direction remains available when the queue is idle.
+    private fun session(data: DataInputStream, label: String, mode: Bpa1TransportMode) {
+        enhanced = true
+        var format: AudioFormat? = null
+        val parser = parser { type, payload ->
+            when (type) {
+                TRACK_EXT -> {
+                    require(format == null && payload.size == 16)
+                    val header = java.nio.ByteBuffer.wrap(payload)
+                    require(header.int == MAGIC)
+                    val rate = header.int
+                    val channels = header.int
+                    val encoding = header.int
+                    lossy = encoding == ADPCM
+                    if (lossy) require(mode == Bpa1TransportMode.DACIT_BT && channels == 2 && rate <= 48000)
+                    format = pcmFormat(rate, channels, if (lossy) ENC_PCM_16 else encoding)
+                }
+                END_EXT -> {
+                    require(payload.size == 1)
+                    end(payload[0].toInt() != 0)
+                    format = null
+                    status("$label · Ready")
+                }
+            }
+        }
+        try {
+            while (!closed && !finish) {
+                val kind = data.read()
+                if (kind == -1) break
+                val size = data.readInt()
+                require(size in 1..(if (kind == PKT_AUDIO) 16384 else 262150))
+                val frame = ByteArray(size)
+                data.readFully(frame)
+                when (kind) {
+                    PKT_CMD -> parser.feedBytes(frame)
+                    PKT_AUDIO -> {
+                        val fmt = requireNotNull(format)
+                        val pcm = if (lossy) uniffi.dazzit_core.btUnpack(frame) else frame
+                        require(pcm.size % (fmt.channels * fmt.bitDepth / 8) == 0)
+                        if (!active) begin(fmt, label, mode)
+                        push(fmt, pcm, pcm.size)
+                    }
+                    else -> throw IOException("Invalid session packet")
+                }
+            }
+        } finally {
+            end(true)
+            enhanced = false
+            lossy = false
+        }
+    }
+
     fun framed(input: InputStream, output: OutputStream, label: String) {
         val data = DataInputStream(input.buffered(65536))
+        data.mark(4)
+        if (data.readInt() == SESSION) {
+            audioReply = output
+            session(data, label, if (label == "USB") Bpa1TransportMode.USB_AOA else Bpa1TransportMode.DACIT_BT)
+            return
+        }
+        data.reset()
         val fmt = readHeader(data, true)
         val parser = parser()
         audioReply = output

@@ -15,6 +15,7 @@ internal class DacItSender(
     private val sender: Bpa1Sender,
     private val command: (Int) -> Unit,
     private val latency: (Long) -> Unit,
+    private val seek: (Long) -> Unit = {},
 ) {
     private class Sink(val audio: OutputStream, val control: OutputStream?) {
         fun signal(bytes: ByteArray) {
@@ -32,6 +33,9 @@ internal class DacItSender(
                 parseCommands(input, ControlStreamParser({ cmd ->
                     if (!sender.cancelled) command(cmd)
                 }, { type, body ->
+                    if (type == SEEK_ABSOLUTE && body.size == 8 && !sender.cancelled) {
+                        seek(java.nio.ByteBuffer.wrap(body).long.coerceAtLeast(0))
+                    }
                     if (type == EXT_PONG) ControlEnvelope.decodePong(body)?.let {
                         latency((System.nanoTime() - it.first) / 1_000_000L)
                     }
@@ -87,12 +91,44 @@ internal class DacItSender(
         return stream(listOf(sink), header, item)
     }
 
-    private fun stream(peers: List<Sink>, header: ByteArray, item: Bpa1Sender.Item): Long {
+    fun sessionLan(addresses: String, item: Bpa1Sender.Item): Long {
+        val hosts = addresses.split(',').map(::trustedPeer).distinct()
+        require(hosts.size in 1..4)
+        return session(hosts.map {
+            val socket = sender.link(InetSocketAddress(it, PORT))
+            socket.soTimeout = 0
+            socket.getInputStream() to socket.getOutputStream()
+        }, item, false)
+    }
+
+    fun session(links: List<Pair<InputStream, OutputStream>>, first: Bpa1Sender.Item, bluetooth: Boolean): Long {
+        val peers = links.map { (input, output) ->
+            val mux = FramedTransportMux(output)
+            mux.audioOut.write(java.nio.ByteBuffer.allocate(4).putInt(SESSION).array())
+            Sink(mux.audioOut, mux.cmdOut).also { listen(input, it) }
+        }
+        var item = first
+        var total = 0L
+        while (!sender.cancelled) {
+            val format = item.start.format
+            val header = sender.dacHeader(format)
+            val divisor = if (bluetooth) bluetoothDivisor(format.sampleRate) else 0
+            if (bluetooth) java.nio.ByteBuffer.wrap(header).putInt(4, format.sampleRate / divisor).putInt(12, ADPCM)
+            peers.forEach { it.signal(ControlEnvelope.buildFrame(TRACK_EXT, header)) }
+            total += stream(peers, header, item, true, divisor)
+            if (sender.cancelled) break
+            item = sender.advance() ?: break
+        }
+        return total
+    }
+
+    private fun stream(peers: List<Sink>, header: ByteArray, item: Bpa1Sender.Item,
+        session: Boolean = false, divisor: Int = 0): Long {
         val info = item.start
         val meta = ControlEnvelope.encodeMeta(info.title, info.artist, info.album, "Dazz It",
-            info.durationMs, 0, true, "")
+            info.durationMs + sender.positionBase, sender.positionBase, true, "")
         peers.forEach {
-            it.audio.write(header)
+            if (!session) it.audio.write(header)
             it.signal(meta)
             it.signal(ControlEnvelope.encodePing(System.nanoTime()))
             it.signal(byteArrayOf(CMD_STATE_PLAYING.toByte()))
@@ -101,12 +137,15 @@ internal class DacItSender(
         var sent = 0L
         // Limit UDP bursts to roughly 5 ms and USB transfers to a single bulk buffer.
         val packetLimit = when {
+            divisor > 0 -> minOf(65535, rate / 50) / (divisor * info.format.bitDepth / 4) * (divisor * info.format.bitDepth / 4)
+            session -> 16384 - 5
             peers.first().audio is UdpAudioOutputStream -> minOf(rate / 200, 65535)
             java.nio.ByteBuffer.wrap(header).int == MAGIC_FRAMED -> 16384 - 5
             else -> 65535
         }.toUInt()
         var due = System.nanoTime()
         var nextReport = 0L
+        var switched = false
         while (!sender.cancelled) {
             if (sender.paused) {
                 peers.forEach { it.signal(byteArrayOf(CMD_STATE_PAUSED.toByte())) }
@@ -115,16 +154,20 @@ internal class DacItSender(
                 peers.forEach { it.signal(byteArrayOf(CMD_STATE_PLAYING.toByte())) }
                 due = System.nanoTime()
             }
-            if (sender.consumeSwitch()) break
+            if (sender.consumeSwitch()) { switched = true; break }
             val packet = item.packet(packetLimit) ?: break
             val h = Bpa1Protocol.Bpa1Header.decode(packet)
             require(h.audioFormat == info.format && packet.size == 16 + h.payloadBytes)
-            peers.forEach { it.audio.write(packet, 16, h.payloadBytes) }
+            if (divisor > 0) {
+                val compressed = uniffi.dazzit_core.btPack(packet.copyOfRange(16, packet.size),
+                    info.format.bitDepth.toUShort(), divisor.toUByte())
+                peers.forEach { it.audio.write(compressed) }
+            } else peers.forEach { it.audio.write(packet, 16, h.payloadBytes) }
             sent += h.payloadBytes
             val position = sent * 1000 / rate
             sender.progress(position)
             if (position >= nextReport) {
-                val report = ControlEnvelope.encodeSeekPos(position)
+                val report = ControlEnvelope.encodeSeekPos(position + sender.positionBase)
                 peers.forEach { it.signal(report) }
                 nextReport = position + 1000
             }
@@ -133,7 +176,9 @@ internal class DacItSender(
             if (delay > 0) TimeUnit.NANOSECONDS.sleep(delay)
             if (delay < -100_000_000L) due = System.nanoTime()
         }
-        if (java.nio.ByteBuffer.wrap(header).int == MAGIC_FRAMED || peers.first().audio is UdpAudioOutputStream) {
+        if (session && !sender.cancelled) {
+            peers.forEach { it.signal(ControlEnvelope.buildFrame(END_EXT, byteArrayOf(if (switched) 1 else 0))) }
+        } else if (java.nio.ByteBuffer.wrap(header).int == MAGIC_FRAMED || peers.first().audio is UdpAudioOutputStream) {
             peers.forEach { runCatching { it.signal(byteArrayOf(CMD_SHUTDOWN.toByte())) } }
         }
         return sent

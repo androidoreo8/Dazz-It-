@@ -101,6 +101,7 @@ fun StreamReceiverScreen(
     onDacIt: (LibraryTrack, DacItOptions) -> Boolean = { _, _ -> false },
     onReceiveDacIt: (DacItOptions) -> Boolean = { false },
     onControlDacIt: (Int) -> Unit = {},
+    onSeekDacIt: (Long) -> Unit = {},
 ) {
     val context = LocalContext.current
     val motion = LocalDazzitMotion.current
@@ -249,10 +250,10 @@ fun StreamReceiverScreen(
                 }
 
                 item(key = "dacit") {
-                DacItPanel(uiState, onDacIt, onReceiveDacIt, onControlDacIt)
+                DacItPanel(uiState, onDacIt, onReceiveDacIt, onControlDacIt, onSeekDacIt)
             }
             item(key = "sender") {
-                    StreamSendCard(uiState, onSendLan, onSendUsb, onStopSending, onSenderPause, onSenderNext, onShowTransientStatus)
+                    if (!uiState.dacItSending && uiState.dacItStatus == null) StreamSendCard(uiState, onSendLan, onSendUsb, onStopSending, onSenderPause, onSenderNext, onShowTransientStatus)
                 }
 
                 item {

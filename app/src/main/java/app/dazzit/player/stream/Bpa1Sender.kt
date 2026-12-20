@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** One blocking send per instance. Call close from another thread to cancel. */
 class Bpa1Sender : Closeable {
     data class Item(val start: ControlMessage.TrackStart, val packet: (UInt) -> ByteArray?)
+    var positionBase = 0L
     var progress: (Long) -> Unit = {}
     var advance: () -> Item? = { null }
     @Volatile var paused = false

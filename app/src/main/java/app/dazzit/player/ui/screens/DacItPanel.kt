@@ -28,6 +28,7 @@ internal fun DacItPanel(
     send: (LibraryTrack, DacItOptions) -> Boolean,
     receive: (DacItOptions) -> Boolean,
     command: (Int) -> Unit,
+    seek: (Long) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -38,7 +39,10 @@ internal fun DacItPanel(
     var queue by remember { mutableStateOf(true) }
     var hint by remember(link) { mutableStateOf("") }
     var local by remember { mutableStateOf("") }
-    val options = DacItOptions(link, address.trim(), queue = queue)
+    var legacy by remember { mutableStateOf(false) }
+    var exclusive by remember { mutableStateOf(false) }
+    val options = DacItOptions(link, address.trim(), queue = queue, enhanced = !legacy,
+        exclusive = exclusive && !legacy)
     val status = state.dacItStatus
     fun paired() {
         peers = runCatching { DacItPlatform.paired(context) }.getOrDefault(emptyMap())
@@ -58,15 +62,27 @@ internal fun DacItPanel(
         modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row {
-                Text("DACIt v6", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
-                if (status != null) {
+                Text(if (state.dacItSending) "Sending" else "DACIt", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+                if (status != null || state.dacItSending) {
                     OutlinedButton(onClick = { command(0) }) { Text("Stop") }
                 } else if (state.sendingTrack == null) {
                     FilledTonalButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Close" else "Open") }
                 } else state.dacItRtt?.let { Text("Round trip · $it ms") }
             }
-            if (status != null) {
-                Text(status)
+            if (status != null || state.dacItSending) {
+                Text(status ?: state.dacItRtt?.let { "Round trip · $it ms" } ?: "Connected")
+                if (state.dacItSending || state.activeTrack?.id?.startsWith("peer:") == true) {
+                    Text(state.activeTrack?.title.orEmpty(), maxLines = 1)
+                    if (state.durationMs > 0) {
+                        var scrub by remember(state.activeTrack?.id) { mutableStateOf<Float?>(null) }
+                        Slider(value = scrub ?: (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f),
+                            onValueChange = { scrub = it },
+                            onValueChangeFinished = {
+                                scrub?.let { seek((it * state.durationMs).toLong()) }
+                                scrub = null
+                            })
+                    }
+                }
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     listOf("Prev" to CMD_PREV, "−5 s" to CMD_SEEK_BACK,
                         (if (state.isPlaying) "Pause" else "Play") to (if (state.isPlaying) CMD_PAUSE else CMD_PLAY),
@@ -83,6 +99,24 @@ internal fun DacItPanel(
                     DacLink.values().forEach { mode ->
                         FilterChip(selected = link == mode, onClick = { link = mode },
                             label = { Text(if (mode == DacLink.BLUETOOTH) "Bluetooth" else mode.name) })
+                    }
+                }
+                if (link != DacLink.UDP) {
+                    Row {
+                        Text("Original DACIt compatibility", Modifier.weight(1f))
+                        Switch(legacy, { legacy = it })
+                    }
+                }
+                if (options.session && link != DacLink.BLUETOOTH) {
+                    Row {
+                        Text("Receive via direct USB only", Modifier.weight(1f))
+                        Switch(exclusive, { exclusive = it })
+                    }
+                }
+                if (options.network || options.session) {
+                    Row {
+                        Text("Continue queue", Modifier.weight(1f))
+                        Switch(queue, { queue = it })
                     }
                 }
                 if (options.network) {
@@ -102,12 +136,12 @@ internal fun DacItPanel(
                             }
                         }
                     }) { Text("Find receivers") }
-                    Row {
-                        Text("Continue queue", Modifier.weight(1f))
-                        Switch(queue, { queue = it })
-                    }
                 } else {
-                    Text("Single track · 16/24-bit PCM")
+                    Text(when {
+                        legacy -> "Single track · 16/24-bit PCM"
+                        link == DacLink.BLUETOOTH -> "Dazz It · Lossy ADPCM"
+                        else -> "Dazz It · 16/24-bit PCM"
+                    })
                     if (link == DacLink.BLUETOOTH) {
                         TextButton(onClick = {
                             val name = "android.permission.BLUETOOTH_CONNECT"

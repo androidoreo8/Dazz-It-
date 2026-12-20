@@ -151,3 +151,16 @@ internal class FramedTransportMux(private val rawOut: OutputStream) {
         }
     }
 }
+// Opt-in Dazz It session extension. Legacy DACIt stays on DAC1/2/3.
+internal const val SESSION = 0x445a5331
+internal const val TRACK_EXT = 0x42
+internal const val END_EXT = 0x43
+internal const val ADPCM = 0x40
+internal const val SEEK_ABSOLUTE = 0x41
+
+internal fun absoluteSeek(ms: Long) =
+    ControlEnvelope.buildFrame(SEEK_ABSOLUTE, ByteBuffer.allocate(8).putLong(ms.coerceAtLeast(0)).array())
+
+internal fun bluetoothDivisor(rate: Int): Int =
+    (1..16).firstOrNull { rate % it == 0 && rate / it in 8000..48000 }
+        ?: error("Unsupported Bluetooth source rate")

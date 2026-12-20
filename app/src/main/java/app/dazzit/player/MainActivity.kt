@@ -1612,6 +1612,7 @@ class MainActivity : ComponentActivity() {
                                 onDacIt = vm::sendDacIt,
                             onReceiveDacIt = vm::receiveDacIt,
                             onControlDacIt = vm::controlDacIt,
+                            onSeekDacIt = vm::seekTo,
                                 onShowTransientStatus = vm::setTransientStatus,
                             )
                         }

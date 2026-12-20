@@ -18,7 +18,10 @@ data class DacItOptions(
     val address: String,
     val device: UsbDevice? = null,
     val queue: Boolean = true,
+    val enhanced: Boolean = true,
+    val exclusive: Boolean = false,
 ) {
+    val session get() = enhanced && link != DacLink.UDP
     val network get() = link == DacLink.TCP || link == DacLink.UDP
 }
 
@@ -33,15 +36,16 @@ internal object DacItPlatform {
         when (options.link) {
             DacLink.USB -> Bpa1UsbHost.withAccessory(
                 requireNotNull(context.getSystemService(UsbManager::class.java)), requireNotNull(options.device), true,
-            ) { input, output -> tx.framed(input, output, item) }
+            ) { input, output -> if (options.session) tx.session(listOf(input to output), item, false) else tx.framed(input, output, item) }
             DacLink.BLUETOOTH -> {
                 require(options.address in paired(context))
                 val device = bluetooth(context).getRemoteDevice(options.address)
                 val socket = sender.trackLink(device.createRfcommSocketToServiceRecord(UUID.fromString(SPP_ID)))
                 socket.connect()
-                tx.framed(socket.inputStream, socket.outputStream, item)
+                if (options.session) tx.session(listOf(socket.inputStream to socket.outputStream), item, true)
+                else tx.framed(socket.inputStream, socket.outputStream, item)
             }
-            else -> tx.lan(options.address, options.link == DacLink.UDP, item)
+            else -> if (options.session) tx.sessionLan(options.address, item) else tx.lan(options.address, options.link == DacLink.UDP, item)
         }
 
     fun receive(context: Context, options: DacItOptions, rx: DacItReceiver) {

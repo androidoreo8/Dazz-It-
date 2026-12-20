@@ -84,6 +84,48 @@ class DacItTransportTest {
         assertTrue(ended)
     }
 
+    @Test fun sessionSwitchesFormatsWithoutReconnectingAndAcceptsReverseControls() {
+        val bytes = ByteArrayOutputStream()
+        val events = mutableListOf<String>()
+        fun item(rate: Int, bits: Int): Bpa1Sender.Item {
+            val format = app.dazzit.player.core.AudioFormat(rate, bits, 2)
+            val start = Bpa1Protocol.ControlMessage.TrackStart(format, 100, 0u, "Test $bits", "", "")
+            val packet = Bpa1Protocol.Bpa1Header(rate, bits, 2, 960, 0u).encode().copyOf(976)
+            var emitted = false
+            return Bpa1Sender.Item(start) { if (emitted) null else packet.also { emitted = true } }
+        }
+        val commands = java.util.concurrent.LinkedBlockingQueue<Long>()
+        val reverse = byteArrayOf(CMD_PAUSE.toByte(), CMD_PLAY.toByte(), CMD_NEXT.toByte(), CMD_PREV.toByte()) + absoluteSeek(154321L)
+        Bpa1Sender().use { sender ->
+            var next: Bpa1Sender.Item? = item(96000, 24)
+            sender.advance = { next.also { next = null } }
+            val tx = DacItSender(sender, { commands.add(it.toLong()) }, {}, { commands.add(it) })
+            assertEquals(1920L, tx.session(listOf(reverse.inputStream() to bytes), item(44100, 16), false))
+            for (value in listOf(2L, 1L, 3L, 4L, 154321L)) {
+                assertEquals(value, requireNotNull(commands.poll(3, java.util.concurrent.TimeUnit.SECONDS)))
+            }
+        }
+        val listener = object : Bpa1ReceiverServer.Listener {
+            override fun onTrackStart(track: Bpa1IncomingTrack, peerName: String, transport: Bpa1TransportMode) {
+                events.add(track.title)
+            }
+            override fun onPacket(bytes: ByteArray, header: Bpa1Protocol.Bpa1Header) {
+                assertEquals(0u, header.sequence)
+                assertArrayEquals(ByteArray(960), bytes.copyOfRange(16, bytes.size))
+                events.add(header.sampleRate.toString())
+            }
+            override fun onPause() = Unit
+            override fun onResume() = Unit
+            override fun onTrackEnd() { events.add("end") }
+            override fun onStop() = Unit
+            override fun onFlush() = Unit
+            override fun onPeerDisconnected(reason: String?) = Unit
+            override fun queryBufferReport() = Bpa1Protocol.ControlMessage.BufferReport(0, 480, 0, 64000L)
+        }
+        DacItReceiver(listener, {}, {}).use { it.framed(bytes.toByteArray().inputStream(), ByteArrayOutputStream(), "USB") }
+        assertEquals(listOf("Test 16", "44100", "end", "Test 24", "96000", "end"), events)
+    }
+
     @Test fun framedSilentPcmAndStop() {
         val bytes = ByteArrayOutputStream()
         val mux = FramedTransportMux(bytes)

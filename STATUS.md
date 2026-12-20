@@ -1,5 +1,9 @@
 # Status
 
+## Two-way playback sessions
+
+Dazz It peers default to persistent TCP, USB or paired RFCOMM sessions. The sender stays silent. Both screens offer playback, previous/next and absolute seek. Bluetooth uses independent lossy Rust IMA ADPCM blocks. The optional USB-only receiver stops on DSP or direct path failure. Original DACIt framing remains selectable. BPA1 still provides pairing tokens, receiver credits and the shared PCM buffer. Verify hardware rate changes, controls and radio performance on both devices before merging.
+
 ## DACIt compatibility
 
 Opt-in playback transport for Dazz It local files. TCP and UDP support a persistent silent sender, queue and up to four receivers. USB AOA and paired Bluetooth RFCOMM use single-track DAC2 framing. Includes LAN discovery, metadata, round trip, remote playback and network seek commands. No system capture, notification access, global volume control or system mute. The first build passed Android assembly, Kotlin tests and host Rust CI. Follow-up changes limit UDP bursts and match DACIt’s accessory identity. Device interoperability, latency and throughput need testing. See [transport notes](docs/DACIT.md).

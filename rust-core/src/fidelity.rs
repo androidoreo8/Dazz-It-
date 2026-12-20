@@ -27,6 +27,12 @@ pub fn compute(
 
     // 1. Lossy sources can never be bit-perfect. This is structural.
     match source {
+        TrackSource::PeerStream { peer_id } if peer_id.starts_with("adpcm:") => {
+            return OutputStatus::Lossy
+        }
+        TrackSource::PeerStream { peer_id } if peer_id.starts_with("unverified:") => {
+            return OutputStatus::Processing
+        }
         TrackSource::YouTubeMusic { .. } => return OutputStatus::Lossy,
         TrackSource::LocalFile { codec, .. } if !codec.is_lossless() => return OutputStatus::Lossy,
         _ => {}
@@ -205,6 +211,16 @@ mod tests {
 
     #[test]
     fn peer_pcm_can_be_bit_perfect() {
+        for (id, status) in [
+            ("adpcm:bt", OutputStatus::Lossy),
+            ("unverified:udp", OutputStatus::Processing),
+        ] {
+            let peer = TrackSource::PeerStream { peer_id: id.into() };
+            assert_eq!(
+                compute(Some(&peer), Some(&fmt()), Some(&good_facts()), false),
+                status
+            );
+        }
         let p = TrackSource::PeerStream {
             peer_id: "p".into(),
         };

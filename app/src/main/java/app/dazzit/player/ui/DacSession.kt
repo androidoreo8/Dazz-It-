@@ -94,6 +94,7 @@ internal class DacSession(
                     AudioFormat(rate.toInt(), fmt.bitDepth.toInt(), fmt.channels.toInt()),
                     (track.durationMs - request.position).coerceAtLeast(0), 0u, track.title, track.artist, track.album,
                 )
+                sender.positionBase = request.position
                 return Bpa1Sender.Item(start, native::nextPacket)
             }
             return null

@@ -112,6 +112,7 @@ class PcmReceiverOutput(
     fun startTrack(
         track: Bpa1IncomingTrack,
         callbacks: Callbacks,
+        requireDirectUsb: Boolean = false,
     ) {
         stop()
         val format = track.format
@@ -138,7 +139,7 @@ class PcmReceiverOutput(
 
         val thread = Thread({
             runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
-            runOutputLoop(track = track, session = session, allowDirectPaths = !dspActive, cb = callbacks)
+            runOutputLoop(track = track, session = session, allowDirectPaths = !dspActive, cb = callbacks, requireDirectUsb = requireDirectUsb)
         }, "Bpa1ReceiverOutput").apply {
             isDaemon = true
             start()
@@ -216,6 +217,7 @@ class PcmReceiverOutput(
         track: Bpa1IncomingTrack,
         session: Bpa1RingSession,
         allowDirectPaths: Boolean,
+        requireDirectUsb: Boolean,
         cb: Callbacks,
     ) {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
@@ -225,6 +227,7 @@ class PcmReceiverOutput(
         var audioTrackEncoding = AndroidFormat.ENCODING_PCM_16BIT
 
         try {
+            check(!requireDirectUsb || allowDirectPaths) { "Disable EQ, dither and effects for USB direct." }
             if (allowDirectPaths && tierBUsbExclusiveEnabled) {
                 usbProbe.prepareConnectedDacForFormat(
                     wantFormat = format,
@@ -263,6 +266,7 @@ class PcmReceiverOutput(
                 }
             }
 
+            check(!requireDirectUsb || usbSink != null) { "USB direct unavailable. Check DAC access and format." }
             var reportingDirectTierA = false
             if (usbSink == null) {
                 val tierA = if (allowDirectPaths && tierABitPerfectEnabled) {
@@ -372,6 +376,7 @@ class PcmReceiverOutput(
 
                 var wroteViaUsb = false
                 val activeUsb = usbSink?.takeIf { it.isNativeTransportActive }
+                check(!requireDirectUsb || (activeUsb != null && !dspNowActive)) { "USB direct path changed." }
                 if (activeUsb != null) {
                     if (dspNowActive) {
                         usbSink?.closeQuietly()
@@ -389,6 +394,7 @@ class PcmReceiverOutput(
                         LiveAudioTelemetryBus.pushMsbI32(samples, samples.size, format.sampleRate, ch)
                         wroteViaUsb = true
                     } else if (running.get()) {
+                        check(!requireDirectUsb) { "USB direct write failed." }
                         usbSink?.closeQuietly()
                         usbSink = null
                         audioTrackEncoding = resolveAudioTrackEncoding(format)
@@ -404,6 +410,7 @@ class PcmReceiverOutput(
                 }
 
                 if (!wroteViaUsb && running.get()) {
+                    check(!requireDirectUsb) { "USB direct stopped." }
                     if (reportingDirectTierA && dspNowActive) {
                         reportingDirectTierA = false
                         cb.onOutputFactsObserved(
