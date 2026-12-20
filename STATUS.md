@@ -1,5 +1,9 @@
 # Status
 
+## Wall and Cluster
+
+Both views share zoom-sized thumbnails, prefetch beyond their edges and warm small overviews while stationary. Embedded and folder covers persist as atomic disk cache entries. New thumbnail buckets trim at 48 MiB. Wall traverses visible strips. Cluster uses an axial row index. Measure first-load, repeat swipes and cold restarts on hardware.
+
 ## Lyric memory
 
 The offline Japanese dictionary remains in the APK. Release the tokenizer when the UI is hidden, and keep a bounded LRU of romanized lines instead of duplicating Auto entries and clearing the whole cache at capacity.

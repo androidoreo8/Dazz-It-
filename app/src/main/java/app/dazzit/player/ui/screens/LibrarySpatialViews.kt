@@ -510,6 +510,7 @@ fun ClusterHoneycombStage(
     val safeConfig = config.clamped()
     val visibleCount = items.size
     val coords = remember(visibleCount) { buildHexSpiralCoords(visibleCount) }
+    val index = remember(coords) { HexIndex(coords) }
 
     val density = LocalDensity.current
     val hexRadiusPx = with(density) { (64f * safeConfig.hexSpacing * (safeConfig.nodeSizeDp / 96f)).dp.toPx() }
@@ -581,7 +582,9 @@ fun ClusterHoneycombStage(
             val py = if (isGesturing) livePanY else panYAnim.value
             var bestIdx = 0
             var bestDist = Float.MAX_VALUE
-            for (i in coords.indices) {
+            val candidates = index.window(-px / hexRadiusPx, -py / hexRadiusPx, 2f, 2f)
+            val search: Iterable<Int> = if (candidates.isEmpty()) coords.indices else candidates
+            for (i in search) {
                 val (q, r) = coords[i]
                 val pos = hexToPixel(q, r)
                 val d = hypot(pos.x + px, pos.y + py)
@@ -852,10 +855,27 @@ fun ClusterHoneycombStage(
                     scaleY = activeZoom
                 },
         ) {
-            coords.forEachIndexed { nodeIdx, (q, r) ->
-                val basePos = remember(q, r, hexRadiusPx) { hexToPixel(q, r) }
+            val pixels = coverPixels(nodeHalfPx * 2f * activeZoom, safeConfig.artResolution.maxDimPx)
+            val x = (-curPanX / hexRadiusPx).roundToInt()
+            val y = (-curPanY / hexRadiusPx).roundToInt()
+            val halfW = ceil(cullHalfW / hexRadiusPx).toInt() + 1
+            val halfH = ceil(cullHalfH / hexRadiusPx).toInt() + 1
+            val nodes = remember(index, x, y, halfW, halfH) {
+                index.window(x.toFloat(), y.toFloat(), halfW + 3f, halfH + 3f)
+            }
+            val ahead = remember(nodes, x, y, halfW, halfH, hexRadiusPx) {
+                nodes.filter { id ->
+                    val (q, r) = coords[id]
+                    val pos = hexToPixel(q, r)
+                    abs(pos.x / hexRadiusPx - x) >= halfW - 1 || abs(pos.y / hexRadiusPx - y) >= halfH - 1
+                }
+            }
+            WarmSpatialCovers(items, ahead, pixels)
+            nodes.forEach { nodeIdx ->
+                val (q, r) = coords[nodeIdx]
+                val basePos = hexToPixel(q, r)
                 if (abs(basePos.x + curPanX) > cullHalfW || abs(basePos.y + curPanY) > cullHalfH) {
-                    return@forEachIndexed
+                    return@forEach
                 }
                 key(nodeIdx) {
                     val item = items[nodeIdx]
@@ -945,7 +965,7 @@ fun ClusterHoneycombStage(
                             StitchTrackArtwork(
                                 uri = item.primaryTrack.uri,
                                 contentDescription = "${item.title} artwork",
-                                maxDimPx = safeConfig.artResolution.maxDimPx,
+                                maxDimPx = pixels,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else {
@@ -954,7 +974,7 @@ fun ClusterHoneycombStage(
                                 trackKey = item.id,
                                 contentDescription = "${item.title} artwork",
                                 gradientStyle = safeConfig.gradientStyle,
-                                resolutionPx = safeConfig.artResolution.maxDimPx,
+                                resolutionPx = pixels,
                                 isHorizontalGradient = false,
                                 isFocused = isCentered,
                                 shape = CircleShape,
