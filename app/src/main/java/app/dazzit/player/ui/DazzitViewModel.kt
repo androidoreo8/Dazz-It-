@@ -276,6 +276,7 @@ data class DazzitUiState(
     val senderHasNext: Boolean = false,
     val dacItStatus: String? = null,
     val dacItSending: Boolean = false,
+    val wireFormat: String? = null,
     val dacItRtt: Long? = null,
     val receiverSnapshot: Bpa1ReceiverSnapshot = Bpa1ReceiverSnapshot(),
     val rustFidelityActive: Boolean = false,
@@ -760,6 +761,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             pcmReceiverOutput.startTrack(
                 track = track,
                 requireDirectUsb = rx?.exclusive == true,
+                preferences = rx?.options?.preferences ?: LinkPreferences(),
                 callbacks = object : PcmReceiverOutput.Callbacks {
                     override fun onOutputFactsObserved(
                         facts: OutputFacts,
@@ -5799,7 +5801,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         streamJob?.cancel()
         dacItTx = null
         session.close()
-        _uiState.update { it.copy(sendingTrack = null, dacItSending = false, dacItRtt = null, senderPaused = false, senderIdle = false,
+        _uiState.update { it.copy(sendingTrack = null, dacItSending = false, wireFormat = null, dacItRtt = null, senderPaused = false, senderIdle = false,
             senderHasNext = false, isPlaying = false, playbackState = PlaybackState.Stopped) }
         PlaybackSessionBridge.stopService(getApplication())
     }
@@ -5858,7 +5860,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun sendDacIt(track: LibraryTrack?, options: DacItOptions): Boolean =
-        sendFiles(track, options.queue, persistent = options.network || options.session, playerRoute = options.session) { sender, item ->
+        sendFiles(track, options.queue, persistent = options.network || options.session, playerRoute = options.session || options.pc) { sender, item ->
             _uiState.update { if (outgoing.get()?.sender === sender) it.copy(dacItSending = true) else it }
             val tx = DacItSender(sender, { code ->
                 mainHandler.post {
@@ -5896,6 +5898,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
             })
+            tx.context = getApplication<Application>()
+            tx.options = options
+            tx.formatLabel = { label -> _uiState.update { if (outgoing.get()?.sender === sender) it.copy(wireFormat = label) else it } }
             if (options.session && outgoing.get()?.sender === sender) dacItTx = tx
             DacItPlatform.send(getApplication<Application>(), options, sender, tx, item)
         }
@@ -5915,6 +5920,8 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     durationMs = meta.durationMs.coerceAtLeast(0L))
             }
         })
+        rx.context = getApplication<Application>()
+        rx.options = options
         rx.volume = { code -> if (dacItRx.get() === rx) receiverVolume(code) }
         rx.exclusive = options.exclusive && options.link in listOf(DacLink.TCP, DacLink.USB)
         dacItRx.set(rx)

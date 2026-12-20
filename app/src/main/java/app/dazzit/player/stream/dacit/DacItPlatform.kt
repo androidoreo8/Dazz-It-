@@ -20,8 +20,10 @@ data class DacItOptions(
     val queue: Boolean = true,
     val enhanced: Boolean = true,
     val exclusive: Boolean = false,
+    val pc: Boolean = false,
+    val preferences: LinkPreferences = LinkPreferences(),
 ) {
-    val session get() = enhanced && link != DacLink.UDP
+    val session get() = !pc && enhanced && link != DacLink.UDP
     val network get() = link == DacLink.TCP || link == DacLink.UDP
 }
 
@@ -45,7 +47,7 @@ internal object DacItPlatform {
                 if (options.session) tx.session(listOf(socket.inputStream to socket.outputStream), item, true)
                 else tx.framed(socket.inputStream, socket.outputStream, requireNotNull(item))
             }
-            else -> if (options.session) tx.sessionLan(options.address, item) else tx.lan(options.address, options.link == DacLink.UDP, requireNotNull(item))
+            else -> if (options.session) tx.sessionLan(options.address, item) else tx.lan(options.address, options.link == DacLink.UDP, item)
         }
 
     fun receive(context: Context, options: DacItOptions, rx: DacItReceiver) {
@@ -71,7 +73,7 @@ internal object DacItPlatform {
                     return
                 }
             }
-            else -> if (options.session) rx.quick(android.os.Build.MODEL) else rx.lan(options.address, options.link == DacLink.UDP)
+            else -> if (options.session) rx.quick(android.os.Build.MODEL) else rx.lan(options.address, options.link == DacLink.UDP, options.pc)
         }
     }
 

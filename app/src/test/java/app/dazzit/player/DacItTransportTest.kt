@@ -208,4 +208,16 @@ class DacItTransportTest {
         DacItReceiver(listener, {}, {}).use { it.framed(bytes.toByteArray().inputStream(), ByteArrayOutputStream(), "USB") }
         assertEquals(listOf("start", "pause", "resume", "pcm", "end", "stop"), events)
     }
+
+    @Test fun rateNegotiationAndAdaptiveBuffer() {
+        val rates = listOf(listOf(44100, 48000, 96000), listOf(48000, 96000))
+        assertEquals(96000, chooseRate(192000, 0, rates))
+        assertEquals(48000, chooseRate(48000, 0, rates))
+        assertEquals(96000, chooseRate(48000, -1, rates))
+        assertTrue(runCatching { chooseRate(192000, -2, rates) }.isFailure)
+        val lead = AdaptiveLead(BufferMode.AUTO)
+        val first = lead.observe(1L, 0)
+        assertTrue(lead.observe(150000000L, 0) > first)
+        assertEquals(100, AdaptiveLead(BufferMode.LOW).observe(300000000L, 4))
+    }
 }

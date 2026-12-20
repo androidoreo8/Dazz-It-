@@ -15,6 +15,11 @@ internal class DacItReceiver(
     private val status: (String) -> Unit,
     private val metadata: (ParsedMetaPayload) -> Unit,
 ) : Closeable {
+    var context: android.content.Context? = null
+    var options: DacItOptions? = null
+    private var lease: PlaybackLease? = null
+    private var lead = AdaptiveLead(BufferMode.AUTO)
+    private fun caps() = context?.let { runCatching { ControlEnvelope.encodeCapabilities(receiverCaps(it)) }.getOrNull() }
     private val links = CopyOnWriteArrayList<Closeable>()
     @Volatile private var closed = false
     @Volatile private var commandOut: OutputStream? = null
@@ -84,6 +89,7 @@ internal class DacItReceiver(
 
     @Synchronized private fun begin(format: AudioFormat, label: String, mode: Bpa1TransportMode) {
         check(!closed)
+        lead = AdaptiveLead(options?.preferences?.buffer ?: BufferMode.AUTO)
         val m = meta
         offsetMs = m?.let { it.positionMs.coerceIn(0L, it.durationMs.coerceAtLeast(0)) } ?: 0L
         sequence = 0u
@@ -91,6 +97,7 @@ internal class DacItReceiver(
         listener.onTrackStart(Bpa1IncomingTrack(m?.title?.takeIf { it.isNotBlank() } ?: "DACIt",
             m?.artist.orEmpty(), m?.album.orEmpty(), format, m?.durationMs?.coerceAtLeast(0) ?: 0, 0u), label, mode)
         active = true
+        lease = PlaybackLease(context, options?.network == true && options?.preferences?.wifi == true)
         if (meta !== m) meta?.let(metadata)
         if (paused) listener.onPause()
         status("$label · ${format.formatted()}" + if (lossy) " · Lossy" else "")
@@ -98,9 +105,11 @@ internal class DacItReceiver(
 
     private fun push(format: AudioFormat, data: ByteArray, length: Int) {
         var deadline = System.nanoTime() + 8_000_000_000L
+        var limit = -1
         while (!closed) {
             val report = listener.queryBufferReport() ?: throw IOException("Output unavailable")
-            if (report.freeBytes >= length && report.bufferedMs <= report.targetMs + (if (paced) 140 else 0)) break
+            if (limit < 0) limit = if (paced) lead.observe(System.nanoTime(), report.underruns) else report.targetMs
+            if (report.freeBytes >= length && report.bufferedMs <= limit) break
             if (paused && enhanced) throw IOException("Unexpected audio while paused")
             if (paused) deadline = System.nanoTime() + 8_000_000_000L
             if (System.nanoTime() > deadline) throw IOException("Audio output stalled")
@@ -120,6 +129,8 @@ internal class DacItReceiver(
     }
 
     private fun end(discard: Boolean = false) {
+        lease?.close()
+        lease = null
         val previous = meta
         if (active && !closed) {
             if (!paused && !discard) {
@@ -134,11 +145,14 @@ internal class DacItReceiver(
         if (previous === meta) meta = null
     }
 
-    private fun serve(server: ServerSocket, trusted: InetAddress, block: (Socket) -> Unit) {
+    private val pcPeer = java.util.concurrent.atomic.AtomicReference<InetAddress?>(null)
+    private fun serve(server: ServerSocket, trusted: InetAddress?, block: (Socket) -> Unit) {
         while (!closed) {
             val socket = own(server.accept())
             try {
-                if (socket.inetAddress == trusted && !closed) {
+                val host = socket.inetAddress
+                if (trusted == null && host is Inet4Address && host.isSiteLocalAddress) pcPeer.compareAndSet(null, host)
+                if (host == (trusted ?: pcPeer.get()) && !closed) {
                     socket.tcpNoDelay = true
                     block(socket)
                 }
@@ -199,13 +213,14 @@ internal class DacItReceiver(
         }
     }
 
-    fun lan(address: String, udp: Boolean) {
-        val trusted = trustedPeer(address)
+    fun lan(address: String, udp: Boolean, pc: Boolean = false) {
+        val trusted = if (pc && address.isBlank() && !udp) null else trustedPeer(address)
         val control = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(CMD_PORT)) }
         thread(isDaemon = true, name = "DACItControl") {
             runCatching {
                 serve(control, trusted) { socket ->
                     commandOut = socket.getOutputStream()
+                    caps()?.let { socket.getOutputStream().write(it) }
                     runCatching { parseCommands(socket.getInputStream(), parser()) }
                     commandOut = null
                 if (paused && !closed) {
@@ -221,15 +236,15 @@ internal class DacItReceiver(
                 while (!closed) {
                     val q = DatagramPacket(ByteArray(128), 128)
                     discovery.receive(q)
-                    if (q.address == trusted && String(q.data, 0, q.length) == "DAPDAC?") {
-                        val reply = "DAPDAC!Dazz It".toByteArray()
+                    if ((q.address == trusted || (trusted == null && q.address.isSiteLocalAddress)) && String(q.data, 0, q.length) == "DAPDAC?") {
+                        val reply = ("DAPDAC!Dazz It|" + (caps()?.let { String(it, 6, it.size - 6) } ?: "{}")).toByteArray()
                         discovery.send(DatagramPacket(reply, reply.size, q.address, q.port))
                     }
                 }
             }
         }
-        status("Waiting for $address")
-        if (udp) return receiveUdp(trusted)
+        status(if (pc) "Ready for PC" else "Waiting for $address")
+        if (udp) return receiveUdp(requireNotNull(trusted))
         val server = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(PORT)) }
         serve(server, trusted) { socket ->
             try {
@@ -243,11 +258,17 @@ internal class DacItReceiver(
                     return@serve
                 }
                 input.reset()
-                val fmt = readHeader(input, false)
+                require(input.readInt() == MAGIC)
+                val sr = input.readInt()
+                val channels = input.readInt()
+                val code = input.readInt()
+                val floating = code == ENC_PCM_FLOAT
+                val fmt = pcmFormat(sr, if (floating) 2 else channels, if (floating) ENC_PCM_24 else code)
+                require(channels in 1..2)
                 socket.soTimeout = 0
-                begin(fmt, address, Bpa1TransportMode.DACIT_TCP)
-                val stride = fmt.channels * (fmt.bitDepth / 8)
-                val bytes = ByteArray(minOf(fmt.sampleRate / 50, 65535 / stride) * stride)
+                begin(fmt, if (pc) "PC" else address, Bpa1TransportMode.DACIT_TCP)
+                val stride = if (floating) channels * 4 else fmt.channels * (fmt.bitDepth / 8)
+                val bytes = ByteArray(minOf(fmt.sampleRate / 50, 65535 / maxOf(6, stride)) * stride)
                 while (!closed) {
                     var n = 0
                     while (n < bytes.size) {
@@ -256,13 +277,16 @@ internal class DacItReceiver(
                         n += got
                     }
                     require(n % stride == 0)
-                    if (n > 0) push(fmt, bytes, n)
+                    if (n > 0 && floating) {
+                        val pcm = uniffi.dazzit_core.playerStereo(bytes.copyOf(n), 0u, channels.toUByte())
+                        push(fmt, pcm, pcm.size)
+                    } else if (n > 0) push(fmt, bytes, n)
                     if (n < bytes.size) break
                 }
             } finally {
                 audioReply = null
                 end()
-                if (!closed) status("Waiting for $address")
+                if (!closed) status(if (pc) "Ready for PC" else "Waiting for $address")
             }
         }
     }
@@ -316,6 +340,8 @@ internal class DacItReceiver(
     // The reverse direction remains available when the queue is idle.
     private fun session(data: DataInputStream, label: String, mode: Bpa1TransportMode) {
         enhanced = true
+        caps()?.let { send(it) }
+        var opus: uniffi.dazzit_core.LinkDecoder? = null
         status("$label · Connected")
         var format: AudioFormat? = null
         val parser = parser { type, payload ->
@@ -332,13 +358,19 @@ internal class DacItReceiver(
                     val rate = header.int
                     val channels = header.int
                     val encoding = header.int
-                    lossy = encoding == ADPCM
-                    if (lossy) require(mode == Bpa1TransportMode.DACIT_BT && channels == 2 && rate <= 48000)
+                    lossy = encoding == ADPCM || encoding == ENC_OPUS
+                    if (encoding == ADPCM) require(mode == Bpa1TransportMode.DACIT_BT && channels == 2 && rate <= 48000)
+                    if (encoding == ENC_OPUS) {
+                        require(rate == 48000 && channels == 2)
+                        opus = uniffi.dazzit_core.LinkDecoder()
+                    }
                     format = pcmFormat(rate, channels, if (lossy) ENC_PCM_16 else encoding)
                 }
                 END_EXT -> {
                     require(payload.size == 1)
                     end(payload[0].toInt() != 0)
+                    opus?.close()
+                    opus = null
                     format = null
                     sourceKind = 0
                     status("$label · Ready")
@@ -357,7 +389,7 @@ internal class DacItReceiver(
                     PKT_CMD -> parser.feedBytes(frame)
                     PKT_AUDIO -> {
                         val fmt = requireNotNull(format)
-                        val pcm = if (lossy) uniffi.dazzit_core.btUnpack(frame) else frame
+                        val pcm = opus?.decode(frame) ?: if (lossy) uniffi.dazzit_core.btUnpack(frame) else frame
                         require(pcm.size % (fmt.channels * fmt.bitDepth / 8) == 0)
                         if (!active) begin(fmt, label, mode)
                         push(fmt, pcm, pcm.size)
@@ -366,6 +398,7 @@ internal class DacItReceiver(
                 }
             }
         } finally {
+            opus?.close()
             end(true)
             enhanced = false
             lossy = false

@@ -5,6 +5,9 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat as AndroidFormat
 import android.media.AudioManager
+import app.dazzit.player.stream.dacit.LinkPreferences
+import app.dazzit.player.stream.dacit.ReceiverPath
+import app.dazzit.player.stream.dacit.BufferMode
 import android.media.AudioTrack
 import android.os.Build
 import app.dazzit.player.core.AudioFormat
@@ -126,10 +129,11 @@ class PcmReceiverOutput(
         track: Bpa1IncomingTrack,
         callbacks: Callbacks,
         requireDirectUsb: Boolean = false,
+        preferences: LinkPreferences = LinkPreferences(),
     ) {
         stop()
         val format = track.format
-        val session = Bpa1RingSession(format = format, targetMs = 480, capacityMs = 960)
+        val session = Bpa1RingSession(format = format, targetMs = preferences.buffer.target, capacityMs = preferences.buffer.capacity)
         session.reset(track.startingSequence)
         synchronized(lock) {
             this.ringSession = session
@@ -152,7 +156,7 @@ class PcmReceiverOutput(
 
         val thread = Thread({
             runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
-            runOutputLoop(track = track, session = session, allowDirectPaths = !dspActive, cb = callbacks, requireDirectUsb = requireDirectUsb)
+            runOutputLoop(track = track, session = session, allowDirectPaths = !dspActive, cb = callbacks, requireDirectUsb = requireDirectUsb || preferences.path == ReceiverPath.USB, prefs = preferences)
         }, "Bpa1ReceiverOutput").apply {
             isDaemon = true
             start()
@@ -232,17 +236,21 @@ class PcmReceiverOutput(
         session: Bpa1RingSession,
         allowDirectPaths: Boolean,
         requireDirectUsb: Boolean,
+        prefs: LinkPreferences,
         cb: Callbacks,
     ) {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
         val format = track.format
+        val strictHal = prefs.path == ReceiverPath.HAL
+        val vendor = prefs.path == ReceiverPath.VENDOR
+        var mixerId: Int? = null
         var usbSink: UsbDirectPcmSink? = null
         var audioTrack: AudioTrack? = null
         var audioTrackEncoding = AndroidFormat.ENCODING_PCM_16BIT
 
         try {
             check(!requireDirectUsb || allowDirectPaths) { "Disable EQ, dither and effects for USB direct." }
-            if (allowDirectPaths && tierBUsbExclusiveEnabled) {
+            if (allowDirectPaths && (requireDirectUsb || (tierBUsbExclusiveEnabled && prefs.path == ReceiverPath.AUTO))) {
                 usbProbe.prepareConnectedDacForFormat(
                     wantFormat = format,
                     lockClockWithTakeover = usbTakeoverEnabled,
@@ -283,17 +291,21 @@ class PcmReceiverOutput(
             check(!requireDirectUsb || usbSink != null) { "USB direct unavailable. Check DAC access and format." }
             var reportingDirectTierA = false
             if (usbSink == null) {
-                val tierA = if (allowDirectPaths && tierABitPerfectEnabled) {
+                val tierA = if (allowDirectPaths && (strictHal || (tierABitPerfectEnabled && prefs.path == ReceiverPath.AUTO))) {
                     audioProbe.negotiateTierABitPerfect(format, allowBitPerfect = true)
                 } else {
                     null
                 }
+                mixerId = tierA?.facts?.deviceId
+                check(!strictHal || (tierA != null && tierA.facts.actualFormat == format)) { "No exact HAL format." }
                 reportingDirectTierA = tierA != null
                 audioTrackEncoding = tierA?.androidEncoding ?: resolveAudioTrackEncoding(format)
+                if (vendor) check(allowDirectPaths && supportsDirect(format, audioTrackEncoding)) { "Direct PCM unavailable." }
                 val outTrack = createAudioTrack(
                     sampleRate = format.sampleRate,
                     channels = format.channels,
                     encoding = audioTrackEncoding,
+                    lowLatency = prefs.buffer == BufferMode.LOW,
                 )
                 audioTrack = outTrack
                 val observedFacts = tierA?.facts ?: audioProbe.observeActiveOutputFacts(
@@ -301,7 +313,8 @@ class PcmReceiverOutput(
                     hardwareVolumeBypassed = false,
                     tierAActiveEncoding = null,
                 )
-                cb.onOutputFactsObserved(observedFacts, null, null)
+                cb.onOutputFactsObserved(if (vendor) observedFacts.copy(verification = Verification.ASSUMED) else observedFacts,
+                    null, if (vendor) "Direct requested · unverified" else null)
             }
 
             val ch = format.channels.coerceAtLeast(1)
@@ -387,6 +400,8 @@ class PcmReceiverOutput(
 
                 var wroteViaUsb = false
                 val activeUsb = usbSink?.takeIf { it.isNativeTransportActive }
+                check(!(strictHal || vendor) || !dspNowActive) { "Direct audio interrupted by DSP" }
+                check(!prefs.stopOnUnplug || usbSink == null || activeUsb != null) { "USB DAC disconnected" }
                 check(!requireDirectUsb || (activeUsb != null && !dspNowActive)) { "USB direct path changed." }
                 if (activeUsb != null) {
                     if (dspNowActive) {
@@ -405,7 +420,7 @@ class PcmReceiverOutput(
                         LiveAudioTelemetryBus.pushMsbI32(samples, samples.size, format.sampleRate, ch)
                         wroteViaUsb = true
                     } else if (running.get()) {
-                        check(!requireDirectUsb) { "USB direct write failed." }
+                        check(!requireDirectUsb && !prefs.stopOnUnplug) { "USB direct write failed." }
                         usbSink?.closeQuietly()
                         usbSink = null
                         audioTrackEncoding = resolveAudioTrackEncoding(format)
@@ -437,8 +452,10 @@ class PcmReceiverOutput(
                     val outTrack = audioTrack ?: createAudioTrack(format.sampleRate, ch, audioTrackEncoding)
                         .also { audioTrack = it }
                     if (outTrack.playState != AudioTrack.PLAYSTATE_PLAYING) outTrack.play()
-                    managed = !reportingDirectTierA
+                    managed = !reportingDirectTierA && !vendor
                     val targetLevel = level
+                    if (strictHal && outTrack.routedDevice != null && outTrack.routedDevice?.id != mixerId)
+                        error("HAL output changed")
                     if (managed && appliedLevel != targetLevel) {
                         if (outTrack.setVolume(targetLevel / 20f) == AudioTrack.SUCCESS) appliedLevel = targetLevel
                     }
@@ -548,6 +565,7 @@ class PcmReceiverOutput(
             }
         } finally {
             managed = false
+            mixerId?.let { audioProbe.clearReceiverMixer(it) }
             usbSink?.closeQuietly()
             runCatching {
                 audioTrack?.stop()
@@ -582,7 +600,17 @@ class PcmReceiverOutput(
         }
     }
 
-    private fun createAudioTrack(sampleRate: Int, channels: Int, encoding: Int): AudioTrack {
+    @Suppress("DEPRECATION")
+    private fun supportsDirect(format: AudioFormat, encoding: Int): Boolean {
+        if (Build.VERSION.SDK_INT < 29) return false
+        val request = AndroidFormat.Builder().setEncoding(encoding).setSampleRate(format.sampleRate)
+            .setChannelMask(channelMaskFor(format.channels)).build()
+        val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+        return AudioTrack.isDirectPlaybackSupported(request, attrs)
+    }
+
+    private fun createAudioTrack(sampleRate: Int, channels: Int, encoding: Int, lowLatency: Boolean = false): AudioTrack {
         val chMask = channelMaskFor(channels)
         val minBuf = AudioTrack.getMinBufferSize(sampleRate, chMask, encoding).coerceAtLeast(8192)
         val sampleBytes = when (encoding) {
@@ -591,7 +619,7 @@ class PcmReceiverOutput(
             else -> 4
         }
         // Keep at least 120 ms of device headroom, including at higher rates.
-        val deviceBuffer = (sampleRate * 120 / 1000) * channels * sampleBytes
+        val deviceBuffer = (sampleRate * (if (lowLatency) 30 else 120) / 1000) * channels * sampleBytes
         val created = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -607,7 +635,7 @@ class PcmReceiverOutput(
                     .build(),
             )
             .setTransferMode(AudioTrack.MODE_STREAM)
-            .setBufferSizeInBytes(maxOf(minBuf * 2, deviceBuffer))
+            .setBufferSizeInBytes(maxOf(if (lowLatency) minBuf else minBuf * 2, deviceBuffer))
             .build()
         val usbOut = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             .firstOrNull {

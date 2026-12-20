@@ -48,13 +48,14 @@ internal fun DacItPanel(
     var peers by remember(link, legacy, pairedMode) { mutableStateOf(emptyMap<String, String>()) }
     var queue by remember { mutableStateOf(true) }
     var hint by remember(link, legacy, pairedMode) { mutableStateOf("") }
-    var exclusive by remember { mutableStateOf(false) }
+    var pc by remember { mutableStateOf(false) }
+    var prefs by remember { mutableStateOf(LinkPreferences.load(context)) }
     val options = DacItOptions(link, address.trim(), queue = queue, enhanced = !legacy,
-        exclusive = exclusive && !legacy)
+        pc = pc, preferences = prefs, exclusive = prefs.path == ReceiverPath.USB)
     val quick = options.session && link == DacLink.TCP
     val status = state.dacItStatus
     val busy = status != null || state.sendingTrack != null
-    LaunchedEffect(sending, link, legacy, pairedMode, busy) {
+    LaunchedEffect(sending, link, legacy, pc, pairedMode, busy) {
         if (busy || !sending || pairedMode || !options.network) return@LaunchedEffect
         while (isActive) {
             peers = withContext(Dispatchers.IO) {
@@ -81,7 +82,7 @@ internal fun DacItPanel(
         } else if (config.session) "Disconnect the current stream first." else "Select a local file."
     }
     fun startReceive() {
-        if (!receive(if (quick) options.copy(address = "") else options)) hint = "Disconnect the current session first."
+        if (!receive(if (quick || pc) options.copy(address = "") else options)) hint = "Disconnect the current session first."
         else if (!quick) recent.edit().putString(link.name, options.address).apply()
     }
     if (state.sendingTrack != null && !state.dacItSending) {
@@ -97,6 +98,7 @@ internal fun DacItPanel(
                     OutlinedButton(onClick = { command(0) }) { Text("Stop") }
                 }
                 Text(status ?: if (state.senderIdle) state.sendingTrack.orEmpty() else state.dacItRtt?.let { "Round trip · $it ms" } ?: "Connecting…")
+                if (state.dacItSending) state.wireFormat?.let { Text(it) }
                 if ((state.dacItSending && !state.senderIdle) || (status != null && !status.startsWith("Visible") && !status.endsWith("Connected") && state.activeTrack?.id?.startsWith("peer:") == true)) {
                     Text(state.activeTrack?.title.orEmpty(), maxLines = 1)
                     if (state.durationMs > 0) {
@@ -137,6 +139,7 @@ internal fun DacItPanel(
             }
 
             val method = when {
+                pc -> "PC / OBS"
                 pairedMode -> "BPA1"
                 link == DacLink.BLUETOOTH -> "Bluetooth"
                 quick -> "Wi-Fi"
@@ -149,10 +152,14 @@ internal fun DacItPanel(
             }
             if (advanced) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = pc, onClick = {
+                        pc = true; link = DacLink.TCP; legacy = false; pairedMode = false; sending = false
+                    }, label = { Text("PC / OBS") })
                     (DacLink.values().toList() + listOf(null)).forEach { choice ->
-                        FilterChip(selected = if (pairedMode) choice == null else choice == link,
+                        FilterChip(selected = !pc && (if (pairedMode) choice == null else choice == link),
                             onClick = {
                                 sending = false
+                                pc = false
                                 pairedMode = choice == null
                                 link = choice ?: DacLink.TCP
                             }, label = { Text(when (choice) {
@@ -164,9 +171,15 @@ internal fun DacItPanel(
                     }
                 }
                 if (!pairedMode) {
-                    if (link != DacLink.UDP) Option("Original DACIt", legacy) { legacy = it }
-                    if (options.session && link != DacLink.BLUETOOTH)
-                        Option("Receive only through USB DAC", exclusive) { exclusive = it }
+                    if (!pc && link != DacLink.UDP) Option("Original DACIt", legacy) { legacy = it }
+                    if (pc) {
+                        Text("Connect over Wi-Fi or USB tethering.", style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = {
+                            prefs = prefs.copy(sampleRate = 48000, buffer = BufferMode.LOW, codec = StreamCodec.PCM)
+                            prefs.save(context)
+                        }) { Text("OBS preset · 48 kHz") }
+                    }
+                    LinkSettings(options) { prefs = it; it.save(context) }
                     if (options.session || options.network) Option("Continue queue", queue) { queue = it }
                 }
             }
@@ -183,7 +196,7 @@ internal fun DacItPanel(
                 }
                 if (!pairedMode && options.network && (advanced || !quick)) {
                     OutlinedTextField(address, { address = it }, singleLine = true,
-                        label = { Text(if (quick) "Receiver IPs" else "Peer IP") })
+                        label = { Text(if (pc) "PC IP (optional)" else if (quick) "Receiver IPs" else "Peer IP") })
                 }
                 val valid = if (options.network) runCatching {
                     address.split(',').map(::trustedPeer).size in 1..4
@@ -200,7 +213,7 @@ internal fun DacItPanel(
                     OutlinedButton(onClick = {
                         sending = false
                         if (pairedMode) startPaired() else startReceive()
-                    }, enabled = pairedMode || quick || (valid && ',' !in address),
+                    }, enabled = pc || pairedMode || quick || (valid && ',' !in address),
                         modifier = Modifier.weight(1f).testTag("stream_receiver_toggle")) { Text("Receive") }
                 }
                 if (pairedMode) {
@@ -259,7 +272,7 @@ internal fun DacItPanel(
 }
 
 @Composable
-private fun Option(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+internal fun Option(label: String, checked: Boolean, change: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
         Switch(checked, change)

@@ -119,6 +119,13 @@ class AudioProbe(private val am: AudioManager) {
         )
     }
 
+    fun clearReceiverMixer(deviceId: Int) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            val device = outputDevices().firstOrNull { it.id == deviceId } ?: return
+            runCatching { am.clearPreferredMixerAttributes(musicAttrs, device) }
+        }
+    }
+
     fun negotiateTierABitPerfect(
         wantFormat: AudioFormat,
         allowBitPerfect: Boolean,
@@ -142,7 +149,10 @@ class AudioProbe(private val am: AudioManager) {
         val setOk = runCatching { am.setPreferredMixerAttributes(musicAttrs, dev, pick) }.getOrDefault(false)
         val back = runCatching { am.getPreferredMixerAttributes(musicAttrs, dev) }.getOrNull()
         val granted = setOk && back != null && back.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
-        if (!granted) return null
+        if (!granted) {
+            if (setOk) clearReceiverMixer(dev.id)
+            return null
+        }
 
         val pf = back!!.format
         val negotiatedFmt = AudioFormat(
