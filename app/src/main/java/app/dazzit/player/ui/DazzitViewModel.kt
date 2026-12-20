@@ -158,196 +158,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.time.LocalTime
 
-enum class PlaybackMode(val label: String) {
-    SMART_SHUFFLE("Smart Shuffle"),
-    SMART_DJ("Smart DJ"),
-    SHUFFLE("Shuffle"),
-    REPEAT_ALL("Repeat All"),
-    REPEAT_ONE("Repeat One"),
-    SEQUENTIAL("Sequential"),
-}
-
-data class LibraryTrack(
-    val id: String,
-    val title: String,
-    val artist: String,
-    val album: String,
-    val codec: LocalCodec,
-    val format: AudioFormat,
-    val durationMs: Long,
-    val bitrateKbps: Int,
-    val uri: Uri? = null,
-    val isReferenceTone: Boolean = false,
-    val videoId: String? = null,
-    val coverUrl: String = "",
-    val albumArtist: String = "",
-    val addedAtMs: Long = 0L,
-    val cueStartMs: Long = 0L,
-    val cueEndMs: Long = 0L,
-    val replayGainTrackDb: Float? = null,
-    val replayGainTrackPeak: Float? = null,
-    val replayGainAlbumDb: Float? = null,
-    val replayGainAlbumPeak: Float? = null,
-    val needsTagFix: Boolean = false,
-)
-
 private fun LibraryTrack.recording() = Recording(title, artist, album, durationMs)
-
-data class AppUpdateState(
-    val updateAvailable: Boolean = false,
-    val latestVersion: String? = null,
-    val downloadUrl: String? = null,
-)
-
-data class BatchEnrichProgress(
-    val isRunning: Boolean = false,
-    val processed: Int = 0,
-    val total: Int = 0,
-    val lyricsWritten: Int = 0,
-    val coverWritten: Int = 0,
-    val metadataWritten: Int = 0,
-    val conflictsFound: Int = 0,
-    val summaryMessage: String? = null,
-)
-
-data class DazzitUiState(
-    val streaming: StreamSettings = StreamSettings(),
-    val opusReport: String = "Awaiting playback",
-    val activeTrack: LibraryTrack? = null,
-    val queue: List<LibraryTrack> = emptyList(),
-    val homePlaylists: List<SmartPlaylist> = emptyList(),
-    val playbackState: PlaybackState = PlaybackState.Stopped,
-    val outputStatus: OutputStatus = OutputStatus.IDLE,
-    val outputFacts: OutputFacts? = null,
-    val isPlaying: Boolean = false,
-    val positionMs: Long = 0L,
-    val durationMs: Long = 0L,
-    val volume: Float = 0.68f,
-    val playbackMode: PlaybackMode = PlaybackMode.SMART_SHUFFLE,
-    val showLyrics: Boolean = false,
-    val xmbDockIndex: Int = 2,
-    val transientStatus: String? = null,
-    val eqEnabled: Boolean = false,
-    val eqPreset: PeqPreset = PeqEngine.flatDefault(),
-    val eqError: String? = null,
-    val settings: UserSettings = UserSettings(),
-    val isMiniplayerVisible: Boolean = true,
-    val smartDjActive: Boolean = false,
-    val smartDjChapterTitle: String? = null,
-    val smartDjNote: String? = null,
-    val smartDjUpcoming: List<LibraryTrack> = emptyList(),
-    val upNextQueue: List<LibraryTrack> = emptyList(),
-    val customPlaylists: List<CustomPlaylist> = emptyList(),
-    val activeLyrics: TrackLyrics? = null,
-    val isLoadingLyrics: Boolean = false,
-    val lyricsLookupFailedPromptToken: Int = 0,
-    val cassetteSimulationPositionsMs: Map<String, Long> = emptyMap(),
-    val dazzWazzItSummary: DazzWazzItSummary = DazzWazzItSummary(),
-    val libraryFolders: List<LibraryFolderEntry> = emptyList(),
-    val includeAllStorageInIndex: Boolean = false,
-    val isScanningLibrary: Boolean = false,
-    val scanProgressLabel: String? = null,
-    val lastScanEpochMs: Long = 0L,
-    val probeLog: String = "",
-    val activeOutputDeviceType: OutputDeviceType = OutputDeviceType.SPEAKER,
-    val activeOutputDeviceName: String = "Device Speaker",
-    val usbDacInfo: UsbDacInfo? = null,
-    val usbDacName: String? = null,
-    val usbHardwareVolumeRange: Uac2VolumeRange? = null,
-    val usbHardwareVolumeDb: Float = 0f,
-    val usbHardwareMuted: Boolean = false,
-    val allowDopFallback: Boolean = false,
-    val nativePrompt: Boolean = false,
-    val directDsdPath: String? = null,
-    val dsdReport: String? = null,
-    val usbTakeoverEnabled: Boolean = false,
-    val usbSupportedRatesHz: List<Int> = emptyList(),
-    val usbLockedRateHz: Int? = null,
-    val usbSelectedAltSummary: String? = null,
-    val streamBufferMs: Int = 0,
-    val outputUnderruns: Int = 0,
-    val longestPacketGapMs: Long = 0L,
-    val streamUnderruns: Int = 0,
-    val streamTargetBufferMs: Int = 240,
-    val streamSequenceGaps: Int = 0,
-    val sendingTrack: String? = null,
-    val senderPaused: Boolean = false,
-    val senderIdle: Boolean = false,
-    val senderHasNext: Boolean = false,
-    val offlineRoom: String? = null,
-    val muteHost: Boolean = false,
-    val guestControl: Boolean = false,
-    val dacItStatus: String? = null,
-    val dacItSending: Boolean = false,
-    val wireFormat: String? = null,
-    val dacItRtt: Long? = null,
-    val receiverSnapshot: Bpa1ReceiverSnapshot = Bpa1ReceiverSnapshot(),
-    val rustFidelityActive: Boolean = false,
-    val rustCoreHello: String = "",
-    val savedSongCount: Int = 0,
-    val savedTracks: List<LibraryTrack> = emptyList(),
-    val youtubeLikedTracks: List<LibraryTrack> = emptyList(),
-    val appUpdate: AppUpdateState = AppUpdateState(),
-    val metadataConflicts: List<MetadataCoverConflict> = emptyList(),
-    val isScanningConflicts: Boolean = false,
-    val potentialDuplicates: List<DuplicateGroup> = emptyList(),
-    val isScanningDuplicates: Boolean = false,
-    val repairSearchResults: List<OnlineMetadataCandidate> = emptyList(),
-    val isSearchingRepairMetadata: Boolean = false,
-    val batchEnrichProgress: BatchEnrichProgress? = null,
-    val isStartupReady: Boolean = false,
-    val previousNavTab: PrimaryNavTab? = null,
-    val mechanicalGateToken: Long = 0L,
-    val mechanicalGateKind: MechanicalGateKind = MechanicalGateKind.NONE,
-    val isMechanicalGatePending: Boolean = false,
-    val activeSpotifyCanvasUrl: String? = null,
-    val spotifyPlaylists: List<SpotifySyncedPlaylist> = emptyList(),
-    val sleepTimerRemainingMinutes: Int? = null,
-    val moduleSecurity: ModuleSecuritySnapshot = ModuleSecuritySnapshot(),
-    val scrobbleStatus: ScrobbleStatusSnapshot = ScrobbleStatusSnapshot(),
-    val discordStatus: DiscordStatusSnapshot = DiscordStatusSnapshot(),
-    val storageSummary: app.dazzit.player.hardware.StorageLocationsSummary? = null,
-    val activeDownloadLabel: String? = null,
-    val isSyncingYoutubePlaylists: Boolean = false,
-    val lastYoutubeSyncSummary: String? = null,
-    val lastSpotifySyncSummary: String? = null,
-    val youtubeMusicPlaylists: List<app.dazzit.player.stream.YoutubeMusicSyncedPlaylist> = emptyList(),
-    val playCountsById: Map<String, Int> = emptyMap(),
-) {
-    /**
-     * Liked tracks imported from Spotify when the unofficial Spotify integration toggle is enabled.
-     * Strictly empty whenever Spotify is disabled.
-     */
-    val spotifyLikedTracks: List<LibraryTrack>
-        get() = if (!settings.spotifyUnofficialEnabled) {
-            emptyList()
-        } else {
-            spotifyPlaylists
-                .firstOrNull { it.isLikedSongs }
-                ?.tracks
-                ?.map { it.toLibraryTrack() }
-                .orEmpty()
-        }
-
-    fun dspExtras(): DspToneAndGraphicState = DspToneAndGraphicState(
-        graphicEqEnabled = settings.graphicEqEnabled,
-        graphicEqBandsDb = settings.graphicEqBandsDb,
-        toneEnabled = settings.toneEnabled,
-        bassDb = settings.bassDb,
-        trebleDb = settings.trebleDb,
-        ditherMode = settings.ditherMode,
-        ditherSettings = settings.ditherSettings,
-        tuning432 = settings.tuning432,
-        tubeAmp = settings.tubeAmp,
-        r2rDac = settings.r2rDac,
-    )
-}
-
-enum class MechanicalGateKind {
-    NONE,
-    TRACK_LOAD,
-    RESUME,
-}
 
 class DazzitViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -362,6 +173,21 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private val statsRepo = ListeningStatsRepository(application)
     private val libraryIndexRepo = LibraryIndexRepository(application)
     private val playlistRepo = PlaylistRepository(application)
+    private val playlists by lazy {
+        val pending = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        statsPersistScope.launch {
+            for (signal in pending) {
+                try {
+                    playlistRepo.save(_uiState.value.customPlaylists)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _uiState.update { it.copy(transientStatus = "Could not save playlists") }
+                }
+            }
+        }
+        PlaylistEdits(_uiState) { pending.trySend(Unit) }
+    }
     private val moduleSecurityRepo = ModuleSecurityRepository(application)
     private val scrobbleManager = ScrobbleManager(application)
     private val discordClient = DiscordPresenceClient(application)
@@ -2544,14 +2370,14 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun buildPersistedFromCurrentQueue(): List<PersistedLibraryTrack> {
         val prevById = indexState.tracks.associateBy { it.id }
-        return _uiState.value.queue.filter { it.uri != null && it.videoId == null && !it.id.startsWith("byos:") }.map { track ->
+        return _uiState.value.queue.asSequence().filter { it.uri != null && it.videoId == null && !it.id.startsWith("byos:") }.map { track ->
             val old = prevById[track.id]
             PersistedLibraryTrack.fromLibraryTrack(
                 track = track,
                 sourceTag = old?.sourceTag ?: "manual",
                 lastModifiedMs = old?.lastModifiedMs ?: 0L,
             )
-        }
+        }.toList()
     }
 
     private fun takePersistablePermission(uri: Uri) {
@@ -2676,13 +2502,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun removeTrackFromLibrary(track: LibraryTrack) {
         if (track.isReferenceTone) return
-        _uiState.update { state ->
+        playlists.change { state ->
             val updatedQueue = state.queue.filterNot { it.id == track.id }
             val updatedUpNext = state.upNextQueue.filterNot { it.id == track.id }
             val updatedPlaylists = state.customPlaylists.map { pl ->
                 pl.copy(trackIds = pl.trackIds.filterNot { it == track.id })
             }
-            statsPersistScope.launch { playlistRepo.save(updatedPlaylists) }
             state.copy(
                 queue = updatedQueue,
                 homePlaylists = SmartAudioEngine.generateHomePlaylists(updatedQueue),
@@ -2697,35 +2522,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     // ---- Custom Local Playlists ----
 
-    fun createPlaylist(name: String, initialTracks: List<LibraryTrack> = emptyList()) {
-        val clean = name.trim()
-        if (clean.isEmpty()) return
-        val newPl = CustomPlaylist(
-            id = "pl_${System.currentTimeMillis()}_${clean.hashCode()}",
-            name = clean,
-            trackIds = initialTracks.map { it.id }.distinct(),
-        )
-        _uiState.update { state ->
-            val updated = listOf(newPl) + state.customPlaylists
-            statsPersistScope.launch { playlistRepo.save(updated) }
-            state.copy(
-                customPlaylists = updated,
-                transientStatus = "Created $clean",
-            )
-        }
-    }
+    fun createPlaylist(name: String, initialTracks: List<LibraryTrack> = emptyList()) = playlists.createPlaylist(name, initialTracks)
 
-    fun renamePlaylist(playlistId: String, newName: String) {
-        val clean = newName.trim()
-        if (clean.isEmpty()) return
-        _uiState.update { state ->
-            val updated = state.customPlaylists.map { pl ->
-                if (pl.id == playlistId) pl.copy(name = clean) else pl
-            }
-            statsPersistScope.launch { playlistRepo.save(updated) }
-            state.copy(customPlaylists = updated)
-        }
-    }
+    fun renamePlaylist(playlistId: String, newName: String) = playlists.renamePlaylist(playlistId, newName)
 
     fun toggleLikeTrack(track: LibraryTrack? = _uiState.value.activeTrack) {
         val target = track ?: return
@@ -2741,54 +2540,13 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { settingsRepo.toggleTrackLiked(target.id) }
     }
 
-    fun deletePlaylist(playlistId: String) {
-        _uiState.update { state ->
-            val updated = state.customPlaylists.filterNot { it.id == playlistId }
-            statsPersistScope.launch { playlistRepo.save(updated) }
-            state.copy(customPlaylists = updated, transientStatus = "Deleted playlist")
-        }
-    }
+    fun deletePlaylist(playlistId: String) = playlists.deletePlaylist(playlistId)
 
-    fun addTrackToPlaylist(playlistId: String, track: LibraryTrack) {
-        _uiState.update { state ->
-            val updated = state.customPlaylists.map { pl ->
-                if (pl.id == playlistId && track.id !in pl.trackIds) {
-                    pl.copy(trackIds = pl.trackIds + track.id)
-                } else pl
-            }
-            statsPersistScope.launch { playlistRepo.save(updated) }
-            val plName = updated.firstOrNull { it.id == playlistId }?.name ?: "Playlist"
-            state.copy(customPlaylists = updated, transientStatus = "Added to $plName")
-        }
-    }
+    fun addTrackToPlaylist(playlistId: String, track: LibraryTrack) = playlists.addTrackToPlaylist(playlistId, track)
 
-    fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
-        _uiState.update { state ->
-            val updated = state.customPlaylists.map { pl ->
-                if (pl.id == playlistId) pl.copy(trackIds = pl.trackIds.filterNot { it == trackId }) else pl
-            }
-            statsPersistScope.launch { playlistRepo.save(updated) }
-            state.copy(customPlaylists = updated)
-        }
-    }
+    fun removeTrackFromPlaylist(playlistId: String, trackId: String) = playlists.removeTrackFromPlaylist(playlistId, trackId)
 
-    fun moveTrackInPlaylist(playlistId: String, fromIndex: Int, toIndex: Int) {
-        _uiState.update { state ->
-            val updated = state.customPlaylists.map { pl ->
-                if (pl.id != playlistId) pl
-                else {
-                    val list = pl.trackIds.toMutableList()
-                    if (fromIndex in list.indices && toIndex in list.indices && fromIndex != toIndex) {
-                        val moved = list.removeAt(fromIndex)
-                        list.add(toIndex, moved)
-                    }
-                    pl.copy(trackIds = list)
-                }
-            }
-            statsPersistScope.launch { playlistRepo.save(updated) }
-            state.copy(customPlaylists = updated)
-        }
-    }
+    fun moveTrackInPlaylist(playlistId: String, fromIndex: Int, toIndex: Int) = playlists.moveTrackInPlaylist(playlistId, fromIndex, toIndex)
 
     fun importPlaylistUri(uri: Uri) {
         takePersistablePermission(uri)
@@ -2821,12 +2579,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 name = parsed.name,
                 trackIds = matched.map { it.id }.distinct(),
             )
-            _uiState.update { state ->
+            playlists.change { state ->
                 val existingIds = state.queue.mapTo(HashSet()) { it.id }
                 val newCueSlices = matched.filter { it.id !in existingIds }
                 val updatedQueue = if (newCueSlices.isEmpty()) state.queue else state.queue + newCueSlices
                 val updatedPlaylists = listOf(newPl) + state.customPlaylists
-                statsPersistScope.launch { playlistRepo.save(updatedPlaylists) }
                 state.copy(
                     queue = updatedQueue,
                     homePlaylists = if (newCueSlices.isEmpty()) state.homePlaylists else SmartAudioEngine.generateHomePlaylists(updatedQueue),
@@ -5420,13 +5177,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         val group = _uiState.value.potentialDuplicates.firstOrNull { it.groupId == groupId } ?: return
         val dropIds = group.entries.map { it.track.id }.filterNot { it == keepTrackId }.toSet()
         if (dropIds.isNotEmpty()) {
-            _uiState.update { state ->
+            playlists.change { state ->
                 val updatedQueue = state.queue.filterNot { it.id in dropIds }
                 val updatedUpNext = state.upNextQueue.filterNot { it.id in dropIds }
                 val updatedPlaylists = state.customPlaylists.map { pl ->
                     pl.copy(trackIds = pl.trackIds.filterNot { it in dropIds })
                 }
-                statsPersistScope.launch { playlistRepo.save(updatedPlaylists) }
                 state.copy(
                     queue = updatedQueue,
                     homePlaylists = SmartAudioEngine.generateHomePlaylists(updatedQueue),
@@ -5462,13 +5218,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         val dropIds = groups.flatMap { grp ->
             grp.entries.map { it.track.id }.filterNot { it == grp.recommendedKeepTrackId }
         }.toSet()
-        _uiState.update { state ->
+        playlists.change { state ->
             val updatedQueue = state.queue.filterNot { it.id in dropIds }
             val updatedUpNext = state.upNextQueue.filterNot { it.id in dropIds }
             val updatedPlaylists = state.customPlaylists.map { pl ->
                 pl.copy(trackIds = pl.trackIds.filterNot { it in dropIds })
             }
-            statsPersistScope.launch { playlistRepo.save(updatedPlaylists) }
             state.copy(
                 queue = updatedQueue,
                 homePlaylists = SmartAudioEngine.generateHomePlaylists(updatedQueue),
@@ -6486,12 +6241,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun startTrackRadio(seedTrack: LibraryTrack, adventurousness: Float = 0.5f) {
         val st = _uiState.value
-        val localPool = (st.queue + st.savedTracks + st.youtubeLikedTracks).distinctBy { it.id }
-        val sameArtist = localPool.filter { it.id != seedTrack.id && it.artist.equals(seedTrack.artist, ignoreCase = true) }
-        val otherTracks = localPool.filter { it.id != seedTrack.id && !it.artist.equals(seedTrack.artist, ignoreCase = true) }
-            .shuffled()
-        val familiarCount = ((1f - adventurousness.coerceIn(0f, 1f)) * 8f).toInt().coerceIn(1, 8)
-        val initialQueue = (sameArtist.take(familiarCount) + otherTracks.take(12 - familiarCount)).distinctBy { it.id }
+        val initialQueue = radioQueue(st.localCandidates(), seedTrack, adventurousness)
         _uiState.update { cur ->
             cur.copy(
                 upNextQueue = initialQueue,
@@ -6520,9 +6270,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         val clean = artistName.trim()
         if (clean.isBlank()) return
         val st = _uiState.value
-        val localPool = (st.queue + st.savedTracks + st.youtubeLikedTracks).distinctBy { it.id }
-        val artistTracks = localPool.filter { it.artist.contains(clean, ignoreCase = true) }
-        val seed = artistTracks.firstOrNull()
+        val seed = st.localCandidates().firstOrNull { it.artist.contains(clean, ignoreCase = true) }
         if (seed != null) {
             startTrackRadio(seed, adventurousness)
         } else {
@@ -6744,34 +6492,14 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     // ---- Batch Selection Actions ----
 
-    fun batchAddTracksToPlaylist(playlistId: String, tracks: List<LibraryTrack>) {
-        if (tracks.isEmpty()) return
-        _uiState.update { state ->
-            val mergedQueue = (state.queue + tracks).distinctBy { it.id }
-            val updated = state.customPlaylists.map { pl ->
-                if (pl.id != playlistId) {
-                    pl
-                } else {
-                    val mergedIds = (pl.trackIds + tracks.map { it.id }).distinct()
-                    pl.copy(trackIds = mergedIds)
-                }
-            }
-            statsPersistScope.launch { playlistRepo.save(updated) }
-            val plName = updated.firstOrNull { it.id == playlistId }?.name ?: "Playlist"
-            state.copy(
-                queue = mergedQueue,
-                customPlaylists = updated,
-                transientStatus = "Added ${tracks.size} track(s) to $plName",
-            )
-        }
-    }
+    fun batchAddTracksToPlaylist(playlistId: String, tracks: List<LibraryTrack>) = playlists.batchAddTracksToPlaylist(playlistId, tracks)
 
     fun batchSaveTracksToLibrary(tracks: List<LibraryTrack>) {
         val valid = tracks.filter { !it.isReferenceTone }
         if (valid.isEmpty()) return
         _uiState.update { state ->
             val mergedSaved = (valid + state.savedTracks).distinctBy { it.videoId ?: it.id }
-            val mergedQueue = (state.queue + valid).distinctBy { it.id }
+            val mergedQueue = mergeTracks(state.queue, valid.asSequence())
             state.copy(
                 queue = mergedQueue,
                 savedTracks = mergedSaved,
@@ -6787,7 +6515,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         val ids = valid.map { it.id }
         _uiState.update { state ->
             val mergedLikes = state.settings.likedTrackIds + ids
-            val mergedQueue = (state.queue + valid).distinctBy { it.id }
+            val mergedQueue = mergeTracks(state.queue, valid.asSequence())
             state.copy(
                 queue = mergedQueue,
                 settings = state.settings.copy(likedTrackIds = mergedLikes),
@@ -6933,54 +6661,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun buildAllTracksLookup(state: DazzitUiState): Map<String, LibraryTrack> {
-        val map = LinkedHashMap<String, LibraryTrack>()
-        (state.queue + state.savedTracks + state.youtubeLikedTracks + state.spotifyPlaylists.flatMap { pl -> pl.tracks.map { it.toLibraryTrack() } })
-            .forEach { t -> map.putIfAbsent(t.id, t) }
-        return map
-    }
-
     private fun mergeImportedPlaylistsIntoLocal(
         imported: List<Triple<String, String, List<LibraryTrack>>>,
-    ) {
-        if (imported.isEmpty()) return
-        _uiState.update { state ->
-            val importedTracks = imported.flatMap { it.third }
-            val mergedQueue = (state.queue + importedTracks).distinctBy { it.id }
-            val existingByName = state.customPlaylists.associateBy {
-                app.dazzit.player.stream.YoutubeMusicPlaylistSync.normalizePlaylistKey(it.name)
-            }.toMutableMap()
-            val updatedList = state.customPlaylists.toMutableList()
-            for ((stableId, name, tracks) in imported) {
-                if (name.isBlank() || tracks.isEmpty()) continue
-                val key = app.dazzit.player.stream.YoutubeMusicPlaylistSync.normalizePlaylistKey(name)
-                val incomingIds = tracks.map { it.id }
-                val existing = existingByName[key]
-                if (existing != null) {
-                    val idx = updatedList.indexOfFirst { it.id == existing.id }
-                    if (idx >= 0) {
-                        val mergedIds = (existing.trackIds + incomingIds).distinct()
-                        val updatedPl = existing.copy(trackIds = mergedIds)
-                        updatedList[idx] = updatedPl
-                        existingByName[key] = updatedPl
-                    }
-                } else {
-                    val created = CustomPlaylist(
-                        id = stableId,
-                        name = name,
-                        trackIds = incomingIds.distinct(),
-                    )
-                    updatedList += created
-                    existingByName[key] = created
-                }
-            }
-            statsPersistScope.launch { playlistRepo.save(updatedList) }
-            state.copy(
-                queue = mergedQueue,
-                customPlaylists = updatedList,
-            )
-        }
-    }
+    ) = playlists.mergeImportedPlaylistsIntoLocal(imported)
 }
 
 fun buildYouTubeMusicShareUrl(track: LibraryTrack): String {

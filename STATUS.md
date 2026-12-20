@@ -1,5 +1,9 @@
 # Status
 
+## Library and player state
+
+Moved player state models, playlist edits, lookup and radio selection out of DazzitViewModel. Playlist writes run serially after state changes. Queue merges avoid temporary concatenated lists. Radio samples other artists without shuffling the entire library. Existing player controls and screen layouts are unchanged. Large-library device measurements pending.
+
 ## Resource use
 
 Artwork cache size follows the heap limit (8–40 MiB), with a bounded miss list. Scrolling no longer copies the whole cache to look up one cover. Concurrent requests for a cover share a decode. The receiver reuses float buffers and reads ring telemetry in a single Rust call. CPU, memory and underruns still require measurement on a device.

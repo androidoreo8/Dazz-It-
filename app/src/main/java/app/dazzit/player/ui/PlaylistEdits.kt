@@ -1,0 +1,148 @@
+package app.dazzit.player.ui
+
+import app.dazzit.player.data.CustomPlaylist
+import app.dazzit.player.stream.YoutubeMusicPlaylistSync
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+
+/** Persist after a successful update. StateFlow may retry the transform. */
+internal class PlaylistEdits(
+    private val stateFlow: MutableStateFlow<DazzitUiState>,
+    private val requestSave: () -> Unit,
+) {
+    fun change(transform: (DazzitUiState) -> DazzitUiState) {
+        stateFlow.update(transform)
+        requestSave()
+    }
+
+    fun createPlaylist(name: String, initialTracks: List<LibraryTrack> = emptyList()) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        val newPl = CustomPlaylist(
+            id = "pl_${System.currentTimeMillis()}_${clean.hashCode()}",
+            name = clean,
+            trackIds = initialTracks.map { it.id }.distinct(),
+        )
+        change { state ->
+            val updated = listOf(newPl) + state.customPlaylists
+            state.copy(
+                customPlaylists = updated,
+                transientStatus = "Created $clean",
+            )
+        }
+    }
+
+    fun renamePlaylist(playlistId: String, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        change { state ->
+            val updated = state.customPlaylists.map { pl ->
+                if (pl.id == playlistId) pl.copy(name = clean) else pl
+            }
+            state.copy(customPlaylists = updated)
+        }
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        change { state ->
+            val updated = state.customPlaylists.filterNot { it.id == playlistId }
+            state.copy(customPlaylists = updated, transientStatus = "Deleted playlist")
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: String, track: LibraryTrack) {
+        change { state ->
+            val updated = state.customPlaylists.map { pl ->
+                if (pl.id == playlistId && track.id !in pl.trackIds) {
+                    pl.copy(trackIds = pl.trackIds + track.id)
+                } else pl
+            }
+            val plName = updated.firstOrNull { it.id == playlistId }?.name ?: "Playlist"
+            state.copy(customPlaylists = updated, transientStatus = "Added to $plName")
+        }
+    }
+
+    fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
+        change { state ->
+            val updated = state.customPlaylists.map { pl ->
+                if (pl.id == playlistId) pl.copy(trackIds = pl.trackIds.filterNot { it == trackId }) else pl
+            }
+            state.copy(customPlaylists = updated)
+        }
+    }
+
+    fun moveTrackInPlaylist(playlistId: String, fromIndex: Int, toIndex: Int) {
+        change { state ->
+            val updated = state.customPlaylists.map { pl ->
+                if (pl.id != playlistId) pl
+                else {
+                    val list = pl.trackIds.toMutableList()
+                    if (fromIndex in list.indices && toIndex in list.indices && fromIndex != toIndex) {
+                        val moved = list.removeAt(fromIndex)
+                        list.add(toIndex, moved)
+                    }
+                    pl.copy(trackIds = list)
+                }
+            }
+            state.copy(customPlaylists = updated)
+        }
+    }
+
+    fun batchAddTracksToPlaylist(playlistId: String, tracks: List<LibraryTrack>) {
+        if (tracks.isEmpty()) return
+        change { state ->
+            val mergedQueue = mergeTracks(state.queue, tracks.asSequence())
+            val updated = state.customPlaylists.map { pl ->
+                if (pl.id != playlistId) {
+                    pl
+                } else {
+                    val mergedIds = (pl.trackIds + tracks.map { it.id }).distinct()
+                    pl.copy(trackIds = mergedIds)
+                }
+            }
+            val plName = updated.firstOrNull { it.id == playlistId }?.name ?: "Playlist"
+            state.copy(
+                queue = mergedQueue,
+                customPlaylists = updated,
+                transientStatus = "Added ${tracks.size} track(s) to $plName",
+            )
+        }
+    }
+
+    fun mergeImportedPlaylistsIntoLocal(
+        imported: List<Triple<String, String, List<LibraryTrack>>>,
+    ) {
+        if (imported.isEmpty()) return
+        change { state ->
+            val mergedQueue = mergeTracks(state.queue, imported.asSequence().flatMap { it.third.asSequence() })
+            val updatedList = state.customPlaylists.toMutableList()
+            val positions = HashMap<String, Int>()
+            updatedList.forEachIndexed { index, playlist ->
+                positions[YoutubeMusicPlaylistSync.normalizePlaylistKey(playlist.name)] = index
+            }
+            for ((stableId, name, tracks) in imported) {
+                if (name.isBlank() || tracks.isEmpty()) continue
+                val key = YoutubeMusicPlaylistSync.normalizePlaylistKey(name)
+                val incomingIds = tracks.asSequence().map { it.id }
+                val idx = positions[key]
+                if (idx != null) {
+                    val existing = updatedList[idx]
+                    val ids = (existing.trackIds.asSequence() + incomingIds).distinct().toList()
+                    updatedList[idx] = existing.copy(trackIds = ids)
+                } else {
+                    val created = CustomPlaylist(
+                        id = stableId,
+                        name = name,
+                        trackIds = incomingIds.distinct().toList(),
+                    )
+                    updatedList += created
+                    positions[key] = updatedList.lastIndex
+                }
+            }
+            state.copy(
+                queue = mergedQueue,
+                customPlaylists = updatedList,
+            )
+        }
+    }
+}
