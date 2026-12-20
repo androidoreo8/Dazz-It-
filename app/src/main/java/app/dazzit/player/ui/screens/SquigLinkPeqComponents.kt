@@ -1,4 +1,10 @@
 package app.dazzit.player.ui.screens
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.material3.FilterChip
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -111,18 +117,16 @@ fun SquigFrGraphCard(
     fullExtendedRange: Boolean,
     onToggleExtendedRange: () -> Unit,
     modifier: Modifier = Modifier,
+    curves: List<SquigFrCurve> = listOfNotNull(measurement, target),
+    onActivate: (SquigFrCurve) -> Unit = {},
+    onRemove: (SquigFrCurve) -> Unit = {},
 ) {
     val minHz = if (fullExtendedRange) 1f else 20f
     val maxHz = if (fullExtendedRange) 28_000f else 20_000f
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f)
-    val measurementColor = Color(0xFF45D7E8)
-    val targetColor = Color(0xFFFFB84D)
-    val fadedPeqColor = if (peqEnabled) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.34f)
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f)
-    }
-    val compensatedGhostColor = Color(0xFF7BE8A6).copy(alpha = 0.45f)
+    val lines = rememberGraphLines(curves)
+    val fadedPeqColor = lines.colors[0].copy(alpha = if (peqEnabled) .52f else .24f)
+    val compensatedGhostColor = lines.colors[1].copy(alpha = .82f)
 
     val compensatedPoints: List<FrPoint> = remember(measurement, peqPreset, sampleRate, minHz, maxHz) {
         if (measurement != null && PeqEngine.changesAudio(peqPreset)) {
@@ -252,7 +256,7 @@ fun SquigFrGraphCard(
             }
 
             // 1) Faded PEQ EQ curve line (never clutters the 2 main measurement/target lines)
-            run {
+            if (lines.shown[0]) {
                 val eqPath = Path()
                 val steps = 140
                 val displayPreset = peqPreset.copy(preampDb = 0f)
@@ -276,7 +280,7 @@ fun SquigFrGraphCard(
             }
 
             // 2) Subtle EQ'd result ghost when both measurement & PEQ are active
-            if (compensatedPoints.isNotEmpty()) {
+            if (lines.shown[1] && compensatedPoints.isNotEmpty()) {
                 drawPath(
                     path = buildCurvePath(compensatedPoints),
                     color = compensatedGhostColor,
@@ -284,22 +288,19 @@ fun SquigFrGraphCard(
                 )
             }
 
-            // 3) Primary Main Line A: Target Curve (bold warm amber)
-            if (target != null && target.points.size >= 2) {
-                drawPath(
-                    path = buildCurvePath(target.points),
-                    color = targetColor,
-                    style = Stroke(width = 3.2f, cap = StrokeCap.Round),
-                )
-            }
-
-            // 4) Primary Main Line B: Measurement Curve (bold crisp cyan)
-            if (measurement != null && measurement.points.size >= 2) {
-                drawPath(
-                    path = buildCurvePath(measurement.points),
-                    color = measurementColor,
-                    style = Stroke(width = 3.6f, cap = StrokeCap.Round),
-                )
+            curves.forEachIndexed { index, curve ->
+                val slot = index + 2
+                if (lines.shown[slot] && curve.points.size >= 2) {
+                    val type = lines.styles[slot]
+                    val effect = when (type) {
+                        1 -> PathEffect.dashPathEffect(floatArrayOf(1f, 9f))
+                        2 -> PathEffect.dashPathEffect(floatArrayOf(16f, 9f))
+                        else -> null
+                    }
+                    drawPath(buildCurvePath(curve.points), lines.colors[slot],
+                        alpha = if (type == 3) .36f else 1f,
+                        style = Stroke(width = 3.4f, cap = StrokeCap.Round, pathEffect = effect))
+                }
             }
         }
 
@@ -326,22 +327,24 @@ fun SquigFrGraphCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SquigLegendChip(
-                color = measurementColor,
-                label = measurement?.name ?: "No Measurement",
-                alpha = if (measurement != null) 1f else 0.45f,
-            )
-            SquigLegendChip(
-                color = targetColor,
-                label = target?.name ?: "No Target",
-                alpha = if (target != null) 1f else 0.45f,
-            )
-            SquigLegendChip(
-                color = fadedPeqColor,
-                label = "PEQ Preview (faded)",
-                alpha = 0.85f,
-            )
+            GraphLineOptions(lines)
+            curves.forEachIndexed { index, curve ->
+                val active = curve == measurement || curve == target
+                FilterChip(selected = active, onClick = { onActivate(curve) }, label = {
+                    SquigLegendChip(lines.colors[index + 2], lines.names[index + 2],
+                        if (lines.shown[index + 2]) 1f else .38f)
+                }, trailingIcon = {
+                    IconButton(onClick = { onRemove(curve) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Remove " + curve.name)
+                    }
+                })
+            }
+            if (lines.shown[0]) SquigLegendChip(fadedPeqColor, "PEQ", .85f)
+            if (lines.shown[1] && compensatedPoints.isNotEmpty()) SquigLegendChip(compensatedGhostColor, "Result", 1f)
         }
+    measurement?.let {
+        Text(it.sourceLabel, modifier = Modifier.align(Alignment.End), style = MonoSmStyle)
+    }
     }
 }
 
@@ -404,13 +407,28 @@ fun SquigLinkStudioCard(
     var isCrawling by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf("Ready to crawl squig.link & community databases.") }
 
-    var selectedMeasurement by remember { mutableStateOf<SquigFrCurve?>(null) }
-    var selectedTarget by remember { mutableStateOf<SquigFrCurve?>(null) }
+    var curves by remember { mutableStateOf(listOf<SquigFrCurve>()) }
+    var activeGraph by remember { mutableStateOf<String?>(null) }
+    var activeTarget by remember { mutableStateOf<String?>(null) }
+    val selectedMeasurement = curves.firstOrNull { !it.isTarget && it.id == activeGraph }
+    val selectedTarget = curves.firstOrNull { it.isTarget && it.id == activeTarget }
+    fun activate(c: SquigFrCurve) {
+        if (c.isTarget) activeTarget = c.id else activeGraph = c.id
+    }
+    fun add(c: SquigFrCurve) {
+        if (curves.none { it.id == c.id && it.isTarget == c.isTarget }) curves = curves + c
+        if ((if (c.isTarget) activeTarget else activeGraph) == null) activate(c)
+    }
+    fun remove(c: SquigFrCurve) {
+        curves = curves - c
+        val next = curves.firstOrNull { it.isTarget == c.isTarget }?.id
+        if (c.isTarget && activeTarget == c.id) activeTarget = next
+        if (!c.isTarget && activeGraph == c.id) activeGraph = next
+    }
     var targetQuery by remember { mutableStateOf("") }
     var targetHits by remember { mutableStateOf<List<SquigPhoneEntry>>(emptyList()) }
     var targetStatus by remember { mutableStateOf("") }
     var searchingTargets by remember { mutableStateOf(false) }
-    var targetJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var isLoadingCurve by remember { mutableStateOf(false) }
 
     // Initialized strictly to squig.link's canonical defaults
@@ -457,6 +475,36 @@ fun SquigLinkStudioCard(
         }
     }
 
+    val focus = LocalFocusManager.current
+    fun submitModels() {
+        focus.clearFocus()
+        if (!isCrawling) triggerCrawl(filteredSites)
+    }
+    fun submitTarget() {
+        focus.clearFocus()
+        if (searchingTargets || discoveredSites.isEmpty()) return
+        searchingTargets = true
+        targetHits = emptyList()
+        scope.launch {
+            try {
+                SquigLinkCrawler.crawlAndSearch(
+                    targetQuery, discoveredSites, targetsOnly = true,
+                ) { hits, done, total ->
+                    targetHits = hits
+                    targetStatus = if (done == total) "${hits.size} results" else "Searching $done/$total"
+                }
+            } finally {
+                searchingTargets = false
+            }
+        }
+    }
+    fun Modifier.enterSearch(submit: () -> Unit) = onPreviewKeyEvent { event ->
+        if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
+            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) submit()
+            true
+        } else false
+    }
+    
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -470,7 +518,11 @@ fun SquigLinkStudioCard(
             sampleRate = sampleRate,
             fullExtendedRange = fullRangeGraph,
             onToggleExtendedRange = { fullRangeGraph = !fullRangeGraph },
+            curves = curves,
+            onActivate = ::activate,
+            onRemove = ::remove,
         )
+        LocalCurves(onSelect = ::add, onRemove = { id -> curves.firstOrNull { it.id == id }?.let(::remove) })
 
         // 2) Squig.link Drawer Panel (Models / Targets / AutoEQ)
         Surface(
@@ -609,12 +661,14 @@ fun SquigLinkStudioCard(
                                 label = { Text("Search IEM / Headphone") },
                                 placeholder = { Text("e.g. Moondrop Blessing 3, HD600") },
                                 singleLine = true,
-                                modifier = Modifier
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { submitModels() }),
+                                modifier = Modifier.enterSearch(::submitModels)
                                     .weight(1f)
                                     .testTag("squig_search_input"),
                             )
                             Button(
-                                onClick = { triggerCrawl(filteredSites) },
+                                onClick = { submitModels() },
                                 enabled = !isCrawling,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
@@ -697,7 +751,7 @@ fun SquigLinkStudioCard(
                             )
                             if (selectedMeasurement != null) {
                                 IconButton(
-                                    onClick = { selectedMeasurement = null },
+                                    onClick = { selectedMeasurement?.let(::remove) },
                                     modifier = Modifier.testTag("squig_clear_measurement"),
                                 ) {
                                     Icon(
@@ -718,25 +772,27 @@ fun SquigLinkStudioCard(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 searchResults.forEach { entry ->
-                                    val isChosen = selectedMeasurement?.id == entry.uniqueId
+                                    val isChosen = curves.any { !it.isTarget && it.id == entry.uniqueId }
+                                    fun addResult() {
+                                        if (isChosen) return
+                                        scope.launch {
+                                            isLoadingCurve = true
+                                            val curve = SquigLinkCrawler.fetchMeasurementCurve(entry)
+                                            isLoadingCurve = false
+                                            if (curve != null) {
+                                                add(curve)
+                                                statusMessage = "Loaded ${curve.name} (${curve.sourceLabel})"
+                                            } else {
+                                                statusMessage = "Could not fetch FR .txt from ${entry.site.host}"
+                                            }
+                                        }
+                                    }
                                     Surface(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .minimumInteractiveComponentSize()
                                             .clip(RoundedCornerShape(12.dp))
-                                            .clickable {
-                                                scope.launch {
-                                                    isLoadingCurve = true
-                                                    val curve = SquigLinkCrawler.fetchMeasurementCurve(entry)
-                                                    isLoadingCurve = false
-                                                    if (curve != null) {
-                                                        selectedMeasurement = curve
-                                                        statusMessage = "Loaded ${curve.name} (${curve.sourceLabel})"
-                                                    } else {
-                                                        statusMessage = "Could not fetch FR .txt from ${entry.site.host}"
-                                                    }
-                                                }
-                                            }
+                                            .clickable { addResult() }
                                             .testTag("squig_result_${entry.site.subdomain}"),
                                         shape = RoundedCornerShape(12.dp),
                                         color = if (isChosen) {
@@ -772,6 +828,7 @@ fun SquigLinkStudioCard(
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
+                                            if (!isChosen) TextButton(onClick = { addResult() }) { Text("Add") }
                                             if (isChosen) {
                                                 Icon(
                                                     Icons.Outlined.Check,
@@ -796,8 +853,7 @@ fun SquigLinkStudioCard(
                             )
                             selectedTarget?.let { current ->
                                 TextButton(onClick = {
-                                    targetJob?.cancel()
-                                    selectedTarget = null
+                                    selectedTarget?.let(::remove)
                                 }) { Text("Clear ${current.name} · ${current.sourceLabel}") }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -806,53 +862,41 @@ fun SquigLinkStudioCard(
                                     onValueChange = { targetQuery = it },
                                     label = { Text("Target or reviewer") },
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = { submitTarget() }),
+                                    modifier = Modifier.enterSearch(::submitTarget).weight(1f),
                                 )
                                 Button(
                                     enabled = !searchingTargets && discoveredSites.isNotEmpty(),
-                                    onClick = {
-                                        searchingTargets = true
-                                        targetHits = emptyList()
-                                        scope.launch {
-                                            try {
-                                                SquigLinkCrawler.crawlAndSearch(
-                                                    targetQuery, discoveredSites, targetsOnly = true,
-                                                ) { hits, done, total ->
-                                                    targetHits = hits
-                                                    targetStatus = if (done == total) "${hits.size} results" else "Searching $done/$total"
-                                                }
-                                            } finally {
-                                                searchingTargets = false
-                                            }
-                                        }
-                                    },
+                                    onClick = { submitTarget() },
                                 ) { Text("Search targets") }
                             }
                             if (targetStatus.isNotBlank()) Text(targetStatus)
                             if (targetHits.isNotEmpty()) {
                                 Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
                                     targetHits.forEach { entry ->
-                                        TextButton(onClick = {
-                                            targetJob?.cancel()
-                                            targetJob = scope.launch {
-                                                val curve = SquigLinkCrawler.fetchTarget(entry)
-                                                if (curve != null) selectedTarget = curve
-                                                else targetStatus = "Unavailable on ${entry.site.host}"
-                                            }
-                                        }) { Text("${entry.model} · ${entry.site.host}") }
+                                        val added = curves.any { it.isTarget && it.id == entry.uniqueId }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text("${entry.model} · ${entry.site.host}", modifier = Modifier.weight(1f))
+                                            TextButton(enabled = !added, onClick = {
+                                                scope.launch {
+                                                    val curve = SquigLinkCrawler.fetchTarget(entry)
+                                                    if (curve != null) add(curve) else targetStatus = "Unavailable on ${entry.site.host}"
+                                                }
+                                            }) { Text(if (added) "Added" else "Add") }
+                                        }
                                     }
                                 }
                             }
                             SquigLinkCrawler.builtInTargets.forEach { target ->
-                                val isSelected = selectedTarget?.id == target.id
+                                val isSelected = curves.any { it.isTarget && it.id == target.id }
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable {
-                                            targetJob?.cancel()
-                                            selectedTarget = if (isSelected) null else target
+                                            add(target)
                                         }
                                         .testTag("squig_target_${target.id}"),
                                     shape = RoundedCornerShape(12.dp),
@@ -885,6 +929,7 @@ fun SquigLinkStudioCard(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
+                                        if (!isSelected) TextButton(onClick = { add(target) }) { Text("Add") }
                                         if (isSelected) {
                                             Icon(
                                                 Icons.Outlined.Check,

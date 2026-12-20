@@ -1,5 +1,9 @@
 # Status
 
+## Squig overlays
+
+Add simultaneous local or online measurements and targets. Select the active AutoEQ pair using graph chips. Lines & colors saves visibility, color and target stroke separately. Local copies can be reopened from Saved. Both search fields submit on Enter. Device checks pending.
+
 ## Wall and Cluster
 
 Both views share zoom-sized thumbnails, prefetch beyond their edges and warm small overviews while stationary. Embedded and folder covers persist as atomic disk cache entries. New thumbnail buckets trim at 48 MiB. Wall traverses visible strips. Cluster uses an axial row index. Measure first-load, repeat swipes and cold restarts on hardware.
