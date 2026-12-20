@@ -1399,3 +1399,36 @@ pub fn bt_unpack(block: Vec<u8>) -> Result<Vec<u8>, PlayerError> {
 pub fn player_stereo(pcm: Vec<u8>, width: u8, channels: u8) -> Result<Vec<u8>, PlayerError> {
     crate::remote::stereo(&pcm, width, channels)
 }
+
+/// A per-track rate converter and optional Opus encoder for remote playback.
+#[derive(uniffi::Object)]
+pub struct LinkEncoder(Mutex<crate::link::Encoder>);
+
+#[uniffi::export]
+impl LinkEncoder {
+    #[uniffi::constructor]
+    pub fn new(input: u32, bits: u16, output: u32, kbps: u32) -> Result<Self, PlayerError> {
+        Ok(Self(Mutex::new(crate::link::Encoder::new(
+            input, bits, output, kbps,
+        )?)))
+    }
+
+    pub fn push(&self, bytes: Vec<u8>, end: bool) -> Result<Vec<Vec<u8>>, PlayerError> {
+        self.0.lock().unwrap().push(&bytes, end)
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct LinkDecoder(Mutex<opus::Decoder>);
+
+#[uniffi::export]
+impl LinkDecoder {
+    #[uniffi::constructor]
+    pub fn new() -> Result<Self, PlayerError> {
+        Ok(Self(Mutex::new(crate::link::decoder()?)))
+    }
+
+    pub fn decode(&self, packet: Vec<u8>) -> Result<Vec<u8>, PlayerError> {
+        crate::link::decode(&mut self.0.lock().unwrap(), &packet)
+    }
+}

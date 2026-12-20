@@ -60,7 +60,7 @@ jobs:
       - name: Build Rust for Android
         run: DAZZIT_OUT=ui bash scripts/build-rust.sh
         env:
-          DAZZIT_DEBUG: "1"
+          DAZZIT_DEBUG: "0"
 
       - name: Generate UniFFI Kotlin bindings
         run: DAZZIT_OUT=ui bash scripts/gen-bindings.sh

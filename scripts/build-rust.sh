@@ -18,6 +18,23 @@ PROFILE_FLAG="--release"
 
 OUT_MODE="${DAZZIT_OUT:-ui}"
 
+# Pin the same libopus for every Android build. Do not use a host pkg-config library.
+export OPUS_STATIC=1 OPUS_NO_PKG=1
+export OPUS_LIB_DIR="$PWD/target/opus-1.6.1-arm64"
+if [ ! -f "$OPUS_LIB_DIR/lib/libopus.a" ]; then
+  mkdir -p "$OPUS_LIB_DIR"
+  archive="$OPUS_LIB_DIR/opus-1.6.1.tar.gz"
+  curl --fail --location --retry 3 https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz -o "$archive"
+  echo "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1  $archive" | sha256sum -c -
+  tar -xzf "$archive" -C "$OPUS_LIB_DIR"
+  cmake -S "$OPUS_LIB_DIR/opus-1.6.1" -B "$OPUS_LIB_DIR/build" \
+    -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$OPUS_LIB_DIR" -DCMAKE_INSTALL_LIBDIR=lib \
+    -DBUILD_SHARED_LIBS=OFF -DOPUS_BUILD_TESTING=OFF -DOPUS_BUILD_PROGRAMS=OFF
+  cmake --build "$OPUS_LIB_DIR/build" --target install --parallel 3
+fi
+
 build_to() {
   local dest="$1"
   echo "→ Building arm64-v8a into $dest"

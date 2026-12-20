@@ -1,5 +1,9 @@
 # Status
 
+## Transport codecs
+
+Added a per-track Rust sample-rate converter and Opus codec through UniFFI. Matching integer PCM bypasses conversion. Android links checksum-pinned libopus 1.6.1. The debug APK now uses an optimized Rust engine. Device and interoperability tests pending.
+
 ## Connect before playback
 
 Dazz It sessions connect and start the device service without opening a song. The live queue waits for player selections and stays connected between tracks. Local stereo 16/24-bit FLAC, WAV and ALAC retain the Rust path. Other player sources use the existing decoder and a bounded PCM handoff, including prepared streams, CUE segments and DSD converted to PCM. Lossy and converted sources cannot claim bit-perfect output. No system capture. Test idle connection, navigation, switching and playback on the target devices.

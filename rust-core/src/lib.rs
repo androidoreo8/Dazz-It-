@@ -9,6 +9,7 @@ pub mod dsp;
 pub mod engine;
 pub mod fidelity;
 mod library;
+mod link;
 mod local;
 pub mod module_sandbox;
 mod remote;
