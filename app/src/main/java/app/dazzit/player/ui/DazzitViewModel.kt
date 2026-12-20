@@ -927,6 +927,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     cur
                 }
             }
+            if (dacItRx.get() != null) mainHandler.post { syncMediaSession(force = true) }
             discordClient.onPlaybackChanged(
                 track = _uiState.value.activeTrack,
                 playing = false,
@@ -1529,6 +1530,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         remotePosition: Long = 0L,
     ) {
         val route = outgoing.get()
+        if (route?.closed == true) {
+            setTransientStatus("Disconnect the offline receiver first.")
+            return
+        }
         if (route != null && !route.playerRoute && routeToDac(track)) return
         stopDacIt()
         pcmReceiverOutput.stop()
@@ -1575,7 +1580,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         fun play(chosen: LibraryTrack, reader: ReadAhead? = null) {
             if (route != null) {
                 if (route !== outgoing.get()) { reader?.close(); return }
-                routeToDac(chosen, remotePosition, reader)
+                routeToDac(chosen, if (switching) _uiState.value.positionMs else remotePosition, reader)
                 return
             }
             if (switching) resumeSource = chosen.id to _uiState.value.positionMs
@@ -3433,6 +3438,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun maybeSpeakDjTransition(cue: String) {
+        if (outgoing.get()?.playerRoute == true) return
         if (!_uiState.value.settings.smartDjVoice) return
         smartDjVoice.speakTransition(
             text = cue,
@@ -4608,6 +4614,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun playUiNavigationTick() {
+        if (outgoing.get()?.playerRoute == true) return
         val s = _uiState.value.settings
         UiSoundEngine.playScrollTick(
             context = getApplication(),
@@ -4621,6 +4628,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun playPlayerUiSfx(sfx: PlayerUiSfx) {
+        if (outgoing.get()?.playerRoute == true) return
         val s = _uiState.value.settings
         UiSoundEngine.playPlayerSfx(
             context = getApplication(),
@@ -5826,7 +5834,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         if (session.closed) return
         if (session.idle) {
             val track = session.selection?.track ?: _uiState.value.activeTrack ?: _uiState.value.queue.firstOrNull()
-            if (track != null && !track.id.startsWith("peer:")) selectTrackAndPlay(track)
+            if (track != null && !track.id.startsWith("peer:")) {
+                val resume = if (session.selection == null) _uiState.value.positionMs else 0L
+                choose(track, false, false, remotePosition = resume)
+            }
             return
         }
         val paused = !session.sender.paused
@@ -5992,7 +6003,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         outgoing.set(session)
         if (playerRoute) {
             _uiState.update { it.copy(sendingTrack = "Connecting…", senderIdle = true, dacItSending = true,
-                senderHasNext = true, outputStatus = OutputStatus.IDLE, outputFacts = null) }
+                senderHasNext = true, positionMs = position, outputStatus = OutputStatus.IDLE, outputFacts = null) }
             syncMediaSession(force = true)
             if (state.isPlaying && track != null && !track.id.startsWith("peer:")) {
                 choose(track, false, false, remotePosition = position)
@@ -6004,6 +6015,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 session.run(getApplication<Application>().contentResolver,
+                    engine = { LocalAudioEngine(getApplication<Application>(), audioManager) },
                     onProgress = { request, ms ->
                         _uiState.update { cur ->
                             if (outgoing.get() !== session || session.selection !== request || !cur.isPlaying) cur
@@ -6017,9 +6029,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                                     senderPaused = false, positionMs = it.durationMs, playbackState = PlaybackState.Stopped) }
                                 if (session.autoAdvance) onTrackFinished()
                                 if (session.idle && session.playerRoute) {
-                                _uiState.update { it.copy(sendingTrack = "Connected") }
-                                syncMediaSession(force = true)
-                            } else if (session.idle) PlaybackSessionBridge.stopService(getApplication())
+                                    _uiState.update { it.copy(sendingTrack = "Connected") }
+                                    syncMediaSession(force = true)
+                                } else if (session.idle) PlaybackSessionBridge.stopService(getApplication())
                             }
                         }
                     },

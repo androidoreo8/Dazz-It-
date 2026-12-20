@@ -36,9 +36,10 @@ internal class DacSession(
     @Synchronized fun select(track: LibraryTrack, position: Long = 0L, reader: ReadAhead? = null) {
         if (closed) { reader?.close(); return }
         val request = Selection(track, position, reader)
-        if (selection?.reader !== reader) selection?.reader?.close()
-        if (selection != null) sender.next()
+        val previous = selection
+        if (previous != null) sender.next()
         selection = request
+        if (previous?.reader !== reader) previous?.reader?.close()
         idle = false
         requests.clear()
         requests.offer(request)
