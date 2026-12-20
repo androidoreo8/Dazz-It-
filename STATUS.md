@@ -1,5 +1,9 @@
 # Status
 
+## DACIt compatibility
+
+Opt-in playback transport for Dazz It local files. TCP and UDP support a persistent silent sender, queue and up to four receivers. USB AOA and paired Bluetooth RFCOMM use single-track DAC2 framing. Includes LAN discovery, metadata, round trip, remote playback and network seek commands. No system capture, notification access, global volume control or system mute. Device interoperability, latency and throughput need testing. See [transport notes](docs/DACIT.md).
+
 ## Library and player follow-up
 
 User confirmed the persistent DAC test works. No bit-perfect measurement inferred. The reported phantom track has no literal match in the source. Folder scans now require audio evidence on inspection, skip playlist containers and discard URI-less index rows. Automatic tag enrichment rejects ambiguous or weak matches. Full rescan and verify on the original folder.

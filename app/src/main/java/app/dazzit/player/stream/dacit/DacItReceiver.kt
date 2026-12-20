@@ -1,0 +1,262 @@
+package app.dazzit.player.stream.dacit
+
+// Adapted from the owner’s DACIt v6 (androidoreo8/DACIt, fc05b16).
+
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.stream.*
+import java.io.*
+import java.net.*
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+
+/** One explicitly chosen DACIt peer. No public unauthenticated receiver by default. */
+internal class DacItReceiver(
+    private val listener: Bpa1ReceiverServer.Listener,
+    private val status: (String) -> Unit,
+    private val metadata: (ParsedMetaPayload) -> Unit,
+) : Closeable {
+    private val links = CopyOnWriteArrayList<Closeable>()
+    @Volatile private var closed = false
+    @Volatile private var commandOut: OutputStream? = null
+    @Volatile private var audioReply: OutputStream? = null
+    @Volatile private var meta: ParsedMetaPayload? = null
+    @Volatile private var active = false
+    @Volatile private var paused = false
+    @Volatile private var finish = false
+    private var sequence = 0u
+
+    fun <T : Closeable> own(link: T): T {
+        links.add(link)
+        if (closed) {
+            link.close()
+            throw IOException("Receiver closed")
+        }
+        return link
+    }
+
+    override fun close() {
+        closed = true
+        links.forEach { runCatching { it.close() } }
+        links.clear()
+    }
+
+    fun send(bytes: ByteArray): Boolean {
+        val output = audioReply ?: commandOut ?: return false
+        return runCatching {
+            synchronized(output) { output.write(bytes); output.flush() }
+        }.isSuccess
+    }
+
+    private fun parser() = ControlStreamParser({ code ->
+        when (code) {
+            CMD_STATE_PLAYING, CMD_RESUME_STREAM -> {
+                if (active && paused) listener.onResume()
+                paused = false
+            }
+            CMD_STATE_PAUSED, CMD_PAUSE_STREAM -> {
+                paused = true
+                if (active) listener.onPause()
+            }
+            CMD_SHUTDOWN -> finish = true
+        }
+    }, { type, payload ->
+        when (type) {
+            EXT_META -> ControlEnvelope.decodeMeta(payload)?.let { meta = it; if (active) metadata(it) }
+            EXT_PING -> ControlEnvelope.decodePing(payload)?.let {
+                send(ControlEnvelope.encodePong(it, System.nanoTime()))
+            }
+        }
+    })
+
+    private fun begin(format: AudioFormat, label: String, mode: Bpa1TransportMode) {
+        check(!closed)
+        val m = meta
+        sequence = 0u
+        finish = false
+        listener.onTrackStart(Bpa1IncomingTrack(m?.title?.takeIf { it.isNotBlank() } ?: "DACIt",
+            m?.artist.orEmpty(), m?.album.orEmpty(), format, m?.durationMs?.coerceAtLeast(0) ?: 0, 0u), label, mode)
+        active = true
+        if (paused) listener.onPause()
+        status("$label · ${format.formatted()}")
+    }
+
+    private fun push(format: AudioFormat, data: ByteArray, length: Int) {
+        var deadline = System.nanoTime() + 8_000_000_000L
+        while (!closed) {
+            val report = listener.queryBufferReport() ?: throw IOException("Output unavailable")
+            if (report.freeBytes >= length && report.bufferedMs <= report.targetMs) break
+            if (paused) deadline = System.nanoTime() + 8_000_000_000L
+            if (System.nanoTime() > deadline) throw IOException("Audio output stalled")
+            Thread.sleep(5)
+        }
+        if (closed) return
+        val header = Bpa1Protocol.Bpa1Header(format.sampleRate, format.bitDepth, format.channels, length, sequence++)
+        val packet = header.encode().copyOf(16 + length)
+        data.copyInto(packet, 16, 0, length)
+        listener.onPacket(packet, header)
+    }
+
+    private fun end() {
+        if (active && !closed) {
+            if (!paused) {
+                listener.onTrackEnd()
+                listener.awaitDrain()
+            }
+            if (!closed) listener.onStop()
+        }
+        active = false
+        paused = false
+        finish = false
+        meta = null
+    }
+
+    private fun serve(server: ServerSocket, trusted: InetAddress, block: (Socket) -> Unit) {
+        while (!closed) {
+            val socket = own(server.accept())
+            try {
+                if (socket.inetAddress == trusted && !closed) {
+                    socket.tcpNoDelay = true
+                    block(socket)
+                }
+            } finally {
+                links.remove(socket)
+                socket.close()
+            }
+        }
+    }
+
+    fun lan(address: String, udp: Boolean) {
+        val trusted = trustedPeer(address)
+        val control = own(ServerSocket(CMD_PORT))
+        thread(isDaemon = true, name = "DACItControl") {
+            runCatching {
+                serve(control, trusted) { socket ->
+                    commandOut = socket.getOutputStream()
+                    runCatching { parseCommands(socket.getInputStream(), parser()) }
+                    commandOut = null
+                }
+            }
+        }
+        val discovery = own(DatagramSocket(DISCO_PORT))
+        thread(isDaemon = true, name = "DACItDiscovery") {
+            runCatching {
+                while (!closed) {
+                    val q = DatagramPacket(ByteArray(128), 128)
+                    discovery.receive(q)
+                    if (q.address == trusted && String(q.data, 0, q.length) == "DAPDAC?") {
+                        val reply = "DAPDAC!Dazz It".toByteArray()
+                        discovery.send(DatagramPacket(reply, reply.size, q.address, q.port))
+                    }
+                }
+            }
+        }
+        status("Waiting for $address")
+        if (udp) return receiveUdp(trusted)
+        val server = own(ServerSocket(PORT))
+        serve(server, trusted) { socket ->
+            try {
+                audioReply = socket.getOutputStream()
+                socket.soTimeout = 5000
+                val input = DataInputStream(socket.getInputStream().buffered(65536))
+                val fmt = readHeader(input, false)
+                socket.soTimeout = 0
+                begin(fmt, address, Bpa1TransportMode.DACIT_TCP)
+                val stride = fmt.channels * (fmt.bitDepth / 8)
+                val bytes = ByteArray(minOf(fmt.sampleRate / 50, 65535 / stride) * stride)
+                while (!closed) {
+                    var n = 0
+                    while (n < bytes.size) {
+                        val got = input.read(bytes, n, bytes.size - n)
+                        if (got < 0) break
+                        n += got
+                    }
+                    require(n % stride == 0)
+                    if (n > 0) push(fmt, bytes, n)
+                    if (n < bytes.size) break
+                }
+            } finally {
+                audioReply = null
+                end()
+                if (!closed) status("Waiting for $address")
+            }
+        }
+    }
+
+    private fun receiveUdp(trusted: InetAddress) {
+        val socket = own(DatagramSocket(PORT))
+        socket.soTimeout = 40
+        socket.receiveBufferSize = 512 * 1024
+        var stream: Int? = null
+        var format: AudioFormat? = null
+        var window: UdpWindow? = null
+        var last = 0L
+        val retired = LinkedHashSet<Int>()
+        fun complete() {
+            window?.flush(System.nanoTime(), true)
+            stream?.let { retired.add(it) }
+            if (retired.size > 8) retired.remove(retired.first())
+            status("UDP · ${window?.lost ?: 0} packets lost")
+            end()
+            window = null
+            stream = null
+        }
+        val data = ByteArray(2048)
+        while (!closed) {
+            val packet = DatagramPacket(data, data.size)
+            try {
+                socket.receive(packet)
+            } catch (_: SocketTimeoutException) {
+                val now = System.nanoTime()
+                window?.flush(now)
+                if (active && (finish || (!paused && now - last > 2_000_000_000L))) complete()
+                continue
+            }
+            if (packet.address != trusted) continue
+            val chunk = runCatching { DatagramAudio.parse(packet) }.getOrNull() ?: continue
+            if (chunk.stream in retired) continue
+            if (stream != chunk.stream) {
+                if (active) complete()
+                stream = chunk.stream
+                format = chunk.format
+                begin(chunk.format, "DACIt UDP", Bpa1TransportMode.DACIT_UDP)
+                window = UdpWindow { push(it.format, it.pcm, it.pcm.size) }
+            }
+            if (format != chunk.format) continue
+            last = System.nanoTime()
+            window?.offer(chunk, last)
+        }
+    }
+
+    fun framed(input: InputStream, output: OutputStream, label: String) {
+        val data = DataInputStream(input.buffered(65536))
+        val fmt = readHeader(data, true)
+        val parser = parser()
+        audioReply = output
+        begin(fmt, label, if (label == "USB") Bpa1TransportMode.USB_AOA else Bpa1TransportMode.DACIT_BT)
+        try {
+            while (!closed && !finish) {
+                val kind = data.read()
+                if (kind < 0) break
+                val size = data.readInt()
+                require(size in 1..262150)
+                val payload = ByteArray(size)
+                data.readFully(payload)
+                when (kind) {
+                    PKT_AUDIO -> {
+                        val stride = fmt.channels * (fmt.bitDepth / 8)
+                        require(size % stride == 0)
+                        val step = (65535 / stride) * stride
+                        for (offset in payload.indices step step) {
+                            val length = minOf(size - offset, step)
+                            push(fmt, if (offset == 0) payload else payload.copyOfRange(offset, offset + length), length)
+                        }
+                    }
+                    PKT_CMD -> parser.feedBytes(payload)
+                    else -> throw IOException("Unknown frame")
+                }
+            }
+        } finally {
+            end()
+        }
+    }
+}

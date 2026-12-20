@@ -1610,6 +1610,8 @@ class MainActivity : ComponentActivity() {
                                 onSenderPause = vm::toggleSenderPause,
                                 onSenderNext = vm::skipSenderTrack,
                                 onDacIt = vm::sendDacIt,
+                            onReceiveDacIt = vm::receiveDacIt,
+                            onControlDacIt = vm::controlDacIt,
                                 onShowTransientStatus = vm::setTransientStatus,
                             )
                         }

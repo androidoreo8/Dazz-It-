@@ -1,0 +1,7 @@
+# DACIt playback bridge
+
+Adapted with the owner's permission from [androidoreo8/DACIt v6](https://github.com/androidoreo8/DACIt/tree/fc05b163192ff3850a0d8cc939d29f349ba131a5). ControlEnvelope, command codes, UDP output and the framed multiplexer derive from DACIt. The bridge uses Dazz It's Rust local decoder, receiver buffer and output policy. Existing MIT notices remain in force.
+
+Use the DACIt card in Stream Receiver. Choose TCP on both devices. Enter the sender IP on the receiver and press Receive. On the sender select a local 16/24-bit stereo WAV, FLAC or ALAC, enter the receiver IP or use Find receivers, then Send. Disconnect to restore local routing. For UDP repeat with UDP selected. Network links carry raw PCM on 7345, discovery on 7346 and controls on 7347. IP filtering is not authentication. Use a trusted isolated network. A slow receiver can limit all destinations. Group output has no sample synchronization.
+
+For USB use Set up on the host phone, grant access, refresh both sides, start Receive USB on the accessory and send from the host. For Bluetooth pair first in Android settings and choose each other under Paired devices. Uncompressed Bluetooth can exceed available bandwidth. Both framed modes are single track with play/pause. Select integer PCM for external DACIt. No compressed wire codecs, capture, automatic hotspot provisioning or system media controls. Hardware tests pending.

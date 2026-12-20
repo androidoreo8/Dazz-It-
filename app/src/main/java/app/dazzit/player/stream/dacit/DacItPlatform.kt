@@ -1,0 +1,95 @@
+package app.dazzit.player.stream.dacit
+
+// Adapted from the owner’s DACIt v6 (androidoreo8/DACIt, fc05b16).
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import app.dazzit.player.stream.Bpa1Sender
+import app.dazzit.player.stream.Bpa1UsbHost
+import java.io.*
+import java.util.UUID
+import java.net.*
+
+data class DacItOptions(
+    val link: DacLink,
+    val address: String,
+    val device: UsbDevice? = null,
+    val queue: Boolean = true,
+) {
+    val network get() = link == DacLink.TCP || link == DacLink.UDP
+}
+
+@SuppressLint("MissingPermission")
+internal object DacItPlatform {
+    private fun bluetooth(context: Context) =
+        requireNotNull(context.getSystemService(BluetoothManager::class.java)?.adapter) { "Bluetooth unavailable" }
+
+    fun paired(context: Context) = bluetooth(context).bondedDevices.associate { it.address to (it.name ?: it.address) }
+
+    fun send(context: Context, options: DacItOptions, sender: Bpa1Sender, tx: DacItSender, item: Bpa1Sender.Item): Long =
+        when (options.link) {
+            DacLink.USB -> Bpa1UsbHost.withAccessory(
+                requireNotNull(context.getSystemService(UsbManager::class.java)), requireNotNull(options.device), true,
+            ) { input, output -> tx.framed(input, output, item) }
+            DacLink.BLUETOOTH -> {
+                require(options.address in paired(context))
+                val device = bluetooth(context).getRemoteDevice(options.address)
+                val socket = sender.trackLink(device.createRfcommSocketToServiceRecord(UUID.fromString(SPP_ID)))
+                socket.connect()
+                tx.framed(socket.inputStream, socket.outputStream, item)
+            }
+            else -> tx.lan(options.address, options.link == DacLink.UDP, item)
+        }
+
+    fun receive(context: Context, options: DacItOptions, rx: DacItReceiver) {
+        when (options.link) {
+            DacLink.USB -> {
+                val usb = requireNotNull(context.getSystemService(UsbManager::class.java))
+                val accessory = requireNotNull(usb.accessoryList?.singleOrNull()) { "Attach one sender" }
+                require(usb.hasPermission(accessory)) { "Allow USB access" }
+                val fd = rx.own(requireNotNull(usb.openAccessory(accessory)))
+                rx.framed(FileInputStream(fd.fileDescriptor), FileOutputStream(fd.fileDescriptor), "USB")
+            }
+            DacLink.BLUETOOTH -> {
+                require(options.address in paired(context))
+                val server = rx.own(bluetooth(context).listenUsingRfcommWithServiceRecord("DACIt", UUID.fromString(SPP_ID)))
+                while (true) {
+                    val socket = server.accept()
+                    if (socket.remoteDevice.address != options.address) {
+                        socket.close()
+                        continue
+                    }
+                    rx.own(socket)
+                    rx.framed(socket.inputStream, socket.outputStream, "Bluetooth")
+                    return
+                }
+            }
+            else -> rx.lan(options.address, options.link == DacLink.UDP)
+        }
+    }
+
+    fun localAddresses() = NetworkInterface.getNetworkInterfaces().toList()
+        .flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>()
+        .filter { it.isSiteLocalAddress }.mapNotNull { it.hostAddress }
+
+    fun discover(): Map<String, String> = DatagramSocket().use { socket ->
+        socket.broadcast = true
+        socket.soTimeout = 200
+        val query = "DAPDAC?".toByteArray()
+        socket.send(DatagramPacket(query, query.size, InetAddress.getByName("255.255.255.255"), DISCO_PORT))
+        val result = mutableMapOf<String, String>()
+        val until = System.nanoTime() + 1_200_000_000L
+        while (System.nanoTime() < until && result.size < 32) {
+            val packet = DatagramPacket(ByteArray(2048), 2048)
+            try { socket.receive(packet) } catch (_: SocketTimeoutException) { continue }
+            val reply = String(packet.data, 0, packet.length)
+            if (reply.startsWith("DAPDAC!") && packet.address.isSiteLocalAddress) {
+                result[packet.address.hostAddress ?: continue] = reply.drop(7).substringBefore('|').take(48)
+            }
+        }
+        result
+    }
+}

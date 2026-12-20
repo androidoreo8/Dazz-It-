@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import app.dazzit.player.stream.Bpa1UsbHost
+import app.dazzit.player.stream.dacit.*
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -97,7 +98,9 @@ fun StreamReceiverScreen(
     onStopSending: () -> Unit = {},
     onSenderPause: () -> Unit = {},
     onSenderNext: () -> Unit = {},
-    onDacIt: (LibraryTrack, String) -> Boolean = { _, _ -> false },
+    onDacIt: (LibraryTrack, DacItOptions) -> Boolean = { _, _ -> false },
+    onReceiveDacIt: (DacItOptions) -> Boolean = { false },
+    onControlDacIt: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     val motion = LocalDazzitMotion.current
@@ -245,8 +248,11 @@ fun StreamReceiverScreen(
                     }
                 }
 
-                item(key = "sender") {
-                    StreamSendCard(uiState, onSendLan, onSendUsb, onStopSending, onSenderPause, onSenderNext, onDacIt, onShowTransientStatus)
+                item(key = "dacit") {
+                DacItPanel(uiState, onDacIt, onReceiveDacIt, onControlDacIt)
+            }
+            item(key = "sender") {
+                    StreamSendCard(uiState, onSendLan, onSendUsb, onStopSending, onSenderPause, onSenderNext, onShowTransientStatus)
                 }
 
                 item {
@@ -555,7 +561,6 @@ private fun StreamSendCard(
     stop: () -> Unit,
     pause: () -> Unit,
     next: () -> Unit,
-    dacIt: (LibraryTrack, String) -> Boolean,
     status: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -564,8 +569,6 @@ private fun StreamSendCard(
     var expanded by remember { mutableStateOf(false) }
     var usb by remember { mutableStateOf(false) }
     var queue by remember { mutableStateOf(true) }
-    var legacy by remember { mutableStateOf(false) }
-    var ip by remember { mutableStateOf("") }
     var link by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
     var devices by remember { mutableStateOf(emptyList<UsbDevice>()) }
@@ -625,27 +628,14 @@ private fun StreamSendCard(
                             Text("  USB")
                         }
                     }
-                    if (!usb) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("DACIt v6", Modifier.weight(1f))
-                            Switch(checked = legacy, onCheckedChange = { legacy = it })
-                        }
-                    }
-                    if (usb || !legacy) {
+                    run {
                         Text("Play on the receiver until you disconnect.", style = MaterialTheme.typography.bodySmall)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Continue queue", Modifier.weight(1f))
                             Switch(checked = queue, onCheckedChange = { queue = it })
                         }
                     }
-                    if (!usb && legacy) {
-                        Text("Single track · 16/24-bit · trusted LAN only", style = MaterialTheme.typography.bodySmall)
-                        OutlinedTextField(value = ip, onValueChange = { ip = it }, singleLine = true,
-                            label = { Text("DACIt receiver IP") })
-                        Button(enabled = ip.isNotBlank(), onClick = {
-                            if (!dacIt(track, ip)) status("Choose a local file.")
-                        }) { Text("Send to DACIt") }
-                    } else if (!usb) {
+                    if (!usb) {
                         NearbyReceivers { uri ->
                             if (!sendLan(track, uri, queue)) status("Check receiver and local file.")
                         }

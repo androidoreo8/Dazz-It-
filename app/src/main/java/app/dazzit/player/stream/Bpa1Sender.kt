@@ -89,35 +89,14 @@ class Bpa1Sender : Closeable {
         }
     }
 
-    // DACIt v6 ReceiverMixer expects DAC1 over TCP with raw little-endian stereo PCM.
-    // The DAC1 protocol has no token or sample acknowledgement. Explicit private LAN only.
-    fun sendDacIt(host: String, item: Item): Long = use {
-        val address = java.net.InetAddress.getByName(host)
-        require(address.isSiteLocalAddress) { "Use the receiver's private LAN address" }
-        val socket = connectWithRetry(InetSocketAddress(address, 7345))
-        val output = socket.getOutputStream()
-        output.write(dacHeader(item.start.format))
-        val bytesPerSecond = item.start.format.run { sampleRate * channels * (bitDepth / 8) }
-        var due = System.nanoTime()
-        var total = 0L
-        while (!closed.get()) {
-            while (paused && !closed.get()) {
-                Thread.sleep(25)
-                due = System.nanoTime()
-            }
-            if (closed.get()) throw IOException("Cancelled")
-            val frame = item.packet(65535u) ?: break
-            val header = Bpa1Protocol.Bpa1Header.decode(frame)
-            require(header.audioFormat == item.start.format)
-            output.write(frame, Bpa1Protocol.HEADER_BYTES, header.payloadBytes)
-            total += header.payloadBytes
-            due += header.payloadBytes * 1_000_000_000L / bytesPerSecond
-            val delay = due - System.nanoTime()
-            if (delay > 0) java.util.concurrent.TimeUnit.NANOSECONDS.sleep(delay)
-            if (delay < -100_000_000L) due = System.nanoTime()
-        }
-        total
+    internal fun link(address: InetSocketAddress) = connectWithRetry(address)
+    internal fun <T : Closeable> trackLink(link: T) = own(link)
+    internal fun release(link: Closeable) {
+        links.remove(link)
+        runCatching { link.close() }
     }
+    internal val cancelled get() = closed.get()
+    internal fun switching() = skip.get()
 
     internal fun dacHeader(format: app.dazzit.player.core.AudioFormat): ByteArray {
         require(format.channels == 2 && format.bitDepth in listOf(16, 24)) { "DACIt requires 16/24-bit stereo" }

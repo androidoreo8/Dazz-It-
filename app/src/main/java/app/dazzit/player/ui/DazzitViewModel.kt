@@ -1,5 +1,6 @@
 package app.dazzit.player.ui
 
+import app.dazzit.player.stream.dacit.*
 import app.dazzit.player.stream.*
 import app.dazzit.player.stream.spotify.SpotifyManager
 import app.dazzit.player.stream.spotify.SpotifySyncedPlaylist
@@ -273,6 +274,8 @@ data class DazzitUiState(
     val senderPaused: Boolean = false,
     val senderIdle: Boolean = false,
     val senderHasNext: Boolean = false,
+    val dacItStatus: String? = null,
+    val dacItRtt: Long? = null,
     val receiverSnapshot: Bpa1ReceiverSnapshot = Bpa1ReceiverSnapshot(),
     val rustFidelityActive: Boolean = false,
     val rustCoreHello: String = "",
@@ -588,6 +591,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private val exploreSearchController = ExploreSearchSessionController()
     val exploreSearchState: StateFlow<ExploreSearchSessionState> = exploreSearchController.state
     private var exploreSearchJob: Job? = null
+    private val dacItRx = java.util.concurrent.atomic.AtomicReference<DacItReceiver?>(null)
     private val outgoing = java.util.concurrent.atomic.AtomicReference<DacSession?>(null)
     private val _uiState = MutableStateFlow(
         DazzitUiState(
@@ -739,7 +743,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     streamUnderruns = 0,
                     streamSequenceGaps = 0,
                     isMiniplayerVisible = true,
-                    transientStatus = "Receiving BPA1 · ${track.format.formatted()}",
+                    transientStatus = "Receiving ${if (dacItRx.get() != null) "DACIt" else "BPA1"} · ${track.format.formatted()}",
                 )
             }
 
@@ -1090,6 +1094,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        stopDacIt()
         stopStreamSender()
         persistPlaybackCheckpoint(force = true)
         flushListeningBuffer()
@@ -1507,6 +1512,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         bypassMechanicalGate: Boolean = false,
     ) {
         if (routeToDac(track)) return
+        stopDacIt()
         pcmReceiverOutput.stop()
         if (_uiState.value.receiverSnapshot.connectedPeerName != null) {
             receiverServer.disconnectPeer("Switched to local playback")
@@ -2974,6 +2980,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun togglePlayPause(bypassMechanicalGate: Boolean = false) {
+        if (dacItRx.get() != null) return controlDacIt(if (_uiState.value.isPlaying) CMD_PAUSE else CMD_PLAY)
         if (outgoing.get() != null) return toggleSenderPause()
         streamJob?.cancel()
         val state = _uiState.value
@@ -3076,6 +3083,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun skipNext(bypassMechanicalGate: Boolean = false) {
+        if (dacItRx.get() != null) return controlDacIt(CMD_NEXT)
         val state = _uiState.value
         // Live skip learning: if skipped early in a non-reference track, penalize similar acoustic profiles
         val active = state.activeTrack
@@ -3163,6 +3171,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun skipPrevious(bypassMechanicalGate: Boolean = false) {
+        if (dacItRx.get() != null) return controlDacIt(CMD_PREV)
         val state = _uiState.value
         if (state.positionMs > 3000L) {
             seekTo(0L)
@@ -3255,6 +3264,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun seekTo(positionMs: Long) {
+        if (dacItRx.get() != null) {
+            val delta = positionMs - _uiState.value.positionMs
+            return controlDacIt(encodeSeekStepCmd(delta > 0, (kotlin.math.abs(delta) / 1000).coerceIn(1, 60).toInt()))
+        }
         if (outgoing.get() != null) {
             _uiState.value.activeTrack?.let { routeToDac(it, positionMs.coerceIn(0L, it.durationMs.coerceAtLeast(0L))) }
             return
@@ -3273,6 +3286,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun stopAndReset() {
+        stopDacIt()
         stopStreamSender()
         streamJob?.cancel()
         cancelMechanicalGate()
@@ -5737,7 +5751,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     fun stopStreamSender() {
         val session = outgoing.getAndSet(null) ?: return
         session.close()
-        _uiState.update { it.copy(sendingTrack = null, senderPaused = false, senderIdle = false,
+        _uiState.update { it.copy(sendingTrack = null, dacItRtt = null, senderPaused = false, senderIdle = false,
             senderHasNext = false, isPlaying = false, playbackState = PlaybackState.Stopped) }
         PlaybackSessionBridge.stopService(getApplication())
     }
@@ -5790,8 +5804,81 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun sendDacIt(track: LibraryTrack, address: String): Boolean =
-        sendFiles(track, false, persistent = false) { sender, item -> sender.sendDacIt(address.trim(), item) }
+    fun sendDacIt(track: LibraryTrack, options: DacItOptions): Boolean =
+        sendFiles(track, options.queue, persistent = options.network) { sender, item ->
+            val tx = DacItSender(sender, { code ->
+                mainHandler.post {
+                    if (outgoing.get()?.sender === sender && !sender.cancelled) {
+                        when (code) {
+                            CMD_PLAY, CMD_RESUME_STREAM -> if (sender.paused) toggleSenderPause()
+                            CMD_PAUSE, CMD_PAUSE_STREAM -> if (!sender.paused) toggleSenderPause()
+                            CMD_NEXT -> if (options.network) skipNext()
+                            CMD_PREV -> if (options.network) skipPrevious()
+                            CMD_SHUTDOWN -> stopStreamSender()
+                            else -> if (options.network) {
+                                val step = when (code) {
+                                    CMD_SEEK_FWD -> true to 5
+                                    CMD_SEEK_BACK -> false to 5
+                                    else -> decodeSeekStepCmd(code)
+                                }
+                                step?.let { (forward, seconds) ->
+                                    seekTo(_uiState.value.positionMs + seconds * (if (forward) 1000L else -1000L))
+                                }
+                            }
+                        }
+                    }
+                }
+            }, { rtt ->
+                _uiState.update { if (outgoing.get()?.sender === sender) it.copy(dacItRtt = rtt) else it }
+            })
+            DacItPlatform.send(getApplication<Application>(), options, sender, tx, item)
+        }
+
+    fun receiveDacIt(options: DacItOptions): Boolean {
+        if (dacItRx.get() != null || outgoing.get() != null || _uiState.value.receiverSnapshot.listening) return false
+        stopAndReset()
+        lateinit var rx: DacItReceiver
+        rx = DacItReceiver(receiverListener, { label ->
+            _uiState.update { if (dacItRx.get() === rx) it.copy(dacItStatus = label) else it }
+        }, { meta ->
+            _uiState.update { state ->
+                val track = state.activeTrack
+                if (dacItRx.get() !== rx || track == null || !track.id.startsWith("peer:")) state
+                else state.copy(activeTrack = track.copy(title = meta.title, artist = meta.artist,
+                    album = meta.album, durationMs = meta.durationMs.coerceAtLeast(0L)),
+                    durationMs = meta.durationMs.coerceAtLeast(0L))
+            }
+        })
+        dacItRx.set(rx)
+        _uiState.update { it.copy(dacItStatus = "Listening · ${options.link}") }
+        viewModelScope.launch(Dispatchers.IO) {
+            val error = runCatching { DacItPlatform.receive(getApplication<Application>(), options, rx) }.exceptionOrNull()
+            mainHandler.post {
+                if (dacItRx.get() === rx) {
+                    stopDacIt()
+                    error?.let { setTransientStatus(it.message ?: "DACIt disconnected") }
+                }
+            }
+        }
+        return true
+    }
+
+    private fun stopDacIt() {
+        val rx = dacItRx.getAndSet(null) ?: return
+        rx.close()
+        if (_uiState.value.activeTrack?.id?.startsWith("peer:") == true) receiverListener.onStop()
+        _uiState.update { it.copy(dacItStatus = null) }
+    }
+
+    fun controlDacIt(code: Int) {
+        val rx = dacItRx.get() ?: return
+        if (code == 0) return stopDacIt()
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!rx.send(byteArrayOf(code.toByte())) && dacItRx.get() === rx) {
+                mainHandler.post { if (dacItRx.get() === rx) setTransientStatus("No command connection") }
+            }
+        }
+    }
 
     fun sendLocalTrackUsb(track: LibraryTrack, device: android.hardware.usb.UsbDevice, token: String, queue: Boolean): Boolean =
         sendFiles(track, queue) { sender, item ->
@@ -5806,7 +5893,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         transfer: (Bpa1Sender, Bpa1Sender.Item) -> Long,
     ): Boolean {
         val state = _uiState.value
-        if (!DacSession.supports(track) || state.receiverSnapshot.listening || outgoing.get() != null) return false
+        if (dacItRx.get() != null || !DacSession.supports(track) || state.receiverSnapshot.listening || outgoing.get() != null) return false
         val position = if (persistent && (state.isPlaying || state.playbackState is PlaybackState.Paused))
             state.positionMs.coerceAtLeast(0L) else 0L
         stopAndReset()
@@ -5855,6 +5942,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     // ---- P5 BPA1 Streaming Receiver ----
 
     fun startStreamReceiver(controlPort: Int = 0, audioPort: Int = 0): Boolean {
+        if (dacItRx.get() != null || outgoing.get() != null) return false
         val ok = receiverServer.start(controlPort, audioPort)
         if (ok) {
             val snap = receiverServer.snapshot.value
@@ -5911,6 +5999,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun attachUsbAccessoryForStream() {
+        if (dacItRx.get() != null || outgoing.get() != null) return
         val accessory = receiverServer.refreshAttachedUsbAccessory()
         if (accessory == null) {
             _uiState.update { it.copy(transientStatus = "No USB AOA accessory attached") }
