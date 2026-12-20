@@ -8,6 +8,8 @@ on:
 
 jobs:
   rust:
+    env:
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
     name: Rust checks (host)
     runs-on: ubuntu-latest
     steps:
