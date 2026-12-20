@@ -18,7 +18,7 @@ internal class StorageCommands(
     private val _uiState: MutableStateFlow<DazzitUiState>,
     private val viewModelScope: CoroutineScope,
     private val settingsRepo: SettingsRepository,
-    private val app: Application,
+    private val application: Application,
     private val songs: SongCache,
     private val musicLogin: MusicLogin,
     private val moduleSecurityRepo: ModuleSecurityRepository,
@@ -86,7 +86,7 @@ internal class StorageCommands(
         viewModelScope.launch(Dispatchers.IO) {
             val summary = runCatching {
                 StreamDownloadManager.inspectStorageLocations(
-                    context = app,
+                    context = application,
                     settings = _uiState.value.settings,
                 )
             }.getOrNull() ?: return@launch
@@ -128,7 +128,7 @@ internal class StorageCommands(
                     }
                 }
                 val result = StreamDownloadManager.downloadTrack(
-                    context = app,
+                    context = application,
                     track = track,
                     settings = _uiState.value.settings,
                     streamSettings = songs.settings,
@@ -176,10 +176,10 @@ internal class StorageCommands(
                 val settings = _uiState.value.settings
                 val cached = runCatching { songs.saved() }.getOrDefault(emptyList())
                 val downloaded = runCatching {
-                    StreamDownloadManager.loadHiddenDownloadedTracks(app)
+                    StreamDownloadManager.loadHiddenDownloadedTracks(application)
                 }.getOrDefault(emptyList())
                 val summary = runCatching {
-                    StreamDownloadManager.inspectStorageLocations(app, settings)
+                    StreamDownloadManager.inspectStorageLocations(application, settings)
                 }.getOrNull()
                 _uiState.update { state ->
                     val saved = uniqueTracks(downloaded, cached, state.savedTracks)

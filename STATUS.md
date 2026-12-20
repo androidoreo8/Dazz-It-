@@ -6,7 +6,7 @@ Use :app:assemblePlayer for Compact. The usual CI artifact names now contain Com
 
 ## Player overhead
 
-Moved EQ, appearance and storage commands behind the existing ViewModel API. Saved-library refreshes coalesce on IO and merge sources in one pass. Spectrum bin positions are reused until analyzer settings change. Android CI trials ThinLTO for the native library. Compare APK bytes and check startup, large library refreshes, settings, EQ and streaming on a low-memory device.
+Kept Android context names distinct from the app package in extracted commands. Moved EQ, appearance and storage commands behind the existing ViewModel API. Saved-library refreshes coalesce on IO and merge sources in one pass. Spectrum bin positions are reused until analyzer settings change. Android CI trials ThinLTO for the native library. Compare APK bytes and check startup, large library refreshes, settings, EQ and streaming on a low-memory device.
 
 ## Display timing and Squig graph navigation
 

@@ -387,7 +387,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     internal val musicLogin = app.dazzit.player.stream.MusicLogin(application, viewModelScope)
     internal val muzoConnect = app.dazzit.player.stream.MuzoConnect(application, viewModelScope)
-    val songs = SongCache(application) { refreshSavedSongCount() }
+    val songs: SongCache = SongCache(application) { refreshSavedSongCount() }
     private val exploreSearchController = ExploreSearchSessionController()
     val exploreSearchState: StateFlow<ExploreSearchSessionState> = exploreSearchController.state
     private var exploreSearchJob: Job? = null
@@ -1122,7 +1122,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
-    fun refreshSavedSongCount() = storageCommands.refreshSavedSongCount()
+    fun refreshSavedSongCount() { storageCommands.refreshSavedSongCount() }
 
     fun refreshYoutubeLikedTracks() {
         val currentSession = musicLogin.session
@@ -5233,7 +5233,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         viewModelScope.launch { settingsRepo.setShowAudioCodecBadge(enabled) }
     }
 
-    private val storageCommands by lazy {
+    private val storageCommands: StorageCommands by lazy {
         StorageCommands(_uiState, viewModelScope, settingsRepo, getApplication<Application>(),
             songs, musicLogin, moduleSecurityRepo, ::takePersistablePermission, ::setTransientStatus)
     }

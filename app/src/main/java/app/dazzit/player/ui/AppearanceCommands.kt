@@ -24,7 +24,7 @@ internal class AppearanceCommands(
     private val _uiState: MutableStateFlow<DazzitUiState>,
     private val viewModelScope: CoroutineScope,
     private val settingsRepo: SettingsRepository,
-    private val app: Application,
+    private val application: Application,
     private val setTransientStatus: (String) -> Unit,
 ) {
     private var currentActiveNavTab: PrimaryNavTab? = null
@@ -253,10 +253,10 @@ internal class AppearanceCommands(
         if (playlistId.isBlank()) return
         viewModelScope.launch(Dispatchers.IO) {
             val savedUri = runCatching {
-                val dir = java.io.File(app.filesDir, "playlist_covers").apply { mkdirs() }
+                val dir = java.io.File(application.filesDir, "playlist_covers").apply { mkdirs() }
                 val safeName = playlistId.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(64)
                 val dest = java.io.File(dir, "${safeName}_${System.currentTimeMillis()}.jpg")
-                app.contentResolver.openInputStream(sourceUri)?.use { input ->
+                application.contentResolver.openInputStream(sourceUri)?.use { input ->
                     dest.outputStream().use { output -> input.copyTo(output) }
                 } ?: error("Cannot read selected image")
                 Uri.fromFile(dest).toString()
