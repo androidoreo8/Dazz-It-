@@ -1,5 +1,9 @@
 # Status
 
+## Display timing and Squig graph navigation
+
+Dazu! and Dazhu now follow a shared visual timing algorithm driven by live RMS attacks. Fallback is 120 BPM. See docs/VISUALIZERS.md for limitations. Squig supports focal pinch, two-finger pan, X/Y controls and a common Hz/dB reference. Hz alignment applies to the active AutoEQ pair. dB is a display reference only and protective preamp remains in force. Verify touch handling, visual timing and large library performance on device.
+
 ## Squig overlays
 
 Add simultaneous local or online measurements and targets. Select the active AutoEQ pair using graph chips. Lines & colors saves visibility, color and target stroke separately. Local copies can be reopened from Saved. Both search fields submit on Enter. Device checks pending.

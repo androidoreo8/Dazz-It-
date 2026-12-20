@@ -6,6 +6,7 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material3.FilterChip
 
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -117,26 +118,27 @@ fun SquigFrGraphCard(
     fullExtendedRange: Boolean,
     onToggleExtendedRange: () -> Unit,
     modifier: Modifier = Modifier,
+    view: SquigViewport = remember { SquigViewport() },
     curves: List<SquigFrCurve> = listOfNotNull(measurement, target),
     onActivate: (SquigFrCurve) -> Unit = {},
     onRemove: (SquigFrCurve) -> Unit = {},
 ) {
-    val minHz = if (fullExtendedRange) 1f else 20f
-    val maxHz = if (fullExtendedRange) 28_000f else 20_000f
+    val minHz = view.frequency(0f, fullExtendedRange)
+    val maxHz = view.frequency(1f, fullExtendedRange)
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f)
     val lines = rememberGraphLines(curves)
     val fadedPeqColor = lines.colors[0].copy(alpha = if (peqEnabled) .52f else .24f)
     val compensatedGhostColor = lines.colors[1].copy(alpha = .82f)
 
-    val compensatedPoints: List<FrPoint> = remember(measurement, peqPreset, sampleRate, minHz, maxHz) {
+    val compensatedPoints: List<FrPoint> = remember(measurement, peqPreset, sampleRate) {
         if (measurement != null && PeqEngine.changesAudio(peqPreset)) {
             SquigAutoEq.compensatedCurvePoints(
                 measurement = measurement,
                 preset = peqPreset,
                 sampleRate = sampleRate,
-                minFreqHz = minHz,
-                maxFreqHz = maxHz,
-                steps = 128,
+                minFreqHz = 1f,
+                maxFreqHz = 28000f,
+                steps = 512,
             )
         } else {
             emptyList()
@@ -192,7 +194,7 @@ fun SquigFrGraphCard(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(188.dp),
+                .height(188.dp).clipToBounds().graphPinch(view),
         ) {
             val w = size.width
             val h = size.height
@@ -200,7 +202,7 @@ fun SquigFrGraphCard(
 
             val logMin = ln(minHz.toDouble())
             val logMax = ln(maxHz.toDouble())
-            val spanDb = 20f
+            val spanDb = 20f / view.y
             val midY = h * 0.5f
 
             fun freqToX(freqHz: Float): Float {
@@ -210,13 +212,13 @@ fun SquigFrGraphCard(
             }
 
             fun dbToY(db: Float): Float {
-                val clamped = db.coerceIn(-spanDb, spanDb)
-                return midY - (clamped / spanDb) * (h * 0.46f)
+                return midY - (db - view.center) / spanDb * midY
             }
 
             // Horizontal dB lines (-15, -10, -5, 0, +5, +10, +15 dB)
-            for (dbStep in -15..15 step 5) {
+            for (dbStep in -200..200 step (if (spanDb < 8f) 1 else if (spanDb < 40f) 5 else 10)) {
                 val y = dbToY(dbStep.toFloat())
+                if (y !in 0f..h) continue
                 drawLine(
                     color = if (dbStep == 0) gridColor.copy(alpha = 0.72f) else gridColor.copy(alpha = 0.30f),
                     start = Offset(0f, y),
@@ -232,6 +234,7 @@ fun SquigFrGraphCard(
                 floatArrayOf(20f, 50f, 100f, 200f, 500f, 1000f, 2000f, 5000f, 10_000f, 20_000f)
             }
             for (f in verticalFreqs) {
+                if (f !in minHz..maxHz) continue
                 val x = freqToX(f)
                 drawLine(
                     color = if (f == 1000f) gridColor.copy(alpha = 0.65f) else gridColor.copy(alpha = 0.28f),
@@ -242,12 +245,13 @@ fun SquigFrGraphCard(
             }
 
             fun buildCurvePath(points: List<FrPoint>): Path {
+                val offset = SquigAutoEq.interpolateDb(points, view.hz)
                 val p = Path()
                 val steps = 140
                 for (i in 0..steps) {
                     val t = i.toDouble() / steps.toDouble()
                     val freq = kotlin.math.exp(logMin + (logMax - logMin) * t).toFloat()
-                    val db = SquigAutoEq.interpolateDb(points, freq)
+                    val db = SquigAutoEq.interpolateDb(points, freq) - offset
                     val x = freqToX(freq)
                     val y = dbToY(db)
                     if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
@@ -309,16 +313,18 @@ fun SquigFrGraphCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            val labels = if (fullExtendedRange) {
-                listOf("1Hz", "20", "100", "1k", "5k", "28k")
-            } else {
-                listOf("20Hz", "100", "500", "1k", "5k", "20k")
+            val labels = (0..4).map {
+                val freq = view.frequency(it * .25f, fullExtendedRange)
+                if (freq >= 1000) "%.2fk".format(freq / 1000) else "%.1f".format(freq)
             }
             labels.forEach { label ->
                 Text(label, style = MonoSmStyle, color = MaterialTheme.colorScheme.outline)
             }
         }
 
+        Text("%.1f … %.1f dB · %.1f Hz at %.1f dB".format(
+            view.db + view.center - 20f / view.y, view.db + view.center + 20f / view.y,
+            view.hz, view.db), style = MonoSmStyle)
         // Legend row
         Row(
             modifier = Modifier
@@ -328,6 +334,7 @@ fun SquigFrGraphCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GraphLineOptions(lines)
+            ViewportOptions(view)
             curves.forEachIndexed { index, curve ->
                 val active = curve == measurement || curve == target
                 FilterChip(selected = active, onClick = { onActivate(curve) }, label = {
@@ -393,6 +400,7 @@ fun SquigLinkStudioCard(
     val scope = rememberCoroutineScope()
     var panelTab by remember { mutableStateOf(SquigPanelTab.MODELS) }
     var siteFilter by remember { mutableStateOf(SquigSiteFilter.ALL) }
+    val viewport = remember { SquigViewport() }
     var fullRangeGraph by remember { mutableStateOf(false) }
 
     var discoveredSites by remember {
@@ -504,7 +512,7 @@ fun SquigLinkStudioCard(
             true
         } else false
     }
-    
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -518,6 +526,7 @@ fun SquigLinkStudioCard(
             sampleRate = sampleRate,
             fullExtendedRange = fullRangeGraph,
             onToggleExtendedRange = { fullRangeGraph = !fullRangeGraph },
+            view = viewport,
             curves = curves,
             onActivate = ::activate,
             onRemove = ::remove,
@@ -847,7 +856,7 @@ fun SquigLinkStudioCard(
                     SquigPanelTab.TARGETS -> {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Select Target Curve (1 kHz aligned)",
+                                text = "Target curves",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1047,8 +1056,8 @@ fun SquigLinkStudioCard(
 
                             Button(
                                 onClick = {
-                                    val meas = selectedMeasurement
-                                    val goal = selectedTarget
+                                    val meas = selectedMeasurement?.aligned(viewport.hz)
+                                    val goal = selectedTarget?.aligned(viewport.hz)
                                     if (meas != null && goal != null) {
                                         val solved = SquigAutoEq.solveAutoEq(
                                             measurement = meas,
