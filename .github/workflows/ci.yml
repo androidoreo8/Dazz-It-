@@ -29,7 +29,21 @@ jobs:
         run: DSD_REFERENCES="$RUNNER_TEMP/refs" bash scripts/check.sh
 
   android:
-    name: Build APK
+    name: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Build APK
+            abi: arm64-v8a
+            target: aarch64-linux-android
+            artifact: dazzit-debug-apk
+          - label: Build ARMv7 APK
+            abi: armeabi-v7a
+            target: armv7-linux-androideabi
+            artifact: dazzit-debug-armv7
+    env:
+      DAZZIT_ABI: ${{ matrix.abi }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +55,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
 
@@ -113,12 +127,28 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleDebug
 
+      - name: Verify APK native libraries
+        run: |
+          python3 - <<'PY'
+          import os, zipfile
+          with zipfile.ZipFile("app/build/outputs/apk/debug/app-debug.apk") as apk:
+              abi = os.environ["DAZZIT_ABI"]
+              libs = {p for p in apk.namelist() if p.startswith("lib/") and p.endswith(".so")}
+              assert {p.split("/")[1] for p in libs} == {abi}
+              for library in ("libdazzit_core.so", "libjnidispatch.so"):
+                  header = apk.read(f"lib/{abi}/{library}")[:20]
+                  assert header[:4] == b"\x7fELF"
+                  assert (header[4], int.from_bytes(header[18:20], "little")) == {
+                      "arm64-v8a": (2, 183), "armeabi-v7a": (1, 40)
+                  }[abi]
+          PY
+
       - name: Run Kotlin unit tests
         run: ./gradlew :app:testDebugUnitTest
 
       - uses: actions/upload-artifact@v4
         if: steps.assemble_apk.outcome == 'success'
         with:
-          name: dazzit-debug-apk
+          name: ${{ matrix.artifact }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error

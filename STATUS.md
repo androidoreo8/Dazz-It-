@@ -1,5 +1,9 @@
 # Status
 
+## Older Android devices
+
+Android 8.0 (API 26) remains the declared minimum. Playback uses audio focus requests and notification channels. Cache handling uses java.nio.file. Native builds target API 26 for both the Rust core and libopus. Use DAZZIT_ABI=armeabi-v7a for 32-bit ARM across the Rust, binding and Gradle steps. The default is arm64-v8a. CI checks the ELF architecture of Rust and JNA in each separate APK. Physical Android 8 and 32-bit testing are pending.
+
 ## Optional DAP mode
 
 Settings → Scroll & Smart DJ → DAP controls (or search DAP). Buttons work independently of Home registration. All mappings and the Home alias default off. Android owns the default Home choice. Choose another launcher before disabling the alias. Press Home while the player already has focus for the app list, or open Apps in DAP controls.

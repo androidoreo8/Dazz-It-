@@ -7,6 +7,7 @@
 #
 # Override with:
 #   DAZZIT_OUT=ui|android-shell|both   (default: ui)
+#   DAZZIT_ABI=armeabi-v7a             (default: arm64-v8a)
 #   DAZZIT_DEBUG=1                     (build debug instead of release)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -18,9 +19,15 @@ PROFILE_FLAG="--release"
 
 OUT_MODE="${DAZZIT_OUT:-ui}"
 
+ABI="${DAZZIT_ABI:-arm64-v8a}"
+case "$ABI" in
+  arm64-v8a|armeabi-v7a) ;;
+  *) echo "Unsupported Android ABI: $ABI" >&2; exit 2 ;;
+esac
+
 # Pin the same libopus for every Android build. Do not use a host pkg-config library.
 export OPUS_STATIC=1 OPUS_NO_PKG=1
-export OPUS_LIB_DIR="$PWD/target/opus-1.6.1-arm64"
+export OPUS_LIB_DIR="$PWD/target/opus-1.6.1-$ABI"
 if [ ! -f "$OPUS_LIB_DIR/lib/libopus.a" ]; then
   mkdir -p "$OPUS_LIB_DIR"
   archive="$OPUS_LIB_DIR/opus-1.6.1.tar.gz"
@@ -29,7 +36,7 @@ if [ ! -f "$OPUS_LIB_DIR/lib/libopus.a" ]; then
   tar -xzf "$archive" -C "$OPUS_LIB_DIR"
   cmake -S "$OPUS_LIB_DIR/opus-1.6.1" -B "$OPUS_LIB_DIR/build" \
     -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
-    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release \
+    -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$OPUS_LIB_DIR" -DCMAKE_INSTALL_LIBDIR=lib \
     -DBUILD_SHARED_LIBS=OFF -DOPUS_BUILD_TESTING=OFF -DOPUS_BUILD_PROGRAMS=OFF
   cmake --build "$OPUS_LIB_DIR/build" --target install --parallel 3
@@ -37,12 +44,12 @@ fi
 
 build_to() {
   local dest="$1"
-  echo "→ Building arm64-v8a into $dest"
+  echo "→ Building $ABI into $dest"
   mkdir -p "$dest"
-  cargo ndk -t arm64-v8a \
+  cargo ndk -t "$ABI" -p 26 \
     -o "$dest" \
     build -p dazzit-core $PROFILE_FLAG
-  echo "  Built: $dest/arm64-v8a/libdazzit_core.so"
+  echo "  Built: $dest/$ABI/libdazzit_core.so"
 }
 
 case "$OUT_MODE" in

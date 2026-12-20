@@ -28,6 +28,12 @@ android {
 
     defaultConfig {
         applicationId = "com.aistudio.dazzit.kxmpzq"
+        // Other ABIs may have JNA libraries but no matching Rust engine.
+        if (hasGeneratedUniffi) {
+            val nativeAbi = providers.environmentVariable("DAZZIT_ABI").orElse("arm64-v8a").get()
+            require(nativeAbi in setOf("arm64-v8a", "armeabi-v7a"))
+            ndk { abiFilters += nativeAbi }
+        }
         minSdk = 26
         targetSdk = 36
         val origin = providers.environmentVariable("DAZZIT_AUTH_ORIGIN").orNull.orEmpty()
