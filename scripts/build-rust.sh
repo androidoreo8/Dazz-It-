@@ -46,7 +46,7 @@ build_to() {
   local dest="$1"
   echo "→ Building $ABI into $dest"
   mkdir -p "$dest"
-  cargo ndk -t "$ABI" -p 26 \
+  cargo ndk -t "$ABI" --platform 26 \
     -o "$dest" \
     build -p dazzit-core $PROFILE_FLAG
   echo "  Built: $dest/$ABI/libdazzit_core.so"
