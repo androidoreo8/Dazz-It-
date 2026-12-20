@@ -338,6 +338,12 @@ class PcmReceiverOutput(
             var lastVarispeedRate: Int? = null
             var ditherStates = PcmDither.buildChannelStates(ch)
             var outByteBuf = ByteArray(0)
+            var scratch = FloatArray(0)
+            fun asFloat(samples: IntArray): FloatArray {
+                if (scratch.size != samples.size) scratch = FloatArray(samples.size)
+                for (i in samples.indices) scratch[i] = samples[i].toFloat() / 2147483648f
+                return scratch
+            }
 
             while (running.get()) {
                 if (paused.get()) {
@@ -470,7 +476,7 @@ class PcmReceiverOutput(
                         lastVarispeedRate = desiredVarispeedRate
                     }
                     if (dspNowActive) {
-                        val floats = FloatArray(samples.size) { i -> samples[i].toFloat() / 2147483648f }
+                        val floats = asFloat(samples)
                         peqProc?.processInterleaved(floats)
                         tubeProc?.processInterleaved(floats)
                         r2rProc?.processInterleaved(floats)
@@ -511,18 +517,15 @@ class PcmReceiverOutput(
                             else -> {
                                 val need = floats.size * 4
                                 if (outByteBuf.size < need) outByteBuf = ByteArray(need)
-                                packMsbI32ToLeBytes(
-                                    IntArray(floats.size) { idx ->
-                                        (floats[idx].coerceIn(-1f, 0.99999994f) * 2147483647f).toInt()
-                                    },
-                                    4,
-                                    outByteBuf,
-                                )
+                                for (i in floats.indices) {
+                                    samples[i] = (floats[i].coerceIn(-1f, 0.99999994f) * 2147483647f).toInt()
+                                }
+                                packMsbI32ToLeBytes(samples, 4, outByteBuf)
                                 writeComplete(need) { offset, count -> outTrack.write(outByteBuf, offset, count, AudioTrack.WRITE_BLOCKING) }
                             }
                         }
                     } else if (audioTrackEncoding == AndroidFormat.ENCODING_PCM_FLOAT) {
-                        val floats = FloatArray(samples.size) { i -> samples[i].toFloat() / 2147483648f }
+                        val floats = asFloat(samples)
                         LiveAudioTelemetryBus.pushInterleavedFloat(floats, floats.size, format.sampleRate, ch)
                         writeComplete(floats.size) { offset, count -> outTrack.write(floats, offset, count, AudioTrack.WRITE_BLOCKING) }
                     } else {
@@ -545,13 +548,13 @@ class PcmReceiverOutput(
                     lastTelemetryMs = nowMs
                     val usbUnderruns = usbSink?.health()?.underruns ?: 0
                     val trackUnderruns = audioTrack?.underrunCount ?: 0
-                    val ringBufferedMs = session.bufferedMs()
+                    val report = session.bufferReport()
                     val posMs = (framesPlayed * 1000L) / format.sampleRate.coerceAtLeast(1)
                     cb.onPlaybackPosition(posMs, track.durationMs)
                     cb.onStreamTelemetry(
-                        bufferedMs = ringBufferedMs,
-                        targetMs = session.targetMs(),
-                        underruns = session.underruns() + usbUnderruns + trackUnderruns,
+                        bufferedMs = report.bufferedMs,
+                        targetMs = report.targetMs,
+                        underruns = report.underruns + usbUnderruns + trackUnderruns,
                         sequenceGaps = session.sequenceGaps(),
                         outputUnderruns = usbUnderruns + trackUnderruns,
                         longestPacketGapMs = longestGapMs,

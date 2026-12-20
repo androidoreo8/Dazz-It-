@@ -1,5 +1,9 @@
 # Status
 
+## Resource use
+
+Artwork cache size follows the heap limit (8–40 MiB), with a bounded miss list. Scrolling no longer copies the whole cache to look up one cover. Concurrent requests for a cover share a decode. The receiver reuses float buffers and reads ring telemetry in a single Rust call. CPU, memory and underruns still require measurement on a device.
+
 ## Stream settings and Widdit Offline
 
 PR #30 adds shared PCM rate selection, Opus bitrate, buffer profiles and Wi-Fi performance settings. PC / OBS uses DACIt TCP over LAN or USB tethering. Direct USB and HAL requests are strict. The public direct playback probe cannot verify vendor SRC bypass.

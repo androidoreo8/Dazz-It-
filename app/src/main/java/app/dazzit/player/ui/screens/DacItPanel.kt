@@ -44,11 +44,12 @@ internal fun DacItPanel(
     var pairedMode by remember { mutableStateOf(false) }
     var link by remember { mutableStateOf(DacLink.TCP) }
     var legacy by remember(link) { mutableStateOf(false) }
-    var address by remember(link) { mutableStateOf(recent.getString(link.name, "").orEmpty()) }
+
     var peers by remember(link, legacy, pairedMode) { mutableStateOf(emptyMap<String, String>()) }
     var queue by remember { mutableStateOf(true) }
     var hint by remember(link, legacy, pairedMode) { mutableStateOf("") }
     var pc by remember { mutableStateOf(false) }
+    var address by remember(link, pc) { mutableStateOf(if (pc) "" else recent.getString(link.name, "").orEmpty()) }
     var prefs by remember { mutableStateOf(LinkPreferences.load(context)) }
     val options = DacItOptions(link, address.trim(), queue = queue, enhanced = !legacy,
         pc = pc, preferences = prefs, exclusive = prefs.path == ReceiverPath.USB)
@@ -77,13 +78,13 @@ internal fun DacItPanel(
     fun startSend(config: DacItOptions) {
         val track = state.activeTrack
         hint = if (send(track, config)) {
-            recent.edit().putString(link.name, config.address).apply()
+            if (!pc) recent.edit().putString(link.name, config.address).apply()
             ""
         } else if (config.session) "Disconnect the current stream first." else "Select a local file."
     }
     fun startReceive() {
-        if (!receive(if (quick || pc) options.copy(address = "") else options)) hint = "Disconnect the current session first."
-        else if (!quick) recent.edit().putString(link.name, options.address).apply()
+        if (!receive(if (quick) options.copy(address = "") else options)) hint = "Disconnect the current session first."
+        else if (!quick && !pc) recent.edit().putString(link.name, options.address).apply()
     }
     if (state.sendingTrack != null && !state.dacItSending) {
         pairedSender()
@@ -213,7 +214,7 @@ internal fun DacItPanel(
                     OutlinedButton(onClick = {
                         sending = false
                         if (pairedMode) startPaired() else startReceive()
-                    }, enabled = pc || pairedMode || quick || (valid && ',' !in address),
+                    }, enabled = (pc && address.isBlank()) || pairedMode || quick || (valid && ',' !in address),
                         modifier = Modifier.weight(1f).testTag("stream_receiver_toggle")) { Text("Receive") }
                 }
                 if (pairedMode) {

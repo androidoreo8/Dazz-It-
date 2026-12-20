@@ -205,7 +205,7 @@ internal class DacItSender(
         // Limit UDP bursts to roughly 5 ms and USB transfers to a single bulk buffer.
         val packetLimit = when {
             divisor > 0 -> minOf(65535, rate / 50) / (divisor * info.format.bitDepth / 4) * (divisor * info.format.bitDepth / 4)
-            session -> 16384 - 5
+            session -> minOf(16384 - 5, info.format.sampleRate / 25 * (info.format.bitDepth / 4))
             peers.first().audio is UdpAudioOutputStream -> minOf(rate / 200, 65535)
             java.nio.ByteBuffer.wrap(header).int == MAGIC_FRAMED -> 16384 - 5
             else -> 65535

@@ -1,17 +1,8 @@
 package app.dazzit.player.ui.components
 
-import android.content.Context
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.util.LruCache
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -94,11 +85,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
@@ -128,7 +117,6 @@ import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.data.AlbumGrouping
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.MiniplayerTransitionStyle
-import app.dazzit.player.data.PerformanceTelemetry
 import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
@@ -652,104 +640,6 @@ fun buildCategoryItems(
     }
     val ordered = if (sortDescending) baseOrdered.reversed() else baseOrdered
     return header to ordered
-}
-
-object EmbeddedArtCache {
-    private val cache = object : LruCache<String, ImageBitmap>(180) {}
-    private val accentCache = object : LruCache<String, Color>(180) {}
-    private val misses = java.util.Collections.synchronizedSet(mutableSetOf<String>())
-    private val decodeSemaphore = Semaphore(permits = 3)
-
-    private fun cacheKey(uri: Uri, maxDimPx: Int): String = "${uri}_$maxDimPx"
-
-    fun getCached(uri: Uri, maxDimPx: Int = 0): ImageBitmap? {
-        val bmp = cache.get(cacheKey(uri, maxDimPx))
-        if (bmp != null) PerformanceTelemetry.recordArtCacheAccess(hit = true)
-        return bmp
-    }
-
-    /**
-     * Returns the exact cached resolution if available, or falls back synchronously to the largest
-     * already-cached resolution for [uri] (treating `0` as Full native resolution) so
-     * shared-element transitions never flash the fallback placeholder.
-     */
-    fun getBestCached(uri: Uri, preferredMaxDimPx: Int = 0): ImageBitmap? {
-        getCached(uri, preferredMaxDimPx)?.let { return it }
-        val prefix = "${uri}_"
-        var bestScore = -1
-        var bestBmp: ImageBitmap? = null
-        cache.snapshot().forEach { (k, bmp) ->
-            if (k.startsWith(prefix)) {
-                val dim = k.removePrefix(prefix).toIntOrNull() ?: 0
-                val score = if (dim == 0) Int.MAX_VALUE else dim
-                if (bestBmp == null || score > bestScore) {
-                    bestScore = score
-                    bestBmp = bmp
-                }
-            }
-        }
-        if (bestBmp != null) PerformanceTelemetry.recordArtCacheAccess(hit = true)
-        return bestBmp
-    }
-
-    fun getAccentColor(uri: Uri): Color? = accentCache.get(uri.toString())
-
-    fun isKnownMiss(uri: Uri): Boolean = misses.contains(uri.toString())
-
-    suspend fun prewarm(context: Context, uris: List<Uri?>, maxDimPx: Int = 0) {
-        val targets = uris.asSequence()
-            .filterNotNull()
-            .distinct()
-            .filter { getCached(it, maxDimPx) == null && !isKnownMiss(it) }
-            .take(12)
-            .toList()
-        if (targets.isEmpty()) return
-        withContext(Dispatchers.IO) {
-            coroutineScope {
-                targets.map { targetUri ->
-                    async { load(context, targetUri, maxDimPx) }
-                }.awaitAll()
-            }
-        }
-    }
-
-    suspend fun load(context: Context, uri: Uri, maxDimPx: Int = 0): ImageBitmap? {
-        val rawUriKey = uri.toString()
-        val key = cacheKey(uri, maxDimPx)
-        cache.get(key)?.let {
-            PerformanceTelemetry.recordArtCacheAccess(hit = true)
-            return it
-        }
-        if (misses.contains(rawUriKey)) return null
-        PerformanceTelemetry.recordArtCacheAccess(hit = false)
-
-        val result = decodeSemaphore.withPermit {
-            app.dazzit.player.hardware.ArtworkLoader.loadBitmapWithAccent(
-                context = context,
-                uri = uri,
-                maxDimPx = maxDimPx,
-            )
-        }
-        if (result != null) {
-            val img = result.bitmap.asImageBitmap()
-            cache.put(key, img)
-            result.accent?.let { accentCache.put(rawUriKey, it) }
-            return img
-        } else {
-            if (!rawUriKey.contains("/.part-")) {
-                misses.add(rawUriKey)
-            }
-            return null
-        }
-    }
-
-    fun invalidateUri(uri: Uri) {
-        val rawUriKey = uri.toString()
-        misses.remove(rawUriKey)
-        accentCache.remove(rawUriKey)
-        val keys = cache.snapshot().keys.filter { it.startsWith("${rawUriKey}_") }
-        keys.forEach { cache.remove(it) }
-    }
 }
 
 @Composable

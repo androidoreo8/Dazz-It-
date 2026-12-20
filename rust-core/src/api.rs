@@ -1016,6 +1016,11 @@ mod tests {
         let accepted = session.push_frame_bytes(frame).unwrap();
         assert_eq!(accepted as usize, samples.len());
         assert!(session.is_primed());
+        let stats = session.buffer_stats();
+        assert_eq!(stats.buffered_ms, 60);
+        assert_eq!(stats.target_ms, session.target_ms());
+        assert_eq!(stats.underruns, 0);
+        assert_eq!(stats.free_bytes, session.free_bytes());
         let bytes = session.drain_pcm_bytes(5760);
         assert_eq!(crate::usb::pcm::unpack(&bytes, 4).unwrap(), samples);
     }
@@ -1080,6 +1085,15 @@ impl Bpa1FileSource {
     }
 }
 
+/// One coherent receiver report per UniFFI call, even while output drains.
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct ReceiverBufferStats {
+    pub buffered_ms: u32,
+    pub target_ms: u32,
+    pub underruns: u32,
+    pub free_bytes: u32,
+}
+
 /// Receiver-clock-mastered BPA1 ring buffer session backed by `stream::bpa1::ReceiverRingBuffer`.
 #[derive(uniffi::Object)]
 pub struct Bpa1StreamSession {
@@ -1134,6 +1148,16 @@ impl Bpa1StreamSession {
 
     pub fn target_ms(&self) -> u32 {
         self.inner.lock().unwrap().target_ms()
+    }
+
+    pub fn buffer_stats(&self) -> ReceiverBufferStats {
+        let ring = self.inner.lock().unwrap();
+        ReceiverBufferStats {
+            buffered_ms: ring.buffered_ms(),
+            target_ms: ring.target_ms(),
+            underruns: ring.underruns(),
+            free_bytes: ring.free_bytes(),
+        }
     }
 
     pub fn free_bytes(&self) -> u32 {

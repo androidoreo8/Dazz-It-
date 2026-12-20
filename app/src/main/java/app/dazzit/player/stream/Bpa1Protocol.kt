@@ -665,7 +665,11 @@ class Bpa1RingSession(
     }
 
     fun bufferReport(): Bpa1Protocol.ControlMessage.BufferReport =
-        Bpa1Protocol.ControlMessage.BufferReport(
+        rustSession?.bufferStats()?.let {
+            Bpa1Protocol.ControlMessage.BufferReport(
+                it.bufferedMs.toInt(), it.targetMs.toInt(), it.underruns.toInt(), it.freeBytes.toLong(),
+            )
+        } ?: Bpa1Protocol.ControlMessage.BufferReport(
             bufferedMs = bufferedMs(),
             targetMs = targetMs(),
             underruns = underruns(),
