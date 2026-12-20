@@ -1,5 +1,9 @@
 # Status
 
+## Compact build trial
+
+The compact variant runs R8 and resource shrinking alongside the normal test build. CI compares native libraries and the eight Japanese dictionary files byte for byte. No obfuscation. Test playback, USB, online integrations, Japanese lyrics and restoring settings before considering it for distribution.
+
 ## Paused playback and memory pressure
 
 Local and receiver playback, BPA1 and DACIt senders now block during pause until resume, skip or stop. A parked direct USB claim keeps its release-policy checks. Android memory callbacks trim cached artwork without recycling visible images. CI device builds omit Compose preview tooling. Physical wake-up, DAC release and memory measurements pending.

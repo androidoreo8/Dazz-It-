@@ -70,6 +70,15 @@ android {
             }
             signingConfig = signingConfigs.getByName("debug")
         }
+        // Side-by-side build outputs, same installation identity and data as debug.
+        create("compact") {
+            initWith(getByName("debug"))
+            matchingFallbacks += "debug"
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "compact-rules.pro")
+        }
     }
 
     compileOptions {
