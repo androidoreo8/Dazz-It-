@@ -170,7 +170,7 @@ internal class DacItReceiver(
         val label = (RESPONSE + name.take(42)).toByteArray()
         thread(isDaemon = true, name = "DazzItDiscovery") {
             runCatching {
-                val query = QUERY.toByteArray()
+                val query = roomProbe(options?.room)
                 while (!closed && !discovery.isClosed) {
                     val packet = DatagramPacket(ByteArray(64), 64)
                     discovery.receive(packet)

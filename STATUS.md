@@ -1,5 +1,11 @@
 # Status
 
+## Stream settings and Widdit Offline
+
+PR #30 adds shared PCM rate selection, Opus bitrate, buffer profiles and Wi-Fi performance settings. PC / OBS uses DACIt TCP over LAN or USB tethering. Direct USB and HAL requests are strict. The public direct playback probe cannot verify vendor SRC bypass.
+
+Widdit Offline uses a six-digit discovery code and the DACIt session protocol. Host playback is enabled by default. Host mute and guest control are independent. One to four guests join before playback. Use only a trusted LAN. Device sync, PC routing, direct output and underruns under load still need hardware tests.
+
 ## Transport codecs
 
 Added a per-track Rust sample-rate converter and Opus codec through UniFFI. Matching integer PCM bypasses conversion. Android links checksum-pinned libopus 1.6.1. The debug APK now uses an optimized Rust engine. Device and interoperability tests pending.

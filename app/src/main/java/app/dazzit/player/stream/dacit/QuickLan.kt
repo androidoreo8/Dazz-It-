@@ -32,8 +32,14 @@ internal class JoinTickets {
     }
 }
 
+internal fun roomProbe(room: String?): ByteArray {
+    if (room == null) return QUERY.toByteArray()
+    require(room.length == 6 && room.all { it in '0'..'9' })
+    return "WIDDIT?$room".toByteArray()
+}
+
 internal object QuickLan {
-    fun search(host: InetAddress? = null): Map<InetAddress, Pair<String, ByteArray>> =
+    fun search(host: InetAddress? = null, room: String? = null): Map<InetAddress, Pair<String, ByteArray>> =
         DatagramSocket().use { socket ->
             val result = linkedMapOf<InetAddress, Pair<String, ByteArray>>()
             socket.broadcast = true
@@ -46,7 +52,7 @@ internal object QuickLan {
                         .mapNotNullTo(this) { it.broadcast }
                 }
             }
-            val request = QUERY.toByteArray()
+            val request = roomProbe(room)
             repeat(2) {
                 targets.forEach { target ->
                     runCatching { socket.send(DatagramPacket(request, request.size, target, DISCO_PORT)) }
@@ -94,7 +100,7 @@ internal class PlaybackWindow {
 
     fun reserve(bytes: Int, bytesPerSecond: Int, cancelled: () -> Boolean) {
         val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (available(bytesPerSecond) < bytes) {
+        while (sent != accepted && available(bytesPerSecond) < bytes) {
             if (cancelled()) throw IOException("Disconnected")
             if (System.nanoTime() >= until) throw IOException("Receiver stalled")
             Thread.sleep(3)

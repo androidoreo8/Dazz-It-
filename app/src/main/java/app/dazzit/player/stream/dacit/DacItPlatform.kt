@@ -21,6 +21,9 @@ data class DacItOptions(
     val enhanced: Boolean = true,
     val exclusive: Boolean = false,
     val pc: Boolean = false,
+    val room: String? = null,
+    val muteHost: Boolean = false,
+    val guestControl: Boolean = false,
     val preferences: LinkPreferences = LinkPreferences(),
 ) {
     val session get() = !pc && enhanced && link != DacLink.UDP

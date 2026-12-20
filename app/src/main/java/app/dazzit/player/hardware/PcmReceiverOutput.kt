@@ -79,6 +79,7 @@ class PcmReceiverOutput(
     // Never change Android media volume, USB feature units or a direct path.
     @Volatile private var managed = false
     @Volatile private var level = 20
+    @Volatile var monitorMuted = false
 
     @Synchronized fun stepVolume(up: Boolean): Int? {
         if (!running.get() || !managed) return null
@@ -453,7 +454,7 @@ class PcmReceiverOutput(
                         .also { audioTrack = it }
                     if (outTrack.playState != AudioTrack.PLAYSTATE_PLAYING) outTrack.play()
                     managed = !reportingDirectTierA && !vendor
-                    val targetLevel = level
+                    val targetLevel = if (monitorMuted) 0 else level
                     if (strictHal && outTrack.routedDevice != null && outTrack.routedDevice?.id != mixerId)
                         error("HAL output changed")
                     if (managed && appliedLevel != targetLevel) {

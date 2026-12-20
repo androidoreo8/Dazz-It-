@@ -124,6 +124,8 @@ fun OutputCastWidditSheet(
     onRemoveWidditQueueItem: (Int) -> Unit,
     onLeaveOrEndWiddit: () -> Unit,
     onBeforeWidditSignOut: suspend () -> Unit,
+    offlineActive: Boolean = false,
+    offlineContent: @Composable () -> Unit = {},
     onSelectedOutputDevice: (AudioOutputEndpoint) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -131,6 +133,7 @@ fun OutputCastWidditSheet(
     val controller = remember(context) { AudioOutputController(context) }
 
     var selectedTab by remember { mutableStateOf(OutputHubTab.OUTPUT) }
+    var offline by remember(offlineActive) { mutableStateOf(offlineActive) }
     var refreshNonce by remember { mutableIntStateOf(0) }
     var selectedEndpointId by remember { mutableStateOf<Int?>(null) }
     var endpoints by remember { mutableStateOf<List<AudioOutputEndpoint>>(emptyList()) }
@@ -307,7 +310,11 @@ fun OutputCastWidditSheet(
                 }
 
                 OutputHubTab.WIDDIT -> {
-                    WidditSection(
+                    Row {
+                        androidx.compose.material3.FilterChip(!offline, { offline = false }, { Text("Online") })
+                        androidx.compose.material3.FilterChip(offline, { offline = true }, { Text("Offline") })
+                    }
+                    if (offline) offlineContent() else WidditSection(
                         currentTrack = currentTrack,
                         state = widditState,
                         onSelectTransport = onSelectTransport,

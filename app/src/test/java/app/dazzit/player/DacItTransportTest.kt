@@ -220,4 +220,12 @@ class DacItTransportTest {
         assertTrue(lead.observe(150000000L, 0) > first)
         assertEquals(100, AdaptiveLead(BufferMode.LOW).observe(300000000L, 4))
     }
+
+    @Test fun roomsAreSeparateFromStandardDiscovery() {
+        assertArrayEquals(QUERY.toByteArray(), roomProbe(null))
+        assertFalse(roomProbe("123456").contentEquals(roomProbe("123457")))
+        assertFalse(roomProbe("123456").contentEquals(roomProbe(null)))
+        assertTrue(runCatching { roomProbe("x") }.isFailure)
+        assertFalse(DacItOptions(DacLink.TCP, "", room = "123456").guestControl)
+    }
 }

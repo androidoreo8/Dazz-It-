@@ -274,6 +274,9 @@ data class DazzitUiState(
     val senderPaused: Boolean = false,
     val senderIdle: Boolean = false,
     val senderHasNext: Boolean = false,
+    val offlineRoom: String? = null,
+    val muteHost: Boolean = false,
+    val guestControl: Boolean = false,
     val dacItStatus: String? = null,
     val dacItSending: Boolean = false,
     val wireFormat: String? = null,
@@ -5801,7 +5804,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         streamJob?.cancel()
         dacItTx = null
         session.close()
-        _uiState.update { it.copy(sendingTrack = null, dacItSending = false, wireFormat = null, dacItRtt = null, senderPaused = false, senderIdle = false,
+        _uiState.update { it.copy(sendingTrack = null, offlineRoom = null, guestControl = false, muteHost = false, dacItSending = false, wireFormat = null, dacItRtt = null, senderPaused = false, senderIdle = false,
             senderHasNext = false, isPlaying = false, playbackState = PlaybackState.Stopped) }
         PlaybackSessionBridge.stopService(getApplication())
     }
@@ -5861,7 +5864,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun sendDacIt(track: LibraryTrack?, options: DacItOptions): Boolean =
         sendFiles(track, options.queue, persistent = options.network || options.session, playerRoute = options.session || options.pc) { sender, item ->
-            _uiState.update { if (outgoing.get()?.sender === sender) it.copy(dacItSending = true) else it }
+            _uiState.update { if (outgoing.get()?.sender === sender) it.copy(dacItSending = true, offlineRoom = options.room, muteHost = options.muteHost, guestControl = options.guestControl) else it }
             val tx = DacItSender(sender, { code ->
                 mainHandler.post {
                     if (outgoing.get()?.sender === sender && !sender.cancelled) {
@@ -5900,6 +5903,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             })
             tx.context = getApplication<Application>()
             tx.options = options
+            if (options.room != null) {
+                tx.allowCommands = { _uiState.value.guestControl }
+                tx.monitor = OfflineMonitor(PcmReceiverOutput(getApplication(), audioManager, audioProbe, usbProbe))
+                    .also { it.mute(options.muteHost) }
+            }
             tx.formatLabel = { label -> _uiState.update { if (outgoing.get()?.sender === sender) it.copy(wireFormat = label) else it } }
             if (options.session && outgoing.get()?.sender === sender) dacItTx = tx
             DacItPlatform.send(getApplication<Application>(), options, sender, tx, item)
@@ -5925,7 +5933,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         rx.volume = { code -> if (dacItRx.get() === rx) receiverVolume(code) }
         rx.exclusive = options.exclusive && options.link in listOf(DacLink.TCP, DacLink.USB)
         dacItRx.set(rx)
-        _uiState.update { it.copy(dacItStatus = "Listening · ${options.link}") }
+        _uiState.update { it.copy(offlineRoom = options.room, dacItStatus = "Listening · ${options.link}") }
         syncMediaSession(force = true)
         viewModelScope.launch(Dispatchers.IO) {
             val error = runCatching { DacItPlatform.receive(getApplication<Application>(), options, rx) }.exceptionOrNull()
@@ -5944,7 +5952,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         rx.close()
         pcmReceiverOutput.resetVolume()
         if (_uiState.value.activeTrack?.id?.startsWith("peer:") == true) receiverListener.onStop()
-        _uiState.update { it.copy(dacItStatus = null) }
+        _uiState.update { it.copy(offlineRoom = null, dacItStatus = null) }
         syncMediaSession(force = true)
     }
 
@@ -5953,6 +5961,13 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         mainHandler.post {
             setTransientStatus(if (value == null) "Use DAC volume on direct output" else "Receiver volume $value%")
         }
+    }
+
+    fun setOfflineControls(muted: Boolean, allow: Boolean) {
+        val tx = dacItTx ?: return
+        val monitor = tx.monitor ?: return
+        monitor.mute(muted)
+        _uiState.update { if (dacItTx === tx) it.copy(muteHost = muted, guestControl = allow) else it }
     }
 
     fun controlDacIt(code: Int) {

@@ -21,6 +21,7 @@ internal class DacItSender(
     var context: android.content.Context? = null
     var options: DacItOptions? = null
     var formatLabel: (String) -> Unit = {}
+    var monitor: OfflineMonitor? = null
     var allowCommands: () -> Boolean = { true }
 
     private class Sink(val audio: OutputStream, val control: OutputStream?) {
@@ -46,7 +47,7 @@ internal class DacItSender(
         thread(isDaemon = true, name = "DACItCommands") {
             try {
                 parseCommands(input, ControlStreamParser({ cmd ->
-                    if (!sender.cancelled && allowCommands()) command(cmd)
+                    if (!sender.cancelled && allowCommands() && (options?.room == null || cmd != CMD_SHUTDOWN)) command(cmd)
                 }, { type, body ->
                     if (type == CREDIT && body.size == 8) sink.window.acknowledge(java.nio.ByteBuffer.wrap(body).long)
                     if (type == EXT_CAPABILITIES) ControlEnvelope.decodeCapabilities(body)?.let { sink.capabilities.complete(it) }
@@ -84,7 +85,7 @@ internal class DacItSender(
         val fmt = item.start.format
         val prefs = options?.preferences ?: LinkPreferences()
         val codec = when {
-            !session -> StreamCodec.PCM
+            !session || options?.room != null -> StreamCodec.PCM
             prefs.codec == StreamCodec.AUTO -> if (bluetooth) StreamCodec.OPUS else StreamCodec.PCM
             !bluetooth && prefs.codec == StreamCodec.ADPCM -> StreamCodec.PCM
             else -> prefs.codec
@@ -131,7 +132,7 @@ internal class DacItSender(
         val hosts = addresses.split(',').map(::trustedPeer).distinct()
         require(hosts.size in 1..4)
         return session(hosts.map {
-            val token = QuickLan.search(it)[it]?.second ?: error("Receiver unavailable")
+            val token = QuickLan.search(it, options?.room)[it]?.second ?: error("Receiver unavailable")
             val socket = sender.link(InetSocketAddress(it, PORT))
             QuickLan.connect(socket, token)
             socket.getInputStream() to socket.getOutputStream()
@@ -176,7 +177,10 @@ internal class DacItSender(
         plan: WirePlan = WirePlan(item.start.format.sampleRate, if (item.start.format.bitDepth == 16) ENC_PCM_16 else ENC_PCM_24),
     ): Long = PlaybackLease(context, options?.network == true && options?.preferences?.wifi == true).use {
         RateAdapter(item, plan).use { adapter ->
-            transfer(peers, header, item, session, divisor, paced, plan, adapter)
+            try {
+                monitor?.start(item.start.format, plan, options?.preferences ?: LinkPreferences())
+                transfer(peers, header, item, session, divisor, paced, plan, adapter)
+            } finally { monitor?.stop() }
         }
     }
 
@@ -211,9 +215,11 @@ internal class DacItSender(
         var switched = false
         while (!sender.cancelled) {
             if (sender.paused) {
+                monitor?.pause()
                 peers.forEach { it.signal(byteArrayOf(CMD_STATE_PAUSED.toByte())) }
                 while (!sender.cancelled && sender.paused && !sender.switching()) Thread.sleep(25)
                 if (sender.cancelled) break
+                monitor?.resume()
                 peers.forEach { it.signal(byteArrayOf(CMD_STATE_PLAYING.toByte())) }
                 due = System.nanoTime()
             }
@@ -228,6 +234,7 @@ internal class DacItSender(
                     info.format.bitDepth.toUShort(), divisor.toUByte())
                 peers.forEach { it.audio.write(compressed) }
             } else peers.forEach { it.audio.write(packet, offset, packet.size - offset) }
+            monitor?.write(packet, offset) { sender.cancelled || sender.switching() }
             sent += decodedBytes
             val position = sent * 1000 / rate
             sender.progress(position)
@@ -247,6 +254,7 @@ internal class DacItSender(
         } else if (java.nio.ByteBuffer.wrap(header).int == MAGIC_FRAMED || peers.first().audio is UdpAudioOutputStream) {
             peers.forEach { runCatching { it.signal(byteArrayOf(CMD_SHUTDOWN.toByte())) } }
         }
+        if (!switched && !sender.cancelled) monitor?.drain()
         return sent
     }
 }

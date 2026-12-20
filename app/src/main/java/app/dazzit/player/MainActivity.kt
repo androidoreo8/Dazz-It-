@@ -2482,6 +2482,8 @@ class MainActivity : ComponentActivity() {
                     )
                     if (showOutputHubSheet) {
                         OutputCastWidditSheet(
+                    offlineActive = uiState.offlineRoom != null,
+                    offlineContent = { app.dazzit.player.ui.components.OfflinePanel(uiState, vm) },
                             outputStatus = uiState.outputStatus,
                             currentTrack = uiState.activeTrack,
                             widditState = widditState,

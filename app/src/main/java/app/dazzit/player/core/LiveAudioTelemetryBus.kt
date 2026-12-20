@@ -64,6 +64,10 @@ object LiveAudioTelemetryBus {
 
     private val leftRing = FloatArray(FFT_SIZE)
     private val rightRing = FloatArray(FFT_SIZE)
+    // Visualizers and meters can ask for the same audio block in a single frame.
+    private var previousSpectrum: Pair<List<Float>, Float?>? = null
+    private var spectrumEnd = 0
+    private var spectrumRate = 0
     private val writeIndex = AtomicInteger(0)
 
     private val sampleRateHzRef = AtomicInteger(48_000)
@@ -279,6 +283,7 @@ object LiveAudioTelemetryBus {
         resetClips()
         leftRing.fill(0f)
         rightRing.fill(0f)
+        synchronized(fftLock) { previousSpectrum = null }
         writeIndex.set(0)
         sampleRateHzRef.set(48_000)
         lastPushEpochMs.set(0L)
@@ -332,6 +337,10 @@ object LiveAudioTelemetryBus {
 
         val (binsDb, cutoffHz) = synchronized(fftLock) {
             val endIdx = writeIndex.get()
+            val cached = previousSpectrum
+            if (endIdx == spectrumEnd && sr == spectrumRate && cached != null && cached.first.size == binCount) {
+                return@synchronized cached
+            }
             val startIdx = endIdx - FFT_SIZE
             for (i in 0 until FFT_SIZE) {
                 val pos = (startIdx + i) and RING_MASK
@@ -361,7 +370,9 @@ object LiveAudioTelemetryBus {
                 magDb = magDbBuf,
                 sampleRateHz = sr,
             )
-            logBins to cutoff
+            spectrumEnd = endIdx
+            spectrumRate = sr
+            (logBins to cutoff).also { previousSpectrum = it }
         }
 
         return LiveAudioTelemetrySnapshot(
