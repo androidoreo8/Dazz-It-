@@ -46,7 +46,10 @@ internal class DacItSender(
     private fun network(host: InetAddress, udp: Boolean): Sink {
         val control = try {
             keep(sender.link(InetSocketAddress(host, CMD_PORT))).apply { soTimeout = 0 }
-        } catch (_: IOException) { null }
+        } catch (error: IOException) {
+            if (udp) throw IOException("UDP needs the peer control connection", error)
+            null
+        }
         val data = if (udp) null else keep(sender.link(InetSocketAddress(host, PORT))).apply { soTimeout = 0 }
         val output = data?.getOutputStream() ?: keep(sender.trackLink(UdpAudioOutputStream(host, PORT)))
         val sink = Sink(output, control?.getOutputStream())
@@ -96,6 +99,12 @@ internal class DacItSender(
         }
         val rate = info.format.run { sampleRate * channels * (bitDepth / 8) }
         var sent = 0L
+        // Limit UDP bursts to roughly 5 ms and USB transfers to a single bulk buffer.
+        val packetLimit = when {
+            peers.first().audio is UdpAudioOutputStream -> minOf(rate / 200, 65535)
+            java.nio.ByteBuffer.wrap(header).int == MAGIC_FRAMED -> 16384 - 5
+            else -> 65535
+        }.toUInt()
         var due = System.nanoTime()
         var nextReport = 0L
         while (!sender.cancelled) {
@@ -107,7 +116,7 @@ internal class DacItSender(
                 due = System.nanoTime()
             }
             if (sender.consumeSwitch()) break
-            val packet = item.packet(65535u) ?: break
+            val packet = item.packet(packetLimit) ?: break
             val h = Bpa1Protocol.Bpa1Header.decode(packet)
             require(h.audioFormat == info.format && packet.size == 16 + h.payloadBytes)
             peers.forEach { it.audio.write(packet, 16, h.payloadBytes) }

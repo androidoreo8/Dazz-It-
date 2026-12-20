@@ -3266,6 +3266,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     fun seekTo(positionMs: Long) {
         if (dacItRx.get() != null) {
             val delta = positionMs - _uiState.value.positionMs
+            if (delta == 0L) return
             return controlDacIt(encodeSeekStepCmd(delta > 0, (kotlin.math.abs(delta) / 1000).coerceIn(1, 60).toInt()))
         }
         if (outgoing.get() != null) {
@@ -5957,6 +5958,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun stopStreamReceiver() {
+        if (dacItRx.get() != null) return
         pcmReceiverOutput.stop()
         receiverServer.stop()
         if (_uiState.value.activeTrack?.id?.startsWith("peer:") == true) {

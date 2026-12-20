@@ -16,10 +16,6 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Format
-        run: cargo fmt --all -- --check
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Generate matched DSD and FLAC references
         run: |
           if ! command -v ffmpeg && ! command -v flac; then
@@ -27,8 +23,8 @@ jobs:
             sudo apt-get install -y flac
           fi
           bash tools/dsd/reference.sh "$RUNNER_TEMP/refs"
-      - name: Test
-        run: DSD_REFERENCES="$RUNNER_TEMP/refs" cargo test --workspace
+      - name: Format, Clippy and tests
+        run: DSD_REFERENCES="$RUNNER_TEMP/refs" bash scripts/check.sh
 
   android:
     name: Build APK

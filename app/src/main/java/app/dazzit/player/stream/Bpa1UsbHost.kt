@@ -13,14 +13,15 @@ object Bpa1UsbHost {
         device.vendorId == 0x18d1 && device.productId in 0x2d00..0x2d01
 
     // Call only after user selection/permission. Re-enumeration requires a fresh device and grant.
-    fun enterAccessoryMode(manager: UsbManager, device: UsbDevice) {
+    fun enterAccessoryMode(manager: UsbManager, device: UsbDevice, dacIt: Boolean = false) {
         require(!isAccessory(device) && manager.hasPermission(device))
         val conn = manager.openDevice(device) ?: throw IOException("Cannot open selected phone")
         try {
             val version = ByteArray(2)
             require(conn.controlTransfer(0xc0, 51, 0, 0, version, 2, 1000) == 2 && version[0].toInt() in 1..2)
-            listOf("Dazz It", "BPA1", "PCM sender", "1.0", "https://github.com/androidoreo8/Dazz-It-", "BPA1")
-                .forEachIndexed { index, value ->
+            val identity = if (dacIt) listOf("DapDac", "DAC", "Audio DAC", "1", "", "1")
+                else listOf("Dazz It", "BPA1", "PCM sender", "1.0", "https://github.com/androidoreo8/Dazz-It-", "BPA1")
+            identity.forEachIndexed { index, value ->
                     val bytes = (value + "\u0000").toByteArray()
                     check(conn.controlTransfer(0x40, 52, 0, index, bytes, bytes.size, 1000) == bytes.size)
                 }

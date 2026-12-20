@@ -49,6 +49,41 @@ class DacItTransportTest {
         assertEquals(1L, window.lost)
     }
 
+    @Test fun framedSenderKeepsPcmAndMetadataSeparate() {
+        val format = pcmFormat(44100, 2, ENC_PCM_24)
+        val start = Bpa1Protocol.ControlMessage.TrackStart(format, 1, 0u, "Silent", "", "")
+        val packet = Bpa1Protocol.Bpa1Header(44100, 24, 2, 264, 0u).encode().copyOf(280)
+        val bytes = ByteArrayOutputStream()
+        var read = false
+        Bpa1Sender().use { sender ->
+            val item = Bpa1Sender.Item(start) { if (read) null else packet.also { read = true } }
+            val tx = DacItSender(sender, {}, {})
+            assertEquals(264L, tx.framed(ByteArray(0).inputStream(), bytes, item))
+        }
+        val input = DataInputStream(bytes.toByteArray().inputStream())
+        assertEquals(format, readHeader(input, true))
+        var audio = 0
+        var title = ""
+        var ended = false
+        val parser = ControlStreamParser({ if (it == CMD_SHUTDOWN) ended = true }, { type, body ->
+            if (type == EXT_META) title = requireNotNull(ControlEnvelope.decodeMeta(body)).title
+        })
+        while (input.available() > 0) {
+            val kind = input.read()
+            val payload = ByteArray(input.readInt())
+            input.readFully(payload)
+            if (kind == PKT_CMD) parser.feedBytes(payload)
+            else {
+                assertEquals(PKT_AUDIO, kind)
+                assertArrayEquals(ByteArray(264), payload)
+                audio++
+            }
+        }
+        assertEquals("Silent", title)
+        assertEquals(1, audio)
+        assertTrue(ended)
+    }
+
     @Test fun framedSilentPcmAndStop() {
         val bytes = ByteArrayOutputStream()
         val mux = FramedTransportMux(bytes)

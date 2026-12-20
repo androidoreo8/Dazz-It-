@@ -34,7 +34,7 @@ internal class DacItReceiver(
         return link
     }
 
-    override fun close() {
+    @Synchronized override fun close() {
         closed = true
         links.forEach { runCatching { it.close() } }
         links.clear()
@@ -48,7 +48,7 @@ internal class DacItReceiver(
     }
 
     private fun parser() = ControlStreamParser({ code ->
-        when (code) {
+        if (!closed) when (code) {
             CMD_STATE_PLAYING, CMD_RESUME_STREAM -> {
                 if (active && paused) listener.onResume()
                 paused = false
@@ -68,7 +68,7 @@ internal class DacItReceiver(
         }
     })
 
-    private fun begin(format: AudioFormat, label: String, mode: Bpa1TransportMode) {
+    @Synchronized private fun begin(format: AudioFormat, label: String, mode: Bpa1TransportMode) {
         check(!closed)
         val m = meta
         sequence = 0u
@@ -76,6 +76,7 @@ internal class DacItReceiver(
         listener.onTrackStart(Bpa1IncomingTrack(m?.title?.takeIf { it.isNotBlank() } ?: "DACIt",
             m?.artist.orEmpty(), m?.album.orEmpty(), format, m?.durationMs?.coerceAtLeast(0) ?: 0, 0u), label, mode)
         active = true
+        if (meta !== m) meta?.let(metadata)
         if (paused) listener.onPause()
         status("$label · ${format.formatted()}")
     }
@@ -93,21 +94,22 @@ internal class DacItReceiver(
         val header = Bpa1Protocol.Bpa1Header(format.sampleRate, format.bitDepth, format.channels, length, sequence++)
         val packet = header.encode().copyOf(16 + length)
         data.copyInto(packet, 16, 0, length)
-        listener.onPacket(packet, header)
+        synchronized(this) { if (!closed) listener.onPacket(packet, header) }
     }
 
     private fun end() {
+        val previous = meta
         if (active && !closed) {
             if (!paused) {
                 listener.onTrackEnd()
                 listener.awaitDrain()
             }
-            if (!closed) listener.onStop()
+            synchronized(this) { if (!closed) listener.onStop() }
         }
         active = false
         paused = false
         finish = false
-        meta = null
+        if (previous === meta) meta = null
     }
 
     private fun serve(server: ServerSocket, trusted: InetAddress, block: (Socket) -> Unit) {
@@ -127,13 +129,17 @@ internal class DacItReceiver(
 
     fun lan(address: String, udp: Boolean) {
         val trusted = trustedPeer(address)
-        val control = own(ServerSocket(CMD_PORT))
+        val control = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(CMD_PORT)) }
         thread(isDaemon = true, name = "DACItControl") {
             runCatching {
                 serve(control, trusted) { socket ->
                     commandOut = socket.getOutputStream()
                     runCatching { parseCommands(socket.getInputStream(), parser()) }
                     commandOut = null
+                if (paused && !closed) {
+                    paused = false
+                    if (active) listener.onResume()
+                }
                 }
             }
         }
@@ -152,7 +158,7 @@ internal class DacItReceiver(
         }
         status("Waiting for $address")
         if (udp) return receiveUdp(trusted)
-        val server = own(ServerSocket(PORT))
+        val server = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(PORT)) }
         serve(server, trusted) { socket ->
             try {
                 audioReply = socket.getOutputStream()

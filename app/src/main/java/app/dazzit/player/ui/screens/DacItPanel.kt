@@ -121,8 +121,8 @@ internal fun DacItPanel(
                 }
                 if (link == DacLink.USB) {
                     val usb = context.getSystemService(UsbManager::class.java)
-                    val grant = PendingIntent.getBroadcast(context, 405,
-                        Intent("app.dazzit.player.DACIT_USB").setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE)
+                    val grant = remember(context) { PendingIntent.getBroadcast(context, 405,
+                        Intent("app.dazzit.player.DACIT_USB").setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE) }
                     var version by remember { mutableStateOf(0) }
                     TextButton(onClick = { version++ }) { Text("Refresh USB") }
                     key(version) {
@@ -144,7 +144,7 @@ internal fun DacItPanel(
                                     } else if (ready) startSend(options.copy(device = device))
                                     else scope.launch {
                                         hint = withContext(Dispatchers.IO) {
-                                            runCatching { Bpa1UsbHost.enterAccessoryMode(usb, device) }
+                                            runCatching { Bpa1UsbHost.enterAccessoryMode(usb, device, dacIt = true) }
                                                 .fold({ "Refresh USB on both devices." }, { "Accessory setup failed." })
                                         }
                                     }
