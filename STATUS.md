@@ -1,5 +1,11 @@
 # Status
 
+## Optional DAP mode
+
+Settings → Scroll & Smart DJ → DAP controls (or search DAP). Buttons work independently of Home registration. All mappings and the Home alias default off. Android owns the default Home choice. Choose another launcher before disabling the alias. Press Home while the player already has focus for the app list, or open Apps in DAP controls.
+
+The [SurFí](https://github.com/androidoreo8/SurFi-a-Surfans-F20-Pro-Plus-navigation-upgrade-app) F20 key families informed the preset. This implementation uses foreground Android key dispatch only. No Shizuku, accessibility filter, raw input or system-wide interception. Android may consume keys first. The firmware crash workaround in SurFí is not included. Physical F20 navigation, Home return and OEM media key handling need device tests.
+
 ## Library and player state
 
 Moved player state models, playlist edits, lookup and radio selection out of DazzitViewModel. Playlist writes run serially after state changes. Queue merges avoid temporary concatenated lists. Radio samples other artists without shuffling the entire library. Existing player controls and screen layouts are unchanged. Large-library device measurements pending.

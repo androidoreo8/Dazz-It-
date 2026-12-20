@@ -137,6 +137,10 @@ import app.dazzit.player.ui.screens.VinylNowPlayingScreen
 import app.dazzit.player.ui.screens.XmbNowPlayingScreen
 import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
+import app.dazzit.player.dap.DapControls
+import app.dazzit.player.dap.Action as DapAction
+import app.dazzit.player.dap.dapPlayback
+import app.dazzit.player.dap.DapApps
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
 import kotlinx.coroutines.Dispatchers
@@ -198,6 +202,25 @@ data class ModuleDetailsRoute(val moduleId: String)
 
 class MainActivity : ComponentActivity() {
 
+    private val dapControls by lazy { DapControls(this) }
+    private val showDapApps = androidx.compose.runtime.mutableStateOf(false)
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (hasWindowFocus() && dapControls.dispatch(event, { super.dispatchKeyEvent(it) }) { action ->
+                when (action) {
+                    DapAction.BACK -> onBackPressedDispatcher.onBackPressed()
+                    DapAction.APPS -> showDapApps.value = true
+                    else -> player.dapPlayback(action)
+                }
+            }) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) dapControls.clear()
+    }
+
     private val player by lazy { PlaybackOwner.player(application) }
 
     override fun onDestroy() {
@@ -217,6 +240,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME) && hasWindowFocus()) showDapApps.value = true
         setIntent(intent)
         player.muzoConnect.handle(intent.data)
         player.setAppVisible(true)
@@ -482,6 +506,7 @@ class MainActivity : ComponentActivity() {
                 onUiSoundTick = vm::playUiNavigationTick,
                 onPlayerUiSfx = vm::playPlayerUiSfx,
             ) {
+                if (showDapApps.value) DapApps { showDapApps.value = false }
                 if (uiState.nativePrompt) {
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { vm.confirmNative(false) },
