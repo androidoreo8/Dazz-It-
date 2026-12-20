@@ -333,10 +333,6 @@ class PcmReceiverOutput(
                     Thread.sleep(20)
                     continue
                 }
-                audioTrack?.let {
-                    if (it.playState != AudioTrack.PLAYSTATE_PLAYING) it.play()
-                }
-
                 val primed = session.isPrimed()
                 if (primed != lastPrimed) {
                     lastPrimed = primed
@@ -440,6 +436,7 @@ class PcmReceiverOutput(
                     }
                     val outTrack = audioTrack ?: createAudioTrack(format.sampleRate, ch, audioTrackEncoding)
                         .also { audioTrack = it }
+                    if (outTrack.playState != AudioTrack.PLAYSTATE_PLAYING) outTrack.play()
                     managed = !reportingDirectTierA
                     val targetLevel = level
                     if (managed && appliedLevel != targetLevel) {
@@ -465,7 +462,7 @@ class PcmReceiverOutput(
                         LiveAudioTelemetryBus.pushInterleavedFloat(floats, floats.size, format.sampleRate, ch)
                         when (audioTrackEncoding) {
                             AndroidFormat.ENCODING_PCM_FLOAT -> {
-                                outTrack.write(floats, 0, floats.size, AudioTrack.WRITE_BLOCKING)
+                                writeComplete(floats.size) { offset, count -> outTrack.write(floats, offset, count, AudioTrack.WRITE_BLOCKING) }
                             }
                             AndroidFormat.ENCODING_PCM_16BIT -> {
                                 val need = floats.size * 2
@@ -478,7 +475,7 @@ class PcmReceiverOutput(
                                     outBytes = outByteBuf,
                                     shape = curDither.shape,
                                 )
-                                outTrack.write(outByteBuf, 0, written, AudioTrack.WRITE_BLOCKING)
+                                writeComplete(written) { offset, count -> outTrack.write(outByteBuf, offset, count, AudioTrack.WRITE_BLOCKING) }
                             }
                             AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
                                 val need = floats.size * 3
@@ -491,7 +488,7 @@ class PcmReceiverOutput(
                                     outBytes = outByteBuf,
                                     shape = curDither.shape,
                                 )
-                                outTrack.write(outByteBuf, 0, written, AudioTrack.WRITE_BLOCKING)
+                                writeComplete(written) { offset, count -> outTrack.write(outByteBuf, offset, count, AudioTrack.WRITE_BLOCKING) }
                             }
                             else -> {
                                 val need = floats.size * 4
@@ -503,13 +500,13 @@ class PcmReceiverOutput(
                                     4,
                                     outByteBuf,
                                 )
-                                outTrack.write(outByteBuf, 0, need, AudioTrack.WRITE_BLOCKING)
+                                writeComplete(need) { offset, count -> outTrack.write(outByteBuf, offset, count, AudioTrack.WRITE_BLOCKING) }
                             }
                         }
                     } else if (audioTrackEncoding == AndroidFormat.ENCODING_PCM_FLOAT) {
                         val floats = FloatArray(samples.size) { i -> samples[i].toFloat() / 2147483648f }
                         LiveAudioTelemetryBus.pushInterleavedFloat(floats, floats.size, format.sampleRate, ch)
-                        outTrack.write(floats, 0, floats.size, AudioTrack.WRITE_BLOCKING)
+                        writeComplete(floats.size) { offset, count -> outTrack.write(floats, offset, count, AudioTrack.WRITE_BLOCKING) }
                     } else {
                         LiveAudioTelemetryBus.pushMsbI32(samples, samples.size, format.sampleRate, ch)
                         val slot = when (audioTrackEncoding) {
@@ -520,7 +517,7 @@ class PcmReceiverOutput(
                         val need = samples.size * slot
                         if (outByteBuf.size < need) outByteBuf = ByteArray(need)
                         packMsbI32ToLeBytes(samples, slot, outByteBuf)
-                        outTrack.write(outByteBuf, 0, need, AudioTrack.WRITE_BLOCKING)
+                        writeComplete(need) { offset, count -> outTrack.write(outByteBuf, offset, count, AudioTrack.WRITE_BLOCKING) }
                     }
                 }
 
@@ -559,6 +556,15 @@ class PcmReceiverOutput(
         }
     }
 
+    private inline fun writeComplete(size: Int, write: (Int, Int) -> Int) {
+        var offset = 0
+        while (offset < size && running.get()) {
+            val written = write(offset, size - offset)
+            check(written > 0) { "Receiver audio write failed ($written)" }
+            offset += written
+        }
+    }
+
     private fun resolveAudioTrackEncoding(format: AudioFormat): Int {
         val chMask = channelMaskFor(format.channels)
         return when (format.bitDepth) {
@@ -579,6 +585,13 @@ class PcmReceiverOutput(
     private fun createAudioTrack(sampleRate: Int, channels: Int, encoding: Int): AudioTrack {
         val chMask = channelMaskFor(channels)
         val minBuf = AudioTrack.getMinBufferSize(sampleRate, chMask, encoding).coerceAtLeast(8192)
+        val sampleBytes = when (encoding) {
+            AndroidFormat.ENCODING_PCM_16BIT -> 2
+            AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 3
+            else -> 4
+        }
+        // Keep at least 120 ms of device headroom, including at higher rates.
+        val deviceBuffer = (sampleRate * 120 / 1000) * channels * sampleBytes
         val created = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -594,7 +607,7 @@ class PcmReceiverOutput(
                     .build(),
             )
             .setTransferMode(AudioTrack.MODE_STREAM)
-            .setBufferSizeInBytes(minBuf * 2)
+            .setBufferSizeInBytes(maxOf(minBuf * 2, deviceBuffer))
             .build()
         val usbOut = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             .firstOrNull {
@@ -604,7 +617,6 @@ class PcmReceiverOutput(
         if (usbOut != null) {
             created.preferredDevice = usbOut
         }
-        created.play()
         return created
     }
 

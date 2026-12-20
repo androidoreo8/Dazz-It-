@@ -71,7 +71,7 @@ internal object DacItPlatform {
                     return
                 }
             }
-            else -> rx.lan(options.address, options.link == DacLink.UDP)
+            else -> if (options.session) rx.quick(android.os.Build.MODEL) else rx.lan(options.address, options.link == DacLink.UDP)
         }
     }
 

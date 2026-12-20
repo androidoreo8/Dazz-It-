@@ -126,7 +126,7 @@ fun StreamReceiverScreen(
                     }
                 },
                 title = {
-                    Text("Stream Receiver", style = MaterialTheme.typography.headlineSmall)
+                    Text("Stream", style = MaterialTheme.typography.headlineSmall)
                 },
                 actions = {
                     RenegotiationStatusPill(
@@ -163,99 +163,13 @@ fun StreamReceiverScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        tonalElevation = 2.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                RoundedCornerShape(24.dp),
-                            ),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .padding(18.dp)
-                                .animateContentSize(motion.microSpringSpec()),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (snap.listening) {
-                                                    MaterialTheme.colorScheme.primaryContainer
-                                                } else {
-                                                    MaterialTheme.colorScheme.surfaceContainerHighest
-                                                },
-                                            ),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.WifiTethering,
-                                            contentDescription = "BPA1 Receiver Status",
-                                            tint = if (snap.listening) {
-                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                        )
-                                    }
-                                    Column {
-                                        Text(
-                                            text = "BPA1 v1 Receiver",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Text(
-                                            text = "${snap.connectionState.label} · ${if (snap.mdnsRegistered) "mDNS active" else "mDNS idle"}",
-                                            style = MonoSmStyle,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                                Switch(
-                                    checked = snap.listening,
-                                    enabled = uiState.sendingTrack == null,
-                                    onCheckedChange = { enable ->
-                                        if (enable) onStartReceiver() else onStopReceiver()
-                                    },
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("stream_receiver_toggle"),
-                                )
-                            }
-
-                            Text(
-                                text = "Receiver clock-master pacing feeds native PCM straight to USB DAC / AudioTrack without receiver volume or resampling. Rust fidelity.rs remains the sole Bit-Perfect authority.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                if (snap.listening) {
+                    item {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Receiving · BPA1", Modifier.weight(1f))
+                            OutlinedButton(onClick = onStopReceiver) { Text("Stop") }
                         }
                     }
-                }
-
-                item(key = "dacit") {
-                DacItPanel(uiState, onDacIt, onReceiveDacIt, onControlDacIt, onSeekDacIt)
-            }
-            item(key = "sender") {
-                    if (!uiState.dacItSending && uiState.dacItStatus == null) StreamSendCard(uiState, onSendLan, onSendUsb, onStopSending, onSenderPause, onSenderNext, onShowTransientStatus)
-                }
-
                 item {
                     Surface(
                         shape = RoundedCornerShape(22.dp),
@@ -267,7 +181,7 @@ fun StreamReceiverScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Text(
-                                text = "PAIRING & ENDPOINTS",
+                                text = "Pairing",
                                 style = MonoSmStyle,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -398,7 +312,7 @@ fun StreamReceiverScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Text(
-                                text = "PEER STREAM & TELEMETRY",
+                                text = "Connection",
                                 style = MonoSmStyle,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -549,6 +463,13 @@ fun StreamReceiverScreen(
                         }
                     }
                 }
+                } else {
+                    item(key = "stream") {
+                        DacItPanel(uiState, onDacIt, onReceiveDacIt, onControlDacIt, onSeekDacIt, onStartReceiver) {
+                            StreamSendCard(uiState, onSendLan, onSendUsb, onStopSending, onSenderPause, onSenderNext, onShowTransientStatus)
+                        }
+                    }
+                }
             }
         }
     }
@@ -567,7 +488,7 @@ private fun StreamSendCard(
     val context = LocalContext.current
     val manager = remember(context) { context.getSystemService(UsbManager::class.java) }
     val scope = rememberCoroutineScope()
-    var expanded by remember { mutableStateOf(false) }
+    val expanded = true
     var usb by remember { mutableStateOf(false) }
     var queue by remember { mutableStateOf(true) }
     var link by remember { mutableStateOf("") }
@@ -600,10 +521,10 @@ private fun StreamSendCard(
                     Text(if (sending == null) "SEND TRACK" else if (state.senderIdle) "DAC · IDLE" else "SENDING", style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
                     Text(sending ?: track?.title ?: "Select a local track", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                FilledTonalButton(
-                    onClick = { if (sending != null) stop() else expanded = !expanded },
+                if (sending != null) FilledTonalButton(
+                    onClick = stop,
                     modifier = Modifier.testTag("stream_send_toggle"),
-                ) { Text(if (sending != null) "Disconnect" else if (expanded) "Close" else "Send") }
+                ) { Text("Disconnect") }
             }
             if (sending != null && !state.senderIdle) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -630,8 +551,7 @@ private fun StreamSendCard(
                         }
                     }
                     run {
-                        Text("Play on the receiver until you disconnect.", style = MaterialTheme.typography.bodySmall)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Continue queue", Modifier.weight(1f))
                             Switch(checked = queue, onCheckedChange = { queue = it })
                         }

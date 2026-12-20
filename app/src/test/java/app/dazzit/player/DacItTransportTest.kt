@@ -14,6 +14,34 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DacItTransportTest {
+    @Test fun discoveryBindsOneJoinToOneAddress() {
+        val a = trustedPeer("192.168.1.2")
+        val b = trustedPeer("192.168.1.3")
+        val tickets = JoinTickets()
+        val first = tickets.issue(a, 0L)
+        assertFalse(tickets.consume(b, first, 1L))
+        assertFalse(tickets.consume(a, first, 16_000_000_000L))
+        val fresh = tickets.issue(a, 17_000_000_000L)
+        assertTrue(tickets.consume(a, fresh, 17_000_000_001L))
+        assertFalse(tickets.consume(a, fresh, 17_000_000_002L))
+    }
+
+    @Test fun windowIgnoresStaleAndImpossibleAcknowledgements() {
+        val window = PlaybackWindow()
+        val rate = 192000
+        window.reserve(32000, rate) { false }
+        assertEquals(0L, window.available(rate))
+        window.acknowledge(33000)
+        assertEquals(0L, window.available(rate))
+        window.acknowledge(20000)
+        window.acknowledge(1000)
+        assertEquals(20000L, window.available(rate))
+        window.reserve(20000, rate) { false }
+        assertThrows(IOException::class.java) { window.reserve(1000, rate) { true } }
+        window.acknowledge(52000)
+        assertEquals(32000L, window.available(rate))
+    }
+
     @Test fun privatePeersOnly() {
         assertEquals("192.168.4.1", trustedPeer("192.168.4.1").hostAddress)
         for (host in listOf("example.com", "127.0.0.1", "8.8.8.8", "10.0.0.256", "10.0.0", "::1"))

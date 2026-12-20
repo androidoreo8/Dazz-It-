@@ -24,6 +24,8 @@ internal class DacItReceiver(
     @Volatile private var paused = false
     @Volatile private var finish = false
     private var sequence = 0u
+    private var paced = false
+    private var accepted = 0L
     @Volatile var enhanced = false
         private set
     @Volatile var lossy = false
@@ -96,7 +98,7 @@ internal class DacItReceiver(
         var deadline = System.nanoTime() + 8_000_000_000L
         while (!closed) {
             val report = listener.queryBufferReport() ?: throw IOException("Output unavailable")
-            if (report.freeBytes >= length && report.bufferedMs <= report.targetMs) break
+            if (report.freeBytes >= length && report.bufferedMs <= report.targetMs + (if (paced) 140 else 0)) break
             if (paused && enhanced) throw IOException("Unexpected audio while paused")
             if (paused) deadline = System.nanoTime() + 8_000_000_000L
             if (System.nanoTime() > deadline) throw IOException("Audio output stalled")
@@ -107,6 +109,12 @@ internal class DacItReceiver(
         val packet = header.encode().copyOf(16 + length)
         data.copyInto(packet, 16, 0, length)
         synchronized(this) { if (!closed) listener.onPacket(packet, header) }
+        if (paced && !closed) {
+            accepted += length
+            if (!send(ControlEnvelope.buildFrame(CREDIT, java.nio.ByteBuffer.allocate(8).putLong(accepted).array()))) {
+                throw IOException("Sender disconnected")
+            }
+        }
     }
 
     private fun end(discard: Boolean = false) {
@@ -132,6 +140,56 @@ internal class DacItReceiver(
                     socket.tcpNoDelay = true
                     block(socket)
                 }
+            } finally {
+                links.remove(socket)
+                socket.close()
+            }
+        }
+    }
+
+    fun quick(name: String) {
+        val tickets = JoinTickets()
+        val server = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(PORT)) }
+        val discovery = own(DatagramSocket(DISCO_PORT))
+        val label = (RESPONSE + name.take(42)).toByteArray()
+        thread(isDaemon = true, name = "DazzItDiscovery") {
+            runCatching {
+                val query = QUERY.toByteArray()
+                while (!closed && !discovery.isClosed) {
+                    val packet = DatagramPacket(ByteArray(64), 64)
+                    discovery.receive(packet)
+                    if (packet.address !is Inet4Address || !packet.address.isSiteLocalAddress ||
+                        packet.length != query.size || !query.contentEquals(packet.data.copyOf(packet.length))) continue
+                    val reply = label + tickets.issue(packet.address, System.nanoTime())
+                    discovery.send(DatagramPacket(reply, reply.size, packet.address, packet.port))
+                }
+            }
+        }
+        status("Visible as $name")
+        while (!closed) {
+            val socket = own(server.accept())
+            try {
+                val host = socket.inetAddress
+                if (host !is Inet4Address || !host.isSiteLocalAddress) continue
+                socket.tcpNoDelay = true
+                socket.soTimeout = 2500
+                val input = DataInputStream(socket.getInputStream().buffered(65536))
+                val key = ByteArray(16)
+                val joined = runCatching {
+                    input.readInt() == QUICK && tickets.consume(host, key.also { input.readFully(it) }, System.nanoTime())
+                }.getOrDefault(false)
+                if (!joined) continue
+                val output = DataOutputStream(socket.getOutputStream())
+                output.writeInt(QUICK)
+                output.flush()
+                if (runCatching { input.readInt() }.getOrNull() != SESSION) continue
+                discovery.close()
+                server.close()
+                socket.soTimeout = 0
+                audioReply = output
+                paced = true
+                session(input, host.hostAddress ?: "Wi-Fi", Bpa1TransportMode.DACIT_TCP)
+                return
             } finally {
                 links.remove(socket)
                 socket.close()

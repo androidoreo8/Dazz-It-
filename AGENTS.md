@@ -14,3 +14,7 @@ Read `BRIEF.md` and `STATUS.md` first. Then:
 10. If unsure about an Android API or crate feature, check current documentation and say so rather than guessing.
 11. Clean-room: never decompile, copy or derive code, assets or presets from proprietary apps (USB Audio Player PRO, Poweramp, etc.). Use public specs only.
 12. Before finishing, update `STATUS.md`.
+
+## Interface copy
+
+Keep labels short. Use familiar icons with accessible names. Explain a complex setting in at most one simple English sentence. Share controls across protocols when the action is the same.

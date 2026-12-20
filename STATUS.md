@@ -1,5 +1,9 @@
 # Status
 
+## Wi-Fi playback follow-up
+
+TCP stutter reported on physical hardware. Quick Wi-Fi uses receiver acknowledgements to refill after jitter, bounded in-flight audio, complete AudioTrack writes and a rate-scaled device buffer. One Send/Receive panel covers Wi-Fi and BPA1. Tap Receive on a trusted LAN, then Send and the receiver name on the source. No sender IP required. DZS2 requires both devices to update. Confirm steady playback and underrun counts on the A04.
+
 ## Two-way playback sessions
 
 Dazz It peers default to persistent TCP, USB or paired RFCOMM sessions. The sender stays silent. Both screens offer playback, previous/next and absolute seek. Bluetooth uses independent lossy Rust IMA ADPCM blocks. The optional USB-only receiver stops on DSP or direct path failure. Original DACIt framing remains selectable. BPA1 still provides pairing tokens, receiver credits and the shared PCM buffer. Volume steps affect only managed receiver audio. Direct output keeps hardware volume. Verify hardware rate changes, controls and radio performance on both devices before merging.

@@ -18,6 +18,7 @@ internal class DacItSender(
     private val seek: (Long) -> Unit = {},
 ) {
     private class Sink(val audio: OutputStream, val control: OutputStream?) {
+        val window = PlaybackWindow()
         fun signal(bytes: ByteArray) {
             val out = control ?: return
             synchronized(out) { out.write(bytes); out.flush() }
@@ -40,6 +41,7 @@ internal class DacItSender(
                 parseCommands(input, ControlStreamParser({ cmd ->
                     if (!sender.cancelled) command(cmd)
                 }, { type, body ->
+                    if (type == CREDIT && body.size == 8) sink.window.acknowledge(java.nio.ByteBuffer.wrap(body).long)
                     if (type == SEEK_ABSOLUTE && body.size == 8 && !sender.cancelled) {
                         seek(java.nio.ByteBuffer.wrap(body).long.coerceAtLeast(0))
                     }
@@ -102,13 +104,14 @@ internal class DacItSender(
         val hosts = addresses.split(',').map(::trustedPeer).distinct()
         require(hosts.size in 1..4)
         return session(hosts.map {
+            val token = QuickLan.search(it)[it]?.second ?: error("Receiver unavailable")
             val socket = sender.link(InetSocketAddress(it, PORT))
-            socket.soTimeout = 0
+            QuickLan.connect(socket, token)
             socket.getInputStream() to socket.getOutputStream()
-        }, item, false)
+        }, item, false, paced = true)
     }
 
-    fun session(links: List<Pair<InputStream, OutputStream>>, first: Bpa1Sender.Item, bluetooth: Boolean): Long {
+    fun session(links: List<Pair<InputStream, OutputStream>>, first: Bpa1Sender.Item, bluetooth: Boolean, paced: Boolean = false): Long {
         val peers = links.map { (input, output) ->
             val mux = FramedTransportMux(output)
             mux.audioOut.write(java.nio.ByteBuffer.allocate(4).putInt(SESSION).array())
@@ -123,7 +126,7 @@ internal class DacItSender(
             val divisor = if (bluetooth) bluetoothDivisor(format.sampleRate) else 0
             if (bluetooth) java.nio.ByteBuffer.wrap(header).putInt(4, format.sampleRate / divisor).putInt(12, ADPCM)
             peers.forEach { it.signal(ControlEnvelope.buildFrame(TRACK_EXT, header)) }
-            total += stream(peers, header, item, true, divisor)
+            total += stream(peers, header, item, true, divisor, paced)
             if (sender.cancelled) break
             item = sender.advance() ?: break
         }
@@ -132,7 +135,7 @@ internal class DacItSender(
     }
 
     private fun stream(peers: List<Sink>, header: ByteArray, item: Bpa1Sender.Item,
-        session: Boolean = false, divisor: Int = 0): Long {
+        session: Boolean = false, divisor: Int = 0, paced: Boolean = false): Long {
         val info = item.start
         val meta = ControlEnvelope.encodeMeta(info.title, info.artist, info.album, "Dazz It",
             info.durationMs + sender.positionBase, sender.positionBase, true, "")
@@ -167,6 +170,7 @@ internal class DacItSender(
             val packet = item.packet(packetLimit) ?: break
             val h = Bpa1Protocol.Bpa1Header.decode(packet)
             require(h.audioFormat == info.format && packet.size == 16 + h.payloadBytes)
+            if (paced) peers.forEach { it.window.reserve(h.payloadBytes, rate) { sender.cancelled } }
             if (divisor > 0) {
                 val compressed = uniffi.dazzit_core.btPack(packet.copyOfRange(16, packet.size),
                     info.format.bitDepth.toUShort(), divisor.toUByte())
@@ -180,6 +184,7 @@ internal class DacItSender(
                 peers.forEach { it.signal(report) }
                 nextReport = position + 1000
             }
+            if (paced) continue
             due += h.payloadBytes * 1_000_000_000L / rate
             val delay = due - System.nanoTime()
             if (delay > 0) TimeUnit.NANOSECONDS.sleep(delay)
