@@ -20,7 +20,6 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.DazzitCorePlayer
@@ -100,7 +99,6 @@ import app.dazzit.player.data.PlaylistRepository
 import app.dazzit.player.data.RescanIntervalUnit
 import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.data.SettingsCategory
-import app.dazzit.player.data.SettingsRepository
 import app.dazzit.player.data.StartupPageMode
 import app.dazzit.player.data.UiSoundOutputChannel
 import app.dazzit.player.data.UiSoundPreset
@@ -160,21 +158,21 @@ import java.time.LocalTime
 
 private fun LibraryTrack.recording() = Recording(title, artist, album, durationMs)
 
-class DazzitViewModel(application: Application) : AndroidViewModel(application) {
+class DazzitViewModel(application: Application) : PlayerSettingsModel(application) {
 
     private val corePlayer = DazzitCorePlayer()
     private val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val audioProbe = AudioProbe(audioManager)
     private val localEngine = LocalAudioEngine(application, audioManager)
     private val smartDjVoice = SmartDjVoice(application)
-    private val settingsRepo = SettingsRepository(application)
     val initialBootTab: PrimaryNavTab =
         PrimaryNavTab.entries.firstOrNull { it.name == settingsRepo.readInitialBootTabName() } ?: PrimaryNavTab.HOME
     private val statsRepo = ListeningStatsRepository(application)
     private val libraryIndexRepo = LibraryIndexRepository(application)
     private val playlistRepo = PlaylistRepository(application)
+    private val playlistWrites = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     private val playlists by lazy {
-        val pending = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        val pending = playlistWrites
         statsPersistScope.launch {
             for (signal in pending) {
                 try {
@@ -231,7 +229,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private var nextMechanicalGateToken: Long = 1L
     private var isPlayerScreenExpanded: Boolean = false
     private var restoredCheckpointPendingStartMs: Long? = null
-    private var lastCheckpointPersistMs: Long = 0L
+    private val checkpoints = PlaybackCheckpoints(settingsRepo::savePlaybackCheckpointSync)
     private var dismissedDiagnosticsState: DismissedDiagnosticsState =
         MetadataAndArtResolver.loadDismissedState(application)
     private val customLrcUris = mutableMapOf<String, Uri>()
@@ -312,10 +310,12 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private var smartMemory = SmartSessionMemory()
     private val playHistory = mutableListOf<LibraryTrack>()
     private var smartDjMoodPivot = 0
-    private var lastTrackedTrackId: String? = null
-    private var lastTrackedPosMs: Long = 0L
-    private var bufferedTrack: LibraryTrack? = null
-    private var bufferedListenMs: Long = 0L
+    private val listening = PlaybackProgress { track, delta ->
+        if (track.videoId == null || _uiState.value.settings.mergeListeningStats) {
+            val date = LocalDate.now().toString()
+            statsPersistScope.launch { statsRepo.recordListeningDuration(track, delta, date) }
+        }
+    }
     private var lastAppliedDeviceType: OutputDeviceType? = null
     private var lastSessionSyncMs: Long = 0L
 
@@ -523,7 +523,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         ) {
             renegotiationJob?.cancel()
             streamJob?.cancel()
-            flushListeningBuffer()
+            listening.flush()
             songReader?.close()
             songReader = null
             localEngine.stop()
@@ -945,7 +945,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         stopDacIt()
         stopStreamSender()
         persistPlaybackCheckpoint(force = true)
-        flushListeningBuffer()
+        listening.flush()
         discordClient.disconnect()
         PlaybackSessionBridge.registerTransport(null)
         PlaybackSessionBridge.stopService(getApplication())
@@ -960,6 +960,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         usbProbe.stop()
         widditController.leaveOrEndRoom()
         corePlayer.close()
+        playlistWrites.close()
         super.onCleared()
     }
 
@@ -1014,7 +1015,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun handleGaplessTrackStarted(trackId: String, reportedDurationMs: Long) {
-        flushListeningBuffer()
+        listening.flush()
         val state = _uiState.value
         val prevTrack = state.activeTrack
         val nextTrack = state.queue.firstOrNull { it.id == trackId }
@@ -1036,10 +1037,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         corePlayer.updatePlaybackState(PlaybackState.Playing(0L, effectiveDur))
 
         smartMemory = smartMemory.recordPlay(nextTrack)
-        lastTrackedTrackId = nextTrack.id
-        lastTrackedPosMs = 0L
-        bufferedTrack = nextTrack
-        bufferedListenMs = 0L
+        listening.begin(nextTrack)
         val playHour = LocalTime.now().hour
         val playDate = LocalDate.now().toString()
         statsPersistScope.launch {
@@ -1548,7 +1546,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         renegotiationJob?.cancel()
-        flushListeningBuffer()
+        listening.flush()
         val prevState = _uiState.value
         val prevTrack = prevState.activeTrack
         if (prevTrack != null && prevTrack.id != track.id) {
@@ -1730,10 +1728,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     ) {
         if (outgoing.get() != null) return
         smartMemory = smartMemory.recordPlay(track)
-        lastTrackedTrackId = track.id
-        lastTrackedPosMs = 0L
-        bufferedTrack = track
-        bufferedListenMs = 0L
+        listening.begin(track)
         val playHour = LocalTime.now().hour
         val playDate = LocalDate.now().toString()
         if (track.videoId == null || _uiState.value.settings.mergeListeningStats) statsPersistScope.launch {
@@ -1975,16 +1970,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 },
                 onPosition = { pos, dur ->
                     val currentActive = _uiState.value.activeTrack ?: track
-                    if (lastTrackedTrackId == currentActive.id) {
-                        val delta = pos - lastTrackedPosMs
-                        lastTrackedPosMs = pos
-                        if (delta in 1L..2_500L) {
-                            bufferedListenMs += delta
-                            if (bufferedListenMs >= 5_000L) {
-                                flushListeningBuffer()
-                            }
-                        }
-                    }
+                    listening.advance(currentActive.id, pos)
                     val effectiveDur = if (dur > 0) dur else currentActive.durationMs
                     val liveSt = _uiState.value
                     if (liveSt.isPlaying && !liveSt.isMechanicalGatePending) {
@@ -2797,7 +2783,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 syncMediaSession(force = true)
                 return
             }
-            flushListeningBuffer()
+            listening.flush()
             localEngine.pause()
             smartDjVoice.stopSpeaking()
             localEngine.setDuckGain(1.0f)
@@ -3072,9 +3058,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
             }
             return
         }
-        flushListeningBuffer()
+        listening.flush()
         val clamped = positionMs.coerceIn(0L, _uiState.value.durationMs.coerceAtLeast(1L))
-        lastTrackedPosMs = clamped
+        listening.seek(clamped)
         if (restoredCheckpointPendingStartMs != null) {
             restoredCheckpointPendingStartMs = clamped
         } else {
@@ -3101,7 +3087,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         } else {
             corePlayer.updatePlaybackState(PlaybackState.Stopped)
         }
-        flushListeningBuffer()
+        listening.flush()
         smartDjVoice.stopSpeaking()
         pcmReceiverOutput.stop()
         if (_uiState.value.activeTrack?.id?.startsWith("peer:") == true) {
@@ -3210,7 +3196,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun onTrackFinished() {
-        flushListeningBuffer()
+        listening.flush()
         val state = _uiState.value
         if (state.playbackMode == PlaybackMode.REPEAT_ONE) {
             state.activeTrack?.let { selectTrackAndPlay(it, recordInHistory = false) }
@@ -3567,14 +3553,6 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(outputStatus = corePlayer.currentStatus()) }
     }
 
-    fun setAutoSwitchEqByDevice(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setAutoSwitchEqByDevice(enabled) }
-    }
-
-    fun setTierABitPerfectEnabled(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setTierABitPerfectEnabled(enabled) }
-    }
-
     fun setTierBUsbExclusiveEnabled(enabled: Boolean) {
         if (!enabled) {
             localEngine.releaseIdleUsb()
@@ -3674,7 +3652,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun syncMediaSession(force: Boolean) {
-        val now = System.currentTimeMillis()
+        val now = android.os.SystemClock.elapsedRealtime()
         if (!force && (now - lastSessionSyncMs) < 900L) return
         lastSessionSyncMs = now
         val st = _uiState.value
@@ -3698,78 +3676,6 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // ---- Settings ----
-
-    fun setLibraryTheme(theme: LibraryTheme) {
-        viewModelScope.launch { settingsRepo.setLibraryTheme(theme) }
-    }
-
-    fun setDefaultLibraryStyle(style: DefaultLibraryStyle) {
-        viewModelScope.launch { settingsRepo.setDefaultLibraryStyle(style) }
-    }
-
-    fun setSeekbarStyle(style: SeekbarStyle) {
-        viewModelScope.launch { settingsRepo.setSeekbarStyle(style) }
-    }
-
-    fun setPlaySwipeUpAction(action: PlaySwipeAction) {
-        viewModelScope.launch { settingsRepo.setPlaySwipeUpAction(action) }
-    }
-
-    fun setPlaySwipeDownAction(action: PlaySwipeAction) {
-        viewModelScope.launch { settingsRepo.setPlaySwipeDownAction(action) }
-    }
-
-    fun setModeSwipeLeftAction(action: ModeSwipeAction) {
-        viewModelScope.launch { settingsRepo.setModeSwipeLeftAction(action) }
-    }
-
-    fun setModeSwipeRightAction(action: ModeSwipeAction) {
-        viewModelScope.launch { settingsRepo.setModeSwipeRightAction(action) }
-    }
-
-    fun setControlsFadeSeconds(seconds: Int) {
-        viewModelScope.launch { settingsRepo.setControlsFadeSeconds(seconds) }
-    }
-
-    fun setFadeSeekbar(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setFadeSeekbar(enabled) }
-    }
-
-    fun setFadeBottomButtons(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setFadeBottomButtons(enabled) }
-    }
-
-    fun setFadeTopButtons(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setFadeTopButtons(enabled) }
-    }
-
-    fun setFadeActionDock(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setFadeActionDock(enabled) }
-    }
-
-    fun setTextFadeSeconds(seconds: Int) {
-        viewModelScope.launch { settingsRepo.setTextFadeSeconds(seconds) }
-    }
-
-    fun setHudFadeSeconds(seconds: Int) {
-        viewModelScope.launch { settingsRepo.setHudFadeSeconds(seconds) }
-    }
-
-    fun setFadeGhostOpacity(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setFadeGhostOpacity(enabled) }
-    }
-
-    fun setShowRemainingTime(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setShowRemainingTime(enabled) }
-    }
-
-    fun setShowArtworkWaveOverlay(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setShowArtworkWaveOverlay(enabled) }
-    }
-
-    fun setPlayerNavButtonTarget(target: PlayerNavButtonTarget) {
-        viewModelScope.launch { settingsRepo.setPlayerNavButtonTarget(target) }
-    }
 
     fun setStartupPageMode(mode: StartupPageMode) {
         _uiState.update { it.copy(settings = it.settings.copy(startupPageMode = mode)) }
@@ -3803,42 +3709,6 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun setAnimationsEnabled(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setAnimationsEnabled(enabled) }
-    }
-
-    fun setAnimationSpeed(speed: Float) {
-        viewModelScope.launch { settingsRepo.setAnimationSpeed(speed) }
-    }
-
-    fun setHideStatusBar(hidden: Boolean) {
-        viewModelScope.launch { settingsRepo.setHideStatusBar(hidden) }
-    }
-
-    fun setBatteryBarIndicatorEnabled(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setBatteryBarIndicatorEnabled(enabled) }
-    }
-
-    fun setLocalRecentlyAddedLimit(limit: Int) {
-        viewModelScope.launch { settingsRepo.setLocalRecentlyAddedLimit(limit) }
-    }
-
-    fun setStreamingRecentlyAddedLimit(limit: Int) {
-        viewModelScope.launch { settingsRepo.setStreamingRecentlyAddedLimit(limit) }
-    }
-
-    fun setLibraryScrollMode(mode: LibraryScrollMode) {
-        viewModelScope.launch { settingsRepo.setLibraryScrollMode(mode) }
-    }
-
-    fun setAutoPlayOnLibrarySelect(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setAutoPlayOnLibrarySelect(enabled) }
-    }
-
-    fun setFirstTapInstaPlay(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setFirstTapInstaPlay(enabled) }
-    }
-
     fun setPlayerUiStyle(style: PlayerUiStyle) {
         _uiState.update { it.copy(settings = it.settings.copy(playerUiStyle = style)) }
         viewModelScope.launch { settingsRepo.setPlayerUiStyle(style) }
@@ -3849,25 +3719,9 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { settingsRepo.setMiniplayerTransitionStyle(style) }
     }
 
-    fun setHomeFeedMode(mode: HomeFeedMode) {
-        viewModelScope.launch { settingsRepo.setHomeFeedMode(mode) }
-    }
-
     fun setPerformanceTelemetryEnabled(enabled: Boolean) {
         PerformanceTelemetry.setEnabled(enabled)
         viewModelScope.launch { settingsRepo.setPerformanceTelemetryEnabled(enabled) }
-    }
-
-    fun setRescanInterval(value: Int, unit: RescanIntervalUnit) {
-        viewModelScope.launch { settingsRepo.setRescanInterval(value, unit) }
-    }
-
-    fun setSmartTransitions(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setSmartTransitions(enabled) }
-    }
-
-    fun setSmartDjVoice(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setSmartDjVoice(enabled) }
     }
 
     fun setMergeListeningStats(enabled: Boolean) {
@@ -3877,23 +3731,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun setDarkTheme(dark: Boolean) {
-        viewModelScope.launch { settingsRepo.setDarkTheme(dark) }
-    }
-
-    fun setArcConfig(config: ArcLibraryConfig) {
-        viewModelScope.launch { settingsRepo.setArcConfig(config) }
-    }
-
     fun resetArcConfig() {
         viewModelScope.launch {
             settingsRepo.resetArcConfig()
             _uiState.update { it.copy(transientStatus = "Default settings reset") }
         }
-    }
-
-    fun setCardDeckConfig(config: CardDeckConfig) {
-        viewModelScope.launch { settingsRepo.setCardDeckConfig(config) }
     }
 
     fun resetCardDeckConfig() {
@@ -3903,19 +3745,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun setClusterConfig(config: ClusterConfig) {
-        viewModelScope.launch { settingsRepo.setClusterConfig(config) }
-    }
-
     fun resetClusterConfig() {
         viewModelScope.launch {
             settingsRepo.resetClusterConfig()
             _uiState.update { it.copy(transientStatus = "Cluster settings reset") }
         }
-    }
-
-    fun setDoorFlipConfig(config: DoorFlipConfig) {
-        viewModelScope.launch { settingsRepo.setDoorFlipConfig(config) }
     }
 
     fun resetDoorFlipConfig() {
@@ -3925,19 +3759,11 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun setWall3DConfig(config: Wall3DConfig) {
-        viewModelScope.launch { settingsRepo.setWall3DConfig(config) }
-    }
-
     fun resetWall3DConfig() {
         viewModelScope.launch {
             settingsRepo.resetWall3DConfig()
             _uiState.update { it.copy(transientStatus = "3D Wall settings reset") }
         }
-    }
-
-    fun setCoverFlowConfig(config: CoverFlowConfig) {
-        viewModelScope.launch { settingsRepo.setCoverFlowConfig(config) }
     }
 
     fun resetCoverFlowConfig() {
@@ -4470,14 +4296,6 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
-    fun setUiSoundVolume(volume: Float) {
-        viewModelScope.launch { settingsRepo.setUiSoundVolume(volume) }
-    }
-
-    fun setMuteUiSoundsWhilePlaying(muted: Boolean) {
-        viewModelScope.launch { settingsRepo.setMuteUiSoundsWhilePlaying(muted) }
-    }
-
     fun importCustomUiSound(uri: Uri) {
         takePersistablePermission(uri)
         viewModelScope.launch {
@@ -4497,14 +4315,6 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update { it.copy(transientStatus = "Could not load sound") }
             }
         }
-    }
-
-    fun setShowBottomLyricsCaption(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setShowBottomLyricsCaption(enabled) }
-    }
-
-    fun setLyricsCanvasBackdrop(enabled: Boolean) {
-        viewModelScope.launch { settingsRepo.setLyricsCanvasBackdrop(enabled) }
     }
 
     fun setOnlineLyricsEnabled(enabled: Boolean) {
@@ -4772,37 +4582,10 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
         setTransientStatus("Discord Rich Presence disconnected")
     }
 
-    fun setAppThemeStyle(style: AppThemeStyle) {
-        viewModelScope.launch { settingsRepo.setAppThemeStyle(style) }
-    }
-
-    fun setLyricsAnimationStyle(style: LyricsAnimationStyle) {
-        viewModelScope.launch { settingsRepo.setLyricsAnimationStyle(style) }
-    }
-
-    fun setLyricsFontScale(scale: Float) {
-        viewModelScope.launch { settingsRepo.setLyricsFontScale(scale) }
-    }
-
-    fun setLyricsCenterAligned(centered: Boolean) {
-        viewModelScope.launch { settingsRepo.setLyricsCenterAligned(centered) }
-    }
-
     fun clearLyricsCache() {
         viewModelScope.launch(Dispatchers.IO) {
             LyricsResolver.clearOnlineCache(getApplication())
             _uiState.update { it.copy(transientStatus = "Lyrics cache cleared") }
-        }
-    }
-
-    private fun flushListeningBuffer() {
-        val track = bufferedTrack ?: return
-        val delta = bufferedListenMs
-        bufferedListenMs = 0L
-        if (delta <= 0L || (track.videoId != null && !_uiState.value.settings.mergeListeningStats)) return
-        val dateIso = LocalDate.now().toString()
-        statsPersistScope.launch {
-            statsRepo.recordListeningDuration(track, delta, dateIso)
         }
     }
 
@@ -6085,62 +5868,15 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     // ---- Persistent Playback Checkpoint, Dock Customization, Share, Radio & Sleep Timer ----
 
     fun persistPlaybackCheckpoint(force: Boolean = false) {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (!force && (now - lastCheckpointPersistMs) < 4_500L) return
-        val st = _uiState.value
-        val track = st.activeTrack ?: return
-        if (track.isReferenceTone || track.id.startsWith("peer:")) return
-        lastCheckpointPersistMs = now
-        val safePos = st.positionMs.coerceIn(0L, st.durationMs.coerceAtLeast(st.positionMs))
-        val checkpoint = app.dazzit.player.data.PersistedPlaybackCheckpoint(
-            id = track.id,
-            title = track.title,
-            artist = track.artist,
-            album = track.album,
-            codecName = track.codec.name,
-            sampleRate = track.format.sampleRate,
-            bitDepth = track.format.bitDepth,
-            channels = track.format.channels,
-            durationMs = st.durationMs.coerceAtLeast(track.durationMs),
-            bitrateKbps = track.bitrateKbps,
-            uriString = track.uri?.toString(),
-            videoId = track.videoId,
-            coverUrl = track.coverUrl,
-            albumArtist = track.albumArtist,
-            positionMs = safePos,
-            savedAtMs = System.currentTimeMillis(),
-        )
-        settingsRepo.savePlaybackCheckpointSync(checkpoint)
+        checkpoints.persist(_uiState.value, force, android.os.SystemClock.elapsedRealtime())
     }
 
     private fun restoreLastPlaybackCheckpointIfNeeded() {
         if (_uiState.value.activeTrack != null) return
         val saved = settingsRepo.readPlaybackCheckpointSync() ?: return
-        val codec = runCatching { LocalCodec.valueOf(saved.codecName) }.getOrDefault(LocalCodec.FLAC)
-        val uri = saved.uriString?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        if (uri == null && saved.videoId.isNullOrBlank()) return
-        val restoredTrack = LibraryTrack(
-            id = saved.id,
-            title = saved.title,
-            artist = saved.artist,
-            album = saved.album,
-            codec = codec,
-            format = AudioFormat(
-                sampleRate = saved.sampleRate.coerceAtLeast(8000),
-                bitDepth = saved.bitDepth.coerceAtLeast(1),
-                channels = saved.channels.coerceIn(1, 8),
-            ),
-            durationMs = saved.durationMs.coerceAtLeast(0L),
-            bitrateKbps = saved.bitrateKbps,
-            uri = uri,
-            videoId = saved.videoId,
-            coverUrl = upgradeYouTubeArtworkUrl(saved.coverUrl),
-            albumArtist = saved.albumArtist,
-        )
-        val restoredPos = saved.positionMs.coerceIn(0L, restoredTrack.durationMs.coerceAtLeast(saved.positionMs))
+        val (restoredTrack, restoredPos) = checkpoints.restore(saved) ?: return
         restoredCheckpointPendingStartMs = restoredPos
-        lastTrackedTrackId = restoredTrack.id
-        lastTrackedPosMs = restoredPos
+        listening.begin(restoredTrack, restoredPos)
         val pausedState = PlaybackState.Paused(restoredPos)
         corePlayer.updatePlaybackState(pausedState)
         _uiState.update { st ->

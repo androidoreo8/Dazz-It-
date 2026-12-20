@@ -1,5 +1,9 @@
 # Status
 
+## Playback overhead and architecture
+
+MediaSession position continues updating, while unchanged Android notifications and metadata skip rebuilding. Session artwork is released when playback ends. Settings commands, listening duration tracking and resume checkpoints now live outside DazzitViewModel. Checkpoints retain CUE bounds and ReplayGain and skip transient peer streams. Verify notification controls, resume after restart and memory use on hardware.
+
 ## Older Android devices
 
 Android 8.0 (API 26) remains the declared minimum. Playback uses audio focus requests and notification channels. Cache handling uses java.nio.file. Native builds target API 26 for both the Rust core and libopus. Use DAZZIT_ABI=armeabi-v7a for 32-bit ARM across the Rust, binding and Gradle steps. The default is arm64-v8a. CI checks the ELF architecture of Rust and JNA in each separate APK. Physical Android 8 and 32-bit testing are pending.

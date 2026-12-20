@@ -140,6 +140,7 @@ class PlaybackService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var artworkJob: Job? = null
+    private val publication = SessionPublication()
     private var cachedArtUriKey: String? = null
     private var cachedArtBitmap: Bitmap? = null
 
@@ -276,6 +277,7 @@ class PlaybackService : Service() {
         android.util.Log.i("DazzItPlayback", "Task removed, active=${snap.needsForeground}, foreground=$isForegroundStarted")
         if (snap.needsForeground) {
             // Keep foreground mediaPlayback service alive seamlessly when swiped from Recents.
+            publication.reset()
             publishSessionAndNotification(snap)
         } else {
             stopPlaybackForeground()
@@ -301,15 +303,20 @@ class PlaybackService : Service() {
     }
 
     fun applySnapshot(snapshot: MediaSessionSnapshot) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            serviceScope.launch { applySnapshot(PlaybackSessionBridge.currentSnapshot()) }
+            return
+        }
         val track = snapshot.track
         if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused) {
+            clearArtwork()
             publishSessionAndNotification(snapshot)
             return
         }
         if (track == null || (!snapshot.needsForeground && !snapshot.isPaused)) {
-            if (isForegroundStarted) {
-                stopPlaybackForeground()
-            }
+            clearArtwork()
+            publication.reset()
+            if (isForegroundStarted) stopPlaybackForeground()
             return
         }
 
@@ -321,7 +328,7 @@ class PlaybackService : Service() {
             if (track.uri != null) {
                 artworkJob = serviceScope.launch {
                     val bmp = ArtworkLoader.loadNotificationBitmap(applicationContext, track.uri, 512)
-                    if (cachedArtUriKey == uriKey) {
+                    if (bmp != null && cachedArtUriKey == uriKey && PlaybackSessionBridge.currentSnapshot().track?.uri == track.uri) {
                         cachedArtBitmap = bmp
                         publishSessionAndNotification(PlaybackSessionBridge.currentSnapshot())
                     }
@@ -335,6 +342,7 @@ class PlaybackService : Service() {
 
     private fun publishSessionAndNotification(snapshot: MediaSessionSnapshot) {
         if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused) {
+            if (!publication.changed(snapshot, null)) return
             mediaSession.setMetadata(null)
             mediaSession.setPlaybackState(AndroidPlaybackState.Builder()
                 .setState(AndroidPlaybackState.STATE_STOPPED, 0L, 0f)
@@ -383,6 +391,7 @@ class PlaybackService : Service() {
                 .build()
         )
 
+        if (!publication.changed(snapshot, cachedArtBitmap)) return
         val metaBuilder = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, track.title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, track.artist)
@@ -417,7 +426,16 @@ class PlaybackService : Service() {
         }
     }
 
+    private fun clearArtwork() {
+        artworkJob?.cancel()
+        artworkJob = null
+        cachedArtBitmap = null
+        cachedArtUriKey = null
+    }
+
     fun stopPlaybackForeground() {
+        clearArtwork()
+        publication.reset()
         abandonAudioFocus()
         if (isForegroundStarted) {
             stopForeground(STOP_FOREGROUND_REMOVE)

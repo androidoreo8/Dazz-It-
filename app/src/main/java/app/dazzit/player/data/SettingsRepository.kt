@@ -54,6 +54,12 @@ data class PersistedPlaybackCheckpoint(
     val albumArtist: String = "",
     val positionMs: Long = 0L,
     val savedAtMs: Long = 0L,
+    val cueStartMs: Long = 0L,
+    val cueEndMs: Long = 0L,
+    val replayGainTrackDb: Float? = null,
+    val replayGainTrackPeak: Float? = null,
+    val replayGainAlbumDb: Float? = null,
+    val replayGainAlbumPeak: Float? = null,
 )
 
 @Serializable
