@@ -1,5 +1,11 @@
 # Status
 
+## Library and player follow-up
+
+User confirmed the persistent DAC test works. No bit-perfect measurement inferred. The reported phantom track has no literal match in the source. Folder scans now require audio evidence on inspection, skip playlist containers and discard URI-less index rows. Automatic tag enrichment rejects ambiguous or weak matches. Full rescan and verify on the original folder.
+
+Removed the top fade on the 3D Wall. The two rhythm views pause with playback and restrict per-frame work to a local time window. Apple Music style uses a single aligned artwork blur. Check the three themes on hardware.
+
 ## Galaxy A04 receiver and persistent routing
 
 A04 user reports repeated buffering on af9501d. Previous LAN pacing waited on each packet (at most 25 ms of audio), and the Android receiver decoded each packet twice. Test the new negotiated eight-packet LAN window, bulk PCM drain, single decode and 480 ms target. Record source buffer vs output underruns and longest packet interval on hardware. Neither network nor CPU is confirmed as the cause.

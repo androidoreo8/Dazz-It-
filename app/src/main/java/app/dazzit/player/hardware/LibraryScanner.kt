@@ -81,11 +81,14 @@ object LibraryScanner {
     }
 
     fun isAudioFile(mimeType: String?, fileName: String?): Boolean {
+        val extension = fileName?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        if (extension in setOf("m3u", "m3u8", "pls", "xspf", "cue") ||
+            mimeType?.contains("mpegurl", ignoreCase = true) == true ||
+            mimeType.equals("audio/x-scpls", ignoreCase = true)) return false
         if (mimeType != null && mimeType.startsWith("audio/", ignoreCase = true)) {
             return true
         }
-        val ext = fileName?.substringAfterLast('.', "")?.lowercase().orEmpty()
-        return ext in AUDIO_EXTENSIONS
+        return extension in AUDIO_EXTENSIONS
     }
 
     suspend fun scanSources(
@@ -144,7 +147,7 @@ object LibraryScanner {
             if (old.isReferenceTone) return@forEach
             val isManual = old.sourceTag == "manual"
             if (isManual) {
-                val stillAccessible = if (depth == LibraryScanDepth.FULL) {
+                val stillAccessible = !old.uriString.isNullOrBlank() && if (depth == LibraryScanDepth.FULL) {
                     isUriReadable(context, old.uriString)
                 } else true
                 if (stillAccessible) {
@@ -165,68 +168,73 @@ object LibraryScanner {
         val resultTracks = coroutineScope {
             discovered.entries.map { (id, cand) ->
                 async(Dispatchers.IO) {
-                    val prev = existingById[id]
-                    val canReuseCached = depth == LibraryScanDepth.QUICK &&
-                        prev != null &&
-                        (cand.lastModifiedMs <= 0L || prev.lastModifiedMs == cand.lastModifiedMs)
+                    try {
+                        val prev = existingById[id]
+                        val canReuseCached = depth == LibraryScanDepth.QUICK &&
+                            prev != null && prev.durationMs > 0 && !prev.uriString.isNullOrBlank() &&
+                            (cand.lastModifiedMs <= 0L || prev.lastModifiedMs == cand.lastModifiedMs)
 
-                    val trackRecord = if (canReuseCached && prev != null) {
-                        prev.copy(sourceTag = cand.sourceTag)
-                    } else {
-                        if (prev == null) addedCounter.incrementAndGet()
-                        val fastCodec = LocalCodec.fromMimeOrExtension(cand.mimeType, cand.displayName)
-                        if (depth == LibraryScanDepth.FULL || !cand.sourceTag.startsWith("mediastore:") || fastCodec.isDsd()) {
-                            val info = inspectSemaphore.withPermit {
-                                localEngine.inspectUri(cand.uri)
-                            }
-                            val rawTitle = info.title.ifBlank { cand.titleHint ?: cand.displayName.substringBeforeLast('.') }
-                            val repaired = TagEncodingRepair.repairTrackTags(
-                                title = rawTitle,
-                                artist = info.artist,
-                                album = info.album,
-                                albumArtist = info.albumArtist,
-                            )
-                            val track = LibraryTrack(
-                                id = id,
-                                title = repaired.title,
-                                artist = repaired.artist,
-                                album = repaired.album,
-                                albumArtist = repaired.albumArtist,
-                                codec = info.codec,
-                                format = info.format,
-                                durationMs = if (info.durationMs > 0L) info.durationMs else cand.durationMsHint,
-                                bitrateKbps = info.bitrateKbps,
-                                uri = cand.uri,
-                                addedAtMs = cand.lastModifiedMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
-                                needsTagFix = repaired.needsTagFix,
-                            )
-                            PersistedLibraryTrack.fromLibraryTrack(
-                                track = track,
-                                sourceTag = cand.sourceTag,
-                                lastModifiedMs = cand.lastModifiedMs,
-                            )
+                        val trackRecord = if (canReuseCached && prev != null) {
+                            prev.copy(sourceTag = cand.sourceTag)
                         } else {
-                            buildFastTrackFromCandidate(cand)
+                            val fastCodec = LocalCodec.fromMimeOrExtension(cand.mimeType, cand.displayName)
+                            if (depth == LibraryScanDepth.FULL || cand.durationMsHint <= 0 || !cand.sourceTag.startsWith("mediastore:") || fastCodec.isDsd()) {
+                                val info = inspectSemaphore.withPermit {
+                                    localEngine.inspectUri(cand.uri)
+                                }
+                                // Metadata defaults alone do not establish that this document contains audio.
+                                if (!info.audioDetected) return@async null
+                                val rawTitle = info.title.ifBlank { cand.titleHint ?: cand.displayName.substringBeforeLast('.') }
+                                val repaired = TagEncodingRepair.repairTrackTags(
+                                    title = rawTitle,
+                                    artist = info.artist,
+                                    album = info.album,
+                                    albumArtist = info.albumArtist,
+                                )
+                                val track = LibraryTrack(
+                                    id = id,
+                                    title = repaired.title,
+                                    artist = repaired.artist,
+                                    album = repaired.album,
+                                    albumArtist = repaired.albumArtist,
+                                    codec = info.codec,
+                                    format = info.format,
+                                    durationMs = if (info.durationMs > 0L) info.durationMs else cand.durationMsHint,
+                                    bitrateKbps = info.bitrateKbps,
+                                    uri = cand.uri,
+                                    addedAtMs = cand.lastModifiedMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                                    needsTagFix = repaired.needsTagFix,
+                                )
+                                PersistedLibraryTrack.fromLibraryTrack(
+                                    track = track,
+                                    sourceTag = cand.sourceTag,
+                                    lastModifiedMs = cand.lastModifiedMs,
+                                )
+                            } else {
+                                buildFastTrackFromCandidate(cand)
+                            }
+                        }
+
+                        if (prev == null) addedCounter.incrementAndGet()
+                        trackRecord
+                    } finally {
+                        val done = processedCounter.incrementAndGet()
+                        if (done == 1 || done % 12 == 0 || done == total) {
+                            onProgress(
+                                LibraryScanProgress(
+                                    discoveredCount = total,
+                                    processedCount = done,
+                                    stageLabel = if (depth == LibraryScanDepth.FULL) {
+                                        "Inspecting $done / $total..."
+                                    } else {
+                                        "Indexing $done / $total..."
+                                    },
+                                )
+                            )
                         }
                     }
-
-                    val done = processedCounter.incrementAndGet()
-                    if (done == 1 || done % 12 == 0 || done == total) {
-                        onProgress(
-                            LibraryScanProgress(
-                                discoveredCount = total,
-                                processedCount = done,
-                                stageLabel = if (depth == LibraryScanDepth.FULL) {
-                                    "Inspecting $done / $total..."
-                                } else {
-                                    "Indexing $done / $total..."
-                                },
-                            )
-                        )
-                    }
-                    trackRecord
                 }
-            }.awaitAll().toMutableList()
+            }.awaitAll().filterNotNull().toMutableList()
         }
         val addedCount = addedCounter.get()
 

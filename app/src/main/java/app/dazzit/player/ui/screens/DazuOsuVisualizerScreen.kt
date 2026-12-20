@@ -453,7 +453,7 @@ private fun DazuPlayfieldStage(
     val feedbacks = remember(track?.id) { mutableStateListOf<DazuHitFeedback>() }
     val cursorTrail = remember(track?.id) { mutableStateListOf<Offset>() }
 
-    LaunchedEffect(positionMs) {
+    LaunchedEffect(positionMs, isPlaying, track?.id) {
         if (abs(positionMs - smoothPosMs) > 140L || !isPlaying) {
             smoothPosMs = positionMs
         }
@@ -463,14 +463,11 @@ private fun DazuPlayfieldStage(
     }
 
     LaunchedEffect(isPlaying, track?.id) {
-        var lastNs = 0L
+        if (!isPlaying) return@LaunchedEffect
+        val clock = VisualizerClock()
         while (true) {
             withFrameNanos { ns ->
-                if (lastNs != 0L && isPlaying) {
-                    val dtMs = ((ns - lastNs) / 1_000_000L).coerceIn(0L, 64L)
-                    smoothPosMs += dtMs
-                }
-                lastNs = ns
+                smoothPosMs += clock.advance(ns)
                 val liveRms = LiveAudioTelemetryBus.currentRmsLevel()
                 audioEnergy = audioEnergy * 0.82f + liveRms * 0.18f
                 if (!songStarted && DazuBeatmapGenerator.detectSongStarted(isPlaying, smoothPosMs, audioEnergy)) {
@@ -507,13 +504,13 @@ private fun DazuPlayfieldStage(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(cfg.interactiveMode, beatmap) {
-                    if (!cfg.interactiveMode) return@pointerInput
+                .pointerInput(cfg.interactiveMode, beatmap, isPlaying, cfg.circleScale) {
+                    if (!cfg.interactiveMode || !isPlaying) return@pointerInput
                     detectTapGestures { tap ->
                         val w = size.width.toFloat().coerceAtLeast(1f)
                         val h = size.height.toFloat().coerceAtLeast(1f)
                         val now = smoothPosMs
-                        val hitR = (minOf(w, h) * 0.095f * cfg.circleScale).coerceIn(28f, 68f)
+                        val hitR = (minOf(w, h) * 0.088f * cfg.circleScale).coerceIn(20.dp.toPx(), 46.dp.toPx())
                         val candidate = beatmap.firstOrNull { obj ->
                             obj.id !in hitObjectIds &&
                                 abs(obj.hitTimeMs - now) <= 240L &&
@@ -546,9 +543,9 @@ private fun DazuPlayfieldStage(
             val beatPulse = 1f + audioEnergy * 0.12f
 
             // Find active objects in visible time window
-            val visible = beatmap.filter { obj ->
-                now >= obj.hitTimeMs - approachWindowMs && now <= obj.endTimeMs + 220L
-            }
+            val first = beatmap.firstAt(now - 220L) { it.endTimeMs }
+            val end = beatmap.firstAt(now + approachWindowMs + 1L) { it.hitTimeMs }
+            val visible = beatmap.subList(first, end)
 
             // Draw follow-point dotted lines between consecutive visible objects
             for (i in 0 until visible.size - 1) {
