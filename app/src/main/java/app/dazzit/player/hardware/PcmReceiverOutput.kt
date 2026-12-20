@@ -72,6 +72,19 @@ class PcmReceiverOutput(
     private var activeFormat: AudioFormat? = null
     private var callbacks: Callbacks? = null
 
+    // Only this receiver's managed AudioTrack may be attenuated.
+    // Never change Android media volume, USB feature units or a direct path.
+    @Volatile private var managed = false
+    @Volatile private var level = 20
+
+    @Synchronized fun stepVolume(up: Boolean): Int? {
+        if (!running.get() || !managed) return null
+        level = (level + if (up) 1 else -1).coerceIn(0, 20)
+        return level * 5
+    }
+
+    fun resetVolume() { level = 20 }
+
     private val running = AtomicBoolean(false)
     private val paused = AtomicBoolean(false)
     private val eofSignaled = AtomicBoolean(false)
@@ -200,6 +213,7 @@ class PcmReceiverOutput(
     }
 
     fun stop() {
+        managed = false
         running.set(false)
         paused.set(false)
         LiveAudioTelemetryBus.markIdle()
@@ -306,6 +320,7 @@ class PcmReceiverOutput(
             var r2rProc: R2rDacProcessor? = r2rRefSnapshot.takeIf { it.isAudiblyChanging() }
                 ?.let { R2rDacProcessor(it, format.sampleRate, ch) }
             val tuning432Proc = Tuning432Processor(format.sampleRate, ch)
+            var appliedLevel = 20
             var lastVarispeedRate: Int? = null
             var ditherStates = PcmDither.buildChannelStates(ch)
             var outByteBuf = ByteArray(0)
@@ -425,6 +440,11 @@ class PcmReceiverOutput(
                     }
                     val outTrack = audioTrack ?: createAudioTrack(format.sampleRate, ch, audioTrackEncoding)
                         .also { audioTrack = it }
+                    managed = !reportingDirectTierA
+                    val targetLevel = level
+                    if (managed && appliedLevel != targetLevel) {
+                        if (outTrack.setVolume(targetLevel / 20f) == AudioTrack.SUCCESS) appliedLevel = targetLevel
+                    }
                     val desiredVarispeedRate = if (curTuning.enabled && curTuning.speedChangeEnabled) {
                         Tuning432Processor.varispeedSampleRateHz(format.sampleRate)
                     } else {
@@ -530,6 +550,7 @@ class PcmReceiverOutput(
                 cb.onError(e.message ?: "Receiver playback failure")
             }
         } finally {
+            managed = false
             usbSink?.closeQuietly()
             runCatching {
                 audioTrack?.stop()

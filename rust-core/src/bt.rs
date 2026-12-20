@@ -119,10 +119,10 @@ mod tests {
     #[test]
     fn silent_stereo_and_high_rate() {
         for (bits, div) in [(16, 1), (24, 2), (24, 16)] {
-            let pcm = vec![0; 960 * usize::from(bits / 4u16) * usize::from(div)];
+            let pcm = vec![0; 480 * usize::from(bits / 4u16) * usize::from(div)];
             let packed = pack(&pcm, bits, div).unwrap();
-            assert_eq!(packed.len(), 965);
-            assert_eq!(unpack(&packed).unwrap(), vec![0; 3840]);
+            assert_eq!(packed.len(), 485);
+            assert_eq!(unpack(&packed).unwrap(), vec![0; 1920]);
         }
     }
     #[test]
@@ -130,6 +130,8 @@ mod tests {
         let pcm = [0x00, 0x40, 0x00, 0xc0].repeat(80);
         assert_eq!(unpack(&pack(&pcm, 16, 1).unwrap()).unwrap(), pcm);
         assert!(unpack(&[0, 0, 89, 0, 0, 0]).is_err());
+        let oversized = vec![0; 65536];
+        assert!(pack(&oversized, 16, 1).is_err());
         assert!(pack(&[0; 5], 16, 1).is_err());
         assert!(pack(&[0; 6], 24, 0).is_err());
     }

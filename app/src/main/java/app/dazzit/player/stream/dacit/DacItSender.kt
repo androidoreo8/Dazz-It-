@@ -24,6 +24,13 @@ internal class DacItSender(
         }
     }
 
+    @Volatile private var sessionPeers = emptyList<Sink>()
+
+    fun adjustVolume(code: Int) {
+        if (sender.cancelled || code !in CMD_VOL_UP..CMD_VOL_DOWN) return
+        sessionPeers.forEach { runCatching { it.signal(byteArrayOf(code.toByte())) } }
+    }
+
     private val owned = java.util.concurrent.CopyOnWriteArrayList<Closeable>()
     private fun <T : Closeable> keep(value: T): T = value.also { owned.add(it) }
 
@@ -107,6 +114,7 @@ internal class DacItSender(
             mux.audioOut.write(java.nio.ByteBuffer.allocate(4).putInt(SESSION).array())
             Sink(mux.audioOut, mux.cmdOut).also { listen(input, it) }
         }
+        sessionPeers = peers
         var item = first
         var total = 0L
         while (!sender.cancelled) {
@@ -119,6 +127,7 @@ internal class DacItSender(
             if (sender.cancelled) break
             item = sender.advance() ?: break
         }
+        sessionPeers = emptyList()
         return total
     }
 

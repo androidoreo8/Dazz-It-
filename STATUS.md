@@ -2,7 +2,7 @@
 
 ## Two-way playback sessions
 
-Dazz It peers default to persistent TCP, USB or paired RFCOMM sessions. The sender stays silent. Both screens offer playback, previous/next and absolute seek. Bluetooth uses independent lossy Rust IMA ADPCM blocks. The optional USB-only receiver stops on DSP or direct path failure. Original DACIt framing remains selectable. BPA1 still provides pairing tokens, receiver credits and the shared PCM buffer. Verify hardware rate changes, controls and radio performance on both devices before merging.
+Dazz It peers default to persistent TCP, USB or paired RFCOMM sessions. The sender stays silent. Both screens offer playback, previous/next and absolute seek. Bluetooth uses independent lossy Rust IMA ADPCM blocks. The optional USB-only receiver stops on DSP or direct path failure. Original DACIt framing remains selectable. BPA1 still provides pairing tokens, receiver credits and the shared PCM buffer. Volume steps affect only managed receiver audio. Direct output keeps hardware volume. Verify hardware rate changes, controls and radio performance on both devices before merging.
 
 ## DACIt compatibility
 

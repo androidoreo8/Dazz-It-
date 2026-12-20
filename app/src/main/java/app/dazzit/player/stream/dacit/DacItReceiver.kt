@@ -31,6 +31,7 @@ internal class DacItReceiver(
     @Volatile var offsetMs = 0L
         private set
     var exclusive = false
+    var volume: (Int) -> Unit = {}
 
     fun <T : Closeable> own(link: T): T {
         links.add(link)
@@ -64,6 +65,7 @@ internal class DacItReceiver(
                 paused = true
                 if (active) listener.onPause()
             }
+            CMD_VOL_UP, CMD_VOL_DOWN -> if (enhanced && active && !exclusive) volume(code)
             CMD_SHUTDOWN -> finish = true
         }
     }, { type, payload ->
@@ -79,7 +81,7 @@ internal class DacItReceiver(
     @Synchronized private fun begin(format: AudioFormat, label: String, mode: Bpa1TransportMode) {
         check(!closed)
         val m = meta
-        offsetMs = m?.positionMs?.coerceIn(0L, m.durationMs.coerceAtLeast(0)) ?: 0L
+        offsetMs = m?.let { it.positionMs.coerceIn(0L, it.durationMs.coerceAtLeast(0)) } ?: 0L
         sequence = 0u
         finish = false
         listener.onTrackStart(Bpa1IncomingTrack(m?.title?.takeIf { it.isNotBlank() } ?: "DACIt",
@@ -95,6 +97,7 @@ internal class DacItReceiver(
         while (!closed) {
             val report = listener.queryBufferReport() ?: throw IOException("Output unavailable")
             if (report.freeBytes >= length && report.bufferedMs <= report.targetMs) break
+            if (paused && enhanced) throw IOException("Unexpected audio while paused")
             if (paused) deadline = System.nanoTime() + 8_000_000_000L
             if (System.nanoTime() > deadline) throw IOException("Audio output stalled")
             Thread.sleep(5)

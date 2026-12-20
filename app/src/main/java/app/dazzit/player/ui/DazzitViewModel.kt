@@ -592,6 +592,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private val exploreSearchController = ExploreSearchSessionController()
     val exploreSearchState: StateFlow<ExploreSearchSessionState> = exploreSearchController.state
     private var exploreSearchJob: Job? = null
+    @Volatile private var dacItTx: DacItSender? = null
     private val dacItRx = java.util.concurrent.atomic.AtomicReference<DacItReceiver?>(null)
     private val outgoing = java.util.concurrent.atomic.AtomicReference<DacSession?>(null)
     private val _uiState = MutableStateFlow(
@@ -5770,6 +5771,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
 
     fun stopStreamSender() {
         val session = outgoing.getAndSet(null) ?: return
+        dacItTx = null
         session.close()
         _uiState.update { it.copy(sendingTrack = null, dacItSending = false, dacItRtt = null, senderPaused = false, senderIdle = false,
             senderHasNext = false, isPlaying = false, playbackState = PlaybackState.Stopped) }
@@ -5856,6 +5858,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     if (outgoing.get()?.sender === sender && options.session && !sender.cancelled) seekTo(position)
                 }
             })
+            if (options.session && outgoing.get()?.sender === sender) dacItTx = tx
             DacItPlatform.send(getApplication<Application>(), options, sender, tx, item)
         }
 
@@ -5874,6 +5877,7 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
                     durationMs = meta.durationMs.coerceAtLeast(0L))
             }
         })
+        rx.volume = { code -> if (dacItRx.get() === rx) receiverVolume(code) }
         rx.exclusive = options.exclusive && options.link in listOf(DacLink.TCP, DacLink.USB)
         dacItRx.set(rx)
         _uiState.update { it.copy(dacItStatus = "Listening · ${options.link}") }
@@ -5892,11 +5896,25 @@ class DazzitViewModel(application: Application) : AndroidViewModel(application) 
     private fun stopDacIt() {
         val rx = dacItRx.getAndSet(null) ?: return
         rx.close()
+        pcmReceiverOutput.resetVolume()
         if (_uiState.value.activeTrack?.id?.startsWith("peer:") == true) receiverListener.onStop()
         _uiState.update { it.copy(dacItStatus = null) }
     }
 
+    private fun receiverVolume(code: Int) {
+        val value = pcmReceiverOutput.stepVolume(code == CMD_VOL_UP)
+        mainHandler.post {
+            setTransientStatus(if (value == null) "Use DAC volume on direct output" else "Receiver volume $value%")
+        }
+    }
+
     fun controlDacIt(code: Int) {
+        if (code == CMD_VOL_UP || code == CMD_VOL_DOWN) {
+            val tx = dacItTx
+            if (tx != null) viewModelScope.launch(remoteWriter) { tx.adjustVolume(code) }
+            else if (dacItRx.get() != null) receiverVolume(code)
+            return
+        }
         if (_uiState.value.dacItSending) {
             when (code) {
                 0 -> stopStreamSender()

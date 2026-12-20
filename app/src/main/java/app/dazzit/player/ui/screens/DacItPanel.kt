@@ -32,9 +32,10 @@ internal fun DacItPanel(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val recent = remember(context) { context.getSharedPreferences("dacit_peers", 0) }
     var expanded by remember { mutableStateOf(false) }
     var link by remember { mutableStateOf(DacLink.TCP) }
-    var address by remember(link) { mutableStateOf("") }
+    var address by remember(link) { mutableStateOf(recent.getString(link.name, "").orEmpty()) }
     var peers by remember(link) { mutableStateOf(emptyMap<String, String>()) }
     var queue by remember { mutableStateOf(true) }
     var hint by remember(link) { mutableStateOf("") }
@@ -53,10 +54,14 @@ internal fun DacItPanel(
     }
     fun startSend(config: DacItOptions) {
         val track = state.activeTrack
-        hint = if (track?.uri != null && send(track, config)) "" else "Select a local FLAC, ALAC or WAV."
+        hint = if (track?.uri != null && send(track, config)) {
+            recent.edit().putString(link.name, config.address).apply()
+            ""
+        } else "Select a local FLAC, ALAC or WAV."
     }
     fun startReceive() {
         if (!receive(options)) hint = "Disconnect the current session first."
+        else recent.edit().putString(link.name, options.address).apply()
     }
     Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth()) {
@@ -70,7 +75,7 @@ internal fun DacItPanel(
                 } else state.dacItRtt?.let { Text("Round trip · $it ms") }
             }
             if (status != null || state.dacItSending) {
-                Text(status ?: state.dacItRtt?.let { "Round trip · $it ms" } ?: "Connected")
+                Text(status ?: if (state.senderIdle) state.sendingTrack.orEmpty() else state.dacItRtt?.let { "Round trip · $it ms" } ?: "Connecting…")
                 if (state.dacItSending || state.activeTrack?.id?.startsWith("peer:") == true) {
                     Text(state.activeTrack?.title.orEmpty(), maxLines = 1)
                     if (state.durationMs > 0) {
@@ -86,7 +91,8 @@ internal fun DacItPanel(
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     listOf("Prev" to CMD_PREV, "−5 s" to CMD_SEEK_BACK,
                         (if (state.isPlaying) "Pause" else "Play") to (if (state.isPlaying) CMD_PAUSE else CMD_PLAY),
-                        "+5 s" to CMD_SEEK_FWD, "Next" to CMD_NEXT).forEach { (label, code) ->
+                        "+5 s" to CMD_SEEK_FWD, "Next" to CMD_NEXT,
+                        "Vol −" to CMD_VOL_DOWN, "Vol +" to CMD_VOL_UP).forEach { (label, code) ->
                         TextButton(onClick = { command(code) }) { Text(label) }
                     }
                 }
