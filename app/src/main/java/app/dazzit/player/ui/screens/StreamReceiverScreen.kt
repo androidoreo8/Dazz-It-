@@ -98,7 +98,7 @@ fun StreamReceiverScreen(
     onStopSending: () -> Unit = {},
     onSenderPause: () -> Unit = {},
     onSenderNext: () -> Unit = {},
-    onDacIt: (LibraryTrack, DacItOptions) -> Boolean = { _, _ -> false },
+    onDacIt: (LibraryTrack?, DacItOptions) -> Boolean = { _, _ -> false },
     onReceiveDacIt: (DacItOptions) -> Boolean = { false },
     onControlDacIt: (Int) -> Unit = {},
     onSeekDacIt: (Long) -> Unit = {},

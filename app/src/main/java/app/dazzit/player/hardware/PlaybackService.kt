@@ -53,8 +53,9 @@ data class MediaSessionSnapshot(
     val durationMs: Long,
     val outputStatus: OutputStatus,
     val buffering: Boolean = false,
+    val route: String? = null,
 ) {
-    val needsForeground: Boolean get() = track != null && (isPlaying || (buffering && !isPaused))
+    val needsForeground: Boolean get() = route != null || (track != null && (isPlaying || (buffering && !isPaused)))
 }
 
 /**
@@ -301,6 +302,10 @@ class PlaybackService : Service() {
 
     fun applySnapshot(snapshot: MediaSessionSnapshot) {
         val track = snapshot.track
+        if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused) {
+            publishSessionAndNotification(snapshot)
+            return
+        }
         if (track == null || (!snapshot.needsForeground && !snapshot.isPaused)) {
             if (isForegroundStarted) {
                 stopPlaybackForeground()
@@ -325,10 +330,31 @@ class PlaybackService : Service() {
         }
 
         publishSessionAndNotification(snapshot)
-        if (snapshot.isPlaying) requestAudioFocusIfNeeded()
+        if (snapshot.isPlaying && snapshot.route != "Sending") requestAudioFocusIfNeeded()
     }
 
     private fun publishSessionAndNotification(snapshot: MediaSessionSnapshot) {
+        if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused) {
+            mediaSession.setMetadata(null)
+            mediaSession.setPlaybackState(AndroidPlaybackState.Builder()
+                .setState(AndroidPlaybackState.STATE_STOPPED, 0L, 0f)
+                .setActions(AndroidPlaybackState.ACTION_STOP).build())
+            val stop = servicePendingIntent(5, ACTION_STOP)
+            val notification = Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle("Dazz It · ${snapshot.route}")
+                .setContentText("Waiting for playback")
+                .setContentIntent(PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                .setOnlyAlertOnce(true).setOngoing(true)
+                .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Disconnect", stop).build())
+                .build()
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            } else startForeground(NOTIFICATION_ID, notification)
+            isForegroundStarted = true
+            return
+        }
         val track = snapshot.track ?: return
 
         val stateCode = when {
@@ -374,7 +400,8 @@ class PlaybackService : Service() {
                     startForeground(
                         NOTIFICATION_ID,
                         notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                        if (snapshot.route != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                    else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
                     )
                 } else {
                     startForeground(NOTIFICATION_ID, notification)

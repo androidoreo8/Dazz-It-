@@ -28,6 +28,8 @@ internal class DacItReceiver(
     private var accepted = 0L
     @Volatile var enhanced = false
         private set
+    @Volatile var sourceKind = 0
+        private set
     @Volatile var lossy = false
         private set
     @Volatile var offsetMs = 0L
@@ -314,9 +316,15 @@ internal class DacItReceiver(
     // The reverse direction remains available when the queue is idle.
     private fun session(data: DataInputStream, label: String, mode: Bpa1TransportMode) {
         enhanced = true
+        status("$label · Connected")
         var format: AudioFormat? = null
         val parser = parser { type, payload ->
             when (type) {
+                SOURCE_EXT -> {
+                    require(format == null && payload.size == 1)
+                    sourceKind = payload[0].toInt()
+                    require(sourceKind in 0..2)
+                }
                 TRACK_EXT -> {
                     require(format == null && payload.size == 16)
                     val header = java.nio.ByteBuffer.wrap(payload)
@@ -332,6 +340,7 @@ internal class DacItReceiver(
                     require(payload.size == 1)
                     end(payload[0].toInt() != 0)
                     format = null
+                    sourceKind = 0
                     status("$label · Ready")
                 }
             }

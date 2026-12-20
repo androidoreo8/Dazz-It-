@@ -1393,3 +1393,9 @@ pub fn bt_pack(pcm: Vec<u8>, bits: u16, divisor: u8) -> Result<Vec<u8>, PlayerEr
 pub fn bt_unpack(block: Vec<u8>) -> Result<Vec<u8>, PlayerError> {
     crate::bt::unpack(&block)
 }
+
+/// Adapt Android decoder output for the player-only remote PCM route.
+#[uniffi::export]
+pub fn player_stereo(pcm: Vec<u8>, width: u8, channels: u8) -> Result<Vec<u8>, PlayerError> {
+    crate::remote::stereo(&pcm, width, channels)
+}

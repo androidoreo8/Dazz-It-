@@ -1,5 +1,9 @@
 # Status
 
+## Connect before playback
+
+Dazz It sessions connect and start the device service without opening a song. The live queue waits for player selections and stays connected between tracks. Local stereo 16/24-bit FLAC, WAV and ALAC retain the Rust path. Other player sources use the existing decoder and a bounded PCM handoff, including prepared streams, CUE segments and DSD converted to PCM. Lossy and converted sources cannot claim bit-perfect output. No system capture. Test idle connection, navigation, switching and playback on the target devices.
+
 ## Wi-Fi playback follow-up
 
 TCP stutter reported on physical hardware. Quick Wi-Fi uses receiver acknowledgements to refill after jitter, bounded in-flight audio, complete AudioTrack writes and a rate-scaled device buffer. One Send/Receive panel covers Wi-Fi and BPA1. Tap Receive on a trusted LAN, then Send and the receiver name on the source. No sender IP required. DZS2 requires both devices to update. Confirm steady playback and underrun counts on the A04.

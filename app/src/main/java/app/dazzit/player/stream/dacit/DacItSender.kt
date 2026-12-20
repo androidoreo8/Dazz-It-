@@ -16,6 +16,7 @@ internal class DacItSender(
     private val command: (Int) -> Unit,
     private val latency: (Long) -> Unit,
     private val seek: (Long) -> Unit = {},
+    private val ready: () -> Unit = {},
 ) {
     private class Sink(val audio: OutputStream, val control: OutputStream?) {
         val window = PlaybackWindow()
@@ -35,7 +36,7 @@ internal class DacItSender(
     private val owned = java.util.concurrent.CopyOnWriteArrayList<Closeable>()
     private fun <T : Closeable> keep(value: T): T = value.also { owned.add(it) }
 
-    private fun listen(input: InputStream, sink: Sink) {
+    private fun listen(input: InputStream, sink: Sink, persistent: Boolean = false) {
         thread(isDaemon = true, name = "DACItCommands") {
             try {
                 parseCommands(input, ControlStreamParser({ cmd ->
@@ -53,6 +54,7 @@ internal class DacItSender(
                     }
                 }))
             } catch (_: IOException) { /* endpoint closed */ }
+            finally { if (persistent && !sender.cancelled) command(CMD_SHUTDOWN) }
         }
     }
 
@@ -100,7 +102,7 @@ internal class DacItSender(
         return stream(listOf(sink), header, item)
     }
 
-    fun sessionLan(addresses: String, item: Bpa1Sender.Item): Long {
+    fun sessionLan(addresses: String, item: Bpa1Sender.Item?): Long {
         val hosts = addresses.split(',').map(::trustedPeer).distinct()
         require(hosts.size in 1..4)
         return session(hosts.map {
@@ -111,21 +113,25 @@ internal class DacItSender(
         }, item, false, paced = true)
     }
 
-    fun session(links: List<Pair<InputStream, OutputStream>>, first: Bpa1Sender.Item, bluetooth: Boolean, paced: Boolean = false): Long {
+    fun session(links: List<Pair<InputStream, OutputStream>>, first: Bpa1Sender.Item?, bluetooth: Boolean, paced: Boolean = false): Long {
         val peers = links.map { (input, output) ->
             val mux = FramedTransportMux(output)
             mux.audioOut.write(java.nio.ByteBuffer.allocate(4).putInt(SESSION).array())
-            Sink(mux.audioOut, mux.cmdOut).also { listen(input, it) }
+            Sink(mux.audioOut, mux.cmdOut).also { listen(input, it, persistent = first == null) }
         }
         sessionPeers = peers
-        var item = first
+        ready()
+        var item = first ?: sender.advance() ?: return 0L
         var total = 0L
         while (!sender.cancelled) {
             val format = item.start.format
             val header = sender.dacHeader(format)
             val divisor = if (bluetooth) bluetoothDivisor(format.sampleRate) else 0
             if (bluetooth) java.nio.ByteBuffer.wrap(header).putInt(4, format.sampleRate / divisor).putInt(12, ADPCM)
-            peers.forEach { it.signal(ControlEnvelope.buildFrame(TRACK_EXT, header)) }
+            peers.forEach {
+                it.signal(ControlEnvelope.buildFrame(SOURCE_EXT, byteArrayOf(sender.sourceKind.toByte())))
+                it.signal(ControlEnvelope.buildFrame(TRACK_EXT, header))
+            }
             total += stream(peers, header, item, true, divisor, paced)
             if (sender.cancelled) break
             item = sender.advance() ?: break

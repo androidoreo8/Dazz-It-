@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class Bpa1Sender : Closeable {
     data class Item(val start: ControlMessage.TrackStart, val packet: (UInt) -> ByteArray?)
     var positionBase = 0L
+    var sourceKind = 0
     var progress: (Long) -> Unit = {}
     var advance: () -> Item? = { null }
     @Volatile var paused = false

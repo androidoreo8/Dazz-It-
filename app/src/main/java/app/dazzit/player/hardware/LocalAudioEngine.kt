@@ -380,6 +380,7 @@ class LocalAudioEngine(
         onTierChanged: (isBitPerfect: Boolean, androidEncoding: Int, sampleRate: Int, channels: Int) -> Unit = { _, _, _, _ -> },
         onDsdPathSelected: (decimatingToPcm: Boolean, transportFormat: AudioFormat) -> Unit = { _, _ -> },
         streamSource: android.media.MediaDataSource? = null,
+        remotePcm: ((Int, Int, Int, ByteArray) -> Unit)? = null,
         startPositionMs: Long = 0L,
         endPositionMs: Long = 0L,
         startPaused: Boolean = false,
@@ -402,6 +403,8 @@ class LocalAudioEngine(
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
             if (sourceCodec.isDsd() || sourceFormat.bitDepth == 1) {
                 playDsdStream(
+                    remotePcm = remotePcm,
+                    remoteStartMs = startPositionMs,
                     uri = uri,
                     approvedDac = approvedDac,
                     directDsd = directDsd,
@@ -742,7 +745,16 @@ class LocalAudioEngine(
                                 val useTierA = !wroteUsbDirect &&
                                     canUseTierABitPerfect(sampleRate, channels, pcmEncoding) &&
                                     (pcmEncoding == tierABitPerfectEncoding)
-                                if (wroteUsbDirect) {
+                                if (remotePcm != null) {
+                                    val width = when (pcmEncoding) {
+                                        AndroidFormat.ENCODING_PCM_16BIT -> 2
+                                        AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 3
+                                        AndroidFormat.ENCODING_PCM_32BIT -> 4
+                                        AndroidFormat.ENCODING_PCM_FLOAT -> 0
+                                        else -> error("Unsupported decoder PCM")
+                                    }
+                                    remotePcm(sampleRate, channels, width, ByteArray(bufferInfo.size).also { outBuf.get(it) })
+                                } else if (wroteUsbDirect) {
                                     LiveAudioTelemetryBus.pushPcmByteBuffer(
                                         buffer = outBuf,
                                         offset = bufferInfo.offset,
@@ -984,6 +996,8 @@ class LocalAudioEngine(
     }
 
     private fun playDsdStream(
+        remotePcm: ((Int, Int, Int, ByteArray) -> Unit)?,
+        remoteStartMs: Long,
         uri: Uri,
         approvedDac: Int?,
         directDsd: Boolean,
@@ -1030,6 +1044,7 @@ class LocalAudioEngine(
                 return
             }
             var reader = DsdFrameBlockReader(dsd, stream)
+            if (remotePcm != null && remoteStartMs > 0) reader.seekToMs(remoteStartMs)
             val dopRate = dsd.dopPcmSampleRateHz
             val channels = dsd.channels.coerceAtLeast(1)
             val pcmRate = if (dsd.sampleRateHz % 44_100 == 0) 88_200 else 96_000
@@ -1229,7 +1244,12 @@ class LocalAudioEngine(
                     }
                 } else {
                     val decimator = ensureDecimator()
-                    val pcm = ByteBuffer.wrap(decimator.convert(chBytes.asList()))
+                    val decoded = decimator.convert(chBytes.asList())
+                    if (remotePcm != null) {
+                        if (decoded.isNotEmpty()) remotePcm(decimator.outputRate().toInt(), channels, 0, decoded)
+                        continue
+                    }
+                    val pcm = ByteBuffer.wrap(decoded)
                         .order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
                     val floatSamples = FloatArray(pcm.remaining())
                     pcm.get(floatSamples)

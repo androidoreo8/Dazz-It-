@@ -29,7 +29,7 @@ import kotlinx.coroutines.*
 @Composable
 internal fun DacItPanel(
     state: DazzitUiState,
-    send: (LibraryTrack, DacItOptions) -> Boolean,
+    send: (LibraryTrack?, DacItOptions) -> Boolean,
     receive: (DacItOptions) -> Boolean,
     command: (Int) -> Unit,
     seek: (Long) -> Unit,
@@ -75,10 +75,10 @@ internal fun DacItPanel(
     }
     fun startSend(config: DacItOptions) {
         val track = state.activeTrack
-        hint = if (track?.uri != null && send(track, config)) {
+        hint = if (send(track, config)) {
             recent.edit().putString(link.name, config.address).apply()
             ""
-        } else "Select a local FLAC, ALAC or WAV."
+        } else if (config.session) "Disconnect the current stream first." else "Select a local file."
     }
     fun startReceive() {
         if (!receive(if (quick) options.copy(address = "") else options)) hint = "Disconnect the current session first."
@@ -97,7 +97,7 @@ internal fun DacItPanel(
                     OutlinedButton(onClick = { command(0) }) { Text("Stop") }
                 }
                 Text(status ?: if (state.senderIdle) state.sendingTrack.orEmpty() else state.dacItRtt?.let { "Round trip · $it ms" } ?: "Connecting…")
-                if (state.dacItSending || (status?.startsWith("Visible") != true && state.activeTrack?.id?.startsWith("peer:") == true)) {
+                if ((state.dacItSending && !state.senderIdle) || (status != null && !status.startsWith("Visible") && !status.endsWith("Connected") && state.activeTrack?.id?.startsWith("peer:") == true)) {
                     Text(state.activeTrack?.title.orEmpty(), maxLines = 1)
                     if (state.durationMs > 0) {
                         var scrub by remember(state.activeTrack?.id) { mutableStateOf<Float?>(null) }

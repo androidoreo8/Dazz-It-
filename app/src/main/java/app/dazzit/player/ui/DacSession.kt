@@ -6,6 +6,8 @@ import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.stream.Bpa1Protocol.ControlMessage.TrackStart
 import app.dazzit.player.stream.Bpa1Sender
 import uniffi.dazzit_core.Bpa1FileSource
+import app.dazzit.player.hardware.LocalAudioEngine
+import app.dazzit.player.stream.ReadAhead
 import java.io.Closeable
 import java.util.concurrent.LinkedBlockingQueue
 
@@ -13,15 +15,16 @@ import java.util.concurrent.LinkedBlockingQueue
 internal class DacSession(
     val persistent: Boolean,
     val autoAdvance: Boolean,
+    val playerRoute: Boolean = false,
 ) : Closeable {
-    data class Selection(val track: LibraryTrack, val position: Long)
+    data class Selection(val track: LibraryTrack, val position: Long, val reader: ReadAhead? = null)
     val sender = Bpa1Sender()
-    private val requests = LinkedBlockingQueue<Selection>()
+    private val requests = LinkedBlockingQueue<Any>()
     @Volatile var selection: Selection? = null
         private set
     @Volatile var closed = false
         private set
-    @Volatile var idle = false
+    @Volatile var idle = playerRoute
         private set
 
     companion object {
@@ -30,9 +33,10 @@ internal class DacSession(
                 track.cueEndMs == 0L && track.codec in listOf(LocalCodec.FLAC, LocalCodec.WAV, LocalCodec.ALAC)
     }
 
-    @Synchronized fun select(track: LibraryTrack, position: Long = 0L) {
-        if (closed) return
-        val request = Selection(track, position)
+    @Synchronized fun select(track: LibraryTrack, position: Long = 0L, reader: ReadAhead? = null) {
+        if (closed) { reader?.close(); return }
+        val request = Selection(track, position, reader)
+        if (selection?.reader !== reader) selection?.reader?.close()
         if (selection != null) sender.next()
         selection = request
         idle = false
@@ -56,16 +60,43 @@ internal class DacSession(
         resolver: ContentResolver,
         onProgress: (Selection, Long) -> Unit,
         onFinished: (Selection) -> Unit,
-        transfer: (Bpa1Sender, Bpa1Sender.Item) -> Long,
+        engine: () -> LocalAudioEngine,
+        transfer: (Bpa1Sender, Bpa1Sender.Item?) -> Long,
     ) {
         var source: Bpa1FileSource? = null
+        var feed: PlayerPcmFeed? = null
         var current: Selection? = null
         fun take(): Bpa1Sender.Item? {
             while (!closed) {
-                val request = try { requests.take() } catch (_: InterruptedException) { return null }
+                val request = try { requests.take() as? Selection ?: return null } catch (_: InterruptedException) { return null }
                 if (!accept(request)) continue
                 current = request
                 val track = request.track
+                sender.positionBase = request.position
+                var last = -500L
+                sender.progress = { elapsed ->
+                    if (elapsed - last >= 400 && selection === request && !sender.paused) {
+                        last = elapsed
+                        onProgress(request, request.position + elapsed)
+                    }
+                }
+                val framework = playerRoute && (request.reader != null || !supports(track) ||
+                    track.format.channels != 2 || track.format.bitDepth !in listOf(16, 24))
+                sender.sourceKind = when {
+                    !track.codec.isLossless() || track.videoId != null -> 2
+                    framework -> 1
+                    else -> 0
+                }
+                if (framework) {
+                    val producer = PlayerPcmFeed(engine()) { !closed && selection === request }
+                    feed = producer
+                    val item = producer.open(request)
+                    if (item != null && selection === request && !closed) return item
+                    producer.close()
+                    feed = null
+                    if (selection === request && !closed) error("No audio frames")
+                    continue
+                }
                 val native = requireNotNull(resolver.openFileDescriptor(requireNotNull(track.uri), "r")).use {
                     Bpa1FileSource(it.fd)
                 }
@@ -83,13 +114,6 @@ internal class DacSession(
                     source = null
                     continue
                 }
-                var last = -500L
-                sender.progress = { elapsed ->
-                    if (elapsed - last >= 400 && selection === request && !sender.paused) {
-                        last = elapsed
-                        onProgress(request, request.position + elapsed)
-                    }
-                }
                 val start = TrackStart(
                     AudioFormat(rate.toInt(), fmt.bitDepth.toInt(), fmt.channels.toInt()),
                     (track.durationMs - request.position).coerceAtLeast(0), 0u, track.title, track.artist, track.album,
@@ -102,15 +126,18 @@ internal class DacSession(
 
         try {
             sender.advance = {
+                feed?.close()
+                feed = null
                 source?.close()
                 source = null
-                val previous = requireNotNull(current)
-                if (finish(previous)) onFinished(previous)
+                val previous = current
+                if (previous != null && finish(previous)) onFinished(previous)
                 if (persistent) take() else null
             }
-            val first = take() ?: return
+            val first = if (playerRoute) null else take() ?: return
             transfer(sender, first)
         } finally {
+            feed?.close()
             source?.close()
             sender.close()
         }
@@ -118,7 +145,8 @@ internal class DacSession(
 
     @Synchronized override fun close() {
         closed = true
-        selection?.let { requests.offer(it) } // wake an idle IO worker
+        selection?.reader?.close()
+        requests.offer(this) // Wake even when no track was ever selected.
         sender.close()
     }
 }

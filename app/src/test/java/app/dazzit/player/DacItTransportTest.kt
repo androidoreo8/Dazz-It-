@@ -14,6 +14,33 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DacItTransportTest {
+    @Test fun foregroundRouteDoesNotRequireTrackOrPlayback() {
+        val idle = app.dazzit.player.hardware.MediaSessionSnapshot(null, false, false, 0L, 0L,
+            app.dazzit.player.core.OutputStatus.IDLE)
+        assertFalse(idle.needsForeground)
+        assertTrue(idle.copy(route = "Sending").needsForeground)
+        assertTrue(idle.copy(route = "Receiving").needsForeground)
+    }
+
+    @Test fun connectionPrecedesSelectionWithoutSendingDummyAudio() {
+        val output = ByteArrayOutputStream()
+        val input = PipedInputStream()
+        PipedOutputStream(input).use {
+            Bpa1Sender().use { sender ->
+                var ready = false
+                val tx = DacItSender(sender, {}, {}, ready = { ready = true })
+                sender.advance = {
+                    assertTrue(ready)
+                    assertEquals(4, output.size())
+                    assertEquals(SESSION, ByteBuffer.wrap(output.toByteArray()).int)
+                    null
+                }
+                assertEquals(0L, tx.session(listOf(input to output), null, false))
+                assertTrue(ready)
+            }
+        }
+    }
+
     @Test fun discoveryBindsOneJoinToOneAddress() {
         val a = trustedPeer("192.168.1.2")
         val b = trustedPeer("192.168.1.3")

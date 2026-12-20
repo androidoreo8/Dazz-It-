@@ -164,3 +164,5 @@ internal fun absoluteSeek(ms: Long) =
 internal fun bluetoothDivisor(rate: Int): Int =
     (1..16).firstOrNull { rate % it == 0 && rate / it in 8000..48000 }
         ?: error("Unsupported Bluetooth source rate")
+
+internal const val SOURCE_EXT = 0x45

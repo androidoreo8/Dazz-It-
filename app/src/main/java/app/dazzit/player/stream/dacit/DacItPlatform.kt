@@ -32,20 +32,20 @@ internal object DacItPlatform {
 
     fun paired(context: Context) = bluetooth(context).bondedDevices.associate { it.address to (it.name ?: it.address) }
 
-    fun send(context: Context, options: DacItOptions, sender: Bpa1Sender, tx: DacItSender, item: Bpa1Sender.Item): Long =
+    fun send(context: Context, options: DacItOptions, sender: Bpa1Sender, tx: DacItSender, item: Bpa1Sender.Item?): Long =
         when (options.link) {
             DacLink.USB -> Bpa1UsbHost.withAccessory(
                 requireNotNull(context.getSystemService(UsbManager::class.java)), requireNotNull(options.device), true,
-            ) { input, output -> if (options.session) tx.session(listOf(input to output), item, false) else tx.framed(input, output, item) }
+            ) { input, output -> if (options.session) tx.session(listOf(input to output), item, false) else tx.framed(input, output, requireNotNull(item)) }
             DacLink.BLUETOOTH -> {
                 require(options.address in paired(context))
                 val device = bluetooth(context).getRemoteDevice(options.address)
                 val socket = sender.trackLink(device.createRfcommSocketToServiceRecord(UUID.fromString(SPP_ID)))
                 socket.connect()
                 if (options.session) tx.session(listOf(socket.inputStream to socket.outputStream), item, true)
-                else tx.framed(socket.inputStream, socket.outputStream, item)
+                else tx.framed(socket.inputStream, socket.outputStream, requireNotNull(item))
             }
-            else -> if (options.session) tx.sessionLan(options.address, item) else tx.lan(options.address, options.link == DacLink.UDP, item)
+            else -> if (options.session) tx.sessionLan(options.address, item) else tx.lan(options.address, options.link == DacLink.UDP, requireNotNull(item))
         }
 
     fun receive(context: Context, options: DacItOptions, rx: DacItReceiver) {

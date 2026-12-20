@@ -11,6 +11,7 @@ pub mod fidelity;
 mod library;
 mod local;
 pub mod module_sandbox;
+mod remote;
 pub mod stream;
 pub mod usb;
 
