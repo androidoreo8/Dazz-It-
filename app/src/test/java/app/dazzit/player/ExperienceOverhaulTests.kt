@@ -2247,13 +2247,14 @@ class ExperienceOverhaulTests {
             assertTrue(clickWithClock(cassetteView, "cassette_key_eject"))
             // Open hinged door foreshortens to bottom 56%; swipe upper exposed bay (top 44%) to swap tape
             assertTrue(dragWithClock(cassetteView, "cassette_shell", deltaX = -320f, yFraction = 0.22f))
-            assertEquals(1, cassetteNext)
-            assertTrue(dragWithClock(cassetteView, "cassette_shell", deltaX = 320f, yFraction = 0.22f))
             assertEquals(1, cassettePrev)
+            assertEquals(0, cassetteNext)
+            assertTrue(dragWithClock(cassetteView, "cassette_shell", deltaX = 320f, yFraction = 0.22f))
+            assertEquals(1, cassetteNext)
             assertTrue(cassetteSfx.contains(PlayerUiSfx.CASSETTE_TAPE_SLIDE))
 
             // 2. CD Player: open lid, then swipe left on disc surface
-            var cdNext = 0
+            var cdPrev = 0
             val cdSfx = mutableListOf<PlayerUiSfx>()
             val cdView = ComposeView(activity).apply {
                 setParentCompositionContext(recomposer)
@@ -2285,8 +2286,8 @@ class ExperienceOverhaulTests {
                             onNavigateProbe = {},
                             onNavigateSettings = {},
                             onTogglePlayPause = {},
-                            onSkipNext = { cdNext++ },
-                            onSkipPrevious = {},
+                            onSkipNext = { error("Left swipe advanced CD") },
+                            onSkipPrevious = { cdPrev++ },
                             onStopAndReset = {},
                             onRestartTrack = {},
                             onCyclePlaybackMode = {},
@@ -2300,11 +2301,11 @@ class ExperienceOverhaulTests {
             }
             assertTrue(clickWithClock(cdView, "cd_lid_cover"))
             assertTrue(dragWithClock(cdView, "cd_disc_surface", deltaX = -320f))
-            assertEquals(1, cdNext)
+            assertEquals(1, cdPrev)
             assertTrue(cdSfx.contains(PlayerUiSfx.CD_DISC_SLIDE))
 
             // 3. CD Tray: eject tray, then swipe right on disc surface
-            var trayPrev = 0
+            var trayNext = 0
             val traySfx = mutableListOf<PlayerUiSfx>()
             val trayView = ComposeView(activity).apply {
                 setParentCompositionContext(recomposer)
@@ -2336,8 +2337,8 @@ class ExperienceOverhaulTests {
                             onNavigateProbe = {},
                             onNavigateSettings = {},
                             onTogglePlayPause = {},
-                            onSkipNext = {},
-                            onSkipPrevious = { trayPrev++ },
+                            onSkipNext = { trayNext++ },
+                            onSkipPrevious = { error("Right swipe reversed tray") },
                             onStopAndReset = {},
                             onRestartTrack = {},
                             onCyclePlaybackMode = {},
@@ -2351,7 +2352,7 @@ class ExperienceOverhaulTests {
             }
             assertTrue(clickWithClock(trayView, "cd_tray_key_eject"))
             assertTrue(dragWithClock(trayView, "cd_tray_disc_surface", deltaX = 320f))
-            assertEquals(1, trayPrev)
+            assertEquals(1, trayNext)
             assertTrue(traySfx.contains(PlayerUiSfx.CD_DISC_SLIDE))
         } finally {
             recomposer.cancel()
