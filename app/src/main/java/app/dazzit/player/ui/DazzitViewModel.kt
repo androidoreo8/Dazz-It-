@@ -3316,6 +3316,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun setLastSettingsCategory(category: SettingsCategory) = appearance.setLastSettingsCategory(category)
     fun setPlayerUiStyle(style: PlayerUiStyle) = appearance.setPlayerUiStyle(style)
     fun setMiniplayerTransitionStyle(style: app.dazzit.player.data.MiniplayerTransitionStyle) = appearance.setMiniplayerTransitionStyle(style)
+    fun setMiniplayerManualToggleEnabled(enabled: Boolean) = appearance.setMiniplayerManualToggleEnabled(enabled)
     fun setPerformanceTelemetryEnabled(enabled: Boolean) = appearance.setPerformanceTelemetryEnabled(enabled)
     fun setMergeListeningStats(enabled: Boolean) = appearance.setMergeListeningStats(enabled)
     fun resetArcConfig() = appearance.resetArcConfig()
@@ -5423,9 +5424,21 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private fun runExploreRemoteSearch(query: String) {
         exploreSearchJob?.cancel()
         exploreSearchJob = viewModelScope.launch(Dispatchers.IO) {
-            val fetched = runCatching { catalogue(query, musicLogin.session) }.getOrNull()
+            var fetched = runCatching {
+                app.dazzit.player.stream.searchCatalogueRanked(query, musicLogin.session)
+            }.getOrNull()
+            if (fetched == null || (fetched.tracks.isEmpty() && fetched.primaryArtist == null)) {
+                kotlinx.coroutines.delay(350L)
+                fetched = runCatching {
+                    app.dazzit.player.stream.searchCatalogueRanked(query, musicLogin.session)
+                }.getOrNull()
+            }
             if (fetched != null) {
-                exploreSearchController.recordRemoteResults(query, fetched)
+                exploreSearchController.recordRemoteResults(
+                    query = query,
+                    results = fetched.tracks,
+                    primaryArtist = fetched.primaryArtist,
+                )
             } else {
                 exploreSearchController.markSearchFailed(query)
             }

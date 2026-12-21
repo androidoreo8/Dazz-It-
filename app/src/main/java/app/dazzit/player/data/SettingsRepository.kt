@@ -563,6 +563,7 @@ data class UserSettings(
     val firstTapInstaPlay: Boolean = false,
     val playerUiStyle: PlayerUiStyle = PlayerUiStyle.DEFAULT,
     val miniplayerTransitionStyle: MiniplayerTransitionStyle = MiniplayerTransitionStyle.PAINT_DROPLET,
+    val miniplayerManualToggleEnabled: Boolean = false,
     val performanceTelemetryEnabled: Boolean = true,
     val rescanIntervalValue: Int = 1,
     val rescanIntervalUnit: RescanIntervalUnit = RescanIntervalUnit.DAYS,
@@ -724,6 +725,7 @@ class SettingsRepository(private val context: Context) {
         val FIRST_TAP_INSTA_PLAY = booleanPreferencesKey("first_tap_insta_play")
         val PLAYER_UI_STYLE = stringPreferencesKey("player_ui_style")
         val MINIPLAYER_TRANSITION_STYLE = stringPreferencesKey("miniplayer_transition_style")
+        val MINIPLAYER_MANUAL_TOGGLE_ENABLED = booleanPreferencesKey("miniplayer_manual_toggle_enabled")
         val PERFORMANCE_TELEMETRY_ENABLED = booleanPreferencesKey("performance_telemetry_enabled")
         val RESCAN_INTERVAL_VALUE = intPreferencesKey("rescan_interval_value")
         val RESCAN_INTERVAL_UNIT = stringPreferencesKey("rescan_interval_unit")
@@ -922,6 +924,7 @@ class SettingsRepository(private val context: Context) {
             dazuVisualizerConfig = decodeOrDefault(prefs[Keys.DAZU_VISUALIZER_CONFIG_JSON]) { DazuVisualizerConfig() }.clamped(),
             dazhuVisualizerConfig = decodeOrDefault(prefs[Keys.DAZHU_VISUALIZER_CONFIG_JSON]) { DazhuVisualizerConfig() }.clamped(),
             miniplayerTransitionStyle = MiniplayerTransitionStyle.fromStoredName(prefs[Keys.MINIPLAYER_TRANSITION_STYLE]),
+            miniplayerManualToggleEnabled = prefs[Keys.MINIPLAYER_MANUAL_TOGGLE_ENABLED] ?: false,
             uiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
             libraryUiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
             libraryUiSoundChannel = UiSoundOutputChannel.fromLibraryStoredName(prefs[Keys.LIBRARY_UI_SOUND_CHANNEL]),
@@ -1213,6 +1216,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setMiniplayerTransitionStyle(style: MiniplayerTransitionStyle) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.MINIPLAYER_TRANSITION_STYLE] = style.name }
+    }
+
+    suspend fun setMiniplayerManualToggleEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.MINIPLAYER_MANUAL_TOGGLE_ENABLED] = enabled }
     }
 
     suspend fun setPerformanceTelemetryEnabled(enabled: Boolean) {

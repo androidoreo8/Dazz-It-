@@ -31,15 +31,44 @@ data class RealisticTapePackState(
     val takeUpPackFraction: Float,
     val supplyLeaderOnly: Boolean,
     val takeUpLeaderOnly: Boolean,
+    val supplyLeaderBlend: Float = 0f,
+    val takeUpLeaderBlend: Float = 0f,
 )
+
+/**
+ * Exact external common tangent points connecting two spool circles of radii [r1] and [r2]
+ * centered at [c1] and [c2]. Matches the real cassette ribbon path across shrinking/growing packs.
+ */
+fun computeExternalCommonTangent(
+    c1: Offset,
+    r1: Float,
+    c2: Offset,
+    r2: Float,
+    bottomSide: Boolean = true,
+): Pair<Offset, Offset> {
+    val dx = c2.x - c1.x
+    val dy = c2.y - c1.y
+    val dist = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1e-3f)
+    val baseAngle = kotlin.math.atan2(dy.toDouble(), dx.toDouble()).toFloat()
+    val cosAlpha = ((r1 - r2) / dist).coerceIn(-1f, 1f)
+    val alpha = kotlin.math.acos(cosAlpha.toDouble()).toFloat()
+    val normalAngle = if (bottomSide) baseAngle + alpha else baseAngle - alpha
+    val nx = kotlin.math.cos(normalAngle.toDouble()).toFloat()
+    val ny = kotlin.math.sin(normalAngle.toDouble()).toFloat()
+    return Offset(c1.x + r1 * nx, c1.y + r1 * ny) to Offset(c2.x + r2 * nx, c2.y + r2 * ny)
+}
 
 fun computeRealisticTapePackState(progress: Float): RealisticTapePackState {
     val p = progress.coerceIn(0f, 1f)
     // Conserve cross-sectional area of wound tape: R(f) = sqrt(R_hub^2 + f*(R_max^2 - R_hub^2))
     val supplyAreaFrac = (1f - p).coerceIn(0f, 1f)
     val takeUpAreaFrac = p.coerceIn(0f, 1f)
-    val supplyLeaderOnly = supplyAreaFrac <= 0.025f
-    val takeUpLeaderOnly = takeUpAreaFrac <= 0.025f
+    // Smooth leader-to-oxide splice transition band (0.0 -> 0.095 area fraction)
+    val spliceBand = 0.095f
+    val supplyLeaderBlend = (1f - (supplyAreaFrac / spliceBand)).coerceIn(0f, 1f)
+    val takeUpLeaderBlend = (1f - (takeUpAreaFrac / spliceBand)).coerceIn(0f, 1f)
+    val supplyLeaderOnly = supplyAreaFrac <= 0.015f
+    val takeUpLeaderOnly = takeUpAreaFrac <= 0.015f
     val supplyRadial = if (supplyLeaderOnly) 0f else sqrt(supplyAreaFrac)
     val takeUpRadial = if (takeUpLeaderOnly) 0f else sqrt(takeUpAreaFrac)
     return RealisticTapePackState(
@@ -47,6 +76,8 @@ fun computeRealisticTapePackState(progress: Float): RealisticTapePackState {
         takeUpPackFraction = takeUpRadial,
         supplyLeaderOnly = supplyLeaderOnly,
         takeUpLeaderOnly = takeUpLeaderOnly,
+        supplyLeaderBlend = supplyLeaderBlend,
+        takeUpLeaderBlend = takeUpLeaderBlend,
     )
 }
 
@@ -518,6 +549,7 @@ fun DrawScope.drawCustomizedTapeSpoolAndHexHub(
     albumAccent: Color,
     tapeColor: TapeMagneticColor,
     outlineColor: Color,
+    leaderBlend: Float = if (leaderOnly) 1f else 0f,
 ) {
     val tapeBaseColor = when (tapeColor) {
         TapeMagneticColor.CLASSIC_BROWN -> Color(0xFF3E2618)
@@ -531,39 +563,66 @@ fun DrawScope.drawCustomizedTapeSpoolAndHexHub(
         TapeMagneticColor.CHROME_COBALT -> Color(0xFF567AA8)
         TapeMagneticColor.METAL_SILVER -> Color(0xFF8894A4)
     }
+    val leaderWhite = Color(0xFFEDF3F8)
+    val spliceBand = Color(0xFFD6CFC4)
+    val blend = leaderBlend.coerceIn(0f, 1f)
 
-    // 1. Tape pack or single thin plastic leader line when hub is near empty!
+    // 1. Tape pack with continuous leader -> splice -> magnetic oxide transition!
     if (leaderOnly || packFraction <= 0.01f) {
-        // Single crisp translucent plastic leader tape wrapped tightly around the hub
         val leaderR = hubR + 1.9.dp.toPx()
+        val ringCol = lerp(tapeRibbonHighlight, leaderWhite, blend.coerceAtLeast(0.75f))
         drawCircle(
-            color = Color(0xFFEAF2FA).copy(alpha = 0.86f),
+            color = ringCol.copy(alpha = 0.88f),
             radius = leaderR,
             center = center,
             style = Stroke(width = 1.6.dp.toPx()),
         )
         drawCircle(
-            color = Color.White.copy(alpha = 0.35f),
+            color = Color.White.copy(alpha = 0.30f * blend.coerceAtLeast(0.6f)),
             radius = leaderR + 0.9.dp.toPx(),
             center = center,
             style = Stroke(width = 0.6.dp.toPx()),
         )
     } else {
         val spoolR = hubR + 2.2.dp.toPx() + (maxSpoolR - hubR - 2.2.dp.toPx()).coerceAtLeast(0f) * packFraction.coerceIn(0f, 1f)
-        drawCircle(color = tapeBaseColor, radius = spoolR, center = center)
-        // Inner leader-tape anchor ring hugging the hub
+        val outerColor = when {
+            blend <= 0.01f -> tapeBaseColor
+            blend < 0.45f -> lerp(tapeBaseColor, spliceBand, blend / 0.45f)
+            else -> lerp(spliceBand, leaderWhite, (blend - 0.45f) / 0.55f)
+        }
+        val innerEdgeFraction = (hubR / spoolR).coerceIn(0.05f, 0.92f)
         drawCircle(
-            color = Color(0xFFE6EEF6).copy(alpha = 0.55f),
+            brush = Brush.radialGradient(
+                0.0f to leaderWhite.copy(alpha = 0.92f),
+                innerEdgeFraction to lerp(tapeBaseColor, spliceBand, (0.35f + blend * 0.65f).coerceIn(0f, 1f)),
+                (innerEdgeFraction + (1f - innerEdgeFraction) * 0.35f).coerceAtMost(0.98f) to lerp(tapeBaseColor, outerColor, 0.5f),
+                1.0f to outerColor,
+                center = center,
+                radius = spoolR,
+            ),
+            radius = spoolR,
+            center = center,
+        )
+        // Smooth leader anchor ring fading cleanly into magnetic wraps
+        drawCircle(
+            color = lerp(tapeRibbonHighlight, leaderWhite, (0.45f + blend * 0.55f).coerceIn(0f, 1f)).copy(alpha = 0.62f),
             radius = hubR + 1.4.dp.toPx(),
             center = center,
-            style = Stroke(width = 1.0.dp.toPx()),
+            style = Stroke(width = 1.1.dp.toPx()),
         )
-        // Concentric wound magnetic ribbon wraps
+        // Concentric wound magnetic ribbon wraps (fade gently during splice transition)
         var ringR = hubR + 3.2.dp.toPx()
         var idx = 0
+        val wrapAlpha = (1f - blend * 0.65f).coerceIn(0.2f, 1f)
         while (ringR < spoolR - 0.8.dp.toPx()) {
+            val radialT = ((ringR - hubR) / (spoolR - hubR).coerceAtLeast(1f)).coerceIn(0f, 1f)
+            val wrapColor = if (idx % 2 == 0) {
+                lerp(tapeRibbonHighlight, spliceBand, (1f - radialT) * blend * 0.7f).copy(alpha = 0.24f * wrapAlpha)
+            } else {
+                Color.Black.copy(alpha = 0.30f * wrapAlpha)
+            }
             drawCircle(
-                color = if (idx % 2 == 0) tapeRibbonHighlight.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.32f),
+                color = wrapColor,
                 radius = ringR,
                 center = center,
                 style = Stroke(width = 0.8.dp.toPx()),
@@ -572,7 +631,7 @@ fun DrawScope.drawCustomizedTapeSpoolAndHexHub(
             idx++
         }
         drawCircle(
-            color = outlineColor.copy(alpha = 0.45f),
+            color = lerp(outlineColor, leaderWhite, blend * 0.45f).copy(alpha = 0.48f),
             radius = spoolR,
             center = center,
             style = Stroke(width = 1.dp.toPx()),

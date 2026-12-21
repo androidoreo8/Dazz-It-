@@ -75,13 +75,34 @@ object YoutubeMusicPlaylistSync {
             }
         }
 
-        // 2. User playlists from Library -> Playlists
-        val libraryData = request(
-            endpoint = "browse",
-            args = JSONObject().put("browseId", "FEmusic_liked_playlists"),
-            session = session,
+        // 2. User playlists from Library -> Playlists (with automatic browseId fallbacks on HTTP 400)
+        val browseCandidates = listOf(
+            "FEmusic_liked_playlists",
+            "FEmusic_library_landing",
+            "FEmusic_library_corpus_track_artists",
         )
-        val headers = parsePlaylistHeaders(libraryData).take(maxPlaylists)
+        var headers: List<YoutubeMusicSyncedPlaylist> = emptyList()
+        var lastError: Exception? = null
+        for (browseId in browseCandidates) {
+            try {
+                val libraryData = request(
+                    endpoint = "browse",
+                    args = JSONObject().put("browseId", browseId),
+                    session = session,
+                )
+                val parsed = parsePlaylistHeaders(libraryData).take(maxPlaylists)
+                if (parsed.isNotEmpty()) {
+                    headers = parsed
+                    lastError = null
+                    break
+                }
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        if (headers.isEmpty() && out.isEmpty() && lastError != null) {
+            throw lastError
+        }
         for (header in headers) {
             val tracks = runCatching {
                 val detail = request(

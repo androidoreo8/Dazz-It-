@@ -85,6 +85,7 @@ import app.dazzit.player.ui.components.computeRealisticTapePackState
 import app.dazzit.player.ui.components.drawCustomizedTapeSpoolAndHexHub
 import app.dazzit.player.ui.theme.LocalPlayerUiSfx
 import app.dazzit.player.ui.theme.MonoSmStyle
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
@@ -400,6 +401,7 @@ internal fun PortableWalkmanCassetteDeck(
                                             albumAccent = colorScheme.primary,
                                             tapeColor = cassetteCfg.tapeColor,
                                             outlineColor = Color(0xFF93A1B0),
+                                            leaderBlend = packState.supplyLeaderBlend,
                                         )
                                         drawCustomizedTapeSpoolAndHexHub(
                                             center = rightCenter,
@@ -414,6 +416,7 @@ internal fun PortableWalkmanCassetteDeck(
                                             albumAccent = colorScheme.primary,
                                             tapeColor = cassetteCfg.tapeColor,
                                             outlineColor = Color(0xFF93A1B0),
+                                            leaderBlend = packState.takeUpLeaderBlend,
                                         )
 
                                         // Subtle diagonal glass glare overlay across viewport
@@ -682,23 +685,33 @@ internal fun PortableWalkmanCassetteDeck(
                                 },
                                 modifier = Modifier.weight(1f),
                             )
+                            val currentPosMs by androidx.compose.runtime.rememberUpdatedState(uiState.positionMs)
+                            val currentDurMs by androidx.compose.runtime.rememberUpdatedState(durationMs)
                             WalkmanTactileButton(
                                 icon = Icons.Filled.FastRewind,
-                                contentDescription = "Previous track",
+                                contentDescription = "Previous track (hold to rewind)",
                                 testTag = "walkman_btn_prev",
                                 onClick = {
                                     emitSfx(PlayerUiSfx.CASSETTE_KEY_STOP)
                                     onSkipPrevious()
                                 },
+                                onHoldSeekStep = { stepIndex ->
+                                    val delta = if (stepIndex > 6) -4500L else -2500L
+                                    onSeekTo((currentPosMs + delta).coerceIn(0L, currentDurMs))
+                                },
                                 modifier = Modifier.weight(1f),
                             )
                             WalkmanTactileButton(
                                 icon = Icons.Filled.FastForward,
-                                contentDescription = "Next track",
+                                contentDescription = "Next track (hold to fast-forward)",
                                 testTag = "walkman_btn_next",
                                 onClick = {
                                     emitSfx(PlayerUiSfx.CASSETTE_KEY_STOP)
                                     onSkipNext()
+                                },
+                                onHoldSeekStep = { stepIndex ->
+                                    val delta = if (stepIndex > 6) 4500L else 2500L
+                                    onSeekTo((currentPosMs + delta).coerceIn(0L, currentDurMs))
                                 },
                                 modifier = Modifier.weight(1f),
                             )
@@ -791,6 +804,7 @@ private fun WalkmanTactileButton(
     modifier: Modifier = Modifier,
     isAmberPlayKey: Boolean = false,
     amberGlowAlpha: Float = 0.5f,
+    onHoldSeekStep: ((Int) -> Unit)? = null,
 ) {
     val bgBrush = if (isAmberPlayKey) {
         Brush.verticalGradient(
@@ -814,6 +828,37 @@ private fun WalkmanTactileButton(
     } else {
         Color(0xFFE7ECF2)
     }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val currentOnClick by androidx.compose.runtime.rememberUpdatedState(onClick)
+    val currentOnHold by androidx.compose.runtime.rememberUpdatedState(onHoldSeekStep)
+
+    val interactionMod = if (onHoldSeekStep != null) {
+        Modifier.pointerInput(testTag) {
+            kotlinx.coroutines.coroutineScope {
+                detectTapGestures(
+                    onPress = {
+                        var holding = false
+                        val holdJob = launch {
+                            kotlinx.coroutines.delay(280L)
+                            holding = true
+                            var step = 0
+                            while (true) {
+                                currentOnHold?.invoke(step++)
+                                kotlinx.coroutines.delay(110L)
+                            }
+                        }
+                        val released = tryAwaitRelease()
+                        holdJob.cancel()
+                        if (released && !holding) {
+                            currentOnClick()
+                        }
+                    },
+                )
+            }
+        }
+    } else {
+        Modifier.clickable(role = Role.Button, onClick = onClick)
+    }
 
     Box(
         modifier = modifier
@@ -822,7 +867,7 @@ private fun WalkmanTactileButton(
             .clip(RoundedCornerShape(10.dp))
             .background(bgBrush)
             .border(1.2.dp, borderColor, RoundedCornerShape(10.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .then(interactionMod)
             .semantics { this.contentDescription = contentDescription }
             .testTag(testTag),
         contentAlignment = Alignment.Center,

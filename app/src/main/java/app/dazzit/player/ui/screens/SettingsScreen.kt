@@ -389,6 +389,9 @@ fun SettingsScreen(
     val telemetry by PerformanceTelemetry.snapshot.collectAsStateWithLifecycle()
     val clipboardManager = LocalClipboardManager.current
     val collapseState = rememberScrollChromeCollapseState()
+    androidx.compose.runtime.LaunchedEffect(uiState.settings.miniplayerManualToggleEnabled) {
+        collapseState.setManualMode(uiState.settings.miniplayerManualToggleEnabled)
+    }
     val canMorphMiniplayer = uiState.isMiniplayerVisible && !adaptive.useNavigationRail
     val collapseFraction by animateFloatAsState(
         targetValue = if (collapseState.isCollapsed && canMorphMiniplayer) 1f else 0f,
@@ -889,6 +892,14 @@ fun SettingsScreen(
                                                 onClick = { onSelectMiniplayerTransitionStyle(trStyle) },
                                             )
                                         }
+                                        val manualToggleVm = playerModel()
+                                        SettingsSwitchRow(
+                                            icon = Icons.Outlined.Swipe,
+                                            title = "Manual Miniplayer Button",
+                                            checked = settings.miniplayerManualToggleEnabled,
+                                            tag = "settings_miniplayer_manual_toggle",
+                                            onToggle = { manualToggleVm.setMiniplayerManualToggleEnabled(it) },
+                                        )
                                     }
                                 }
 
@@ -2242,6 +2253,16 @@ fun SettingsScreen(
                 collapsedPillBottomOffsetPx
             }
 
+            if (uiState.settings.miniplayerManualToggleEnabled && canMorphMiniplayer) {
+                app.dazzit.player.ui.components.MiniplayerManualToggleButton(
+                    isCollapsed = collapseState.isCollapsed,
+                    onToggle = { collapseState.toggle() },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = adaptive.horizontalPadding, bottom = 104.dp),
+                )
+            }
+
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -2942,7 +2963,7 @@ private fun SettingsSubmenuGroupCard(
             .animateContentSize(animationSpec = motion.smoothSpringSpec()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 52.dp)
@@ -2957,38 +2978,69 @@ private fun SettingsSubmenuGroupCard(
                 .clickable(onClick = onClick)
                 .padding(horizontal = 14.dp, vertical = 12.dp)
                 .testTag(tag),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected || expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = valueBadge,
-                style = MonoSmStyle,
-                color = if (selected || expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Icon(
-                imageVector = Icons.Outlined.KeyboardArrowDown,
-                contentDescription = if (expanded) "Collapse $title" else "Expand $title",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .size(20.dp)
-                    .rotate(chevronRot),
-            )
+            val stackVertically = maxWidth < 320.dp || (maxWidth < 400.dp && title.length + valueBadge.length > 24)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected || expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+                if (stackVertically) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (valueBadge.isNotBlank()) {
+                            Text(
+                                text = valueBadge,
+                                style = MonoSmStyle,
+                                color = if (selected || expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (valueBadge.isNotBlank()) {
+                        Text(
+                            text = valueBadge,
+                            style = MonoSmStyle,
+                            color = if (selected || expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .rotate(chevronRot),
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -3054,7 +3106,7 @@ private fun SettingsNavRow(
     onClick: () -> Unit,
     tag: String,
 ) {
-    Row(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
@@ -3064,26 +3116,64 @@ private fun SettingsNavRow(
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag(tag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = value,
-            style = MonoSmStyle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Icon(
-            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        val stackVertically = maxWidth < 320.dp || (maxWidth < 410.dp && title.length + value.length > 22) || value.length > 16
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            if (stackVertically) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (value.isNotBlank()) {
+                        Text(
+                            text = value,
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = value,
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

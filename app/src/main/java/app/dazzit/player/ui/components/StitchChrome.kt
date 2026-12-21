@@ -54,13 +54,17 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -1240,19 +1244,29 @@ class ScrollChromeCollapseState(
     var isCollapsed by mutableStateOf(initialCollapsed)
         private set
 
+    var manualModeEnabled by mutableStateOf(false)
+        private set
+
     private var scrollUpAccumPx = 0f
     private var scrollDownAccumPx = 0f
 
+    fun setManualMode(enabled: Boolean) {
+        manualModeEnabled = enabled
+        scrollUpAccumPx = 0f
+        scrollDownAccumPx = 0f
+    }
+
     fun onScrollDeltaY(deltaY: Float) {
+        if (manualModeEnabled) return
         if (deltaY < -0.5f) {
-            // Finger moving up (content scrolling forward) -> collapse miniplayer smoothly into nav bar
+            // Content actually scrolled forward -> collapse miniplayer smoothly into nav bar
             scrollDownAccumPx = 0f
             scrollUpAccumPx += -deltaY
             if (scrollUpAccumPx >= 22f && !isCollapsed) {
                 isCollapsed = true
             }
         } else if (deltaY > 0.5f) {
-            // Finger moving down (scrolling back), even slightly -> smoothly restore miniplayer
+            // Content actually scrolled back -> smoothly restore miniplayer
             scrollUpAccumPx = 0f
             scrollDownAccumPx += deltaY
             if (scrollDownAccumPx >= 4f && isCollapsed) {
@@ -1267,10 +1281,28 @@ class ScrollChromeCollapseState(
         isCollapsed = false
     }
 
+    fun collapse() {
+        scrollUpAccumPx = 0f
+        scrollDownAccumPx = 0f
+        isCollapsed = true
+    }
+
+    fun toggle() {
+        scrollUpAccumPx = 0f
+        scrollDownAccumPx = 0f
+        isCollapsed = !isCollapsed
+    }
+
     val nestedScrollConnection: NestedScrollConnection = object : NestedScrollConnection {
-        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (source == NestedScrollSource.UserInput) {
-                onScrollDeltaY(available.y)
+        override fun onPostScroll(
+            consumed: Offset,
+            available: Offset,
+            source: NestedScrollSource,
+        ): Offset {
+            // React strictly to actual consumed vertical scroll so non-scrollable lists
+            // and pinned top/bottom boundaries never trigger phantom raise/lower motion.
+            if (!manualModeEnabled && source == NestedScrollSource.UserInput && abs(consumed.y) > 0.5f) {
+                onScrollDeltaY(consumed.y)
             }
             return Offset.Zero
         }
@@ -1288,29 +1320,50 @@ class ScrollChromeCollapseState(
 fun rememberScrollChromeCollapseState(): ScrollChromeCollapseState =
     rememberSaveable(saver = ScrollChromeCollapseState.Saver) { ScrollChromeCollapseState() }
 
-fun Modifier.observeVerticalScrollForChrome(state: ScrollChromeCollapseState): Modifier =
-    pointerInput(state) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            var prev = down.position
-            var totalDx = 0f
-            var totalDy = 0f
-            while (true) {
-                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) break
-                val cur = change.position
-                val dx = cur.x - prev.x
-                val dy = cur.y - prev.y
-                prev = cur
-                totalDx += abs(dx)
-                totalDy += abs(dy)
-                if (totalDy > 14f && totalDy >= totalDx * 0.9f) {
-                    state.onScrollDeltaY(dy)
-                }
-            }
+/**
+ * Retained for call-site compatibility. Scroll collapsing now relies exclusively on
+ * [ScrollChromeCollapseState.nestedScrollConnection]'s `onPostScroll` consumed delta
+ * so dragging when there is nothing left to scroll never moves the miniplayer.
+ */
+fun Modifier.observeVerticalScrollForChrome(state: ScrollChromeCollapseState): Modifier = this
+
+/**
+ * Floating corner toggle button that raises or lowers the miniplayer manually across pages.
+ * Reserves a minimum 48.dp touch target for accessibility.
+ */
+@Composable
+fun MiniplayerManualToggleButton(
+    isCollapsed: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onToggle,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
+        tonalElevation = 4.dp,
+        shadowElevation = 4.dp,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+        ),
+        modifier = modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .testTag("miniplayer_manual_toggle_btn"),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(48.dp),
+        ) {
+            Icon(
+                imageVector = if (isCollapsed) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                contentDescription = if (isCollapsed) "Raise miniplayer" else "Lower miniplayer",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
+}
 
 /**
  * Wraps the floating miniplayer card so that as [collapseFraction] springs from 0 -> 1,

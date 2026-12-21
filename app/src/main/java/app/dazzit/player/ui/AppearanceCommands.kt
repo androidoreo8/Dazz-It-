@@ -71,6 +71,11 @@ internal class AppearanceCommands(
         viewModelScope.launch { settingsRepo.setMiniplayerTransitionStyle(style) }
     }
 
+    fun setMiniplayerManualToggleEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(miniplayerManualToggleEnabled = enabled)) }
+        viewModelScope.launch { settingsRepo.setMiniplayerManualToggleEnabled(enabled) }
+    }
+
     fun setPerformanceTelemetryEnabled(enabled: Boolean) {
         PerformanceTelemetry.setEnabled(enabled)
         viewModelScope.launch { settingsRepo.setPerformanceTelemetryEnabled(enabled) }

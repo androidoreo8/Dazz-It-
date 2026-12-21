@@ -1,5 +1,9 @@
 # Status
 
+## YouTube auth/search, cassette physics, waves, miniplayer & dazu! polish
+
+Fixed YouTube Music `Origin` / `SAPISIDHASH` signing (`https://music.youtube.com` default with fallback), avoided wiping freshly captured sessions during initial profile refresh, added HTTP 400/read-endpoint fallback and playlist browse fallback, ranked exact artist matches first in Explore search with empty-result cache suppression + one retry, made Settings rows auto-stack vertically on narrow widths, smoothed `XmbSilkWaveBackdrop` with periodic sine curves, added Walkman prev/next long-press seek, switched classic cassette ribbon line to exact external common tangent with smooth white-to-brown splice blending on ribbon and spools, gated miniplayer auto-scroll on consumed scroll (`onPostScroll`) with an opt-in floating manual toggle button in Settings, and added a balanced melody-vs-percussion `PhraseMode` decision layer in both `rust-core/src/beatmap.rs` and `OsuBeatmapEngine.kt`. `rust-core/src/fidelity.rs` is untouched. Android unit tests and build verify locally; Rust `cargo fmt`/`clippy`/`test` and on-device YouTube sign-in, Walkman hold-seek, and wave/cassette visuals await GitHub CI and hardware testing.
+
 ## DAC It! reconnect and system controls
 
 Use the shared playback owner for system and legacy transport actions. Test both the lock screen and notification shade on Y700 and A04. Auto-reconnect, startup restore and USB attach are separate opt-ins. Retry is cancellable and excludes Widdit rooms. USB needs Android permission and the correct accessory role. Unidentified USB devices still require setup. The last confirmed route and panel selection are separate. Widdit guests can opt into 48 kHz, 96 kbps Opus on host fallback. Local and independent online playback are unaffected. Performance mode suppresses motion, animated artwork waves, ambient player mesh and lyric backdrops without changing audio settings.

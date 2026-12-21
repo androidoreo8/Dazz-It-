@@ -43,6 +43,25 @@ pub enum BeatmapPatternKind {
     Spinner,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PhraseMode {
+    MelodicCalm,
+    Balanced,
+    PercussiveFlow,
+    Climax,
+}
+
+#[derive(Default)]
+struct PhraseStats {
+    count: usize,
+    sum_energy: f32,
+    sum_sub: f32,
+    sum_mid: f32,
+    sum_high: f32,
+    sum_sustain_ratio: f32,
+    fast_count: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
 pub struct BeatmapPoint {
     pub x: f32,
@@ -453,38 +472,84 @@ fn synthesize_fallback_analysis(bpm: f32, duration_ms: u64) -> AudioAnalysisProf
         let phase = (b as f32 / bars as f32) * PI * 2.0;
         energy_windows.push((0.45 + 0.42 * (phase.sin() * 0.5 + 0.5)).clamp(0.2, 0.96));
     }
-    let intro_beats = if bpm < 88.0 { 8 } else { 4 };
+    let is_melodic_slow = bpm < 96.0;
+    let intro_beats = if is_melodic_slow { 8 } else { 4 };
     for beat in intro_beats..total_beats.saturating_sub(2) {
         let bar = (beat / 4).min(energy_windows.len() - 1);
         let energy = energy_windows[bar];
         let t_ms = (beat as f32 * beat_ms).round() as u64;
         let downbeat = beat.is_multiple_of(4);
+        let calm_hold = is_melodic_slow && downbeat && bar % 8 == 6;
+        let wants_sustain = calm_hold
+            || (is_melodic_slow && (downbeat || beat.is_multiple_of(2)))
+            || (!downbeat && energy < 0.62 && !beat.is_multiple_of(2));
+        let sustain_ms = if calm_hold {
+            (beat_ms * 2.25).round() as u32
+        } else if is_melodic_slow && wants_sustain {
+            (beat_ms * 1.12).round() as u32
+        } else if wants_sustain {
+            (beat_ms * 0.9).round() as u32
+        } else {
+            120
+        };
+        let sub_bass_strength = if is_melodic_slow && downbeat {
+            0.42
+        } else if is_melodic_slow {
+            0.24
+        } else if downbeat {
+            0.88
+        } else {
+            0.55
+        };
+        let mid_strength = if is_melodic_slow {
+            0.78
+        } else if energy > 0.65 {
+            0.7
+        } else {
+            0.45
+        };
+        let high_strength = if is_melodic_slow {
+            0.16
+        } else if energy > 0.72 {
+            0.82
+        } else {
+            0.3
+        };
+        let energy_norm = if is_melodic_slow {
+            (energy * 0.76).clamp(0.18, 0.72)
+        } else {
+            energy
+        };
         onsets.push(AudioOnset {
             time_ms: t_ms,
             subdivision: 1,
-            sub_bass_strength: if downbeat { 0.88 } else { 0.55 },
-            mid_strength: if energy > 0.65 { 0.7 } else { 0.45 },
-            high_strength: if energy > 0.72 { 0.82 } else { 0.3 },
-            sustain_ms: if !downbeat && energy < 0.62 {
-                (beat_ms * 0.9).round() as u32
-            } else {
-                120
-            },
-            energy_norm: energy,
+            sub_bass_strength,
+            mid_strength,
+            high_strength,
+            sustain_ms,
+            energy_norm,
         });
-        if energy > 0.55 {
+        if energy > 0.55 && (!is_melodic_slow || (energy > 0.66 && !beat.is_multiple_of(2))) {
             let half_ms = ((beat as f32 + 0.5) * beat_ms).round() as u64;
             onsets.push(AudioOnset {
                 time_ms: half_ms,
                 subdivision: 2,
-                sub_bass_strength: 0.35,
-                mid_strength: 0.68,
-                high_strength: 0.62,
-                sustain_ms: 95,
-                energy_norm: energy,
+                sub_bass_strength: if is_melodic_slow { 0.18 } else { 0.35 },
+                mid_strength: if is_melodic_slow { 0.72 } else { 0.68 },
+                high_strength: if is_melodic_slow { 0.18 } else { 0.62 },
+                sustain_ms: if is_melodic_slow {
+                    (beat_ms * 0.78).round() as u32
+                } else {
+                    95
+                },
+                energy_norm: if is_melodic_slow {
+                    (energy * 0.74).clamp(0.18, 0.70)
+                } else {
+                    energy
+                },
             });
         }
-        if energy > 0.80 && beat % 2 == 1 {
+        if energy > 0.80 && !is_melodic_slow && !beat.is_multiple_of(2) {
             for q in [1u32, 3u32] {
                 let q_ms = ((beat as f32 + q as f32 * 0.25) * beat_ms).round() as u64;
                 onsets.push(AudioOnset {
@@ -527,6 +592,7 @@ pub fn generate_beatmap(
     let fade_in_ms = fade_in_ms_for_ar(ar);
     let beat_ms = (60_000.0 / analysis.bpm.clamp(50.0, 200.0)).max(280.0);
     let sv_px_per_ms = (0.34 + 0.14 * density_scale.clamp(0.4, 1.6)).clamp(0.24, 0.72);
+    let phrase_modes = classify_phrase_modes(&analysis.onsets, beat_ms, analysis.bpm);
 
     let mut objects: Vec<CompiledHitObject> = Vec::with_capacity(analysis.onsets.len());
     let golden_anchors = [
@@ -579,18 +645,34 @@ pub fn generate_beatmap(
         let is_fast = dt_ms as f32 <= beat_ms * 0.34 || onset.subdivision >= 4;
         consecutive_fast = if is_fast { consecutive_fast + 1 } else { 0 };
 
-        // High-energy sustained climax -> Spinner (spaced at least 24s apart)
-        let allow_spinner = objects
+        let phrase_mode = phrase_modes
+            .get(&beat_bucket)
+            .copied()
+            .unwrap_or(PhraseMode::Balanced);
+
+        // Peak climax spinner or serene calm break spinner
+        let last_spinner_end = objects
             .iter()
             .rev()
             .find(|o| o.kind == BeatmapObjectKind::Spinner)
-            .map(|o| onset.time_ms > o.end_time_ms + 24_000)
+            .map(|o| o.end_time_ms);
+        let allow_peak_spinner = last_spinner_end
+            .map(|end| onset.time_ms > end + 24_000)
             .unwrap_or(onset.time_ms > 20_000);
-        if allow_spinner
-            && onset.energy_norm > 0.88
-            && onset.sustain_ms as f32 >= beat_ms * 2.2
-            && onset.time_ms + (beat_ms * 3.0) as u64 <= analysis.duration_ms
-        {
+        let allow_calm_spinner = last_spinner_end
+            .map(|end| onset.time_ms > end + 22_000)
+            .unwrap_or(onset.time_ms > 18_000);
+        let wants_peak_spinner = allow_peak_spinner
+            && onset.energy_norm > 0.86
+            && onset.sustain_ms as f32 >= beat_ms * 1.8
+            && onset.time_ms + (beat_ms * 3.0) as u64 <= analysis.duration_ms;
+        let wants_calm_spinner = allow_calm_spinner
+            && phrase_mode == PhraseMode::MelodicCalm
+            && onset.energy_norm < 0.68
+            && onset.mid_strength >= 0.42
+            && onset.sustain_ms as f32 >= beat_ms * 2.0
+            && onset.time_ms + (beat_ms * 2.6) as u64 <= analysis.duration_ms;
+        if wants_peak_spinner || wants_calm_spinner {
             let dur = (beat_ms * 2.5).clamp(1100.0, 2200.0) as u64;
             objects.push(CompiledHitObject {
                 id: id_counter,
@@ -620,9 +702,10 @@ pub fn generate_beatmap(
             continue;
         }
 
-        // Stack detection when same subdivision repeats softly on quiet phrase
+        // Stack detection when same subdivision repeats softly on quiet non-melodic phrase
         let prev_pattern = objects.last().map(|o| o.pattern_kind);
-        let is_stack = onset.subdivision <= 2
+        let is_stack = phrase_mode != PhraseMode::MelodicCalm
+            && onset.subdivision <= 2
             && onset.energy_norm < 0.58
             && dt_ms as f32 >= beat_ms * 0.45
             && dt_ms as f32 <= beat_ms * 0.65
@@ -630,7 +713,14 @@ pub fn generate_beatmap(
             && stack_depth < 4
             && prev_pattern == Some(BeatmapPatternKind::Flow);
 
-        let spacing_mult = (0.16 + onset.energy_norm * 0.26) * density_scale.clamp(0.5, 1.5);
+        let mode_spacing = match phrase_mode {
+            PhraseMode::MelodicCalm => 0.86,
+            PhraseMode::Balanced => 1.0,
+            PhraseMode::PercussiveFlow => 1.08,
+            PhraseMode::Climax => 1.22,
+        };
+        let spacing_mult =
+            (0.16 + onset.energy_norm * 0.26) * density_scale.clamp(0.5, 1.5) * mode_spacing;
         let mut next_x;
         let mut next_y;
         let pattern_kind;
@@ -642,37 +732,59 @@ pub fn generate_beatmap(
             pattern_kind = BeatmapPatternKind::Stack;
         } else {
             stack_depth = 0;
-            let (dist, angle_delta, pkind) = if consecutive_fast >= 6 {
-                // Smooth continuous stream curve / spiral
-                (
-                    (18.0 + onset.energy_norm * 10.0).clamp(15.0, 30.0),
-                    spin_sign * 0.28,
-                    BeatmapPatternKind::Stream,
-                )
-            } else if consecutive_fast >= 3 {
-                // Tight linear / gently curved burst
-                (
-                    (16.0 + onset.energy_norm * 9.0).clamp(15.0, 28.0),
-                    spin_sign * 0.14,
-                    BeatmapPatternKind::Burst,
-                )
-            } else if onset.energy_norm > 0.70
-                && dt_ms as f32 >= beat_ms * 0.42
-                && onset.sub_bass_strength > 0.48
-            {
-                // Sharp intentional jump (110°–170° reversal)
-                let rev = (110.0 + rng_f32(&mut rng) * 60.0).to_radians() * spin_sign;
-                let d = (dt_ms as f32 * spacing_mult * 1.15).clamp(95.0, 210.0);
-                (d, rev, BeatmapPatternKind::Jump)
-            } else {
-                // Distance-snapped flow
-                let d = (dt_ms as f32 * spacing_mult).clamp(32.0, 145.0);
-                (
-                    d,
-                    spin_sign * (0.35 + rng_f32(&mut rng) * 0.48),
-                    BeatmapPatternKind::Flow,
-                )
-            };
+            let allow_jump = phrase_mode != PhraseMode::MelodicCalm
+                && ((phrase_mode == PhraseMode::Climax
+                    && onset.energy_norm > 0.66
+                    && dt_ms as f32 >= beat_ms * 0.38)
+                    || (phrase_mode == PhraseMode::PercussiveFlow
+                        && onset.energy_norm > 0.60
+                        && onset.sub_bass_strength > 0.42
+                        && dt_ms as f32 >= beat_ms * 0.40)
+                    || (onset.energy_norm > 0.70
+                        && dt_ms as f32 >= beat_ms * 0.42
+                        && onset.sub_bass_strength > 0.48));
+            let (dist, angle_delta, pkind) =
+                if consecutive_fast >= 6 && phrase_mode != PhraseMode::MelodicCalm {
+                    // Smooth continuous stream curve / spiral
+                    (
+                        (18.0 + onset.energy_norm * 10.0).clamp(15.0, 30.0),
+                        spin_sign * 0.28,
+                        BeatmapPatternKind::Stream,
+                    )
+                } else if consecutive_fast >= 3 && phrase_mode != PhraseMode::MelodicCalm {
+                    // Tight linear / gently curved burst
+                    (
+                        (16.0 + onset.energy_norm * 9.0).clamp(15.0, 28.0),
+                        spin_sign * 0.14,
+                        BeatmapPatternKind::Burst,
+                    )
+                } else if allow_jump {
+                    // Sharp intentional jump (110°–170° reversal)
+                    let jump_boost = if phrase_mode == PhraseMode::Climax {
+                        1.25
+                    } else {
+                        1.15
+                    };
+                    let rev = (110.0 + rng_f32(&mut rng) * 60.0).to_radians() * spin_sign;
+                    let d = (dt_ms as f32 * spacing_mult * jump_boost).clamp(95.0, 220.0);
+                    (d, rev, BeatmapPatternKind::Jump)
+                } else if phrase_mode == PhraseMode::MelodicCalm {
+                    // Gentle circular melodic flow
+                    let d = (dt_ms as f32 * spacing_mult).clamp(28.0, 118.0);
+                    (
+                        d,
+                        spin_sign * (0.28 + rng_f32(&mut rng) * 0.34),
+                        BeatmapPatternKind::Flow,
+                    )
+                } else {
+                    // Distance-snapped flow
+                    let d = (dt_ms as f32 * spacing_mult).clamp(32.0, 145.0);
+                    (
+                        d,
+                        spin_sign * (0.35 + rng_f32(&mut rng) * 0.48),
+                        BeatmapPatternKind::Flow,
+                    )
+                };
             pattern_kind = pkind;
             flow_angle += angle_delta;
             next_x = cur_x + flow_angle.cos() * dist;
@@ -690,33 +802,99 @@ pub fn generate_beatmap(
             next_y = clamped.1;
         }
 
-        // Choose Slider vs Hit Circle from sustain envelope
-        let wants_kickslider = onset.sub_bass_strength > 0.65
-            && onset.subdivision <= 2
-            && onset.energy_norm > 0.55
-            && rng_f32(&mut rng) < 0.24
-            && consecutive_fast < 3;
-        let wants_sustain_slider = onset.sustain_ms as f32 >= beat_ms * 0.52
-            && onset.mid_strength > 0.36
-            && consecutive_fast < 3;
+        // Active vs. passive mapping contrast driven by PhraseMode
+        let prev_was_slider = objects
+            .last()
+            .map(|o| o.kind == BeatmapObjectKind::Slider)
+            .unwrap_or(false);
+        let wants_kickslider = match phrase_mode {
+            PhraseMode::MelodicCalm => false,
+            PhraseMode::Balanced => {
+                onset.sub_bass_strength > 0.65
+                    && onset.subdivision <= 2
+                    && onset.energy_norm > 0.55
+                    && rng_f32(&mut rng) < 0.24
+                    && consecutive_fast < 3
+            }
+            PhraseMode::PercussiveFlow | PhraseMode::Climax => {
+                onset.sub_bass_strength > 0.70
+                    && onset.subdivision <= 2
+                    && onset.energy_norm > 0.60
+                    && !prev_was_slider
+                    && rng_f32(&mut rng) < 0.20
+                    && consecutive_fast < 3
+            }
+        };
+        let wants_sustain_slider = match phrase_mode {
+            PhraseMode::MelodicCalm => {
+                consecutive_fast < 3
+                    && ((onset.sustain_ms as f32 >= beat_ms * 0.42 && onset.mid_strength > 0.24)
+                        || (onset.subdivision == 1
+                            && onset.sustain_ms as f32 >= beat_ms * 0.30
+                            && rng_f32(&mut rng) < 0.65))
+            }
+            PhraseMode::Balanced => {
+                onset.sustain_ms as f32 >= beat_ms * 0.52
+                    && onset.mid_strength > 0.36
+                    && consecutive_fast < 3
+                    && (!prev_was_slider || onset.sustain_ms as f32 >= beat_ms * 0.85)
+            }
+            PhraseMode::PercussiveFlow => {
+                onset.sustain_ms as f32 >= beat_ms * 0.78
+                    && onset.mid_strength > 0.55
+                    && consecutive_fast < 2
+                    && !prev_was_slider
+            }
+            PhraseMode::Climax => {
+                onset.sustain_ms as f32 >= beat_ms * 0.88
+                    && onset.mid_strength > 0.58
+                    && consecutive_fast < 2
+                    && !prev_was_slider
+            }
+        };
 
         if wants_kickslider || wants_sustain_slider {
             let slider_dur = if wants_kickslider {
-                (beat_ms * 0.45).clamp(150.0, 260.0) as u64
+                (beat_ms * 0.42).clamp(145.0, 250.0) as u64
             } else {
-                (onset.sustain_ms as f32).clamp(beat_ms * 0.5, beat_ms * 1.4) as u64
+                let max_beat_mult = if phrase_mode == PhraseMode::MelodicCalm {
+                    1.65
+                } else {
+                    1.4
+                };
+                (onset.sustain_ms as f32).clamp(beat_ms * 0.5, beat_ms * max_beat_mult) as u64
             };
-            let repeats: u8 = if !wants_kickslider && rng_f32(&mut rng) < 0.22 {
+            let repeat_chance = if phrase_mode == PhraseMode::MelodicCalm
+                && onset.sustain_ms as f32 >= beat_ms * 0.85
+            {
+                0.28
+            } else {
+                0.18
+            };
+            let repeats: u8 = if !wants_kickslider && rng_f32(&mut rng) < repeat_chance {
                 2
             } else {
                 1
             };
             let target_len =
                 ((slider_dur / repeats as u64) as f32 * sv_px_per_ms).clamp(36.0, 175.0);
-            let slider_kind = match (rng.next_u32() % 3) as u8 {
-                0 => BeatmapSliderKind::Linear,
-                1 => BeatmapSliderKind::PerfectCircle,
-                _ => BeatmapSliderKind::Bezier,
+            let slider_kind = if phrase_mode == PhraseMode::MelodicCalm {
+                let r = rng_f32(&mut rng);
+                if r < 0.42 {
+                    BeatmapSliderKind::PerfectCircle
+                } else if r < 0.78 {
+                    BeatmapSliderKind::Bezier
+                } else {
+                    BeatmapSliderKind::Linear
+                }
+            } else if wants_kickslider {
+                BeatmapSliderKind::Linear
+            } else {
+                match (rng.next_u32() % 3) as u8 {
+                    0 => BeatmapSliderKind::Linear,
+                    1 => BeatmapSliderKind::PerfectCircle,
+                    _ => BeatmapSliderKind::Bezier,
+                }
             };
             let (points, exit_angle) = build_slider_polyline(
                 next_x,
@@ -808,6 +986,58 @@ pub fn generate_beatmap(
         objects,
         cursor_keyframes,
     }
+}
+
+fn classify_phrase_modes(
+    onsets: &[AudioOnset],
+    beat_ms: f32,
+    bpm: f32,
+) -> std::collections::HashMap<u64, PhraseMode> {
+    let mut buckets: std::collections::HashMap<u64, PhraseStats> = std::collections::HashMap::new();
+    let safe_beat = beat_ms.max(1.0);
+    for o in onsets {
+        let key = (o.time_ms as f32 / (safe_beat * 4.0)) as u64;
+        let stats = buckets.entry(key).or_default();
+        stats.count += 1;
+        stats.sum_energy += o.energy_norm;
+        stats.sum_sub += o.sub_bass_strength;
+        stats.sum_mid += o.mid_strength;
+        stats.sum_high += o.high_strength;
+        stats.sum_sustain_ratio += o.sustain_ms as f32 / safe_beat;
+        if o.subdivision >= 4 {
+            stats.fast_count += 1;
+        }
+    }
+    buckets
+        .into_iter()
+        .map(|(k, s)| {
+            let n = s.count.max(1) as f32;
+            let avg_energy = s.sum_energy / n;
+            let avg_sub = s.sum_sub / n;
+            let avg_mid = s.sum_mid / n;
+            let avg_high = s.sum_high / n;
+            let avg_sustain_ratio = s.sum_sustain_ratio / n;
+            let percussive_ratio = (avg_sub * 0.55 + avg_high * 0.45) / (avg_mid + 0.08);
+            let mode = if avg_energy >= 0.78
+                && (percussive_ratio >= 0.92 || s.fast_count >= 2 || avg_sub >= 0.62)
+            {
+                PhraseMode::Climax
+            } else if (bpm < 96.0 && avg_energy < 0.68)
+                || (percussive_ratio < 0.88 && avg_sustain_ratio >= 0.45 && s.fast_count == 0)
+                || (avg_energy < 0.50 && s.fast_count == 0)
+            {
+                PhraseMode::MelodicCalm
+            } else if percussive_ratio >= 1.15
+                || s.fast_count >= 2
+                || (bpm >= 126.0 && avg_energy >= 0.64)
+            {
+                PhraseMode::PercussiveFlow
+            } else {
+                PhraseMode::Balanced
+            };
+            (k, mode)
+        })
+        .collect()
 }
 
 fn build_slider_polyline(

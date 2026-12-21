@@ -558,34 +558,34 @@ fun XmbSilkWaveBackdrop(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val shift = kotlin.math.sin(phaseOffset) * 0.06f
+        val samples = 96
 
-        fun wavePath(yOffset: Float, amp: Float): Path = Path().apply {
-            moveTo(-w * 0.05f, h * (yOffset + shift))
-            cubicTo(
-                w * 0.22f, h * (yOffset - amp - shift),
-                w * 0.48f, h * (yOffset + amp * 1.1f + shift),
-                w * 0.72f, h * (yOffset - amp * 0.35f - shift * 0.5f),
-            )
-            cubicTo(
-                w * 0.86f, h * (yOffset - amp * 0.9f + shift * 0.4f),
-                w * 0.95f, h * (yOffset - amp * 0.2f),
-                w * 1.05f, h * (yOffset - amp * 0.45f - shift),
-            )
+        fun sineWavePath(yOffset: Float, amp: Float, freq: Float, phase: Float): Path = Path().apply {
+            val startX = -w * 0.04f
+            val endX = w * 1.04f
+            val spanX = endX - startX
+            for (i in 0..samples) {
+                val u = i.toFloat() / samples.toFloat()
+                val x = startX + spanX * u
+                val theta = (u * freq * 2.0 * kotlin.math.PI + phase).toFloat()
+                val envelope = 0.78f + 0.22f * kotlin.math.sin((u * kotlin.math.PI).toFloat())
+                val y = h * (yOffset + kotlin.math.sin(theta) * amp * envelope)
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
+            }
         }
 
         drawPath(
-            path = wavePath(0.46f, 0.16f),
+            path = sineWavePath(yOffset = 0.46f, amp = 0.11f, freq = 1.25f, phase = phaseOffset),
             color = primary.copy(alpha = alpha),
-            style = Stroke(width = 3.2f, cap = StrokeCap.Round),
+            style = Stroke(width = 3.0f, cap = StrokeCap.Round),
         )
         drawPath(
-            path = wavePath(0.55f, 0.13f),
+            path = sineWavePath(yOffset = 0.54f, amp = 0.095f, freq = 1.15f, phase = phaseOffset + 1.1f),
             color = secondary.copy(alpha = alpha * 0.75f),
             style = Stroke(width = 2.0f, cap = StrokeCap.Round),
         )
         drawPath(
-            path = wavePath(0.64f, 0.10f),
+            path = sineWavePath(yOffset = 0.62f, amp = 0.08f, freq = 1.05f, phase = phaseOffset + 2.2f),
             color = outline.copy(alpha = alpha * 0.65f),
             style = Stroke(width = 1.5f, cap = StrokeCap.Round),
         )
