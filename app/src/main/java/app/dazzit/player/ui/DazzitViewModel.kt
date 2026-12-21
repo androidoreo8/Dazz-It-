@@ -609,11 +609,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                             } else {
                                 cur
                             }
-                        mainHandler.post { syncMediaSession(force = false) }
                         }
-                    }
+                    mainHandler.post { syncMediaSession(force = false) }
+                }
 
-                    override fun onPrimedStateChanged(primed: Boolean) {
+                override fun onPrimedStateChanged(primed: Boolean) {
                         val nextState = if (primed) {
                             PlaybackState.Playing(_uiState.value.positionMs, track.durationMs)
                         } else {
@@ -4638,7 +4638,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             mainHandler.post {
                 if (dacItRx.get() === rx) {
                     stopDacIt()
-                    if (rx.wasConnected) receiverExits.trySend("Sender disconnected")
+                    if (rx.wasConnected) {
+                        if (error != null) appendProbeLog("DAC It! disconnected: ${error.message}")
+                        receiverExits.trySend("Sender disconnected")
+                    }
                     else error?.let { setTransientStatus(it.message ?: "DAC It! disconnected") }
                 }
             }

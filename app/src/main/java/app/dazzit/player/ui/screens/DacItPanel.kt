@@ -54,6 +54,8 @@ internal fun DacItPanel(
     val options = DacItOptions(link, address.trim(), queue = queue, enhanced = !legacy,
         pc = pc, preferences = prefs, exclusive = prefs.path == ReceiverPath.USB)
     val quick = options.session && link == DacLink.TCP
+    var group by remember(sending, quick, state.dacItStatus != null) { mutableStateOf(false) }
+    var selected by remember(sending, quick, state.dacItStatus != null) { mutableStateOf(emptySet<String>()) }
     val status = state.dacItStatus
     val busy = status != null || state.sendingTrack != null
     LaunchedEffect(sending, link, legacy, pc, pairedMode, busy) {
@@ -223,12 +225,24 @@ internal fun DacItPanel(
                     if (!sending && quick) Text("Use Receive on the device that plays the sound.",
                         style = MaterialTheme.typography.bodySmall)
                     if (sending) {
-                        Text(if (peers.isEmpty()) "Searching for receivers…" else "Choose a receiver")
+                        if (quick) FilterChip(group, { group = !group }, { Text("Multiple receivers") })
+                Text(when {
+                    peers.isEmpty() -> "Searching for receivers…"
+                    group -> "Choose up to four receivers"
+                    else -> "Choose a receiver"
+                })
                         peers.forEach { (ip, name) ->
-                            OutlinedButton(onClick = { startSend(options.copy(address = ip)) },
+                            if (group) FilterChip(ip in selected, {
+                        selected = if (ip in selected) selected - ip else selected.intersect(peers.keys) + ip
+                    }, { Text("$name · $ip") }, enabled = ip in selected || selected.intersect(peers.keys).size < 4)
+                    else OutlinedButton(onClick = { startSend(options.copy(address = ip)) },
                                 modifier = Modifier.fillMaxWidth()) { Text("$name · $ip") }
                         }
-                        if ((advanced || !quick) && valid) {
+                        if (group) {
+                    val members = selected.intersect(peers.keys)
+                    Button({ startSend(options.copy(address = members.joinToString(","))) },
+                        enabled = members.isNotEmpty()) { Text("Connect (${members.size})") }
+                } else if ((advanced || !quick) && valid) {
                             TextButton(onClick = { startSend(options) }) { Text("Connect by IP") }
                         }
                     }

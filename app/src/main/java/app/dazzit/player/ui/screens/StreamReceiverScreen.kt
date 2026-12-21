@@ -126,7 +126,7 @@ fun StreamReceiverScreen(
                     }
                 },
                 title = {
-                    Text("Stream", style = MaterialTheme.typography.headlineSmall)
+                    Text("DAC It!", style = MaterialTheme.typography.headlineSmall)
                 },
                 actions = {
                     RenegotiationStatusPill(

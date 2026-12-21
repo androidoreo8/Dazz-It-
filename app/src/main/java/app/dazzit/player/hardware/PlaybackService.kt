@@ -190,6 +190,22 @@ class PlaybackService : Service() {
         }
     }
 
+    private fun shortcutIcon(id: String) = when (id) {
+        "like" -> android.R.drawable.btn_star_big_off
+        "lyrics", "info" -> android.R.drawable.ic_menu_info_details
+        "equalizer", "pipeline" -> android.R.drawable.ic_menu_preferences
+        "playback_mode" -> android.R.drawable.ic_menu_rotate
+        "queue", "play_next_queue" -> android.R.drawable.ic_menu_sort_by_size
+        "share" -> android.R.drawable.ic_menu_share
+        "open_file", "go_to_album" -> android.R.drawable.ic_menu_gallery
+        "add_to_playlist" -> android.R.drawable.ic_menu_add
+        "sleep_timer" -> android.R.drawable.ic_menu_recent_history
+        "go_to_artist" -> android.R.drawable.ic_menu_myplaces
+        "output", "dac_probe" -> android.R.drawable.ic_lock_silent_mode_off
+        "start_radio", "smart_dj" -> android.R.drawable.ic_media_play
+        else -> android.R.drawable.ic_menu_manage
+    }
+
     private fun shortcut(action: String) {
         val choice = PlayerControls.actions(this).firstOrNull { action == "dock." + it.id } ?: return
         when (choice.id) {
@@ -425,7 +441,7 @@ class PlaybackService : Service() {
                 .setActions(actions)
                 .apply {
                     PlayerControls.actions(this@PlaybackService).forEach {
-                        addCustomAction("dock." + it.id, it.label, android.R.drawable.ic_menu_manage)
+                        addCustomAction("dock." + it.id, it.label, shortcutIcon(it.id))
                     }
                 }
                 .setState(
@@ -552,7 +568,7 @@ class PlaybackService : Service() {
             )
 
         PlayerControls.actions(this).forEachIndexed { i, item ->
-            builder.addAction(Notification.Action.Builder(android.R.drawable.ic_menu_manage, item.label,
+            builder.addAction(Notification.Action.Builder(shortcutIcon(item.id), item.label,
                 servicePendingIntent(20+i, "dock." + item.id)).build())
         }
         cachedArtBitmap?.let { builder.setLargeIcon(it) }

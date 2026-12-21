@@ -281,7 +281,7 @@ class PcmReceiverOutput(
                         cb.onOutputFactsObserved(facts, format.sampleRate, altText)
                     }
                     is UsbDirectPcmSink.OpenResult.Unavailable -> {
-                        check(!requireDirectUsb) { "USB direct ${format.sampleRate} Hz/${format.bitDepth} bit: ${res.reason}" }
+                        check(!requireDirectUsb) { res.reason }
                         usbSink = null
                     }
                 }
@@ -546,7 +546,7 @@ class PcmReceiverOutput(
             drained.set(eofSignaled.get() && running.get())
         } catch (e: Exception) {
             if (running.get()) {
-                cb.onError(e.message ?: "Receiver playback failure")
+                cb.onError(if (requireDirectUsb) "USB ${format.sampleRate} Hz/${format.bitDepth} bit: ${e.message ?: e.javaClass.simpleName}" else e.message ?: "Receiver playback failure")
             }
         } finally {
             managed = false

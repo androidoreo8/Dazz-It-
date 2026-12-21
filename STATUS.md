@@ -4,6 +4,8 @@
 
 Compact only. Includes the recovery handoff below, separate receiver underrun diagnostics, aligned sender packets, single USB setup, optional session cover frames and disconnect routing. Player UI Studio adds swipe margins, placement and two notification shortcuts. Faded controls should consume the wake gesture. Squig comparisons survive search and list recycling. Tube and R2R have reset actions.
 
+Wi-Fi Send → Multiple receivers selects up to four discovered devices. Widdit Offline already supports up to four guests. All members join before playback. Auto targets 480 ms and Low targets 100 ms. Neither setting locks device clocks.
+
 Device checks outstanding on this branch, especially strict USB errors, Android media controls, A04 gestures and peer timing. Prior listening confirmed receiver EQ and ordinary USB playback. No multi-device clock synchronization claim.
 
 ## Receiver recovery checkpoint

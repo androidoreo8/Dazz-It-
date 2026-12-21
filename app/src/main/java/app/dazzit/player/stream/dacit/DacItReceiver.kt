@@ -231,6 +231,7 @@ internal class DacItReceiver(
                 server.close()
                 socket.soTimeout = 0
                 audioReply = output
+                wasConnected = true
                 paced = true
                 session(input, host.hostAddress ?: "Wi-Fi", Bpa1TransportMode.DACIT_TCP)
                 return
@@ -376,13 +377,13 @@ internal class DacItReceiver(
         val parser = parser { type, payload ->
             when (type) {
                 SOURCE_EXT -> {
-                    require(format == null && payload.size == 1)
+                    require(format == null && payload.size == 1) { "Unexpected source type during playback" }
                     sourceKind = payload[0].toInt()
                     require(sourceKind in 0..2)
                 }
                 TRACK_EXT -> {
                     coverUri = null
-                    require(format == null && payload.size == 16)
+                    require(format == null && payload.size == 16) { "Invalid track header or missing track end" }
                     val header = java.nio.ByteBuffer.wrap(payload)
                     require(header.int == MAGIC)
                     val rate = header.int
@@ -412,7 +413,7 @@ internal class DacItReceiver(
                 val kind = data.read()
                 if (kind == -1) break
                 val size = data.readInt()
-                require(size in 1..(if (kind == PKT_AUDIO) 16384 else 262150))
+                require(size in 1..(if (kind == PKT_AUDIO) 16384 else 262150)) { "Invalid session packet length: $size" }
                 val frame = ByteArray(size)
                 data.readFully(frame)
                 when (kind) {
