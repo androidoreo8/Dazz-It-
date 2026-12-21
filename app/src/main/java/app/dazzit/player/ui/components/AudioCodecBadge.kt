@@ -221,6 +221,7 @@ fun FidelityStatusWithCodecBadge(
             status = status,
             onClick = onClick,
         )
+        PidazzingStatusPill()
         AnimatedVisibility(
             visible = showCodecBadge && spec != null,
             enter = fadeIn(motion.tweenSpec(220)) + expandVertically(motion.tweenSpec(220)),

@@ -1187,6 +1187,7 @@ private fun CoverFlowTransportBar(
     val latestProbe by rememberUpdatedState(onNavigateProbe)
     val latestCycleMode by rememberUpdatedState(onCyclePlaybackMode)
     val latestDixxit by rememberUpdatedState(onOpenDixxit)
+    val latestPidazzIt by rememberUpdatedState(app.dazzit.player.ui.components.LocalPidazzItTrigger.current)
 
     fun runPlayAction(action: PlaySwipeAction) {
         when (action) {
@@ -1198,6 +1199,7 @@ private fun CoverFlowTransportBar(
             PlaySwipeAction.OPEN_EQ -> latestEq()
             PlaySwipeAction.CYCLE_MODE -> latestCycleMode(1)
             PlaySwipeAction.OPEN_DIXXIT -> latestDixxit()
+            PlaySwipeAction.PIDAZZ_IT -> latestPidazzIt()
         }
     }
 
@@ -1214,6 +1216,7 @@ private fun CoverFlowTransportBar(
             ModeSwipeAction.OPEN_EQ -> latestEq()
             ModeSwipeAction.OPEN_PROBE -> latestProbe()
             ModeSwipeAction.OPEN_DIXXIT -> latestDixxit()
+            ModeSwipeAction.PIDAZZ_IT -> latestPidazzIt()
         }
     }
 

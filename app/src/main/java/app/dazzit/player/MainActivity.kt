@@ -539,6 +539,11 @@ class MainActivity : ComponentActivity() {
                 onUiSoundTick = vm::playUiNavigationTick,
                 onPlayerUiSfx = vm::playPlayerUiSfx,
             ) {
+                CompositionLocalProvider(
+                    app.dazzit.player.ui.components.LocalDeepPerformanceMode provides uiState.settings.deepPerformanceMode,
+                    app.dazzit.player.ui.components.LocalQualityUpgradeStatus provides uiState.qualityUpgradeStatus,
+                    app.dazzit.player.ui.components.LocalPidazzItTrigger provides vm::triggerPidazzIt,
+                ) {
                 if (showDapApps.value) DapApps { showDapApps.value = false }
                 if (uiState.nativePrompt) {
                     androidx.compose.material3.AlertDialog(
@@ -555,7 +560,9 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
-                AttachFrameMetricsTelemetry(uiState.settings.performanceTelemetryEnabled)
+                AttachFrameMetricsTelemetry(
+                    uiState.settings.performanceTelemetryEnabled && !uiState.settings.deepPerformanceMode,
+                )
                 val backStackEntry by navController.currentBackStackEntryAsState()
                 val dest = backStackEntry?.destination
                 val activeTopTab = when {
@@ -915,6 +922,10 @@ class MainActivity : ComponentActivity() {
                             popEnterTransition = { motion.tabEnter() },
                             popExitTransition = { motion.sheetDownExit() },
                         ) {
+                            app.dazzit.player.ui.components.LandscapeLeftShiftContainer(
+                                modifier = Modifier.fillMaxSize(),
+                                enabled = uiState.settings.playerUiStyle != PlayerUiStyle.CASSETTE,
+                            ) {
                             when (uiState.settings.playerUiStyle) {
                                 PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(
                                     uiState = uiState,
@@ -1299,6 +1310,7 @@ class MainActivity : ComponentActivity() {
                                     onCreatePlaylist = vm::createPlaylist,
                                 )
                             }
+                            }
                         }
 
                         composable<LibraryRoute> {
@@ -1508,6 +1520,26 @@ class MainActivity : ComponentActivity() {
                                 onDismissMiniplayer = vm::dismissMiniplayer,
                                 onSeekTo = vm::seekTo,
                                 onPreviewAppUpdate = vm::setPreviewAppUpdateAvailable,
+                                onSetDeepPerformanceMode = vm::setDeepPerformanceMode,
+                                onSetDisplayRefreshRateTarget = vm::setDisplayRefreshRateTarget,
+                                onSetSeamlessQualityUpgrade = vm::setSeamlessQualityUpgradeEnabled,
+                                onSetDirectSourceStream = vm::setDirectSourceStreamEnabled,
+                                onSetSmartLyricSyncEnabled = vm::setSmartLyricSyncEnabled,
+                                onToggleSmartLyricModel = vm::toggleSmartLyricModel,
+                                onDeleteSmartLyricModel = vm::deleteSmartLyricModel,
+                                onSetGithubUpdaterRepoSlug = vm::setGithubUpdaterRepoSlug,
+                                onNeverRemindUpdate = vm::neverRemindUpdateVersion,
+                                onSnoozeUpdateLater = { vm.snoozeUpdateLater(24L) },
+                                onBuildBackupJson = vm::buildBackupJson,
+                                onApplyBackupJson = vm::applyBackupJson,
+                                onImportThemePackJson = { raw ->
+                                    val pack = app.dazzit.player.data.DeclarativeThemePack.parseAndValidate(raw).getOrNull()
+                                    if (pack != null) {
+                                        vm.applyDeclarativeThemePack(pack)
+                                        true
+                                    } else false
+                                },
+                                smartLyricStates = vm.smartLyricSyncManager.states.collectAsStateWithLifecycle().value,
                             )
                             }
                         }
@@ -1955,6 +1987,10 @@ class MainActivity : ComponentActivity() {
                                     sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
                                 }
                             }
+                            app.dazzit.player.ui.components.LandscapeLeftShiftContainer(
+                                modifier = Modifier.fillMaxSize(),
+                                enabled = uiState.settings.playerUiStyle != PlayerUiStyle.CASSETTE,
+                            ) {
                             when (uiState.settings.playerUiStyle) {
                                 PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(
                                     uiState = uiState,
@@ -2464,6 +2500,7 @@ class MainActivity : ComponentActivity() {
                                     onSheetDragCancel = handleSheetDragCancel,
                                 )
                             }
+                            }
                         }
                     }
                     }
@@ -2610,6 +2647,7 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
+                }
                 }
                 }
                 }

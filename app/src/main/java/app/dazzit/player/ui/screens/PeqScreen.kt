@@ -119,6 +119,7 @@ fun PeqScreen(
     val context = LocalContext.current
     var showImportDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
+    var showFullscreenCurve by remember { mutableStateOf(false) }
     var activeTab by remember { mutableStateOf(DspSectionTab.GRAPHIC_10) }
     var importNameDraft by remember { mutableStateOf("Custom AutoEq") }
     var importTextDraft by remember {
@@ -266,11 +267,12 @@ fun PeqScreen(
                 }
 
                 item {
-                    // Unified Frequency response curve
+                    // Unified Frequency response curve (gesture-locked inline; edit in Fullscreen)
                     PeqResponseCurve(
                         preset = effectiveCurvePreset,
                         sampleRate = sampleRate,
                         enabled = anyDspChangesAudio,
+                        onOpenFullscreen = { showFullscreenCurve = true },
                     )
                 }
 
@@ -533,6 +535,19 @@ fun PeqScreen(
             },
         )
     }
+
+    if (showFullscreenCurve) {
+        app.dazzit.player.ui.components.FullscreenPeqCurveDialog(
+            bands = uiState.eqPreset.bands,
+            preampDb = uiState.eqPreset.preampDb,
+            onUpdateBand = { idx, freqHz, gainDb, q ->
+                val prev = uiState.eqPreset.bands.getOrNull(idx) ?: return@FullscreenPeqCurveDialog
+                onUpdateBand(idx, prev.copy(freqHz = freqHz, gainDb = gainDb, q = q))
+            },
+            onResetFlat = { onSelectPreset(PeqEngine.flatDefault()) },
+            onDismiss = { showFullscreenCurve = false },
+        )
+    }
 }
 
 @Composable
@@ -540,6 +555,7 @@ private fun PeqResponseCurve(
     preset: PeqPreset,
     sampleRate: Int,
     enabled: Boolean,
+    onOpenFullscreen: () -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
     val lineColor by animateColorAsState(
@@ -560,9 +576,21 @@ private fun PeqResponseCurve(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("20 Hz — 20 kHz RESPONSE", style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("±18 dB", style = MonoSmStyle, color = MaterialTheme.colorScheme.outline)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("±18 dB", style = MonoSmStyle, color = MaterialTheme.colorScheme.outline)
+                TextButton(
+                    onClick = onOpenFullscreen,
+                    modifier = Modifier.testTag("peq_open_fullscreen_button"),
+                ) {
+                    Text("Fullscreen", style = MaterialTheme.typography.labelMedium)
+                }
+            }
         }
         Spacer(modifier = Modifier.height(8.dp))
         Canvas(

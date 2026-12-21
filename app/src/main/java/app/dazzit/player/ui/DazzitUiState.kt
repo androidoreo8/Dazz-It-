@@ -67,6 +67,8 @@ data class AppUpdateState(
     val updateAvailable: Boolean = false,
     val latestVersion: String? = null,
     val downloadUrl: String? = null,
+    val releaseNotes: String? = null,
+    val publishedAt: String? = null,
 )
 
 data class BatchEnrichProgress(
@@ -185,6 +187,10 @@ data class DazzitUiState(
     val lastSpotifySyncSummary: String? = null,
     val youtubeMusicPlaylists: List<app.dazzit.player.stream.YoutubeMusicSyncedPlaylist> = emptyList(),
     val playCountsById: Map<String, Int> = emptyMap(),
+    val qualityUpgradeStatus: app.dazzit.player.ui.components.QualityUpgradeUiStatus =
+        app.dazzit.player.ui.components.QualityUpgradeUiStatus(),
+    val smartLyricSyncStatus: String? = null,
+    val smartLyricSyncProgress: Float? = null,
 ) {
     /**
      * Liked tracks imported from Spotify when the unofficial Spotify integration toggle is enabled.

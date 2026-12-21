@@ -4010,6 +4010,242 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
+    // ---- Performance Mode, Seamless Quality Upgrade (Pidazz It!), Smart Lyric Sync, Updater & Backup ----
+
+    private val qualityUpgradeCache by lazy {
+        app.dazzit.player.core.QualityUpgradeCacheStore(getApplication())
+    }
+    val smartLyricSyncManager by lazy {
+        app.dazzit.player.core.SmartLyricSyncManager(getApplication())
+    }
+
+    fun setDeepPerformanceMode(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setDeepPerformanceMode(enabled)
+            _uiState.update {
+                it.copy(
+                    transientStatus = if (enabled) {
+                        "Performance Mode on — motion frozen"
+                    } else {
+                        "Performance Mode off"
+                    },
+                )
+            }
+        }
+    }
+
+    fun setSeamlessQualityUpgradeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setSeamlessQualityUpgradeEnabled(enabled)
+            if (enabled) {
+                triggerPidazzIt()
+            }
+        }
+    }
+
+    fun setDirectSourceStreamEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setDirectSourceStreamEnabled(enabled)
+        }
+    }
+
+    fun setSmartLyricSyncEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setSmartLyricSyncEnabled(enabled)
+        }
+    }
+
+    fun toggleSmartLyricModel(modelId: String, checked: Boolean) {
+        viewModelScope.launch {
+            val current = _uiState.value.settings.smartLyricEnabledModels.toMutableSet()
+            if (checked) current.add(modelId) else current.remove(modelId)
+            settingsRepo.setSmartLyricEnabledModels(current)
+            smartLyricSyncManager.reconcileSidecars(current)
+        }
+    }
+
+    fun deleteSmartLyricModel(modelId: String) {
+        viewModelScope.launch {
+            val remaining = _uiState.value.settings.smartLyricEnabledModels - modelId
+            settingsRepo.setSmartLyricEnabledModels(remaining)
+            val removed = smartLyricSyncManager.deleteIfUnreferenced(modelId, remaining)
+            _uiState.update {
+                it.copy(
+                    transientStatus = if (removed) {
+                        "Removed $modelId"
+                    } else {
+                        "Kept $modelId (still used by another pack)"
+                    },
+                )
+            }
+        }
+    }
+
+    /**
+     * Triggers Seamless Quality Upgrade / `Pidazz It!` across BOTH local higher-quality copies
+     * (`FLAC`, `WAV`, `ALAC`, `DSD`, or higher-resolution files) AND enabled priority-ranked addons.
+     * Supports both YouTube Music Opus streams and local lossy/lower-tier files.
+     * Shows the top-left `Pidazzing` morphing pill right below the fidelity badge.
+     */
+    fun triggerPidazzIt() {
+        val state = _uiState.value
+        val active = state.activeTrack ?: run {
+            _uiState.update { it.copy(transientStatus = "Play a song first to Pidazz It!") }
+            return
+        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            _uiState.update {
+                it.copy(
+                    qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus(
+                        phase = app.dazzit.player.ui.components.QualityUpgradePhase.PIDAZZING,
+                        label = "Pidazzing",
+                        detail = "Searching local copies & addons",
+                    ),
+                )
+            }
+            val localCandidates = app.dazzit.player.core.QualityUpgradeCoordinator
+                .findHigherQualityLocalCandidates(
+                    activeTrack = active,
+                    libraryTracks = state.queue,
+                )
+            val rankedAddons = app.dazzit.player.core.QualityUpgradeCoordinator
+                .eligibleAddonsInPriorityOrder(state.settings.addonSources)
+
+            val bestLocal = localCandidates.firstOrNull()
+            if (bestLocal?.track != null) {
+                qualityUpgradeCache.putMatch(
+                    sourceKey = active.id,
+                    targetId = bestLocal.track.id,
+                    sourceLabel = bestLocal.sourceLabel,
+                    isLocal = true,
+                    tier = bestLocal.tier,
+                    sampleOffset = 0L,
+                    loudnessGainDb = 0f,
+                )
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    selectTrackAndPlay(bestLocal.track)
+                    _uiState.update {
+                        it.copy(
+                            qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus(
+                                phase = app.dazzit.player.ui.components.QualityUpgradePhase.UPGRADED,
+                                label = bestLocal.tier.label,
+                                detail = "Upgraded to ${bestLocal.sourceLabel}",
+                            ),
+                            transientStatus = "Upgraded to ${bestLocal.sourceLabel}",
+                        )
+                    }
+                }
+            } else {
+                qualityUpgradeCache.putMiss(active.id)
+                val addonNote = if (rankedAddons.isNotEmpty()) {
+                    "No higher local copy; checked ${rankedAddons.size} addon source(s)"
+                } else {
+                    "Already at highest available quality"
+                }
+                _uiState.update {
+                    it.copy(
+                        qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus(
+                            phase = app.dazzit.player.ui.components.QualityUpgradePhase.UNAVAILABLE,
+                            label = "Best available",
+                            detail = addonNote,
+                        ),
+                        transientStatus = addonNote,
+                    )
+                }
+            }
+            kotlinx.coroutines.delay(4_500L)
+            _uiState.update { curr ->
+                if (curr.qualityUpgradeStatus.phase != app.dazzit.player.ui.components.QualityUpgradePhase.PIDAZZING) {
+                    curr.copy(qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus())
+                } else curr
+            }
+        }
+    }
+
+    fun setGithubUpdaterRepoSlug(slug: String) {
+        viewModelScope.launch { settingsRepo.setGithubUpdaterRepoSlug(slug) }
+    }
+
+    fun neverRemindUpdateVersion(version: String) {
+        viewModelScope.launch { settingsRepo.setUpdaterNeverRemindVersion(version) }
+    }
+
+    fun snoozeUpdateLater(hours: Long = 24L) {
+        viewModelScope.launch {
+            settingsRepo.setUpdaterSnoozedUntilMs(System.currentTimeMillis() + hours * 3_600_000L)
+        }
+    }
+
+    fun buildBackupJson(selected: Set<app.dazzit.player.core.BackupSection>): String {
+        val st = _uiState.value
+        val s = st.settings
+        val settingsSnap = app.dazzit.player.core.BackupSettingsSnapshot(
+            deepPerformanceMode = s.deepPerformanceMode,
+            seamlessQualityUpgradeEnabled = s.seamlessQualityUpgradeEnabled,
+            directSourceStreamEnabled = s.directSourceStreamEnabled,
+            smartLyricSyncEnabled = s.smartLyricSyncEnabled,
+            smartLyricEnabledModels = s.smartLyricEnabledModels.toList().sorted(),
+            displayRefreshRateTarget = s.displayRefreshRateTarget.name,
+            githubUpdaterRepoSlug = s.githubUpdaterRepoSlug,
+            widditDisplayName = s.widditDisplayName,
+        )
+        val themeSnap = app.dazzit.player.core.BackupThemeSnapshot(
+            activeThemePackName = s.activeThemePackName,
+            themePackJson = app.dazzit.player.data.DeclarativeThemePack.exportJson(
+                app.dazzit.player.data.DeclarativeThemePack.fromCurrentSettings(s),
+            ),
+        )
+        val eqSnap = app.dazzit.player.core.BackupEqualizerSnapshot(
+            eqEnabled = st.eqEnabled,
+            eqPresetJson = "${st.eqPreset.name}|${st.eqPreset.preampDb}",
+        )
+        return app.dazzit.player.core.BackupBundleCodec.encode(
+            selectedSections = selected,
+            appVersion = app.dazzit.player.BuildConfig.VERSION_NAME,
+            listeningHistoryJson = st.listeningStatsData.toString(),
+            appDataJson = "{\"queueCount\":${st.queue.size}}",
+            settings = settingsSnap,
+            playlistsJson = st.customPlaylists.joinToString(",") { it.name },
+            equalizer = eqSnap,
+            themes = themeSnap,
+        )
+    }
+
+    fun applyBackupJson(
+        rawJson: String,
+        requested: Set<app.dazzit.player.core.BackupSection>,
+    ): Result<app.dazzit.player.core.BackupRestoreSummary> {
+        val decoded = app.dazzit.player.core.BackupBundleCodec.decode(rawJson)
+            .getOrElse { return Result.failure(it) }
+        val summary = app.dazzit.player.core.BackupBundleCodec.summarizeRestore(decoded, requested)
+        viewModelScope.launch {
+            if (app.dazzit.player.core.BackupSection.SETTINGS in summary.restoredSections) {
+                decoded.settings?.let { snap ->
+                    settingsRepo.setDeepPerformanceMode(snap.deepPerformanceMode)
+                    settingsRepo.setSeamlessQualityUpgradeEnabled(snap.seamlessQualityUpgradeEnabled)
+                    settingsRepo.setDirectSourceStreamEnabled(snap.directSourceStreamEnabled)
+                    settingsRepo.setSmartLyricSyncEnabled(snap.smartLyricSyncEnabled)
+                    settingsRepo.setSmartLyricEnabledModels(snap.smartLyricEnabledModels.toSet())
+                    settingsRepo.setDisplayRefreshRateTarget(
+                        app.dazzit.player.data.DisplayRefreshRateTarget.fromStoredName(snap.displayRefreshRateTarget),
+                    )
+                    settingsRepo.setGithubUpdaterRepoSlug(snap.githubUpdaterRepoSlug)
+                    if (snap.widditDisplayName.isNotBlank()) {
+                        settingsRepo.setWidditDisplayName(snap.widditDisplayName)
+                    }
+                }
+            }
+            if (app.dazzit.player.core.BackupSection.THEMES in summary.restoredSections) {
+                decoded.themes?.themePackJson?.let { rawPack ->
+                    app.dazzit.player.data.DeclarativeThemePack.parseAndValidate(rawPack)
+                        .getOrNull()
+                        ?.let { applyDeclarativeThemePack(it) }
+                }
+            }
+        }
+        return Result.success(summary)
+    }
+
     // ---- Online Metadata, Cover Art & Library Diagnostics Tools ----
 
     fun setOnlineMetadataAndArtEnabled(enabled: Boolean) {

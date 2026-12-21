@@ -253,6 +253,7 @@ enum class DisplayRefreshRateTarget(
     val targetHz: Int,
 ) {
     AUTO("Auto", 0),
+    HZ_30("30 Hz", 30),
     HZ_60("60 Hz", 60),
     HZ_90("90 Hz", 90),
     HZ_120("120 Hz", 120),

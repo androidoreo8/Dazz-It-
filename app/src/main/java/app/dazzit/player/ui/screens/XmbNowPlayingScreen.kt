@@ -754,6 +754,7 @@ fun XmbNowPlayingScreen(
                 val latestOnNavigateLibrary by rememberUpdatedState(onNavigateLibrary)
                 val latestOnNavigateEq by rememberUpdatedState(onNavigateEq)
                 val latestOnNavigateProbe by rememberUpdatedState(onNavigateProbe)
+                val latestPidazzIt by rememberUpdatedState(app.dazzit.player.ui.components.LocalPidazzItTrigger.current)
                 val latestOnCycleMode by rememberUpdatedState(onCyclePlaybackMode)
 
                 BoxWithConstraints(
@@ -876,6 +877,7 @@ fun XmbNowPlayingScreen(
                                                     ModeSwipeAction.OPEN_EQ -> latestOnNavigateEq()
                                                     ModeSwipeAction.OPEN_PROBE -> latestOnNavigateProbe()
                                                     ModeSwipeAction.OPEN_DIXXIT -> showDixxitSheet = true
+                                                    ModeSwipeAction.PIDAZZ_IT -> latestPidazzIt()
                                                 }
                                             }
                                             modeDragX = 0f
@@ -947,6 +949,7 @@ fun XmbNowPlayingScreen(
                                                     PlaySwipeAction.OPEN_EQ -> latestOnNavigateEq()
                                                     PlaySwipeAction.CYCLE_MODE -> latestOnCycleMode(1)
                                                     PlaySwipeAction.OPEN_DIXXIT -> showDixxitSheet = true
+                                                    PlaySwipeAction.PIDAZZ_IT -> latestPidazzIt()
                                                 }
                                             }
                                             playDragX = 0f

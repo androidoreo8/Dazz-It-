@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import app.dazzit.player.core.DsdOutputMode
@@ -350,6 +351,10 @@ enum class PlaySwipeAction(
         title = "Open Dixxit!",
         subtitle = "Custom automix designer",
     ),
+    PIDAZZ_IT(
+        title = "Pidazz It!",
+        subtitle = "Upgrade track quality",
+    ),
 }
 
 /**
@@ -403,6 +408,10 @@ enum class ModeSwipeAction(
     OPEN_DIXXIT(
         title = "Open Dixxit!",
         subtitle = "Custom automix designer",
+    ),
+    PIDAZZ_IT(
+        title = "Pidazz It!",
+        subtitle = "Upgrade track quality",
     ),
 }
 
@@ -465,11 +474,11 @@ enum class LyricsSaveDestination(
 
 enum class SettingsCategory(val label: String) {
     PLAYER_UI("Player UI"),
-    AUDIO_DAC("Audio"),
     LIBRARY_UI("Library Interface"),
+    AUDIO_DAC("Audio"),
     DSP_PEQ("DSP"),
-    ADVANCED("Advanced"),
     STREAMING("Streaming"),
+    ADVANCED("Advanced"),
     ;
 
     companion object {
@@ -690,6 +699,14 @@ data class UserSettings(
     val activeThemePackName: String? = null,
     val previousThemeSnapshotJson: String? = null,
     val widditDisplayName: String = "",
+    val deepPerformanceMode: Boolean = false,
+    val seamlessQualityUpgradeEnabled: Boolean = false,
+    val directSourceStreamEnabled: Boolean = false,
+    val smartLyricSyncEnabled: Boolean = false,
+    val smartLyricEnabledModels: Set<String> = emptySet(),
+    val githubUpdaterRepoSlug: String = "",
+    val updaterNeverRemindVersion: String = "",
+    val updaterSnoozedUntilMs: Long = 0L,
 )
 
 private val ConfigJson = Json {
@@ -857,6 +874,14 @@ class SettingsRepository(private val context: Context) {
         val ACTIVE_THEME_PACK_NAME = stringPreferencesKey("active_theme_pack_name")
         val PREVIOUS_THEME_SNAPSHOT_JSON = stringPreferencesKey("previous_theme_snapshot_json")
         val WIDDIT_DISPLAY_NAME = stringPreferencesKey("widdit_display_name")
+        val DEEP_PERFORMANCE_MODE = booleanPreferencesKey("deep_performance_mode")
+        val SEAMLESS_QUALITY_UPGRADE_ENABLED = booleanPreferencesKey("seamless_quality_upgrade_enabled")
+        val DIRECT_SOURCE_STREAM_ENABLED = booleanPreferencesKey("direct_source_stream_enabled")
+        val SMART_LYRIC_SYNC_ENABLED = booleanPreferencesKey("smart_lyric_sync_enabled")
+        val SMART_LYRIC_ENABLED_MODELS_JSON = stringPreferencesKey("smart_lyric_enabled_models_json")
+        val GITHUB_UPDATER_REPO_SLUG = stringPreferencesKey("github_updater_repo_slug")
+        val UPDATER_NEVER_REMIND_VERSION = stringPreferencesKey("updater_never_remind_version")
+        val UPDATER_SNOOZED_UNTIL_MS = longPreferencesKey("updater_snoozed_until_ms")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data
@@ -1071,6 +1096,14 @@ class SettingsRepository(private val context: Context) {
             activeThemePackName = prefs[Keys.ACTIVE_THEME_PACK_NAME]?.takeIf { it.isNotBlank() },
             previousThemeSnapshotJson = prefs[Keys.PREVIOUS_THEME_SNAPSHOT_JSON]?.takeIf { it.isNotBlank() },
             widditDisplayName = prefs[Keys.WIDDIT_DISPLAY_NAME]?.trim()?.take(32).orEmpty(),
+            deepPerformanceMode = prefs[Keys.DEEP_PERFORMANCE_MODE] ?: false,
+            seamlessQualityUpgradeEnabled = prefs[Keys.SEAMLESS_QUALITY_UPGRADE_ENABLED] ?: false,
+            directSourceStreamEnabled = prefs[Keys.DIRECT_SOURCE_STREAM_ENABLED] ?: false,
+            smartLyricSyncEnabled = prefs[Keys.SMART_LYRIC_SYNC_ENABLED] ?: false,
+            smartLyricEnabledModels = decodeOrDefault(prefs[Keys.SMART_LYRIC_ENABLED_MODELS_JSON]) { emptyList<String>() }.toSet(),
+            githubUpdaterRepoSlug = prefs[Keys.GITHUB_UPDATER_REPO_SLUG].orEmpty().trim(),
+            updaterNeverRemindVersion = prefs[Keys.UPDATER_NEVER_REMIND_VERSION].orEmpty().trim(),
+            updaterSnoozedUntilMs = prefs[Keys.UPDATER_SNOOZED_UNTIL_MS] ?: 0L,
         )
     }
 
@@ -1865,6 +1898,51 @@ class SettingsRepository(private val context: Context) {
             else prefs[Keys.ACTIVE_THEME_PACK_NAME] = name
             if (previousSnapshotJson.isNullOrBlank()) prefs.remove(Keys.PREVIOUS_THEME_SNAPSHOT_JSON)
             else prefs[Keys.PREVIOUS_THEME_SNAPSHOT_JSON] = previousSnapshotJson
+        }
+    }
+
+    suspend fun setDeepPerformanceMode(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.DEEP_PERFORMANCE_MODE] = enabled }
+    }
+
+    suspend fun setSeamlessQualityUpgradeEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.SEAMLESS_QUALITY_UPGRADE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setDirectSourceStreamEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.DIRECT_SOURCE_STREAM_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setSmartLyricSyncEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.SMART_LYRIC_SYNC_ENABLED] = enabled }
+    }
+
+    suspend fun setSmartLyricEnabledModels(modelIds: Set<String>) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.SMART_LYRIC_ENABLED_MODELS_JSON] =
+                ConfigJson.encodeToString(modelIds.toList().sorted())
+        }
+    }
+
+    suspend fun setGithubUpdaterRepoSlug(slug: String) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.GITHUB_UPDATER_REPO_SLUG] = slug.trim().take(128)
+        }
+    }
+
+    suspend fun setUpdaterNeverRemindVersion(version: String) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.UPDATER_NEVER_REMIND_VERSION] = version.trim().take(64)
+        }
+    }
+
+    suspend fun setUpdaterSnoozedUntilMs(epochMs: Long) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.UPDATER_SNOOZED_UNTIL_MS] = epochMs.coerceAtLeast(0L)
         }
     }
 }

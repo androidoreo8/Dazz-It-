@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.BatteryStd
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.Check
@@ -367,6 +368,22 @@ fun SettingsScreen(
     onDismissMiniplayer: () -> Unit = {},
     onSeekTo: (Long) -> Unit = {},
     onPreviewAppUpdate: (Boolean) -> Unit = {},
+    onSetDeepPerformanceMode: (Boolean) -> Unit = {},
+    onSetDisplayRefreshRateTarget: (app.dazzit.player.data.DisplayRefreshRateTarget) -> Unit = {},
+    onSetSeamlessQualityUpgrade: (Boolean) -> Unit = {},
+    onSetDirectSourceStream: (Boolean) -> Unit = {},
+    onSetSmartLyricSyncEnabled: (Boolean) -> Unit = {},
+    onToggleSmartLyricModel: (String, Boolean) -> Unit = { _, _ -> },
+    onDeleteSmartLyricModel: (String) -> Unit = {},
+    onSetGithubUpdaterRepoSlug: (String) -> Unit = {},
+    onNeverRemindUpdate: (String) -> Unit = {},
+    onSnoozeUpdateLater: () -> Unit = {},
+    onBuildBackupJson: (Set<app.dazzit.player.core.BackupSection>) -> String = { "{}" },
+    onApplyBackupJson: (String, Set<app.dazzit.player.core.BackupSection>) -> Result<app.dazzit.player.core.BackupRestoreSummary> = { _, _ ->
+        Result.failure(IllegalStateException("Backup restore unavailable"))
+    },
+    onImportThemePackJson: (String) -> Boolean = { false },
+    smartLyricStates: Map<String, app.dazzit.player.core.SmartLyricDownloadState> = emptyMap(),
 ) {
     var editingSlot by remember { mutableStateOf<GestureSlot?>(null) }
     var editingFadeSlot by remember { mutableStateOf<FadeTimerSlot?>(null) }
@@ -1297,6 +1314,24 @@ fun SettingsScreen(
                         }
 
                         SettingsCategory.AUDIO_DAC -> {
+                            item(key = "audio_quality_upgrade_card") {
+                                app.dazzit.player.ui.components.QualityUpgradeSettingsCard(
+                                    seamlessUpgradeEnabled = settings.seamlessQualityUpgradeEnabled,
+                                    directSourceEnabled = settings.directSourceStreamEnabled,
+                                    onToggleSeamlessUpgrade = onSetSeamlessQualityUpgrade,
+                                    onToggleDirectSource = onSetDirectSourceStream,
+                                )
+                            }
+                            item(key = "audio_smart_lyric_sync_card") {
+                                app.dazzit.player.ui.components.SmartLyricSyncSettingsCard(
+                                    enabled = settings.smartLyricSyncEnabled,
+                                    selectedModelIds = settings.smartLyricEnabledModels,
+                                    downloadStates = smartLyricStates,
+                                    onToggleEnabled = onSetSmartLyricSyncEnabled,
+                                    onToggleModel = { info, checked -> onToggleSmartLyricModel(info.modelId, checked) },
+                                    onDeleteModel = { info -> onDeleteSmartLyricModel(info.modelId) },
+                                )
+                            }
                             item {
                                 val realCount = uiState.queue.count { !it.isReferenceTone }
                                 SettingsNavRow(
@@ -1653,6 +1688,146 @@ fun SettingsScreen(
                         }
 
                         SettingsCategory.ADVANCED -> {
+                            item(key = "adv_perf_and_fps") {
+                                app.dazzit.player.ui.components.PerformanceAndFpsSettingsCard(
+                                    deepPerformanceMode = settings.deepPerformanceMode,
+                                    refreshRateTarget = settings.displayRefreshRateTarget,
+                                    onToggleDeepPerformance = onSetDeepPerformanceMode,
+                                    onSelectRefreshRate = onSetDisplayRefreshRateTarget,
+                                )
+                            }
+                            item(key = "adv_github_updater") {
+                                val updaterScope = androidx.compose.runtime.rememberCoroutineScope()
+                                var checkingUpdate by remember { mutableStateOf(false) }
+                                var updateMsg by remember { mutableStateOf<String?>(null) }
+                                var pendingRelease by remember { mutableStateOf<app.dazzit.player.core.CheckedUpdateResult?>(null) }
+                                val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                                app.dazzit.player.ui.components.GitHubUpdaterSettingsCard(
+                                    repoSlug = settings.githubUpdaterRepoSlug,
+                                    currentVersion = app.dazzit.player.BuildConfig.VERSION_NAME,
+                                    isChecking = checkingUpdate,
+                                    statusMessage = updateMsg,
+                                    onSaveRepoSlug = onSetGithubUpdaterRepoSlug,
+                                    onCheckNow = {
+                                        val slug = settings.githubUpdaterRepoSlug
+                                        checkingUpdate = true
+                                        updateMsg = "Checking GitHub Releases…"
+                                        updaterScope.launch {
+                                            val res = app.dazzit.player.core.GitHubReleaseUpdater.checkLatestRelease(
+                                                repoSlug = slug,
+                                                currentVersion = app.dazzit.player.BuildConfig.VERSION_NAME,
+                                                neverRemindVersion = settings.updaterNeverRemindVersion,
+                                                snoozedUntilMs = settings.updaterSnoozedUntilMs,
+                                            )
+                                            checkingUpdate = false
+                                            res.onSuccess { checked ->
+                                                if (checked.updateAvailable) {
+                                                    updateMsg = "Update ${checked.latestVersion} available"
+                                                    pendingRelease = checked
+                                                } else {
+                                                    updateMsg = "You're up to date (${checked.latestVersion})"
+                                                }
+                                            }.onFailure { err ->
+                                                updateMsg = err.message ?: "Update check failed"
+                                            }
+                                        }
+                                    },
+                                )
+                                pendingRelease?.let { rel ->
+                                    app.dazzit.player.ui.components.GitHubUpdateChangelogDialog(
+                                        result = rel,
+                                        onUpdate = {
+                                            pendingRelease = null
+                                            if (rel.releasePageUrl.isNotBlank()) {
+                                                uriHandler.openUri(rel.releasePageUrl)
+                                            }
+                                        },
+                                        onLater = {
+                                            pendingRelease = null
+                                            onSnoozeUpdateLater()
+                                        },
+                                        onNeverRemind = {
+                                            pendingRelease = null
+                                            onNeverRemindUpdate(rel.latestVersion)
+                                        },
+                                    )
+                                }
+                            }
+                            item(key = "adv_selectable_backup") {
+                                val ctx = androidx.compose.ui.platform.LocalContext.current
+                                var selectedSections by remember {
+                                    mutableStateOf(app.dazzit.player.core.BackupSection.entries.toSet())
+                                }
+                                var backupStatus by remember { mutableStateOf<String?>(null) }
+                                val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                                    contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+                                ) { uri ->
+                                    if (uri != null) {
+                                        val ok = runCatching {
+                                            val payload = onBuildBackupJson(selectedSections)
+                                            ctx.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                                                it.write(payload)
+                                            }
+                                        }.isSuccess
+                                        backupStatus = if (ok) {
+                                            "Exported ${selectedSections.size} section(s)"
+                                        } else {
+                                            "Export failed"
+                                        }
+                                    }
+                                }
+                                val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                                ) { uri ->
+                                    if (uri != null) {
+                                        val text = runCatching {
+                                            ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
+                                                it.readText()
+                                            }
+                                        }.getOrNull().orEmpty()
+                                        onApplyBackupJson(text, selectedSections).onSuccess { sum ->
+                                            backupStatus = "Restored ${sum.restoredSections.size}, skipped ${sum.skippedSections.size}"
+                                        }.onFailure { err ->
+                                            backupStatus = err.message ?: "Import failed"
+                                        }
+                                    }
+                                }
+                                app.dazzit.player.ui.components.SelectableBackupSettingsCard(
+                                    selectedSections = selectedSections,
+                                    statusMessage = backupStatus,
+                                    onToggleSection = { section, checked ->
+                                        selectedSections = if (checked) {
+                                            selectedSections + section
+                                        } else {
+                                            selectedSections - section
+                                        }
+                                    },
+                                    onExportBackup = { exportLauncher.launch("dazzit-backup.json") },
+                                    onImportBackup = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
+                                )
+                            }
+                            item(key = "adv_custom_theme_import") {
+                                val ctx = androidx.compose.ui.platform.LocalContext.current
+                                val themeLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                                ) { uri ->
+                                    if (uri != null) {
+                                        val text = runCatching {
+                                            ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
+                                                it.readText()
+                                            }
+                                        }.getOrNull().orEmpty()
+                                        if (text.isNotBlank()) onImportThemePackJson(text)
+                                    }
+                                }
+                                SettingsNavRow(
+                                    icon = Icons.Outlined.AutoAwesome,
+                                    title = "Import Custom Theme",
+                                    value = settings.activeThemePackName ?: "JSON",
+                                    onClick = { themeLauncher.launch(arrayOf("application/json", "text/plain")) },
+                                    tag = "settings_import_custom_theme",
+                                )
+                            }
                             item(key = "app_update_preview") {
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.CloudDownload,
@@ -2609,7 +2784,7 @@ private fun XmbSettingsCategoryBar(
                                     drawCircle(tint, radius = 2f * sx, center = Offset(12f * sx, 15f * sy))
                                     drawCircle(tint, radius = 2f * sx, center = Offset(18f * sx, 10f * sy))
                                 }
-                                1 -> {
+                                SettingsCategory.AUDIO_DAC.ordinal -> {
                                     // USB Dongle DAC icon (USB-C connector -> flex cable -> DAC body + output jack)
                                     drawRoundRect(
                                         tint,
@@ -2650,7 +2825,7 @@ private fun XmbSettingsCategoryBar(
                                         style = stroke,
                                     )
                                 }
-                                2 -> {
+                                SettingsCategory.LIBRARY_UI.ordinal -> {
                                     // Stacked books / bookshelf icon for Library Interface
                                     drawRoundRect(tint, Offset(4f * sx, 5f * sy), Size(16f * sx, 4.2f * sy), CornerRadius(1.2f * sx), style = stroke)
                                     drawRoundRect(tint, Offset(5.5f * sx, 9.8f * sy), Size(14.5f * sx, 4.2f * sy), CornerRadius(1.2f * sx), style = stroke)
