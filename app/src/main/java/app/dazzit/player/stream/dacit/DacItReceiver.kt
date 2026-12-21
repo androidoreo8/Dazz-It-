@@ -76,7 +76,7 @@ internal class DacItReceiver(
         socket.tcpNoDelay = true
         socket.soTimeout = 45000
         val output = DataOutputStream(socket.getOutputStream())
-        output.writeInt(ROOM_MAGIC)
+        output.writeInt(if (config.lightGuest) ROOM_LIGHT else ROOM_MAGIC)
         output.write(reply.second)
         output.write(roomProof(config.password, reply.second))
         output.writeUTF(android.os.Build.MODEL.take(40))
@@ -349,7 +349,7 @@ internal class DacItReceiver(
             } finally {
                 audioReply = null
                 end()
-                if (!closed) status(if (pc) "Ready for PC" else "Waiting for $address")
+                if (!closed && wasConnected) throw IOException("Sender disconnected")
             }
         }
     }
@@ -380,7 +380,10 @@ internal class DacItReceiver(
             } catch (_: SocketTimeoutException) {
                 val now = System.nanoTime()
                 window?.flush(now)
-                if (active && (finish || (!paused && now - last > 2_000_000_000L))) complete()
+                if (active && (finish || (!paused && now - last > 2_000_000_000L))) {
+                    complete()
+                    if (!closed) throw IOException("Sender disconnected")
+                }
                 continue
             }
             if (packet.address != trusted) continue
@@ -403,6 +406,7 @@ internal class DacItReceiver(
     // The reverse direction remains available when the queue is idle.
     private fun session(data: DataInputStream, label: String, mode: Bpa1TransportMode) {
         enhanced = true
+        wasConnected = true
         caps()?.let { send(it) }
         var opus: uniffi.dazzit_core.LinkDecoder? = null
         status("$label · Connected")

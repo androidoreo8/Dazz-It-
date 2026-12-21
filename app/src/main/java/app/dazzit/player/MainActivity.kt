@@ -274,12 +274,18 @@ class MainActivity : ComponentActivity() {
         player.muzoConnect.handle(intent?.data)
         setContent {
             val vm = player
-            val uiState by vm.uiState.collectAsStateWithLifecycle()
+            val originalState by vm.uiState.collectAsStateWithLifecycle()
+            val performance = app.dazzit.player.ui.screens.PlayerControls.performance(this@MainActivity)
+            val uiState = if (!performance.value) originalState else originalState.copy(
+                settings = originalState.settings.copy(animationsEnabled = false,
+                    showArtworkWaveOverlay = false, lyricsCanvasBackdrop = false))
             val navController = rememberNavController()
             val coroutineScope = rememberCoroutineScope()
             var isPlayerExpanded by rememberSaveable { mutableStateOf(false) }
+    var showOutputHubSheet by remember { mutableStateOf(false) }
     LaunchedEffect(vm) {
         for (message in vm.receiverExits) {
+            showOutputHubSheet = false
             isPlayerExpanded = false
             navController.navigate(StreamReceiverRoute) { launchSingleTop = true }
             vm.setTransientStatus(message)
@@ -631,7 +637,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val widditState by vm.widditController.state.collectAsStateWithLifecycle()
-                var showOutputHubSheet by remember { mutableStateOf(false) }
+                
 
                 ProvideDazzitAdaptive {
                 AppUiShellHost(activeShell = uiState.settings.appUiShell) {
@@ -2539,6 +2545,9 @@ class MainActivity : ComponentActivity() {
                     if (showOutputHubSheet) {
                         OutputCastWidditSheet(
                     offlineActive = uiState.offlineRoom != null,
+                    streamBusy = uiState.offlineRoom == null && (uiState.dacItStatus != null ||
+                        uiState.sendingTrack != null || uiState.receiverSnapshot.listening || uiState.reconnectStatus != null),
+                    stopStream = vm::leaveStreamForWiddit,
                     offlineContent = { app.dazzit.player.ui.components.OfflinePanel(uiState, vm) },
                             outputStatus = uiState.outputStatus,
                             currentTrack = uiState.activeTrack,

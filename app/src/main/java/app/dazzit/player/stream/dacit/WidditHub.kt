@@ -13,6 +13,7 @@ internal const val ROOM_SONG = 0x53
 internal const val ROOM_CLOCK = 0x54
 internal const val ROOM_LOCAL = 0x55
 internal const val ROOM_BOOT = 0x56
+internal const val ROOM_LIGHT = 0x57494433
 internal const val ROOM_MAGIC = 0x57494432
 
 internal fun hostProbe(code: String) = roomProbe(code) + "!HOST".toByteArray()
@@ -67,10 +68,17 @@ internal class WidditHub(
     private var epoch = 0L
     private var position = 0L
     private var paused = false
-    private var replay: ((Long) -> List<ByteArray>)? = null
+    private var replay: ((Long, Boolean) -> List<ByteArray>)? = null
+    private var encoder: uniffi.dazzit_core.LinkEncoder? = null
+    private var rate = 0
+    private var bits = 0
+    private fun releaseEncoder() {
+        encoder?.close()
+        encoder = null
+    }
     private var clockAt = 0L
     private data class Message(val audio: Boolean, val bytes: ByteArray, val last: Boolean = false)
-    private inner class Guest(val person: RoomPerson, val socket: Socket) {
+    private inner class Guest(val person: RoomPerson, val socket: Socket, val light: Boolean) {
         val queue = ArrayBlockingQueue<Message>(96)
         var local = false
         fun offer(bytes: ByteArray, audio: Boolean = false, last: Boolean = false) {
@@ -130,7 +138,8 @@ internal class WidditHub(
         socket.tcpNoDelay = true
         val input = DataInputStream(socket.getInputStream())
         val output = DataOutputStream(socket.getOutputStream())
-        if (input.readInt() != ROOM_MAGIC) return
+        val protocol = input.readInt()
+        if (protocol != ROOM_MAGIC && protocol != ROOM_LIGHT) return
         val token = ByteArray(16).also { input.readFully(it) }
         if (!tickets.consume(socket.inetAddress, token, System.nanoTime())) return
         val proof = ByteArray(32).also { input.readFully(it) }
@@ -141,13 +150,13 @@ internal class WidditHub(
         val person = RoomPerson(id, name)
         if (options.approve && !roster.ask(person).get(40, TimeUnit.SECONDS)) { output.writeInt(2); return }
         socket.soTimeout = 0
-        val guest = Guest(person, socket)
+        val guest = Guest(person, socket, protocol == ROOM_LIGHT)
         synchronized(this) {
             if (stopped || guests.size >= 4) { output.writeInt(3); return }
             guests[id] = guest
             publish()
             guest.offer(state())
-            replay?.invoke(position)?.forEach { guest.offer(it) }
+            replay?.invoke(position, guest.light)?.forEach { guest.offer(it) }
         }
         output.writeInt(0)
         guest.start()
@@ -188,15 +197,23 @@ internal class WidditHub(
         paused = false
         val identity = ControlEnvelope.buildFrame(ROOM_SONG, ByteBuffer.allocate(8).putLong(epoch).array() +
             video.orEmpty().take(32).toByteArray())
+        releaseEncoder()
+        val wire = ByteBuffer.wrap(header)
+        rate = wire.getInt(4)
+        bits = if (wire.getInt(12) == ENC_PCM_16) 16 else 24
         val start = ControlEnvelope.buildFrame(TRACK_EXT, header)
+        val compressed = ControlEnvelope.buildFrame(TRACK_EXT, WirePlan(48000, ENC_OPUS).header())
+        val lossy = ControlEnvelope.buildFrame(SOURCE_EXT, byteArrayOf(2))
         val source = ControlEnvelope.buildFrame(SOURCE_EXT, byteArrayOf(kind.toByte()))
-        replay = { at ->
-            listOfNotNull(source, start, ControlEnvelope.encodeMeta(info.title, info.artist, info.album,
+        replay = { at, light ->
+            listOfNotNull(if (light) lossy else source, if (light) compressed else start, ControlEnvelope.encodeMeta(info.title, info.artist, info.album,
                 "Widdit", info.durationMs + base, at, !paused, ""), art, identity,
                 byteArrayOf((if (paused) CMD_STATE_PAUSED else CMD_STATE_PLAYING).toByte()))
         }
-        val frames = replay!!(base)
-        guests.values.forEach { guest -> guest.local = false; frames.forEach { guest.offer(it) } }
+        guests.values.forEach { guest ->
+            guest.local = false
+            replay!!(base, guest.light).forEach { guest.offer(it) }
+        }
     }
     @Synchronized fun pause(value: Boolean) {
         paused = value
@@ -204,10 +221,26 @@ internal class WidditHub(
     }
     @Synchronized fun emit(packet: ByteArray, offset: Int, endMs: Long) {
         position = endMs
-        if (guests.isEmpty()) return
-        val audio = if (guests.values.any { !it.local }) packet.copyOfRange(offset, packet.size) else null
-        guests.values.forEach { if (!it.local && audio != null) it.offer(audio, audio = true) }
+        if (guests.values.any { !it.local }) {
+            val audio = packet.copyOfRange(offset, packet.size)
+            guests.values.forEach { if (!it.local && !it.light) it.offer(audio, audio = true) }
+            if (guests.values.any { it.light && !it.local }) compress(audio, false)
+            else releaseEncoder()
+        } else releaseEncoder()
         if (position - clockAt >= 40) tick()
+    }
+    private fun compress(bytes: ByteArray, flush: Boolean) {
+        try {
+            val current = encoder ?: uniffi.dazzit_core.LinkEncoder(rate.toUInt(), bits.toUShort(),
+                48000u, 96u).also { encoder = it }
+            for (frame in current.push(bytes, flush)) {
+                guests.values.forEach { if (it.light && !it.local) it.offer(frame, audio = true) }
+            }
+        } catch (_: Exception) {
+            // Never feed raw PCM to an Opus decoder or interrupt the PCM group.
+            releaseEncoder()
+            guests.values.filter { it.light && !it.local }.forEach { runCatching { it.socket.close() } }
+        }
     }
     private fun tick() {
         clockAt = position
@@ -215,6 +248,8 @@ internal class WidditHub(
         guests.values.forEach { it.offer(frame) }
     }
     @Synchronized fun end(switched: Boolean) {
+        if (!switched && encoder != null) compress(byteArrayOf(), true)
+        releaseEncoder()
         tick()
         val frame = ControlEnvelope.buildFrame(END_EXT, byteArrayOf(if (switched) 1 else 0))
         guests.values.forEach { it.offer(frame) }
@@ -225,6 +260,6 @@ internal class WidditHub(
         runCatching { tcp.close() }
         udp.close()
         sockets.forEach { runCatching { it.close() } }
-        synchronized(this) { guests.clear(); roster.clear() }
+        synchronized(this) { releaseEncoder(); guests.clear(); roster.clear() }
     }
 }

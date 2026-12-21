@@ -17,6 +17,8 @@ internal fun OfflinePanel(state: DazzitUiState, vm: DazzitViewModel) {
     var hosting by rememberSaveable { mutableStateOf(true) }
     val code = rememberSaveable { (100000 + java.security.SecureRandom().nextInt(900000)).toString() }
     var entry by rememberSaveable { mutableStateOf("") }
+    val roomPrefs = remember { context.getSharedPreferences("widdit_room", 0) }
+    var light by remember { mutableStateOf(roomPrefs.getBoolean("light", false)) }
     var password by remember { mutableStateOf("") }
     var muted by remember { mutableStateOf(false) }
     var allow by remember { mutableStateOf(false) }
@@ -57,6 +59,13 @@ internal fun OfflinePanel(state: DazzitUiState, vm: DazzitViewModel) {
             OutlinedTextField(password, { password = it.take(64) }, singleLine = true,
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                 label = { Text("Password (optional)") })
+            if (!host) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Low-bandwidth audio")
+                    Switch(light, { light = it; roomPrefs.edit().putBoolean("light", it).apply() })
+                }
+                if (light) Text("Host audio uses 96 kbps Opus to reduce network delays.", style = MaterialTheme.typography.bodySmall)
+            }
             if (host) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Approve requests")
                 Switch(approve, { approve = it })
@@ -78,7 +87,7 @@ internal fun OfflinePanel(state: DazzitUiState, vm: DazzitViewModel) {
         else Button(enabled = host || entry.length == 6, onClick = {
             val prefs = LinkPreferences.load(context).copy(codec = StreamCodec.PCM, buffer = BufferMode.LOW)
             val options = DacItOptions(DacLink.TCP, "", room = if (host) code else entry, password = password,
-                approve = approve, muteHost = muted, guestControl = allow, preferences = prefs)
+                lightGuest = !host && light, approve = approve, muteHost = muted, guestControl = allow, preferences = prefs)
             val ok = if (host) vm.sendDacIt(state.activeTrack, options) else vm.receiveDacIt(options)
             if (!ok) vm.setTransientStatus("Room unavailable")
         }) { Text(if (host) "Start room" else "Join") }

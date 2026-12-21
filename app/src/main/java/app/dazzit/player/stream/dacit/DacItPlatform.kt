@@ -24,6 +24,7 @@ data class DacItOptions(
     val room: String? = null,
     val password: String = "",
     val approve: Boolean = false,
+    val lightGuest: Boolean = false,
     val muteHost: Boolean = false,
     val guestControl: Boolean = false,
     val preferences: LinkPreferences = LinkPreferences(),

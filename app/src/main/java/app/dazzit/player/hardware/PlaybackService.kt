@@ -84,6 +84,10 @@ object PlaybackSessionBridge {
         transport = handler
     }
 
+    fun unregisterTransport(handler: PlaybackSessionTransport) {
+        if (transport === handler) transport = null
+    }
+
     fun attachService(service: PlaybackService?) {
         activeService = service
         if (service != null) {
@@ -128,6 +132,49 @@ class PlaybackService : Service() {
         const val ACTION_NEXT = "app.dazzit.player.action.NEXT"
         const val ACTION_PREV = "app.dazzit.player.action.PREV"
         const val ACTION_STOP = "app.dazzit.player.action.STOP"
+    }
+
+    // System media controls and legacy actions must reach the same owner as MainActivity.
+    private fun playerTransport(): PlaybackSessionTransport =
+        PlaybackOwner.player(application).sessionTransport
+
+    internal var commandTarget: () -> PlaybackSessionTransport = ::playerTransport
+
+    internal val systemControls = object : MediaSession.Callback() {
+        override fun onPlay() {
+            if (PlaybackSessionBridge.currentSnapshot().route != "Sending") requestAudioFocusIfNeeded()
+            commandTarget().onPlayFromSession()
+        }
+        override fun onPause() {
+            resumeOnFocusGain = false
+            commandTarget().onPauseFromSession()
+        }
+        override fun onSkipToNext() = commandTarget().onSkipNextFromSession()
+        override fun onSkipToPrevious() = commandTarget().onSkipPreviousFromSession()
+        override fun onSeekTo(pos: Long) = commandTarget().onSeekToFromSession(pos)
+        override fun onStop() {
+            resumeOnFocusGain = false
+            abandonAudioFocus()
+            commandTarget().onStopFromSession()
+            stopPlaybackForeground()
+        }
+        override fun onCustomAction(action: String, extras: android.os.Bundle?) = shortcut(action)
+        override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+            val key = mediaButtonIntent.getParcelableExtra<android.view.KeyEvent>(Intent.EXTRA_KEY_EVENT)
+                ?: return super.onMediaButtonEvent(mediaButtonIntent)
+            if (key.action != android.view.KeyEvent.ACTION_DOWN || key.repeatCount != 0) return true
+            when (key.keyCode) {
+                android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> onPlay()
+                android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> onPause()
+                android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_HEADSETHOOK ->
+                    if (PlaybackSessionBridge.currentSnapshot().isPlaying) onPause() else onPlay()
+                android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> onSkipToNext()
+                android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> onSkipToPrevious()
+                android.view.KeyEvent.KEYCODE_MEDIA_STOP -> onStop()
+                else -> return super.onMediaButtonEvent(mediaButtonIntent)
+            }
+            return true
+        }
     }
 
     private lateinit var audioManager: AudioManager
@@ -235,53 +282,7 @@ class PlaybackService : Service() {
             setPlaybackToLocal(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
-            setCallback(object : MediaSession.Callback() {
-                override fun onCustomAction(action: String, extras: android.os.Bundle?) = shortcut(action)
-                override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
-                    val key = mediaButtonIntent.getParcelableExtra<android.view.KeyEvent>(Intent.EXTRA_KEY_EVENT)
-                        ?: return super.onMediaButtonEvent(mediaButtonIntent)
-                    if (key.action != android.view.KeyEvent.ACTION_DOWN || key.repeatCount != 0) return true
-                    when (key.keyCode) {
-                        android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> onPlay()
-                        android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> onPause()
-                        android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_HEADSETHOOK ->
-                            if (PlaybackSessionBridge.currentSnapshot().isPlaying) onPause() else onPlay()
-                        android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> onSkipToNext()
-                        android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> onSkipToPrevious()
-                        android.view.KeyEvent.KEYCODE_MEDIA_STOP -> onStop()
-                        else -> return super.onMediaButtonEvent(mediaButtonIntent)
-                    }
-                    return true
-                }
-                override fun onPlay() {
-                    requestAudioFocusIfNeeded()
-                    PlaybackSessionBridge.currentTransport()?.onPlayFromSession()
-                }
-
-                override fun onPause() {
-                    resumeOnFocusGain = false
-                    PlaybackSessionBridge.currentTransport()?.onPauseFromSession()
-                }
-
-                override fun onSkipToNext() {
-                    PlaybackSessionBridge.currentTransport()?.onSkipNextFromSession()
-                }
-
-                override fun onSkipToPrevious() {
-                    PlaybackSessionBridge.currentTransport()?.onSkipPreviousFromSession()
-                }
-
-                override fun onSeekTo(pos: Long) {
-                    PlaybackSessionBridge.currentTransport()?.onSeekToFromSession(pos)
-                }
-
-                override fun onStop() {
-                    resumeOnFocusGain = false
-                    abandonAudioFocus()
-                    PlaybackSessionBridge.currentTransport()?.onStopFromSession()
-                    stopPlaybackForeground()
-                }
-            }, android.os.Handler(android.os.Looper.getMainLooper()))
+            setCallback(systemControls, android.os.Handler(android.os.Looper.getMainLooper()))
             isActive = true
         }
 
@@ -301,25 +302,14 @@ class PlaybackService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            Intent.ACTION_MEDIA_BUTTON -> intent.getParcelableExtra<android.view.KeyEvent>(Intent.EXTRA_KEY_EVENT)?.let { mediaSession.controller.dispatchMediaButtonEvent(it) }
-            ACTION_PLAY_PAUSE -> {
-                val snap = PlaybackSessionBridge.currentSnapshot()
-                if (snap.isPlaying) {
-                    resumeOnFocusGain = false
-                    PlaybackSessionBridge.currentTransport()?.onPauseFromSession()
-                } else {
-                    requestAudioFocusIfNeeded()
-                    PlaybackSessionBridge.currentTransport()?.onPlayFromSession()
-                }
-            }
-            ACTION_NEXT -> PlaybackSessionBridge.currentTransport()?.onSkipNextFromSession()
-            ACTION_PREV -> PlaybackSessionBridge.currentTransport()?.onSkipPreviousFromSession()
+            Intent.ACTION_MEDIA_BUTTON -> systemControls.onMediaButtonEvent(intent)
+            ACTION_PLAY_PAUSE -> if (PlaybackSessionBridge.currentSnapshot().isPlaying)
+                systemControls.onPause() else systemControls.onPlay()
+            ACTION_NEXT -> systemControls.onSkipToNext()
+            ACTION_PREV -> systemControls.onSkipToPrevious()
             ACTION_STOP -> {
-                resumeOnFocusGain = false
-                abandonAudioFocus()
-                PlaybackSessionBridge.currentTransport()?.onPersistPlaybackState()
-                PlaybackSessionBridge.currentTransport()?.onStopFromSession()
-                stopPlaybackForeground()
+                commandTarget().onPersistPlaybackState()
+                systemControls.onStop()
                 return START_NOT_STICKY
             }
             else -> if (intent?.action?.startsWith("dock.") == true) shortcut(intent.action.orEmpty()) else applySnapshot(PlaybackSessionBridge.currentSnapshot())

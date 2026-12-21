@@ -349,7 +349,7 @@ fun CoverFlowNowPlayingScreen(
             .testTag("coverflow_player_screen"),
     ) {
         val cfPlayerCfg = settings.coverFlowPlayerConfig
-        AmbientAlbumMeshBackdrop(
+        if (!PlayerControls.performance(androidx.compose.ui.platform.LocalContext.current).value) AmbientAlbumMeshBackdrop(
             trackUri = activeTrack?.uri,
             isPlaying = uiState.isPlaying,
             modifier = Modifier

@@ -14,6 +14,39 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DacItTransportTest {
+    @Test fun retryIsOptInCancellableAndExcludesRooms() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val prefs = ctx.getSharedPreferences("dacit_peers", 0)
+        prefs.edit().clear().commit()
+        val route = RouteChoice(DacItOptions(DacLink.TCP, "192.168.1.20"), true)
+        var attempts = 0
+        var label: String? = null
+        kotlinx.coroutines.runBlocking {
+            val policy = DacItReconnect(ctx, this, { true }, { attempts++; true }, { label = it }, {}, {})
+            policy.confirmed(route)
+            assertEquals("TCP", prefs.getString("lastLink", null))
+            assertTrue(prefs.getBoolean("lastSend", false))
+            policy.lost(route, true)
+            kotlinx.coroutines.yield()
+            assertNull(label)
+            prefs.edit().putBoolean("retry", true).commit()
+            policy.lost(route.copy(options = route.options.copy(room = "123456")), true)
+            kotlinx.coroutines.yield()
+            assertNull(label)
+            policy.lost(route, true)
+            kotlinx.coroutines.yield()
+            assertNotNull(label)
+            policy.cancel()
+            assertNull(label)
+            policy.close()
+        }
+        assertEquals(0, attempts)
+        assertEquals(30000L, retryDelay(50))
+        assertEquals("USB DAC", usbType(false, true, false))
+        assertEquals("Android · USB accessory", usbType(true, true, false))
+        assertEquals("USB device", usbType(false, false, false))
+    }
+
     @Test fun accessoryPreservesBulkTransfersAcrossParserReads() {
         val source = ByteArray(33000) { it.toByte() }
         val wire = object : ByteArrayInputStream(source) {
@@ -54,6 +87,19 @@ class DacItTransportTest {
     @Test fun foregroundNotificationUsesAnActiveMediaSession() {
         val controller = org.robolectric.Robolectric.buildService(app.dazzit.player.hardware.PlaybackService::class.java).create()
         val service = controller.get()
+        val calls = mutableListOf<String>()
+        service.commandTarget = {
+            object : app.dazzit.player.hardware.PlaybackSessionTransport {
+                override fun onPlayFromSession() { calls.add("play") }
+                override fun onPauseFromSession() { calls.add("pause") }
+                override fun onSkipNextFromSession() { calls.add("next") }
+                override fun onSkipPreviousFromSession() { calls.add("previous") }
+                override fun onSeekToFromSession(positionMs: Long) { calls.add("seek $positionMs") }
+                override fun onStopFromSession() { calls.add("stop") }
+                override fun onAudioFocusDuck(duck: Boolean) {}
+                override fun onBecomingNoisy() {}
+            }
+        }
         try {
             val song = app.dazzit.player.ui.LibraryTrack("test", "One", "Artist", "Album",
                 app.dazzit.player.core.LocalCodec.FLAC, app.dazzit.player.core.AudioFormat(44100, 16, 2), 12345, 0)
@@ -64,6 +110,17 @@ class DacItTransportTest {
             assertEquals(android.app.Notification.CATEGORY_TRANSPORT, notification.category)
             assertTrue(notification.extras.containsKey(android.app.Notification.EXTRA_MEDIA_SESSION))
             assertEquals(3, notification.actions.take(3).size)
+            val callback = service.systemControls
+            callback.onPause()
+            callback.onPlay()
+            callback.onSkipToNext()
+            callback.onSkipToPrevious()
+            callback.onSeekTo(1234)
+            val event = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
+            callback.onMediaButtonEvent(android.content.Intent(android.content.Intent.ACTION_MEDIA_BUTTON)
+                .putExtra(android.content.Intent.EXTRA_KEY_EVENT, event))
+            service.onStartCommand(android.content.Intent(app.dazzit.player.hardware.PlaybackService.ACTION_NEXT), 0, 2)
+            assertEquals(listOf("pause", "play", "next", "previous", "seek 1234", "pause", "next"), calls)
         } finally { controller.destroy() }
     }
 

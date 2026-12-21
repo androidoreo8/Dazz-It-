@@ -546,14 +546,15 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                        if (matches("animation", "speed", "status bar", "battery", "startup", "remaining", "wave overlay", "center player", "chrome")) {
+                        if (matches("performance", "animation", "speed", "status bar", "battery", "startup", "remaining", "wave overlay", "center player", "chrome")) {
                             matchCount++
                             item(key = "srch_display_chrome") {
                                 SectionHeader("Display & Chrome")
                                 Spacer(Modifier.height(6.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (matches("animation", "speed")) {
-                                        SettingsSwitchRow(Icons.Outlined.SlowMotionVideo, "Animations", settings.animationsEnabled, "settings_search_animations", onSetAnimationsEnabled)
+                                    if (matches("performance", "animation", "speed")) {
+                                        PerformanceSwitch()
+                                    SettingsSwitchRow(Icons.Outlined.SlowMotionVideo, "Animations", settings.animationsEnabled, "settings_search_animations", onSetAnimationsEnabled)
                                         AnimationSpeedSliderCard(settings.animationsEnabled, settings.animationSpeed, onSetAnimationSpeed)
                                     }
                                     if (matches("status bar", "battery", "hide")) {
@@ -1044,6 +1045,7 @@ fun SettingsScreen(
                                     tag = "settings_group_display_chrome",
                                     onClick = { handleSubmenuTap("display_chrome") },
                                 ) {
+                                    PerformanceSwitch()
                                     SettingsSwitchRow(
                                         icon = Icons.Outlined.SlowMotionVideo,
                                         title = "Animations",
@@ -4141,4 +4143,14 @@ private fun DapSettingsRow() {
     val open = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     SettingsNavRow(Icons.Outlined.Tune, "DAP controls", "Buttons & Home", { open.value = true }, "settings_dap")
     if (open.value) app.dazzit.player.dap.DapSettings { open.value = false }
+}
+
+@Composable
+private fun PerformanceSwitch() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val state = PlayerControls.performance(context)
+    SettingsSwitchRow(Icons.Outlined.SlowMotionVideo, "Performance mode", state.value, "settings_performance") {
+        state.value = it
+        PlayerControls.prefs(context).edit().putBoolean("performance", it).apply()
+    }
 }

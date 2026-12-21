@@ -264,7 +264,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                             usbSupportedRatesHz = emptyList(),
                             usbLockedRateHz = null,
                             usbSelectedAltSummary = null,
-                            transientStatus = "USB DAC detached",
+                            transientStatus = "USB DAC disconnected",
                         )
                     }
                     refreshActiveOutputDevice(autoApplyEq = true)
@@ -300,9 +300,55 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         maybePromptForUsb()
     }
 
+    private var senderRoute: RouteChoice? = null
+    private var senderReady = false
+    private val reconnect: DacItReconnect by lazy {
+        DacItReconnect(getApplication<Application>(), viewModelScope,
+            idle = {
+                val st = _uiState.value
+                outgoing.get() == null && dacItRx.get() == null && !st.receiverSnapshot.listening &&
+                    !st.isPlaying && !st.isMechanicalGatePending && st.playbackState !is PlaybackState.Buffering
+            },
+            connect = { route ->
+                if (route.send) sendDacIt(_uiState.value.activeTrack, route.options)
+                else receiveDacIt(route.options)
+            },
+            status = { label -> _uiState.update { it.copy(reconnectStatus = label) } },
+            notice = ::setTransientStatus,
+            usbLost = {
+                val rx = dacItRx.get()
+                if (rx?.options?.link == DacLink.USB) receiverLost(rx, "USB sender disconnected")
+                else if (senderRoute?.options?.link == DacLink.USB) senderLost("USB receiver disconnected")
+            })
+    }
+
+    private fun senderLost(message: String) {
+        val prior = senderRoute
+        val confirmed = senderReady
+        stopStreamSender(lost = true)
+        setTransientStatus(message)
+        if (prior != null) reconnect.lost(prior, confirmed)
+    }
+
+    private fun receiverLost(rx: DacItReceiver, message: String) {
+        if (dacItRx.get() !== rx) return
+        val options = rx.options
+        stopDacIt(lost = true)
+        if (rx.wasConnected) receiverExits.trySend(message) else setTransientStatus(message)
+        if (options != null) reconnect.lost(RouteChoice(options, false), rx.wasConnected)
+    }
+
+    fun leaveStreamForWiddit() {
+        reconnect.cancel()
+        stopStreamSender()
+        stopDacIt()
+        if (_uiState.value.receiverSnapshot.listening) stopStreamReceiver()
+    }
+
     private fun checkDacConnection() {
         val id = usbProbe.playbackDeviceId()
         if (id != connectedDac) {
+            if (id == null) setTransientStatus("USB DAC disconnected")
             connectedDac = id
             pendingConnect = id != null
             askedOnOpen = false
@@ -322,7 +368,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
-    private val sessionTransport = object : PlaybackSessionTransport {
+    internal val sessionTransport: PlaybackSessionTransport = object : PlaybackSessionTransport {
         override fun onPlayFromSession() {
             mainHandler.post {
                 if (dacItRx.get() != null) return@post controlDacIt(CMD_PLAY)
@@ -491,6 +537,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private val playbackDsp by lazy { PlaybackDsp(corePlayer, localEngine, pcmReceiverOutput) }
 
     private val receiverListener = object : Bpa1ReceiverServer.Listener {
+        private var lastStutter = -10000L
         override fun onTrackStart(
             track: Bpa1IncomingTrack,
             peerName: String,
@@ -579,6 +626,25 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                         longestPacketGapMs: Long,
                     ) {
                         corePlayer.reportStreamStats(bufferedMs, underruns)
+                        val before = _uiState.value
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (before.offlineRoom != null && rx != null && dacItRx.get() === rx &&
+                            now - lastStutter >= 5000 && !before.dacItSending) {
+                            val reason = when {
+                                underruns > before.streamUnderruns && outputUnderruns > before.outputUnderruns ->
+                                    "Widdit · Input and output buffers ran dry"
+                                underruns > before.streamUnderruns ->
+                                    if (before.dacItStatus == "Widdit · Local") "Widdit · Local audio ran dry"
+                                    else "Widdit · Audio arrived late"
+                                outputUnderruns > before.outputUnderruns -> "Widdit · Audio output underrun"
+                                sequenceGaps > before.streamSequenceGaps -> "Widdit · Missing audio packets"
+                                else -> null
+                            }
+                            if (reason != null) {
+                                lastStutter = now
+                                setTransientStatus(reason)
+                            }
+                        }
                         _uiState.update { cur ->
                             cur.copy(
                                 streamBufferMs = bufferedMs,
@@ -649,7 +715,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
                     override fun onError(message: String) {
                         if (rx != null) mainHandler.post {
-                            if (dacItRx.get() === rx) stopDacIt()
+                            if (dacItRx.get() === rx) {
+                                if (rx.options?.room != null) stopDacIt() else receiverLost(rx, message)
+                            }
                         }
                         appendProbeLog("Receiver error: $message")
                         _uiState.update { it.copy(transientStatus = message) }
@@ -919,12 +987,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     override fun onCleared() {
+        reconnect.close()
         stopDacIt()
         stopStreamSender()
         persistPlaybackCheckpoint(force = true)
         listening.flush()
         discordClient.disconnect()
-        PlaybackSessionBridge.registerTransport(null)
+        PlaybackSessionBridge.unregisterTransport(sessionTransport)
         PlaybackSessionBridge.stopService(getApplication())
         runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
         smartDjVoice.release()
@@ -1034,6 +1103,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun setAppVisible(active: Boolean) {
+        if (active) reconnect.start()
         if (active && !visible && !awaitingPermission) askedOnOpen = false
         visible = active
         localEngine.backgroundSince = if (active) null else android.os.SystemClock.elapsedRealtime()
@@ -4516,8 +4586,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     // Player-owned local file only. No system capture or change to the local output route.
 
-    fun stopStreamSender() {
+    fun stopStreamSender() = stopStreamSender(lost = false)
+
+    private fun stopStreamSender(lost: Boolean) {
         val session = outgoing.getAndSet(null) ?: return
+        if (!lost) reconnect.cancel()
+        senderRoute = null
+        senderReady = false
         streamJob?.cancel()
         dacItTx = null
         session.close()
@@ -4580,7 +4655,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun sendDacIt(track: LibraryTrack?, options: DacItOptions): Boolean =
-        sendFiles(track, options.queue, persistent = options.network || options.session, playerRoute = options.session || options.pc) { sender, item ->
+        sendFiles(track, options.queue, persistent = options.network || options.session, playerRoute = options.session || options.pc, route = RouteChoice(options, true)) { sender, item ->
             _uiState.update { if (outgoing.get()?.sender === sender) it.copy(dacItSending = true, offlineRoom = options.room, muteHost = options.muteHost, guestControl = options.guestControl) else it }
             val tx = DacItSender(sender, { code ->
                 mainHandler.post {
@@ -4590,7 +4665,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                             CMD_PAUSE, CMD_PAUSE_STREAM -> if (!sender.paused && outgoing.get()?.idle != true) toggleSenderPause()
                             CMD_NEXT -> if (options.network || options.session) skipNext()
                             CMD_PREV -> if (options.network || options.session) skipPrevious()
-                            CMD_SHUTDOWN -> stopStreamSender()
+                            CMD_SHUTDOWN -> senderLost("Receiver disconnected")
                             else -> if (options.network || options.session) {
                                 val step = when (code) {
                                     CMD_SEEK_FWD -> true to 5
@@ -4612,7 +4687,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 }
             }, {
                 mainHandler.post {
-                    if (outgoing.get()?.sender === sender && outgoing.get()?.selection == null) {
+                    if (outgoing.get()?.sender === sender) {
+                    senderReady = true
+                    reconnect.confirmed(RouteChoice(options, true))
+                }
+                if (outgoing.get()?.sender === sender && outgoing.get()?.selection == null) {
                         _uiState.update { it.copy(sendingTrack = "Connected") }
                         syncMediaSession(force = true)
                     }
@@ -4631,7 +4710,14 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 tx.monitor = OfflineMonitor(PcmReceiverOutput(getApplication(), audioManager, audioProbe, usbProbe))
                     .also { it.mute(options.muteHost) }
             }
-            tx.formatLabel = { label -> _uiState.update { if (outgoing.get()?.sender === sender) it.copy(wireFormat = label) else it } }
+            tx.formatLabel = { label ->
+            if (!options.session) mainHandler.post {
+                if (outgoing.get()?.sender === sender) {
+                    senderReady = true
+                    reconnect.confirmed(RouteChoice(options, true))
+                }
+            }
+            _uiState.update { if (outgoing.get()?.sender === sender) it.copy(wireFormat = label) else it } }
             if (options.session && outgoing.get()?.sender === sender) dacItTx = tx
             DacItPlatform.send(getApplication<Application>(), options, sender, tx, item)
         }
@@ -4641,6 +4727,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         stopAndReset()
         lateinit var rx: DacItReceiver
         rx = DacItReceiver(receiverListener, { label ->
+            if (rx.wasConnected) mainHandler.post {
+                if (dacItRx.get() === rx) reconnect.confirmed(RouteChoice(options, false))
+            }
             _uiState.update { if (dacItRx.get() === rx) it.copy(dacItStatus = label) else it }
         }, { meta ->
             _uiState.update { state ->
@@ -4664,20 +4753,21 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         rx.volume = { code -> if (dacItRx.get() === rx) receiverVolume(code) }
         rx.exclusive = options.exclusive && options.link in listOf(DacLink.TCP, DacLink.USB)
         dacItRx.set(rx)
+        reconnect.begin(RouteChoice(options, false))
         _uiState.update { it.copy(offlineRoom = null, guestControl = false, muteHost = false, dacItStatus = if (options.room != null) "Looking for room…" else "Listening · ${options.link}") }
         syncMediaSession(force = true)
         viewModelScope.launch(Dispatchers.IO) {
             val error = runCatching { DacItPlatform.receive(getApplication<Application>(), options, rx) }.exceptionOrNull()
             mainHandler.post {
                 if (dacItRx.get() === rx) {
-                    stopDacIt()
                     if (options.room != null) {
+                        stopDacIt()
                         setTransientStatus(when { rx.removed -> "Removed from room"; rx.wasConnected -> "Room ended"; else -> error?.message ?: "Room not found" })
                     } else if (rx.wasConnected) {
                         if (error != null) appendProbeLog("DAC It! disconnected: ${error.message}")
-                        receiverExits.trySend("Sender disconnected")
+                        receiverLost(rx, "Sender disconnected")
                     }
-                    else error?.let { setTransientStatus(it.message ?: "DAC It! disconnected") }
+                    else receiverLost(rx, error?.message ?: "DAC It! disconnected")
                 }
             }
         }
@@ -4744,8 +4834,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
-    private fun stopDacIt() {
+    private fun stopDacIt(lost: Boolean = false) {
         val rx = dacItRx.getAndSet(null) ?: return
+        if (!lost) reconnect.cancel()
         rx.close()
         pcmReceiverOutput.resetVolume()
         if (_uiState.value.activeTrack?.id?.startsWith("peer:") == true) receiverListener.onStop()
@@ -4769,6 +4860,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun controlDacIt(code: Int) {
+        if (code == 0) reconnect.cancel()
         if (code == CMD_VOL_UP || code == CMD_VOL_DOWN) {
             val tx = dacItTx
             if (tx != null) viewModelScope.launch(remoteWriter) { tx.adjustVolume(code) }
@@ -4811,6 +4903,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         includeQueue: Boolean,
         persistent: Boolean = true,
         playerRoute: Boolean = false,
+        route: RouteChoice? = null,
         transfer: (Bpa1Sender, Bpa1Sender.Item?) -> Long,
     ): Boolean {
         val state = _uiState.value
@@ -4821,6 +4914,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         stopAndReset()
         val session = DacSession(persistent, includeQueue, playerRoute)
         outgoing.set(session)
+        senderRoute = route
+        senderReady = false
+        if (route != null) reconnect.begin(route) else reconnect.cancel()
         if (playerRoute) {
             _uiState.update { it.copy(sendingTrack = "Connecting…", senderIdle = true, dacItSending = true,
                 senderHasNext = true, positionMs = position, outputStatus = OutputStatus.IDLE, outputFacts = null) }
@@ -4863,11 +4959,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 session.close()
                 mainHandler.post {
                     if (outgoing.get() === session) {
-                        // Stay silent until an explicit disconnect, including after link loss.
-                        _uiState.update { it.copy(sendingTrack = "Disconnected", offlineRoom = null, senderIdle = true,
-                            isPlaying = false, playbackState = PlaybackState.Stopped,
-                            transientStatus = e.message ?: "Transfer failed") }
-                        PlaybackSessionBridge.stopService(getApplication())
+                        appendProbeLog("DAC It! send: ${e.message}")
+                        senderLost(if (senderReady) "Receiver disconnected" else e.message ?: "Connection failed")
                     }
                 }
             }

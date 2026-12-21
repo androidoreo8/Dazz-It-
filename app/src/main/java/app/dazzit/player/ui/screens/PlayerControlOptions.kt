@@ -15,6 +15,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 internal object PlayerControls {
     fun prefs(context: Context) = context.getSharedPreferences("player_controls", Context.MODE_PRIVATE)
+    private var fast: MutableState<Boolean>? = null
+    fun performance(context: Context): MutableState<Boolean> =
+        fast ?: mutableStateOf(prefs(context).getBoolean("performance", false)).also { fast = it }
+
     val pending = MutableStateFlow<String?>(null)
     fun actions(context: Context) = (0..1).mapNotNull {
         PlayerDockAction.byId(prefs(context).getString("slot$it", "").orEmpty())

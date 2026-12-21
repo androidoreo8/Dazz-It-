@@ -339,7 +339,7 @@ fun XmbNowPlayingScreen(
             },
     ) {
         val defaultCfg = settings.defaultPlayerConfig
-        AmbientAlbumMeshBackdrop(
+        if (!PlayerControls.performance(androidx.compose.ui.platform.LocalContext.current).value) AmbientAlbumMeshBackdrop(
             trackUri = activeTrack?.uri,
             isPlaying = uiState.isPlaying,
             modifier = Modifier

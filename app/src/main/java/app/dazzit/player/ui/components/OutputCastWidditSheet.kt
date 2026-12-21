@@ -125,6 +125,8 @@ fun OutputCastWidditSheet(
     onLeaveOrEndWiddit: () -> Unit,
     onBeforeWidditSignOut: suspend () -> Unit,
     offlineActive: Boolean = false,
+    streamBusy: Boolean = false,
+    stopStream: () -> Unit = {},
     offlineContent: @Composable () -> Unit = {},
     onSelectedOutputDevice: (AudioOutputEndpoint) -> Unit = {},
 ) {
@@ -133,6 +135,17 @@ fun OutputCastWidditSheet(
     val controller = remember(context) { AudioOutputController(context) }
 
     var selectedTab by remember { mutableStateOf(OutputHubTab.OUTPUT) }
+    var confirmSwitch by remember { mutableStateOf(false) }
+    if (confirmSwitch) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirmSwitch = false },
+        title = { Text("Stop DAC It! to use Widdit?") },
+        confirmButton = { androidx.compose.material3.TextButton({
+            confirmSwitch = false
+            if (streamBusy) stopStream()
+            selectedTab = OutputHubTab.WIDDIT
+        }) { Text("Stop stream") } },
+        dismissButton = { androidx.compose.material3.TextButton({ confirmSwitch = false }) { Text("Keep streaming") } },
+    )
     var offline by remember(offlineActive) { mutableStateOf(offlineActive) }
     var refreshNonce by remember { mutableIntStateOf(0) }
     var selectedEndpointId by remember { mutableStateOf<Int?>(null) }
@@ -212,7 +225,7 @@ fun OutputCastWidditSheet(
                             .weight(1f)
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(11.dp))
-                            .clickable { selectedTab = tab }
+                            .clickable { if (tab == OutputHubTab.WIDDIT && streamBusy) confirmSwitch = true else selectedTab = tab }
                             .testTag("output_hub_tab_${tab.name.lowercase()}"),
                         color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                     ) {

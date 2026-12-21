@@ -39,16 +39,16 @@ internal fun DacItPanel(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val recent = remember(context) { context.getSharedPreferences("dacit_peers", 0) }
-    var advanced by remember { mutableStateOf(false) }
+    var advanced by remember { mutableStateOf(recent.getBoolean("advanced", false)) }
     var sending by remember { mutableStateOf(false) }
-    var pairedMode by remember { mutableStateOf(false) }
-    var link by remember { mutableStateOf(DacLink.TCP) }
-    var legacy by remember(link) { mutableStateOf(false) }
+    var pairedMode by remember { mutableStateOf(recent.getBoolean("paired", false)) }
+    var link by remember { mutableStateOf(DacLink.entries.firstOrNull { it.name == recent.getString("page", null) } ?: DacLink.TCP) }
+    var legacy by remember { mutableStateOf(recent.getBoolean("legacy", false)) }
 
     var peers by remember(link, legacy, pairedMode) { mutableStateOf(emptyMap<String, String>()) }
-    var queue by remember { mutableStateOf(true) }
+    var queue by remember { mutableStateOf(recent.getBoolean("queue", true)) }
     var hint by remember(link, legacy, pairedMode) { mutableStateOf("") }
-    var pc by remember { mutableStateOf(false) }
+    var pc by remember { mutableStateOf(recent.getBoolean("pc", false)) }
     var address by remember(link, pc) { mutableStateOf(if (pc) "" else recent.getString(link.name, "").orEmpty()) }
     var prefs by remember { mutableStateOf(LinkPreferences.load(context)) }
     val options = DacItOptions(link, address.trim(), queue = queue, enhanced = !legacy,
@@ -56,6 +56,10 @@ internal fun DacItPanel(
     val quick = options.session && link == DacLink.TCP
     var group by remember(sending, quick, state.dacItStatus != null) { mutableStateOf(false) }
     var selected by remember(sending, quick, state.dacItStatus != null) { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(link, advanced, pc, pairedMode, legacy, queue) {
+        recent.edit().putString("page", link.name).putBoolean("pc", pc).putBoolean("paired", pairedMode)
+            .putBoolean("advanced", advanced).putBoolean("legacy", legacy).putBoolean("queue", queue).apply()
+    }
     val status = state.dacItStatus
     val busy = status != null || state.sendingTrack != null
     LaunchedEffect(sending, link, legacy, pc, pairedMode, busy) {
@@ -95,6 +99,13 @@ internal fun DacItPanel(
     Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            state.reconnectStatus?.let { label ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, Modifier.weight(1f))
+                    TextButton({ command(0) }) { Text("Cancel") }
+                }
+                if (!busy) return@Column
+            }
             if (busy) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (state.dacItSending) "Sending" else "Receiving", Modifier.weight(1f))
@@ -165,6 +176,7 @@ internal fun DacItPanel(
                                 pc = false
                                 pairedMode = choice == null
                                 link = choice ?: DacLink.TCP
+                                legacy = false
                             }, label = { Text(when (choice) {
                                 null -> "BPA1"
                                 DacLink.TCP -> "Wi-Fi"
@@ -184,6 +196,7 @@ internal fun DacItPanel(
                     }
                     LinkSettings(options) { prefs = it; it.save(context) }
                     if (options.session || options.network) Option("Continue queue", queue) { queue = it }
+                    ConnectionAutomation(recent)
                 }
             }
             if (pairedMode || options.network || link == DacLink.BLUETOOTH) {
@@ -255,6 +268,8 @@ internal fun DacItPanel(
                     TextButton(onClick = { version++ }) { Text("Refresh USB") }
                     key(version) {
                         if (usb != null) {
+                    usb.deviceList.values.forEach { Text(usbLabel(it), style = MaterialTheme.typography.labelMedium) }
+                    if (usb.accessoryList?.any { it.manufacturer == "DapDac" && it.model == "DAC" } == true) Text("Android · USB host")
                             usb.accessoryList?.singleOrNull()?.let { accessory ->
                                 Button(onClick = {
                                     if (usb.hasPermission(accessory)) startReceive()
@@ -291,5 +306,37 @@ internal fun Option(label: String, checked: Boolean, change: (Boolean) -> Unit) 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
         Switch(checked, change)
+    }
+}
+
+@Composable
+private fun ConnectionAutomation(prefs: android.content.SharedPreferences) {
+    var retry by remember { mutableStateOf(prefs.getBoolean("retry", false)) }
+    var start by remember { mutableStateOf(prefs.getBoolean("start", false)) }
+    var attach by remember { mutableStateOf(prefs.getBoolean("attachAndroid", false)) }
+    var role by remember { mutableStateOf(prefs.getString("attachRole", "Last")) }
+    var mode by remember { mutableStateOf(prefs.getString("attachMode", "Last")) }
+    HorizontalDivider()
+    Text("Automatic connections", style = MaterialTheme.typography.titleSmall)
+    Option("Reconnect after a drop", retry) { retry = it; prefs.edit().putBoolean("retry", it).apply() }
+    Option("Restore last connection at launch", start) { start = it; prefs.edit().putBoolean("start", it).apply() }
+    Option("Connect on Android USB attach", attach) { attach = it; prefs.edit().putBoolean("attachAndroid", it).apply() }
+    if (attach) {
+        Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Role", style = MaterialTheme.typography.labelMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Last", "Send", "Receive").forEach { name ->
+                    FilterChip(role == name, { role = name; prefs.edit().putString("attachRole", name).apply() },
+                        { Text(name) })
+                }
+            }
+            Text("Mode", style = MaterialTheme.typography.labelMedium)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Last", "USB", "TCP", "BLUETOOTH", "UDP").forEach { name ->
+                    FilterChip(mode == name, { mode = name; prefs.edit().putString("attachMode", name).apply() },
+                        { Text(when (name) { "TCP" -> "Wi-Fi"; "BLUETOOTH" -> "Bluetooth"; else -> name }) })
+                }
+            }
+        }
     }
 }

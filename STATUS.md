@@ -1,5 +1,11 @@
 # Status
 
+## DAC It! reconnect and system controls
+
+Use the shared playback owner for system and legacy transport actions. Test both the lock screen and notification shade on Y700 and A04. Auto-reconnect, startup restore and USB attach are separate opt-ins. Retry is cancellable and excludes Widdit rooms. USB needs Android permission and the correct accessory role. Unidentified USB devices still require setup. The last confirmed route and panel selection are separate. Widdit guests can opt into 48 kHz, 96 kbps Opus on host fallback. Local and independent online playback are unaffected. Performance mode suppresses motion, animated artwork waves, ambient player mesh and lyric backdrops without changing audio settings.
+
+Device verification outstanding for media controls, reconnect and timing. No measured latency claim.
+
 ## Widdit room and media session follow-up
 
 Host discovery now precedes admission. Up to four guests can join mid-track, with optional password and approval, host removal and synced mute. The LAN password checks admission only. Use trusted Wi-Fi. Guest decoding tries matching local files, known catalog entries or the same video ID before switching away from host PCM. Clock messages drive guest-source frame deadlines. No pitch shifting or claim of sample-locked hardware clocks. Low buffer is the room default.
