@@ -13,6 +13,7 @@ mod link;
 mod local;
 pub mod module_sandbox;
 mod remote;
+mod rhythm;
 pub mod stream;
 pub mod usb;
 

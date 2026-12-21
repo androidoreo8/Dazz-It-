@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -80,6 +81,9 @@ data class DazuHitObject(
     val reverseSlider: Boolean = false,
     val comboNumber: Int = 1,
     val comboColorIndex: Int = 0,
+    val samples: FloatArray? = null,
+    val reverses: Int = if (reverseSlider) 1 else 0,
+    val energy: Float = 2f / 3f,
 )
 
 data class DazuHitFeedback(
@@ -234,6 +238,19 @@ object DazuBeatmapGenerator {
     }
 
     fun evalSliderPoint(obj: DazuHitObject, rawT: Float): Pair<Float, Float> {
+        val pts = obj.samples
+        if (pts != null && pts.size >= 4) {
+            val spans = obj.reverses + 1
+            val t = rawT.coerceIn(0f, 1f) * spans
+            val leg = t.toInt().coerceAtMost(spans - 1)
+            val progress = if (leg % 2 == 0) t - leg else 1f - (t - leg)
+            val last = pts.size / 2 - 1
+            val at = progress * last
+            val index = at.toInt().coerceIn(0, last - 1)
+            val mix = at - index
+            val i = index * 2
+            return (pts[i] + (pts[i+2] - pts[i]) * mix) to (pts[i+1] + (pts[i+3] - pts[i+1]) * mix)
+        }
         val u = if (obj.reverseSlider) {
             if (rawT <= 0.5f) rawT * 2f else (1f - rawT) * 2f
         } else {
@@ -438,7 +455,11 @@ private fun DazuPlayfieldStage(
     cfg: DazuVisualizerConfig,
     onToggleInteractive: () -> Unit,
 ) {
-    val beatmap = remember(track?.id, durationMs, cfg.beatDensity) {
+    val score = visualScore(track, cfg.beatDensity)
+    val offset = visualOffset()
+    val mapped = score.isNotEmpty()
+    val beatmap = remember(score, track?.id, durationMs, cfg.beatDensity) {
+        if (mapped) return@remember score.mapIndexed { i, note -> note.hit(i) }
         val seed = (track?.id ?: "dazu").hashCode()
         DazuBeatmapGenerator.generate(seed = seed, durationMs = durationMs.coerceIn(0L, 1_800_000L) * 2, density = cfg.beatDensity)
     }
@@ -458,10 +479,10 @@ private fun DazuPlayfieldStage(
     val feedbacks = remember(track?.id) { mutableStateListOf<DazuHitFeedback>() }
     val cursorTrail = remember(track?.id) { mutableStateListOf<Offset>() }
 
-    LaunchedEffect(positionMs, isPlaying, track?.id) {
-        if (abs(positionMs - sourceMs) > 350L) {
+    LaunchedEffect(positionMs, isPlaying, track?.id, mapped, offset.intValue) {
+        if (!isPlaying || abs(positionMs - sourceMs) > 350L) {
             sourceMs = positionMs
-            smoothPosMs = grid.seek(positionMs)
+            smoothPosMs = (if (mapped) positionMs else grid.seek(positionMs)) + offset.intValue
             cursorTrail.clear()
             feedbacks.clear()
             hitObjectIds.clear()
@@ -474,14 +495,14 @@ private fun DazuPlayfieldStage(
         }
     }
 
-    LaunchedEffect(isPlaying, track?.id) {
+    LaunchedEffect(isPlaying, track?.id, mapped) {
         if (!isPlaying) return@LaunchedEffect
         val clock = VisualizerClock()
         while (true) {
             withFrameNanos { ns ->
                 sourceMs += clock.advance(ns)
                 val liveRms = LiveAudioTelemetryBus.currentRmsLevel()
-                smoothPosMs = grid.advance(sourceMs, liveRms)
+                smoothPosMs = ((if (mapped) sourceMs else grid.advance(sourceMs, liveRms)) + offset.intValue).coerceAtLeast(0L)
 
                 audioEnergy = audioEnergy * 0.82f + liveRms * 0.18f
                 if (!songStarted && DazuBeatmapGenerator.detectSongStarted(isPlaying, sourceMs, audioEnergy)) {
@@ -495,7 +516,18 @@ private fun DazuPlayfieldStage(
         }
     }
 
-    val approachWindowMs = (710f / cfg.approachSpeed.coerceIn(0.6f, 1.6f)).toLong().coerceIn(450L, 1400L)
+    val speed = cfg.approachSpeed.coerceIn(.6f, 1.6f)
+    val approachWindowMs = (750f / speed).toLong()
+    val paths = remember(beatmap) { mutableMapOf<Int, Path>() }
+    val pathSize = remember(beatmap) { intArrayOf(0, 0) }
+    LaunchedEffect(beatmap) {
+        cursorTrail.clear()
+        feedbacks.clear()
+        hitObjectIds.clear()
+        combo = 0
+        hitCount = 0
+        totalJudged = 0
+    }
 
     Box(
         modifier = Modifier
@@ -517,14 +549,15 @@ private fun DazuPlayfieldStage(
         // Playfield Canvas (zero per-frame allocations inside loop)
         Canvas(
             modifier = Modifier
-                .fillMaxSize()
+                .align(Alignment.Center)
+                .aspectRatio(4f / 3f)
                 .pointerInput(cfg.interactiveMode, beatmap, isPlaying, cfg.circleScale) {
                     if (!cfg.interactiveMode || !isPlaying) return@pointerInput
                     detectTapGestures { tap ->
                         val w = size.width.toFloat().coerceAtLeast(1f)
                         val h = size.height.toFloat().coerceAtLeast(1f)
                         val now = smoothPosMs
-                        val hitR = (minOf(w, h) * 0.088f * cfg.circleScale).coerceIn(20.dp.toPx(), 46.dp.toPx())
+                        val hitR = (54.4f - 4.48f * 4f) * w / 512f * cfg.circleScale
                         val candidate = beatmap.subList(
                             beatmap.firstAt(now - 240L) { it.hitTimeMs },
                             beatmap.firstAt(now + 241L) { it.hitTimeMs }
@@ -554,13 +587,13 @@ private fun DazuPlayfieldStage(
             val w = size.width
             val h = size.height
             val now = smoothPosMs
-            val baseR = (minOf(w, h) * 0.088f * cfg.circleScale).coerceIn(20.dp.toPx(), 46.dp.toPx())
+            val nominalR = (54.4f - 4.48f * 4f) * w / 512f * cfg.circleScale
             val beatPulse = 1f + audioEnergy * 0.12f
 
             // Find active objects in visible time window
             val first = beatmap.firstAt(now - 220L) { it.endTimeMs }
             val end = beatmap.firstAt(now + approachWindowMs + 1L) { it.hitTimeMs }
-            val visible = beatmap.subList(first, end)
+            val visible = beatmap.subList(first.coerceAtMost(end), end)
 
             // Draw follow-point dotted lines between consecutive visible objects
             for (i in 0 until visible.size - 1) {
@@ -587,13 +620,23 @@ private fun DazuPlayfieldStage(
             visible.asReversed().forEach { obj ->
                 val comboCol = DazuBeatmapGenerator.COMBO_PALETTE[obj.comboColorIndex % DazuBeatmapGenerator.COMBO_PALETTE.size]
                 val timeToHit = obj.hitTimeMs - now
-                val approachFrac = (timeToHit.toFloat() / approachWindowMs.toFloat()).coerceIn(0f, 1f)
-                val fadeIn = ((1f - approachFrac) * 2.2f).coerceIn(0f, 1f)
+                val ar = 8f + 1.5f * obj.energy
+                val preempt = (1200f - 150f * (ar - 5f)) / speed
+                val fade = (800f - 100f * (ar - 5f)) / speed
+                val baseR = nominalR * (1.08f - .12f * obj.energy)
+                val approachFrac = (timeToHit / preempt).coerceIn(0f, 1f)
+                val fadeIn = ((preempt - timeToHit) / fade).coerceIn(0f, 1f)
                 val postHitAlpha = if (now > obj.endTimeMs) {
                     (1f - (now - obj.endTimeMs) / 220f).coerceIn(0f, 1f)
                 } else 1f
                 val alpha = (fadeIn * postHitAlpha).coerceIn(0f, 1f)
                 if (alpha <= 0.01f) return@forEach
+                if (now >= obj.endTimeMs && !cfg.interactiveMode) {
+                    val tail = obj.kind == DazuObjectKind.SLIDER && !obj.reverseSlider
+                    val center = if (tail) Offset(obj.endNx * w, obj.endNy * h) else Offset(obj.nx * w, obj.ny * h)
+                    drawCircle(comboCol.copy(alpha = .7f * postHitAlpha), baseR * (2.1f - postHitAlpha),
+                        center, style = Stroke(2.dp.toPx()))
+                }
 
                 when (obj.kind) {
                     DazuObjectKind.SPINNER -> {
@@ -631,10 +674,17 @@ private fun DazuPlayfieldStage(
                     }
 
                     DazuObjectKind.SLIDER -> {
-                        val path = Path().apply {
-                            moveTo(obj.nx * w, obj.ny * h)
-                            quadraticTo(obj.ctrlNx * w, obj.ctrlNy * h, obj.endNx * w, obj.endNy * h)
+                        if (pathSize[0] != w.toInt() || pathSize[1] != h.toInt()) {
+                            paths.clear()
+                            pathSize[0] = w.toInt()
+                            pathSize[1] = h.toInt()
                         }
+                        val path = paths.getOrPut(obj.id) { Path().apply {
+                            moveTo(obj.nx * w, obj.ny * h)
+                            val pts = obj.samples
+                            if (pts == null) quadraticTo(obj.ctrlNx * w, obj.ctrlNy * h, obj.endNx * w, obj.endNy * h)
+                            else for (i in 2 until pts.size step 2) lineTo(pts[i] * w, pts[i + 1] * h)
+                        } }
                         // Outer white slider border + translucent combo body
                         drawPath(
                             path = path,
@@ -652,7 +702,7 @@ private fun DazuPlayfieldStage(
                             style = Stroke(width = baseR * 1.70f, cap = StrokeCap.Round),
                         )
                         // Reverse arrow indicator at slider end
-                        if (obj.reverseSlider) {
+                        if (obj.reverses > 0) {
                             val endPt = Offset(obj.endNx * w, obj.endNy * h)
                             drawCircle(Color.White.copy(alpha = 0.88f * alpha), radius = baseR * 0.34f, center = endPt, style = Stroke(2.dp.toPx()))
                         }
@@ -661,7 +711,7 @@ private fun DazuPlayfieldStage(
                         drawCircle(comboCol.copy(alpha = 0.78f * alpha), radius = baseR * beatPulse, center = startPt)
                         drawCircle(Color.White.copy(alpha = alpha), radius = baseR * beatPulse, center = startPt, style = Stroke(2.8.dp.toPx()))
                         if (timeToHit > 0L) {
-                            val approachR = baseR * (1f + approachFrac * 1.9f)
+                            val approachR = baseR * (1f + approachFrac * 3f)
                             drawCircle(comboCol.copy(alpha = 0.9f * alpha), radius = approachR, center = startPt, style = Stroke(2.5.dp.toPx()))
                         }
                         // Moving slider ball while active
@@ -669,7 +719,7 @@ private fun DazuPlayfieldStage(
                             val tFrac = (now - obj.hitTimeMs).toFloat() / (obj.endTimeMs - obj.hitTimeMs).coerceAtLeast(1L)
                             val (bx, by) = DazuBeatmapGenerator.evalSliderPoint(obj, tFrac)
                             val ballPt = Offset(bx * w, by * h)
-                            drawCircle(comboCol.copy(alpha = 0.35f), radius = baseR * 1.38f, center = ballPt)
+                            drawCircle(comboCol.copy(alpha = 0.35f), radius = baseR * 2.4f, center = ballPt)
                             drawCircle(Color.White, radius = baseR * 0.85f, center = ballPt, style = Stroke(3.dp.toPx()))
                         }
                     }
@@ -691,7 +741,7 @@ private fun DazuPlayfieldStage(
                         drawCircle(Color.White.copy(alpha = alpha), radius = baseR * hitBurst, center = pt, style = Stroke(3.dp.toPx()))
                         // Shrinking approach circle
                         if (timeToHit > 0L && !alreadyHit) {
-                            val approachR = baseR * (1f + approachFrac * 2.1f)
+                            val approachR = baseR * (1f + approachFrac * 3f)
                             drawCircle(
                                 color = comboCol.copy(alpha = 0.92f * alpha),
                                 radius = approachR,
@@ -702,7 +752,7 @@ private fun DazuPlayfieldStage(
                         // Inner pip representing combo beat anchor
                         drawCircle(
                             color = Color.White.copy(alpha = 0.90f * alpha),
-                            radius = (baseR * 0.22f).coerceAtLeast(4.dp.toPx()),
+                            radius = (nominalR * 0.22f).coerceAtLeast(4.dp.toPx()),
                             center = pt,
                         )
                     }
@@ -723,7 +773,7 @@ private fun DazuPlayfieldStage(
                     }
                     active != null && active.kind == DazuObjectKind.SPINNER -> {
                         val u = (now - active.hitTimeMs).toFloat() / (active.endTimeMs - active.hitTimeMs)
-                        val ang = u * u * (3f - 2f * u) * 4f * PI.toFloat()
+                        val ang = (now - active.hitTimeMs) * .014f * PI.toFloat()
                         val radius = sin(u * PI.toFloat()) * minOf(w, h) * .14f
                         Offset(w * .5f + cos(ang) * radius, h * .5f + sin(ang) * radius)
                     }
@@ -731,10 +781,8 @@ private fun DazuPlayfieldStage(
                     prev != null && next != null -> {
                         val span = (next.hitTimeMs - prev.endTimeMs).coerceAtLeast(1L)
                         val frac = ((now - prev.endTimeMs).toFloat() / span).coerceIn(0f, 1f)
-                        val smooth = frac * frac * (3f - 2f * frac)
-                        val px = if (prev.kind == DazuObjectKind.SLIDER && !prev.reverseSlider) prev.endNx else prev.nx
-                        val py = if (prev.kind == DazuObjectKind.SLIDER && !prev.reverseSlider) prev.endNy else prev.ny
-                        Offset((px + (next.nx - px) * smooth) * w, (py + (next.ny - py) * smooth) * h)
+                        val point = cursorBetween(prev, next, frac)
+                        Offset(point.x * w, point.y * h)
                     }
                     next != null -> Offset(next.nx * w, next.ny * h)
                     else -> Offset(w * 0.5f, h * 0.5f)
@@ -761,12 +809,14 @@ private fun DazuPlayfieldStage(
                 val pt = Offset(fb.nx * w, fb.ny * h - age * 22.dp.toPx())
                 drawCircle(
                     color = fb.color.copy(alpha = (1f - age) * 0.85f),
-                    radius = baseR * (0.75f + age * 0.9f),
+                    radius = nominalR * (0.75f + age * 0.9f),
                     center = pt,
                     style = Stroke(2.5.dp.toPx()),
                 )
             }
         }
+
+        TimingChip(offset, mapped, Modifier.align(Alignment.BottomEnd))
 
         // Top-left interactive toggle & live HUD
         if (cfg.showComboHud) {

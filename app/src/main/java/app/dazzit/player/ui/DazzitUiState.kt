@@ -65,6 +65,7 @@ data class LibraryTrack(
 data class AppUpdateState(
     val updateAvailable: Boolean = false,
     val latestVersion: String? = null,
+    val checksEnabled: Boolean = false,
     val downloadUrl: String? = null,
 )
 

@@ -1103,7 +1103,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun setAppVisible(active: Boolean) {
-        if (active) reconnect.start()
+        if (active) {
+            reconnect.start()
+            refreshReleases(false)
+        }
         if (active && !visible && !awaitingPermission) askedOnOpen = false
         visible = active
         localEngine.backgroundSince = if (active) null else android.os.SystemClock.elapsedRealtime()
@@ -3982,20 +3985,32 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
-    fun setPreviewAppUpdateAvailable(available: Boolean) {
-        _uiState.update {
-            it.copy(
-                appUpdate = AppUpdateState(
-                    updateAvailable = available,
-                    latestVersion = if (available) "Phase 8 Preview" else null,
-                    downloadUrl = null,
-                ),
-                transientStatus = if (available) {
-                    "App update pill preview active (backend in Phase 8)"
-                } else {
-                    "App update pill preview cleared"
-                },
-            )
+    private val releasePrefs by lazy { getApplication<Application>().getSharedPreferences("release_check", 0) }
+    private var releaseJob: Job? = null
+
+    fun setReleaseChecks(enabled: Boolean) {
+        releaseJob?.cancel()
+        releasePrefs.edit().clear().putBoolean("enabled", enabled).apply()
+        _uiState.update { it.copy(appUpdate = AppUpdateState(checksEnabled = enabled)) }
+        if (enabled) refreshReleases(true)
+    }
+
+    private fun refreshReleases(manual: Boolean) {
+        if (!releasePrefs.getBoolean("enabled", false) || releaseJob?.isActive == true) return
+        val installed = app.dazzit.player.BuildConfig.VERSION_NAME
+        val cached = releasePrefs.getString("tag", "").orEmpty()
+        _uiState.update { it.copy(appUpdate = ReleaseCheck.state(installed, cached)) }
+        if (!manual && !ReleaseCheck.due(System.currentTimeMillis(), releasePrefs.getLong("checked", 0))) return
+        releaseJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { ReleaseCheck.fetch() }.getOrNull() }
+            if (result == null) {
+                if (manual) setTransientStatus("Release check unavailable")
+                return@launch
+            }
+            releasePrefs.edit().putLong("checked", System.currentTimeMillis()).putString("tag", result).apply()
+            val update = ReleaseCheck.state(installed, result)
+            _uiState.update { it.copy(appUpdate = update) }
+            if (manual) setTransientStatus(if (update.updateAvailable) "New release · ${update.latestVersion}" else "No newer APK release found")
         }
     }
 
@@ -5610,4 +5625,3 @@ fun buildYouTubeMusicShareUrl(track: LibraryTrack): String {
     val encoded = java.net.URLEncoder.encode(query.ifBlank { track.title }, Charsets.UTF_8.name())
     return "https://music.youtube.com/search?q=$encoded"
 }
-

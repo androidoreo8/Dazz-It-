@@ -310,7 +310,11 @@ private fun DazhuRunnerStage(
     cfg: DazhuVisualizerConfig,
     onToggleInteractive: () -> Unit,
 ) {
-    val elements = remember(track?.id, durationMs, cfg.obstacleDensity, cfg.enableModePortals) {
+    val score = visualScore(track, cfg.obstacleDensity)
+    val offset = visualOffset()
+    val mapped = score.isNotEmpty()
+    val elements = remember(score, track?.id, durationMs, cfg.obstacleDensity, cfg.enableModePortals) {
+        if (mapped) return@remember visualCourse(score, cfg.enableModePortals, cfg.obstacleDensity)
         DazhuLevelGenerator.generate(
             seed = (track?.id ?: "dazhu").hashCode(),
             durationMs = durationMs.coerceIn(0L, 1_800_000L) * 2,
@@ -333,10 +337,10 @@ private fun DazhuRunnerStage(
     var hitFlash by remember { mutableFloatStateOf(0f) }
     val trailPoints = remember(track?.id) { mutableStateListOf<Float>() }
 
-    LaunchedEffect(positionMs, isPlaying, track?.id) {
-        if (abs(positionMs - sourceMs) > 350L) {
+    LaunchedEffect(positionMs, isPlaying, track?.id, mapped, offset.intValue) {
+        if (!isPlaying || abs(positionMs - sourceMs) > 350L) {
             sourceMs = positionMs
-            smoothPosMs = grid.seek(positionMs)
+            smoothPosMs = (if (mapped) positionMs else grid.seek(positionMs)) + offset.intValue
             trailPoints.clear()
             playerVel = 0f
             playerElev = 0f
@@ -372,7 +376,7 @@ private fun DazhuRunnerStage(
                 sourceMs += clock.advance(ns)
                 val liveRms = LiveAudioTelemetryBus.currentRmsLevel()
                 val previousPosition = smoothPosMs
-                smoothPosMs = grid.advance(sourceMs, liveRms)
+                smoothPosMs = ((if (mapped) sourceMs else grid.advance(sourceMs, liveRms)) + offset.intValue).coerceAtLeast(0L)
                 val dt = ((smoothPosMs - previousPosition) / 1000f).coerceIn(0f, .075f)
                 val nearby = elements.subList(
                     elements.firstAt(smoothPosMs - longestElement) { it.timeMs },
@@ -707,6 +711,8 @@ private fun DazhuRunnerStage(
                 }
             }
         }
+
+        TimingChip(offset, mapped, Modifier.align(Alignment.BottomEnd))
 
         // Top HUD chips: Playable toggle + active mode badge
         Row(

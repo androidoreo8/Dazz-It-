@@ -365,7 +365,7 @@ fun SettingsScreen(
     onShufflePlay: () -> Unit,
     onDismissMiniplayer: () -> Unit = {},
     onSeekTo: (Long) -> Unit = {},
-    onPreviewAppUpdate: (Boolean) -> Unit = {},
+    onSetReleaseChecks: (Boolean) -> Unit = {},
 ) {
     var editingSlot by remember { mutableStateOf<GestureSlot?>(null) }
     var editingFadeSlot by remember { mutableStateOf<FadeTimerSlot?>(null) }
@@ -745,7 +745,7 @@ fun SettingsScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SettingsSwitchRow(Icons.Outlined.Security, "Allow HTTP for local servers", settings.allowLocalHttpForModules, "settings_search_allow_local_http", onSetAllowLocalHttpForModules)
                                     SettingsSwitchRow(Icons.Outlined.DarkMode, "Dark Surface", settings.darkTheme, "settings_search_dark_theme", onToggleDarkTheme)
-                                    SettingsSwitchRow(Icons.Outlined.CloudDownload, "Update Pill Preview", uiState.appUpdate.updateAvailable, "settings_search_app_update", onPreviewAppUpdate)
+                                    SettingsSwitchRow(Icons.Outlined.CloudDownload, "Check GitHub for updates", uiState.appUpdate.checksEnabled, "settings_search_app_update", onSetReleaseChecks)
                                     SettingsSwitchRow(Icons.Outlined.Analytics, "Performance Telemetry", settings.performanceTelemetryEnabled, "settings_search_telemetry", onSetPerformanceTelemetryEnabled)
                                     SettingsNavRow(
                                         icon = Icons.Outlined.ManageSearch,
@@ -1636,10 +1636,10 @@ fun SettingsScreen(
                             item(key = "app_update_preview") {
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.CloudDownload,
-                                    title = "Update Pill Preview",
-                                    checked = uiState.appUpdate.updateAvailable,
+                                    title = "Check GitHub for updates",
+                                    checked = uiState.appUpdate.checksEnabled,
                                     tag = "settings_preview_app_update_toggle",
-                                    onToggle = onPreviewAppUpdate,
+                                    onToggle = onSetReleaseChecks,
                                 )
                             }
                             item(key = "grp_security_privacy") {

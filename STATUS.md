@@ -1,5 +1,11 @@
 # Status
 
+## Visual score
+Shared cancellable Rust pre-scan for Dazu! and Dazhu. See docs/VISUALIZERS.md for limits. Verify timing, thermal load, pause, seek and frame pacing on hardware.
+
+## P8
+PR #31 merged after the user reported green on Compact #127. Optional daily GitHub release checks default off and open the repository page only. Signing verification remains a release gate. Ten simulated minutes of guest frame deadlines are distinct from device drift testing.
+
 ## DAC It! reconnect and system controls
 
 Use the shared playback owner for system and legacy transport actions. Test both the lock screen and notification shade on Y700 and A04. Auto-reconnect, startup restore and USB attach are separate opt-ins. Retry is cancellable and excludes Widdit rooms. USB needs Android permission and the correct accessory role. Unidentified USB devices still require setup. The last confirmed route and panel selection are separate. Widdit guests can opt into 48 kHz, 96 kbps Opus on host fallback. Local and independent online playback are unaffected. Performance mode suppresses motion, animated artwork waves, ambient player mesh and lyric backdrops without changing audio settings.
@@ -193,12 +199,11 @@ Keep the current USB/DSD transport, streaming receiver and Gemini controls. Y700
 ## Known issues and housekeeping
 - `DazzitViewModel.kt` and `SettingsScreen.kt` remain large and can be split further over time.
 - YouTube streaming depends on external extractors and live Google cookie login; offline Saved caching must remain strictly opt-in.
-- App update pill UI hook (`AppUpdateState` + Advanced preview toggle) is wired; remote release-check backend is scheduled for **P8 (Polish & Release)**.
 - The app ID (`com.aistudio.dazzit.kxmpzq`) and placeholder MIT license are flagged for public release replacement (BRIEF section 12).
 
 ## Next steps
-1. Run CI Rust checks (`scripts/check.sh` and `scripts/gen-bindings.sh`) to verify `rust-core/src/stream/bpa1.rs` & `rust-core/src/module_sandbox.rs` and regenerate UniFFI bindings for `Bpa1StreamSession` & the Web Module sandbox exports.
-2. Proceed to **P6 — Streaming sender** (and then **P7 — DAP D-pad focus navigation**).
+1. Verify DAP controls on F20 hardware.
+2. Finalize package identity, signing and licenses.
 3. At **P8 (Final verification & release gate)**, run all batched on-device & visual checks together: Opus/YouTube cookie sign-in/`Saved` cache, live third-party Web Modules, Last.fm/Libre.fm/ListenBrainz scrobbling & Discord Gateway presence, DoP hardware check, rate-change renegotiation (44.1 -> 96 kHz), 10-minute drift endurance, peer-to-DAC BPA1 streaming, and 120–185 Hz UI/animation inspection on the streaming emulator / TB321FU.
 
 ## Expected labels right now

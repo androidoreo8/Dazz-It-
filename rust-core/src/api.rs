@@ -1456,3 +1456,42 @@ impl LinkDecoder {
         crate::link::decode(&mut self.0.lock().unwrap(), &packet)
     }
 }
+
+/// Immutable visual data. Send a single score over FFI instead of allocating
+/// a list of visible objects for every display refresh.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct VisualNote {
+    pub time_ms: i64,
+    pub end_ms: i64,
+    pub period_ms: i64,
+    pub phrase: u32,
+    pub energy: f32,
+    pub kind: u8,
+    pub repeats: u8,
+    pub combo: u32,
+    pub color: u8,
+    pub points: Vec<f32>,
+}
+
+#[derive(uniffi::Object)]
+pub struct VisualScan {
+    inner: Mutex<crate::rhythm::Scanner>,
+}
+
+#[uniffi::export]
+impl VisualScan {
+    #[uniffi::constructor]
+    pub fn new(input_fd: i32) -> Result<Self, PlayerError> {
+        Ok(Self {
+            inner: Mutex::new(crate::rhythm::Scanner::open(input_fd)?),
+        })
+    }
+
+    pub fn scan_batch(&self) -> Result<bool, PlayerError> {
+        self.inner.lock().unwrap().batch()
+    }
+
+    pub fn compile_score(&self, density: f32) -> Vec<VisualNote> {
+        self.inner.lock().unwrap().compile(density)
+    }
+}

@@ -1494,7 +1494,7 @@ class MainActivity : ComponentActivity() {
                                 onShufflePlay = vm::shufflePlay,
                                 onDismissMiniplayer = vm::dismissMiniplayer,
                                 onSeekTo = vm::seekTo,
-                                onPreviewAppUpdate = vm::setPreviewAppUpdateAvailable,
+                                onSetReleaseChecks = vm::setReleaseChecks,
                             )
                             }
                         }
@@ -2446,7 +2446,7 @@ class MainActivity : ComponentActivity() {
                     }
                     }
 
-                    // Global top floating pill notification styled identically to Update Pill Preview
+                    // Global top floating pill notification styled identically to Check GitHub for updates
                     AnimatedVisibility(
                         visible = uiState.transientStatus != null,
                         enter = if (!motion.enabled) {
@@ -2629,4 +2629,3 @@ private fun applyPreferredRefreshRate(
         window.attributes = params
     }
 }
-
