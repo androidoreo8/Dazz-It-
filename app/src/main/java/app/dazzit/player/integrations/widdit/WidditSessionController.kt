@@ -29,9 +29,21 @@ class WidditSessionController(
     private val snapshotPersonalQueue: () -> Pair<List<LibraryTrack>, Int>,
     private val restorePersonalQueue: (List<LibraryTrack>, Int) -> Unit,
     private val applyRemoteSync: (WidditRoom) -> Unit,
+    private val getDisplayNameOverride: () -> String = { "" },
 ) {
     private val appContext = context.applicationContext
     private val repo by lazy { WidditFirestoreRepository(appContext) }
+
+    private fun resolvedDisplayName(fallback: String): String {
+        val custom = getDisplayNameOverride().trim().take(32)
+        if (custom.isNotEmpty()) return custom
+        return runCatching { Firebase.auth.currentUser?.displayName }.getOrNull()
+            ?.trim()?.takeIf { it.isNotEmpty() } ?: fallback
+    }
+
+    fun syncDisplayName(name: String) {
+        repo.displayNameOverride = name.trim().take(32)
+    }
     private val wsRelay = WidditWebSocketRelay()
 
     private val _state = MutableStateFlow(WidditSessionUiState())
@@ -73,7 +85,7 @@ class WidditSessionController(
             }
             val code = WidditProtocol.generateRoomCode()
             val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: "local_host"
-            val name = runCatching { Firebase.auth.currentUser?.displayName }.getOrNull().orEmpty().ifBlank { "Host" }
+            val name = resolvedDisplayName("Host")
             val initialRoom = WidditRoom(
                 roomCode = code,
                 hostUid = uid,
@@ -117,6 +129,7 @@ class WidditSessionController(
             return
         }
 
+        syncDisplayName(getDisplayNameOverride())
         _state.update { it.copy(busy = true, errorMessage = null, statusMessage = null) }
         scope.launch {
             val result = repo.createRoom(
@@ -171,7 +184,7 @@ class WidditSessionController(
                 return
             }
             val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: "local_guest"
-            val name = runCatching { Firebase.auth.currentUser?.displayName }.getOrNull().orEmpty().ifBlank { "Guest" }
+            val name = resolvedDisplayName("Guest")
             _state.update {
                 it.copy(
                     role = WidditRoomRole.GUEST,
@@ -195,6 +208,7 @@ class WidditSessionController(
             return
         }
 
+        syncDisplayName(getDisplayNameOverride())
         _state.update { it.copy(busy = true, errorMessage = null, statusMessage = null) }
         scope.launch {
             val result = repo.requestJoinRoom(code)

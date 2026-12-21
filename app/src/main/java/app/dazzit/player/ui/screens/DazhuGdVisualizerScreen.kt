@@ -99,18 +99,22 @@ object DazhuLevelGenerator {
         durationMs: Long,
         obstacleDensity: Float = 1.0f,
         enableModePortals: Boolean = true,
+        vibeProfile: SongVibeProfile? = null,
     ): List<DazhuLevelElement> {
         val safeDuration = durationMs.coerceIn(15_000L, 3_600_000L)
         val rng = Random(seed * 97 + 23)
+        val effDensity = (obstacleDensity * (vibeProfile?.densityScale ?: 1f)).coerceIn(0.35f, 1.85f)
+        val portalCooldown = (vibeProfile?.portalCooldownBeats ?: 16).coerceAtLeast(8)
+        val startBeat = ((vibeProfile?.introHoldMs ?: 2000L) / 500L).toInt().coerceAtLeast(4)
         val elements = ArrayList<DazhuLevelElement>()
         val pattern = rng.nextInt(4)
         var id = 0
         var mode = DazhuVehicleMode.CUBE
-        for (beat in 4 until ((safeDuration - 750) / 500).toInt()) {
+        for (beat in startBeat until ((safeDuration - 750) / 500).toInt()) {
             val t = beat * 500L
-            val slot = beat % 16
+            val slot = beat % portalCooldown
             if (enableModePortals && slot == 0) {
-                mode = DazhuVehicleMode.entries[(beat / 16) % 4]
+                mode = DazhuVehicleMode.entries[(beat / portalCooldown) % 4]
                 val portal = when (mode) {
                     DazhuVehicleMode.CUBE -> DazhuFeatureKind.PORTAL_CUBE
                     DazhuVehicleMode.SHIP -> DazhuFeatureKind.PORTAL_SHIP
@@ -121,10 +125,11 @@ object DazhuLevelGenerator {
                 continue
             }
             // Keep a clear beat on each side of a vehicle change.
-            if (enableModePortals && (slot == 1 || slot == 15)) continue
+            if (enableModePortals && (slot == 1 || slot == portalCooldown - 1)) continue
             val accent = (beat / 4 + pattern) % 4
-            if (beat % 2 != 0 && (obstacleDensity < .8f ||
-                (obstacleDensity <= 1.2f && beat % 4 != accent))) continue
+            if (beat % 2 != 0 && (effDensity < .8f ||
+                (effDensity <= 1.2f && beat % 4 != accent))) continue
+            if (effDensity < 0.6f && beat % 4 != 0) continue
             if (mode == DazhuVehicleMode.CUBE) {
                 val kind = when ((beat + accent) % 8) {
                     0 -> DazhuFeatureKind.JUMP_PAD_YELLOW
@@ -310,24 +315,34 @@ private fun DazhuRunnerStage(
     cfg: DazhuVisualizerConfig,
     onToggleInteractive: () -> Unit,
 ) {
-    val score = visualScore(track, cfg.obstacleDensity)
-    val offset = visualOffset()
-    val mapped = score.isNotEmpty()
-    val elements = remember(score, track?.id, durationMs, cfg.obstacleDensity, cfg.enableModePortals) {
-        if (mapped) return@remember visualCourse(score, cfg.enableModePortals, cfg.obstacleDensity)
+    val baseVibe = remember(track?.id, track?.title, track?.artist, track?.album, durationMs) {
+        SongVibeEngine.analyzeTrack(
+            title = track?.title.orEmpty(),
+            artist = track?.artist.orEmpty(),
+            album = track?.album.orEmpty(),
+            durationMs = durationMs,
+        )
+    }
+    val measured = visualScore(track, 1f)
+    val elements = remember(measured, track?.id, durationMs, cfg.obstacleDensity, cfg.enableModePortals, baseVibe.category) {
+        if (measured.isNotEmpty()) return@remember visualCourse(measured, cfg.enableModePortals, cfg.obstacleDensity)
         DazhuLevelGenerator.generate(
             seed = (track?.id ?: "dazhu").hashCode(),
             durationMs = durationMs.coerceIn(0L, 1_800_000L) * 2,
             obstacleDensity = cfg.obstacleDensity,
             enableModePortals = cfg.enableModePortals,
+            vibeProfile = baseVibe,
         ).sortedBy { it.timeMs }
     }
 
-    val grid = remember(track?.id) { RhythmGrid(positionMs) }
+    val grid = remember(track?.id) { RhythmGrid(positionMs, initialBpm = baseVibe.bpmEstimate) }
     var sourceMs by remember(track?.id) { mutableLongStateOf(positionMs) }
     var smoothPosMs by remember(track?.id) { mutableLongStateOf(positionMs) }
     var audioEnergy by remember { mutableFloatStateOf(0f) }
+    var liveBpm by remember(track?.id) { mutableFloatStateOf(baseVibe.bpmEstimate) }
+    var liveConfidence by remember(track?.id) { mutableFloatStateOf(0f) }
     var songStarted by remember(track?.id) { mutableStateOf(false) }
+    var rhythmReady by remember(track?.id) { mutableStateOf(positionMs >= baseVibe.introHoldMs + 1000L) }
 
     // Interactive player physics state
     var isPressing by remember { mutableStateOf(false) }
@@ -337,15 +352,21 @@ private fun DazhuRunnerStage(
     var hitFlash by remember { mutableFloatStateOf(0f) }
     val trailPoints = remember(track?.id) { mutableStateListOf<Float>() }
 
-    LaunchedEffect(positionMs, isPlaying, track?.id, mapped, offset.intValue) {
-        if (!isPlaying || abs(positionMs - sourceMs) > 350L) {
+    LaunchedEffect(positionMs, isPlaying, track?.id, measured) {
+        if (!isPlaying || measured.isNotEmpty() && abs(positionMs - sourceMs) > 100L || abs(positionMs - sourceMs) > 350L) {
             sourceMs = positionMs
-            smoothPosMs = (if (mapped) positionMs else grid.seek(positionMs)) + offset.intValue
+            grid.setPriorBpm(baseVibe.bpmEstimate)
+            smoothPosMs = if (measured.isEmpty()) grid.seek(positionMs) else positionMs
             trailPoints.clear()
             playerVel = 0f
             playerElev = 0f
+            if (positionMs < 600L) rhythmReady = false
+            else if (positionMs >= baseVibe.introHoldMs + 1000L) rhythmReady = true
         }
-        if (positionMs < 600L) songStarted = false
+        if (positionMs < 600L) {
+            songStarted = false
+            rhythmReady = false
+        }
     }
 
     val longestElement = remember(elements) { maxOf(270L, elements.maxOfOrNull { it.widthMs } ?: 0L) }
@@ -376,7 +397,7 @@ private fun DazhuRunnerStage(
                 sourceMs += clock.advance(ns)
                 val liveRms = LiveAudioTelemetryBus.currentRmsLevel()
                 val previousPosition = smoothPosMs
-                smoothPosMs = ((if (mapped) sourceMs else grid.advance(sourceMs, liveRms)) + offset.intValue).coerceAtLeast(0L)
+                smoothPosMs = if (measured.isEmpty()) grid.advance(sourceMs, liveRms) else sourceMs
                 val dt = ((smoothPosMs - previousPosition) / 1000f).coerceIn(0f, .075f)
                 val nearby = elements.subList(
                     elements.firstAt(smoothPosMs - longestElement) { it.timeMs },
@@ -384,8 +405,20 @@ private fun DazhuRunnerStage(
                 )
 
                 audioEnergy = audioEnergy * 0.80f + liveRms * 0.20f
+                liveBpm = measured.firstOrNull()?.let { 60000f / it.periodMs } ?: grid.currentBpm
+                liveConfidence = if (measured.isEmpty()) grid.onsetConfidence else 1f
+                if (measured.isNotEmpty()) rhythmReady = true
                 if (!songStarted && DazuBeatmapGenerator.detectSongStarted(isPlaying, sourceMs, audioEnergy)) {
                     songStarted = true
+                }
+                if (!rhythmReady && grid.isRhythmReady(
+                        elapsedMs = sourceMs,
+                        introHoldMs = baseVibe.introHoldMs,
+                        minEnergy = if (baseVibe.isSlowSong) 0.018f else 0.012f,
+                        minConfidence = baseVibe.rhythmReadyThreshold,
+                    )
+                ) {
+                    rhythmReady = true
                 }
                 if (hitFlash > 0f) hitFlash = (hitFlash - dt * 3.5f).coerceAtLeast(0f)
 
@@ -443,7 +476,23 @@ private fun DazhuRunnerStage(
         }
     }
 
-    val scrollWindowMs = (2400f / cfg.scrollSpeed.coerceIn(0.65f, 1.65f)).toLong().coerceIn(1200L, 3800L)
+    val effectiveVibe = remember(baseVibe, liveBpm, audioEnergy, liveConfidence) {
+        if (liveConfidence > 0.25f) {
+            SongVibeEngine.analyzeTrack(
+                title = track?.title.orEmpty(),
+                artist = track?.artist.orEmpty(),
+                album = track?.album.orEmpty(),
+                durationMs = durationMs,
+                liveBpm = liveBpm,
+                energyLevel = (audioEnergy * 2.2f).coerceIn(0f, 1f),
+                onsetConfidence = liveConfidence,
+            )
+        } else {
+            baseVibe
+        }
+    }
+    val scrollSpeed = (cfg.scrollSpeed * effectiveVibe.approachSpeedScale).coerceIn(0.48f, 1.95f)
+    val scrollWindowMs = (2400f / scrollSpeed).toLong().coerceIn(1100L, 4200L)
 
     Box(
         modifier = Modifier
@@ -518,10 +567,10 @@ private fun DazhuRunnerStage(
                 strokeWidth = (2.5.dp.toPx() + audioEnergy * 2.dp.toPx()),
             )
 
-            // Draw level obstacles, pads, orbs, sawblades, and mode portals
+            // Draw level obstacles, pads, orbs, sawblades, and mode portals once rhythm is ready
             val unit = (playH * 0.145f).coerceIn(18.dp.toPx(), 34.dp.toPx())
             val from = elements.firstAt(now - ((playerX + unit * 4f) / pxPerMs).toLong() - 1) { it.timeMs }
-            for (index in from until elements.size) {
+            for (index in (if (rhythmReady) from else elements.size) until elements.size) {
                 val el = elements[index]
                 val x = playerX + (el.timeMs - now) * pxPerMs
                 if (x > w + unit * 3f) break
@@ -712,8 +761,6 @@ private fun DazhuRunnerStage(
             }
         }
 
-        TimingChip(offset, mapped, Modifier.align(Alignment.BottomEnd))
-
         // Top HUD chips: Playable toggle + active mode badge
         Row(
             modifier = Modifier
@@ -748,6 +795,25 @@ private fun DazhuRunnerStage(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                 )
             }
+        }
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(10.dp)
+                .testTag("dazhu_vibe_pill"),
+            shape = RoundedCornerShape(999.dp),
+            color = Color.Black.copy(alpha = 0.54f),
+        ) {
+            Text(
+                text = if (!rhythmReady && isPlaying) {
+                    "${effectiveVibe.category.label} · Intro"
+                } else {
+                    SongVibeEngine.compactLabel(effectiveVibe)
+                },
+                style = MonoSmStyle,
+                color = Color(effectiveVibe.category.accentHex),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
         }
     }
 }

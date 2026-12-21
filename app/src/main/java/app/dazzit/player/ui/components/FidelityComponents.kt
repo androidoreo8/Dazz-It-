@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Brush
 import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.ui.theme.MonoSmStyle
 
@@ -543,52 +544,118 @@ fun XmbPspGoWallpaper(
 }
 
 /**
- * Sony XMB-inspired atmospheric silk-wave lines drawn behind overlay cards/artwork.
+ * Native Jetpack Compose Canvas recreation of the classic PS3 XrossMediaBar (XMB)
+ * silk ribbon background.
+ *
+ * Strict math constraints:
+ * - Zero multi-octave noise, zero Perlin noise, zero Fourier series, zero high harmonics.
+ * - Each ribbon uses ONLY a single low-frequency traveling sine wave:
+ *   `y = A * sin(k * x - speed * t)`
+ * - Wide wavelength (`k` in `0.002..0.004`) so only 1 to 1.5 gentle curves span the width.
+ * - 5 overlapping translucent white silk ribbons (`alpha = 0.08`) slightly offset in phase
+ *   and amplitude with a soft vertical top-and-bottom linear gradient fade (no sharp edges).
+ * - Deep, smooth royal blue radial gradient background.
+ * - Freezes cleanly to a single static frame when [LocalDeepPerformanceMode] is active.
  */
 @Composable
 fun XmbSilkWaveBackdrop(
     modifier: Modifier = Modifier,
-    alpha: Float = 0.24f,
+    alpha: Float = 0.28f,
     phaseOffset: Float = 0f,
+    showRoyalBlueBackdrop: Boolean = false,
 ) {
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
-    val outline = MaterialTheme.colorScheme.outlineVariant
+    val perfMode = LocalDeepPerformanceMode.current
+    val effectivePhase = if (perfMode) 0.42f else phaseOffset
+    // Keep ribbon opacity faithful to the satin sheet spec (`rgba(255, 255, 255, 0.08)`),
+    // gently scaled only if a caller explicitly requests a much dimmer overlay.
+    val ribbonBaseAlpha = (0.08f * (alpha / 0.28f).coerceIn(0.65f, 1.35f)).coerceIn(0.05f, 0.12f)
 
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val shift = kotlin.math.sin(phaseOffset) * 0.06f
+        if (w <= 0f || h <= 0f) return@Canvas
 
-        fun wavePath(yOffset: Float, amp: Float): Path = Path().apply {
-            moveTo(-w * 0.05f, h * (yOffset + shift))
-            cubicTo(
-                w * 0.22f, h * (yOffset - amp - shift),
-                w * 0.48f, h * (yOffset + amp * 1.1f + shift),
-                w * 0.72f, h * (yOffset - amp * 0.35f - shift * 0.5f),
-            )
-            cubicTo(
-                w * 0.86f, h * (yOffset - amp * 0.9f + shift * 0.4f),
-                w * 0.95f, h * (yOffset - amp * 0.2f),
-                w * 1.05f, h * (yOffset - amp * 0.45f - shift),
+        if (showRoyalBlueBackdrop) {
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF1442A8),
+                        Color(0xFF0A2468),
+                        Color(0xFF040F33),
+                    ),
+                    center = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.46f),
+                    radius = kotlin.math.max(w, h) * 0.92f,
+                ),
             )
         }
 
-        drawPath(
-            path = wavePath(0.46f, 0.16f),
-            color = primary.copy(alpha = alpha),
-            style = Stroke(width = 3.2f, cap = StrokeCap.Round),
+        // 5 overlapping pure single-sine silk ribbons (k strictly in [0.0020, 0.0040]).
+        data class RibbonSpec(
+            val baseYFrac: Float,
+            val amplitudeFrac: Float,
+            val k: Double,
+            val speed: Double,
+            val phase: Double,
+            val halfThicknessFrac: Float,
         )
-        drawPath(
-            path = wavePath(0.55f, 0.13f),
-            color = secondary.copy(alpha = alpha * 0.75f),
-            style = Stroke(width = 2.0f, cap = StrokeCap.Round),
+
+        val ribbons = listOf(
+            RibbonSpec(0.46f, 0.095f, 0.0023, 0.34, 0.00, 0.115f),
+            RibbonSpec(0.50f, 0.105f, 0.0028, 0.42, 0.85, 0.105f),
+            RibbonSpec(0.53f, 0.088f, 0.0033, 0.29, 1.75, 0.095f),
+            RibbonSpec(0.56f, 0.112f, 0.0025, 0.48, 2.55, 0.110f),
+            RibbonSpec(0.48f, 0.078f, 0.0037, 0.38, 3.40, 0.085f),
         )
-        drawPath(
-            path = wavePath(0.64f, 0.10f),
-            color = outline.copy(alpha = alpha * 0.65f),
-            style = Stroke(width = 1.5f, cap = StrokeCap.Round),
-        )
+
+        val samples = 96
+        val startX = -w * 0.04f
+        val endX = w * 1.04f
+        val spanX = endX - startX
+        val t = effectivePhase.toDouble()
+
+        for (r in ribbons) {
+            val ampPx = h * r.amplitudeFrac
+            val centerBaseY = h * r.baseYFrac
+            val halfBand = h * r.halfThicknessFrac
+            val ribbonPath = Path()
+
+            var minTopY = Float.MAX_VALUE
+            var maxBotY = Float.MIN_VALUE
+
+            // Top edge of the satin ribbon: pure single traveling sine wave.
+            for (i in 0..samples) {
+                val u = i.toFloat() / samples.toFloat()
+                val x = startX + spanX * u
+                val yCenter = centerBaseY + (ampPx * kotlin.math.sin(r.k * x - r.speed * t + r.phase)).toFloat()
+                val yTop = yCenter - halfBand
+                if (yTop < minTopY) minTopY = yTop
+                if (i == 0) ribbonPath.moveTo(x, yTop) else ribbonPath.lineTo(x, yTop)
+            }
+            // Bottom edge mirrored smoothly back across the screen.
+            for (i in samples downTo 0) {
+                val u = i.toFloat() / samples.toFloat()
+                val x = startX + spanX * u
+                val yCenter = centerBaseY + (ampPx * kotlin.math.sin(r.k * x - r.speed * t + r.phase)).toFloat()
+                val yBot = yCenter + halfBand
+                if (yBot > maxBotY) maxBotY = yBot
+                ribbonPath.lineTo(x, yBot)
+            }
+            ribbonPath.close()
+
+            // Soft vertical linear gradient fading cleanly to transparent at both top and bottom.
+            drawPath(
+                path = ribbonPath,
+                brush = Brush.verticalGradient(
+                    0.00f to Color.Transparent,
+                    0.30f to Color.White.copy(alpha = ribbonBaseAlpha * 0.65f),
+                    0.50f to Color.White.copy(alpha = ribbonBaseAlpha),
+                    0.70f to Color.White.copy(alpha = ribbonBaseAlpha * 0.65f),
+                    1.00f to Color.Transparent,
+                    startY = minTopY,
+                    endY = maxBotY,
+                ),
+            )
+        }
     }
 }
 

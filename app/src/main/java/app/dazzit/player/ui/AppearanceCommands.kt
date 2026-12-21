@@ -71,6 +71,11 @@ internal class AppearanceCommands(
         viewModelScope.launch { settingsRepo.setMiniplayerTransitionStyle(style) }
     }
 
+    fun setMiniplayerManualToggleEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(miniplayerManualToggleEnabled = enabled)) }
+        viewModelScope.launch { settingsRepo.setMiniplayerManualToggleEnabled(enabled) }
+    }
+
     fun setPerformanceTelemetryEnabled(enabled: Boolean) {
         PerformanceTelemetry.setEnabled(enabled)
         viewModelScope.launch { settingsRepo.setPerformanceTelemetryEnabled(enabled) }
@@ -204,7 +209,7 @@ internal class AppearanceCommands(
         _uiState.update {
             it.copy(
                 settings = it.settings.copy(appleMusicPlayerConfig = defaults),
-                transientStatus = "Apple Music player reset",
+                transientStatus = "Dazzle player reset",
             )
         }
         viewModelScope.launch { settingsRepo.resetAppleMusicPlayerConfig() }
@@ -218,6 +223,11 @@ internal class AppearanceCommands(
     fun setPlayerBackgroundStyle(style: app.dazzit.player.data.PlayerBackgroundStyle) {
         _uiState.update { it.copy(settings = it.settings.copy(playerBackgroundStyle = style)) }
         viewModelScope.launch { settingsRepo.setPlayerBackgroundStyle(style) }
+    }
+
+    fun setPlayerBackdropStyle(style: app.dazzit.player.data.PlayerBackdropStyle) {
+        _uiState.update { it.copy(settings = it.settings.copy(playerBackdropStyle = style)) }
+        viewModelScope.launch { settingsRepo.setPlayerBackdropStyle(style) }
     }
 
     fun setMiniLyricsStyle(style: app.dazzit.player.data.MiniLyricsStyle) {

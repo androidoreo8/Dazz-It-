@@ -481,6 +481,14 @@ class MainActivity : ComponentActivity() {
             }
 
             fun shareDazzWazzItSummary() {
+                if (app.dazzit.player.ui.ShareStatCardExporter.exportAndShareCard(
+                        context = this@MainActivity,
+                        stats = uiState.listeningStatsData,
+                        range = app.dazzit.player.data.JournalRange.ALL,
+                    )
+                ) {
+                    return
+                }
                 val activeTrack = uiState.activeTrack ?: uiState.queue.firstOrNull()
                 val recap = uiState.dazzWazzItSummary
                 val summary = buildString {
@@ -531,6 +539,11 @@ class MainActivity : ComponentActivity() {
                 onUiSoundTick = vm::playUiNavigationTick,
                 onPlayerUiSfx = vm::playPlayerUiSfx,
             ) {
+                CompositionLocalProvider(
+                    app.dazzit.player.ui.components.LocalDeepPerformanceMode provides uiState.settings.deepPerformanceMode,
+                    app.dazzit.player.ui.components.LocalQualityUpgradeStatus provides uiState.qualityUpgradeStatus,
+                    app.dazzit.player.ui.components.LocalPidazzItTrigger provides vm::triggerPidazzIt,
+                ) {
                 if (showDapApps.value) DapApps { showDapApps.value = false }
                 if (uiState.nativePrompt) {
                     androidx.compose.material3.AlertDialog(
@@ -547,7 +560,9 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
-                AttachFrameMetricsTelemetry(uiState.settings.performanceTelemetryEnabled)
+                AttachFrameMetricsTelemetry(
+                    uiState.settings.performanceTelemetryEnabled && !uiState.settings.deepPerformanceMode,
+                )
                 val backStackEntry by navController.currentBackStackEntryAsState()
                 val dest = backStackEntry?.destination
                 val activeTopTab = when {
@@ -907,6 +922,10 @@ class MainActivity : ComponentActivity() {
                             popEnterTransition = { motion.tabEnter() },
                             popExitTransition = { motion.sheetDownExit() },
                         ) {
+                            app.dazzit.player.ui.components.LandscapeLeftShiftContainer(
+                                modifier = Modifier.fillMaxSize(),
+                                enabled = uiState.settings.playerUiStyle != PlayerUiStyle.CASSETTE,
+                            ) {
                             when (uiState.settings.playerUiStyle) {
                                 PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(
                                     uiState = uiState,
@@ -1062,6 +1081,11 @@ class MainActivity : ComponentActivity() {
                                     onToggleLike = { vm.toggleLikeTrack(uiState.activeTrack) },
                                     onOpenLyrics = vm::toggleLyrics,
                                     onOpenQueue = { navigateTopLevel(PrimaryNavTab.LIBRARY) },
+                                    onPlayFromUpNext = vm::playFromUpNext,
+                                    onMoveUpNext = vm::moveUpNext,
+                                    onRemoveFromUpNext = vm::removeFromUpNext,
+                                    onClearUpNext = vm::clearUpNext,
+                                    onToggleQueueAutoContinue = vm::setQueueAutoContinueEnabled,
                                 )
                                 PlayerUiStyle.CD_PLAYER -> CdPlayerNowPlayingScreen(
                                     uiState = uiState,
@@ -1286,6 +1310,7 @@ class MainActivity : ComponentActivity() {
                                     onCreatePlaylist = vm::createPlaylist,
                                 )
                             }
+                            }
                         }
 
                         composable<LibraryRoute> {
@@ -1494,7 +1519,27 @@ class MainActivity : ComponentActivity() {
                                 onShufflePlay = vm::shufflePlay,
                                 onDismissMiniplayer = vm::dismissMiniplayer,
                                 onSeekTo = vm::seekTo,
-                                onSetReleaseChecks = vm::setReleaseChecks,
+                                onPreviewAppUpdate = vm::setPreviewAppUpdateAvailable,
+                                onSetDeepPerformanceMode = vm::setDeepPerformanceMode,
+                                onSetDisplayRefreshRateTarget = vm::setDisplayRefreshRateTarget,
+                                onSetSeamlessQualityUpgrade = vm::setSeamlessQualityUpgradeEnabled,
+                                onSetDirectSourceStream = vm::setDirectSourceStreamEnabled,
+                                onSetSmartLyricSyncEnabled = vm::setSmartLyricSyncEnabled,
+                                onToggleSmartLyricModel = vm::toggleSmartLyricModel,
+                                onDeleteSmartLyricModel = vm::deleteSmartLyricModel,
+                                onSetGithubUpdaterRepoSlug = vm::setGithubUpdaterRepoSlug,
+                                onNeverRemindUpdate = vm::neverRemindUpdateVersion,
+                                onSnoozeUpdateLater = { vm.snoozeUpdateLater(24L) },
+                                onBuildBackupJson = vm::buildBackupJson,
+                                onApplyBackupJson = vm::applyBackupJson,
+                                onImportThemePackJson = { raw ->
+                                    val pack = app.dazzit.player.data.DeclarativeThemePack.parseAndValidate(raw).getOrNull()
+                                    if (pack != null) {
+                                        vm.applyDeclarativeThemePack(pack)
+                                        true
+                                    } else false
+                                },
+                                smartLyricStates = vm.smartLyricSyncManager.states.collectAsStateWithLifecycle().value,
                             )
                             }
                         }
@@ -1701,6 +1746,7 @@ class MainActivity : ComponentActivity() {
                                 onResetAppleMusicPlayerConfig = { vm.setAppleMusicPlayerConfig(AppleMusicPlayerConfig()) },
                                 onSetPlayerElementColorStyle = vm::setPlayerElementColorStyle,
                                 onSetPlayerBackgroundStyle = vm::setPlayerBackgroundStyle,
+                                onSetPlayerBackdropStyle = vm::setPlayerBackdropStyle,
                                 onSetMiniLyricsStyle = vm::setMiniLyricsStyle,
                                 onSetDisplayRefreshRateTarget = vm::setDisplayRefreshRateTarget,
                                 onApplyDeclarativeThemePack = vm::applyDeclarativeThemePack,
@@ -1941,6 +1987,10 @@ class MainActivity : ComponentActivity() {
                                     sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
                                 }
                             }
+                            app.dazzit.player.ui.components.LandscapeLeftShiftContainer(
+                                modifier = Modifier.fillMaxSize(),
+                                enabled = uiState.settings.playerUiStyle != PlayerUiStyle.CASSETTE,
+                            ) {
                             when (uiState.settings.playerUiStyle) {
                                 PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(
                                     uiState = uiState,
@@ -2139,6 +2189,14 @@ class MainActivity : ComponentActivity() {
                                         isPlayerExpanded = false
                                         navigateTopLevel(PrimaryNavTab.LIBRARY)
                                     },
+                                    onPlayFromUpNext = vm::playFromUpNext,
+                                    onMoveUpNext = vm::moveUpNext,
+                                    onRemoveFromUpNext = vm::removeFromUpNext,
+                                    onClearUpNext = vm::clearUpNext,
+                                    onToggleQueueAutoContinue = vm::setQueueAutoContinueEnabled,
+                                    onSheetDragDelta = handleSheetDragDelta,
+                                    onSheetDragEnd = handleSheetDragEnd,
+                                    onSheetDragCancel = handleSheetDragCancel,
                                 )
                                 PlayerUiStyle.CD_PLAYER -> CdPlayerNowPlayingScreen(
                                     uiState = uiState,
@@ -2442,11 +2500,12 @@ class MainActivity : ComponentActivity() {
                                     onSheetDragCancel = handleSheetDragCancel,
                                 )
                             }
+                            }
                         }
                     }
                     }
 
-                    // Global top floating pill notification styled identically to Check GitHub for updates
+                    // Global top floating pill notification styled identically to Update Pill Preview
                     AnimatedVisibility(
                         visible = uiState.transientStatus != null,
                         enter = if (!motion.enabled) {
@@ -2572,6 +2631,8 @@ class MainActivity : ComponentActivity() {
                                 vm.setTransientStatus("Output: ${endpoint.name}")
                                 vm.scanOutputs()
                             },
+                            widditDisplayName = uiState.settings.widditDisplayName,
+                            onSaveWidditDisplayName = vm::setWidditDisplayName,
                         )
                     }
                     if (splashOverlayActive) {
@@ -2586,6 +2647,7 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
+                }
                 }
                 }
                 }
@@ -2629,3 +2691,4 @@ private fun applyPreferredRefreshRate(
         window.attributes = params
     }
 }
+

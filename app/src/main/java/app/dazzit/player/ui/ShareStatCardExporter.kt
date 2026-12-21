@@ -1,0 +1,253 @@
+package app.dazzit.player.ui
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import androidx.core.content.FileProvider
+import app.dazzit.player.data.DazzWazzItSummary
+import app.dazzit.player.data.JournalRange
+import app.dazzit.player.data.ListeningStatsData
+import app.dazzit.player.data.buildCalendarHeatmap
+import app.dazzit.player.data.computeRangeSummary
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * Generates a crisp 1080×1350 shareable PNG stat card into cacheDir/share_cards/
+ * and shares it via FileProvider with zero storage permissions.
+ */
+object ShareStatCardExporter {
+
+    fun renderCardBitmap(
+        stats: ListeningStatsData,
+        range: JournalRange,
+    ): Bitmap {
+        val width = 1080
+        val height = 1350
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val summary: DazzWazzItSummary = computeRangeSummary(stats, range)
+        val heatmap = buildCalendarHeatmap(stats, weeks = 12)
+
+        // Deep studio gradient background
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, width.toFloat(), height.toFloat(),
+                intArrayOf(
+                    Color.parseColor("#0C1020"),
+                    Color.parseColor("#131A30"),
+                    Color.parseColor("#080A12"),
+                ),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+
+        // Subtle luminous accent glow orbs
+        val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(46, 108, 168, 255)
+        }
+        canvas.drawCircle(width * 0.86f, height * 0.16f, 290f, orbPaint)
+        orbPaint.color = Color.argb(34, 167, 139, 250)
+        canvas.drawCircle(width * 0.14f, height * 0.78f, 260f, orbPaint)
+
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(48, 255, 255, 255)
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        canvas.drawRoundRect(RectF(42f, 42f, width - 42f, height - 42f), 44f, 44f, borderPaint)
+
+        val monoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#8AB4F8")
+            textSize = 28f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            letterSpacing = 0.14f
+        }
+        canvas.drawText("DAZZ WAZZ IT! · ${range.label.uppercase()}", 92f, 128f, monoPaint)
+
+        val personaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#CBD5E1")
+            textSize = 34f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        canvas.drawText(summary.listenerPersona, 92f, 184f, personaPaint)
+
+        // Hero listening duration
+        val heroPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 132f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        canvas.drawText(
+            if (summary.totalPlays > 0) summary.formattedDuration else "0m",
+            92f,
+            346f,
+            heroPaint,
+        )
+
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#94A3B8")
+            textSize = 34f
+        }
+        canvas.drawText(
+            "${summary.totalPlays} plays · ${summary.currentStreakDays}d streak · ${summary.losslessPercent}% lossless",
+            92f,
+            406f,
+            subPaint,
+        )
+
+        // Metric tiles row
+        val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(115, 255, 255, 255).let { Color.argb(26, 255, 255, 255) }
+        }
+        val tileLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#94A3B8")
+            textSize = 24f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+        }
+        val tileValue = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 44f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val tiles = listOf(
+            "DAYS" to "${summary.activeDaysCount}",
+            "ARTISTS" to "${summary.uniqueArtistsCount}",
+            "BEST STREAK" to "${summary.longestStreakDays}d",
+        )
+        val tileW = (width - 184f - 40f) / 3f
+        tiles.forEachIndexed { i, (label, value) ->
+            val left = 92f + i * (tileW + 20f)
+            val rect = RectF(left, 468f, left + tileW, 600f)
+            canvas.drawRoundRect(rect, 28f, 28f, tilePaint)
+            canvas.drawText(label, left + 26f, 514f, tileLabel)
+            canvas.drawText(value, left + 26f, 570f, tileValue)
+        }
+
+        // Top Artist & Top Track
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#8AB4F8")
+            textSize = 24f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            letterSpacing = 0.12f
+        }
+        val entryTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 42f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val entryMeta = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#CBD5E1")
+            textSize = 28f
+        }
+
+        canvas.drawText("TOP ARTIST", 92f, 686f, sectionPaint)
+        val topArtist = summary.topArtists.firstOrNull()
+        canvas.drawText(
+            (topArtist?.artist ?: "No plays yet").take(28),
+            92f,
+            742f,
+            entryTitle,
+        )
+        canvas.drawText(
+            if (topArtist != null) "${topArtist.plays} plays" else "Play local tracks to build your journal",
+            92f,
+            784f,
+            entryMeta,
+        )
+
+        canvas.drawText("TOP TRACK", 92f, 868f, sectionPaint)
+        val topTrack = summary.topTracks.firstOrNull()
+        canvas.drawText(
+            (topTrack?.title ?: "—").take(28),
+            92f,
+            924f,
+            entryTitle,
+        )
+        canvas.drawText(
+            topTrack?.artist?.take(36) ?: summary.peakFormatLabel,
+            92f,
+            966f,
+            entryMeta,
+        )
+
+        // Mini 12-week activity heatmap strip
+        canvas.drawText("12-WEEK RHYTHM HEATMAP", 92f, 1054f, sectionPaint)
+        val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val cellColors = intArrayOf(
+            Color.argb(38, 255, 255, 255),
+            Color.parseColor("#1E3A5F"),
+            Color.parseColor("#2E5E99"),
+            Color.parseColor("#5B8DEF"),
+            Color.parseColor("#93C5FD"),
+        )
+        val cols = 12
+        val rows = 7
+        val availW = width - 184f
+        val gap = 10f
+        val cellSize = ((availW - gap * (cols - 1)) / cols).coerceAtMost(62f)
+        val gridTop = 1084f
+        heatmap.forEachIndexed { idx, cell ->
+            val col = idx / rows
+            val row = idx % rows
+            if (col < cols) {
+                val x = 92f + col * (cellSize + gap)
+                val y = gridTop + row * (cellSize * 0.42f + 6f)
+                cellPaint.color = cellColors[cell.intensity.coerceIn(0, 4)]
+                canvas.drawRoundRect(
+                    RectF(x, y, x + cellSize, y + cellSize * 0.42f),
+                    6f, 6f,
+                    cellPaint,
+                )
+            }
+        }
+
+        // Footer
+        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#64748B")
+            textSize = 24f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+        }
+        canvas.drawText("Local-first listening journal · Dazz It!", 92f, 1286f, footerPaint)
+
+        return bitmap
+    }
+
+    fun exportAndShareCard(
+        context: Context,
+        stats: ListeningStatsData,
+        range: JournalRange,
+    ): Boolean {
+        return runCatching {
+            val dir = File(context.cacheDir, "share_cards").apply { mkdirs() }
+            val file = File(dir, "dazz_wazz_it_${range.name.lowercase()}.png")
+            val bitmap = renderCardBitmap(stats, range)
+            FileOutputStream(file).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+            }
+            bitmap.recycle()
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file,
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "Dazz It! — Dazz Wazz It! (${range.label})")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share Stat Card"))
+            true
+        }.getOrDefault(false)
+    }
+}

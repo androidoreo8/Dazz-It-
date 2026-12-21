@@ -89,22 +89,38 @@ internal object QuickLan {
 // Bound unacknowledged audio independently for each destination. Acknowledgements
 // are cumulative across track changes, so late replies cannot credit a new track twice.
 internal class PlaybackWindow {
-    @Volatile private var accepted = 0L
-    @Volatile private var sent = 0L
+    private val lock = Object()
+    private var accepted = 0L
+    private var sent = 0L
 
-    fun acknowledge(total: Long) {
-        if (total > accepted && total <= sent) accepted = total
+    fun acknowledge(total: Long) = synchronized(lock) {
+        if (total > accepted && total <= sent) {
+            accepted = total
+            lock.notifyAll()
+        }
     }
 
-    fun available(bytesPerSecond: Int): Long = (bytesPerSecond / 6L - (sent - accepted)).coerceAtLeast(0)
+    fun available(bytesPerSecond: Int): Long = synchronized(lock) {
+        (bytesPerSecond / 6L - (sent - accepted)).coerceAtLeast(0)
+    }
 
     fun reserve(bytes: Int, bytesPerSecond: Int, cancelled: () -> Boolean) {
         val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (sent != accepted && available(bytesPerSecond) < bytes) {
-            if (cancelled()) throw IOException("Disconnected")
-            if (System.nanoTime() >= until) throw IOException("Receiver stalled")
-            Thread.sleep(3)
+        synchronized(lock) {
+            while (sent != accepted && (bytesPerSecond / 6L - (sent - accepted)).coerceAtLeast(0) < bytes) {
+                if (cancelled()) throw IOException("Disconnected")
+                val remainingNs = until - System.nanoTime()
+                if (remainingNs <= 0L) throw IOException("Receiver stalled")
+                val waitMs = minOf(50L, maxOf(1L, (remainingNs + 999_999L) / 1_000_000L))
+                try {
+                    lock.wait(waitMs)
+                } catch (_: InterruptedException) {
+                    if (cancelled()) throw IOException("Disconnected")
+                    Thread.currentThread().interrupt()
+                    throw IOException("Interrupted")
+                }
+            }
+            sent += bytes
         }
-        sent += bytes
     }
 }

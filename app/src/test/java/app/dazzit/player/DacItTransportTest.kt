@@ -14,16 +14,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DacItTransportTest {
-    @Test fun stableReleasesOnly() {
-        val check = app.dazzit.player.ui.ReleaseCheck
-        val json = """{"tag_name":"v1.10.0","draft":false,"prerelease":false,"assets":[{"name":"arm.apk","size":500,"state":"uploaded"}]}"""
-        assertEquals("https://github.com/androidoreo8/Dazz-It-/releases/tag/v1.10.0", check.state("1.9.9", check.parse(json)).downloadUrl)
-        assertFalse(check.state("2.0.0", "1.1.0").updateAvailable)
-        assertEquals("", check.parse(json.replace("false","true")))
-        assertEquals("", check.parse(json.replace("arm.apk","demo.zip")))
-        assertEquals("", check.parse(json.replace("v1.10.0","v1.10.0-rc1")))
-    }
-
     @Test fun retryIsOptInCancellableAndExcludesRooms() {
         val ctx = org.robolectric.RuntimeEnvironment.getApplication()
         val prefs = ctx.getSharedPreferences("dacit_peers", 0)
@@ -523,5 +513,21 @@ class DacItTransportTest {
         assertEquals(0L, window.available(48000))
         window.acknowledge(12288)
         assertEquals(8000L, window.available(48000))
+    }
+
+    @Test fun windowReserveWakesOnAcknowledge() {
+        val window = PlaybackWindow()
+        val rate = 192000
+        window.reserve(32000, rate) { false }
+        val acker = kotlin.concurrent.thread {
+            Thread.sleep(20)
+            window.acknowledge(32000)
+        }
+        val startMs = System.nanoTime() / 1_000_000L
+        window.reserve(1000, rate) { false }
+        val elapsedMs = System.nanoTime() / 1_000_000L - startMs
+        acker.join(1000)
+        assertTrue("Expected reserve to wake promptly after acknowledge, took ${elapsedMs}ms", elapsedMs < 500L)
+        assertEquals(31000L, window.available(rate))
     }
 }

@@ -1,9 +1,20 @@
 package app.dazzit.player.ui.screens
 
 import android.os.Build
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,12 +45,15 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lyrics
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -47,38 +62,46 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dazzit.player.data.MiniLyricsStyle
+import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.components.AmbientAlbumMeshBackdrop
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.formatDurationMs
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.rememberArtworkPalette
 import app.dazzit.player.ui.theme.resolvePlayerElementColors
 import coil.compose.AsyncImage
 
 /**
- * Apple Music-style top-level Player UI:
- * - Full-bleed edge-to-edge top artwork (status bar inset respected for controls)
- * - Multi-stop progressive blur & vertical gradient dissolve melting artwork's bottom edge
- *   seamlessly into the ambient artwork-sampled background behind title, seekbar, and controls.
+ * Dazzle (formerly Apple Music) top-level Player UI:
+ * - Solid opaque base blocking any bleed-through or scroll-through to screens behind it
+ * - Cider / Diffuse animated artwork backdrop shared with Default Player
+ * - Full-bleed edge-to-edge top artwork with multi-stop progressive blur & gradient dissolve
+ * - Real draggable QueueSheet wired to the queue button
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppleMusicNowPlayingScreen(
     uiState: DazzitUiState,
@@ -92,7 +115,16 @@ fun AppleMusicNowPlayingScreen(
     onOpenLyrics: () -> Unit,
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
+    onPlayFromUpNext: ((Int) -> Unit)? = null,
+    onMoveUpNext: ((Int, Int) -> Unit)? = null,
+    onRemoveFromUpNext: ((Int) -> Unit)? = null,
+    onClearUpNext: (() -> Unit)? = null,
+    onToggleQueueAutoContinue: ((Boolean) -> Unit)? = null,
+    onSheetDragDelta: ((Float) -> Unit)? = null,
+    onSheetDragEnd: ((Float) -> Unit)? = null,
+    onSheetDragCancel: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     val adaptive = LocalDazzitAdaptive.current
     val track = uiState.activeTrack
     val config = uiState.settings.appleMusicPlayerConfig
@@ -112,51 +144,195 @@ fun AppleMusicNowPlayingScreen(
     val durationMs = uiState.durationMs.coerceAtLeast(1L)
     var isSeeking by remember { mutableStateOf(false) }
     var seekFrac by remember { mutableFloatStateOf(0f) }
+    var showQueueSheet by remember { mutableStateOf(false) }
     val liveFrac = (uiState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     val progress = if (isSeeking) seekFrac else liveFrac
     val isLiked = track != null && track.id in uiState.settings.likedTrackIds
+    val hasInlineQueueCallbacks = onPlayFromUpNext != null && onMoveUpNext != null &&
+        onRemoveFromUpNext != null && onClearUpNext != null
 
-    // Compute active mini-lyric line respecting swapRomanizationAsMain toggle
-    val activeLyricPair: Pair<String, String?>? = remember(uiState.activeLyrics, uiState.positionMs, uiState.settings.swapRomanizationAsMain, uiState.settings.autoRomanizeLyrics) {
-        val lines = uiState.activeLyrics?.lines.orEmpty()
+    val motion = LocalDazzitMotion.current
+    val lyrics = uiState.activeLyrics
+    val isLyricsUnsynced = lyrics != null && !lyrics.isSynced && lyrics.lines.isNotEmpty()
+    val effectiveLyricsPosMs = (uiState.positionMs + uiState.settings.lyricsOffsetMs).coerceAtLeast(0L)
+
+    // Compute active + upcoming lyric lines, auto-scrolling unsynced lyrics proportionally by progress.
+    data class DazzleLyricSnapshot(val primary: String, val secondary: String?, val nextLine: String?)
+    val lyricSnapshot: DazzleLyricSnapshot? = remember(
+        lyrics,
+        effectiveLyricsPosMs,
+        durationMs,
+        uiState.settings.swapRomanizationAsMain,
+        uiState.settings.autoRomanizeLyrics,
+    ) {
+        val lines = lyrics?.lines.orEmpty()
         if (lines.isEmpty()) return@remember null
-        val active = lines.lastOrNull { (it.timeMs ?: Long.MAX_VALUE) <= uiState.positionMs }
-            ?: lines.firstOrNull()
+        val activeIdx = when {
+            lyrics!!.isSynced -> LyricsResolver.activeLineIndex(lyrics, effectiveLyricsPosMs).coerceAtLeast(0)
+            durationMs > 0L -> {
+                val frac = (effectiveLyricsPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 0.9999f)
+                (frac * lines.size).toInt().coerceIn(0, lines.lastIndex)
+            }
+            else -> ((effectiveLyricsPosMs / 3_500L) % lines.size.coerceAtLeast(1)).toInt()
+        }
+        val activeLine = lines.getOrNull(activeIdx)?.text?.trim()?.takeIf { it.isNotBlank() }
+            ?: lines.drop(activeIdx).firstOrNull { it.text.isNotBlank() }?.text?.trim()
+            ?: lines.firstOrNull { it.text.isNotBlank() }?.text?.trim()
             ?: return@remember null
-        val rawText = active.text.trim()
+        val nextText = lines.drop(activeIdx + 1).firstOrNull { it.text.isNotBlank() }?.text?.trim()
         val rom = if (uiState.settings.autoRomanizeLyrics) {
-            app.dazzit.player.hardware.LyricsRomanizer.getCached(rawText)?.takeIf { it.isNotBlank() && it != rawText }
+            app.dazzit.player.hardware.LyricsRomanizer.getCached(activeLine)?.takeIf { it.isNotBlank() && it != activeLine }
         } else null
         if (uiState.settings.swapRomanizationAsMain && rom != null) {
-            rom to rawText
+            DazzleLyricSnapshot(primary = rom, secondary = activeLine, nextLine = nextText)
         } else {
-            rawText to rom
+            DazzleLyricSnapshot(primary = activeLine, secondary = rom, nextLine = nextText)
         }
     }
+
+    val isPerformance = PlayerControls.performance(context).value
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.0f to palette.dominant,
-                        0.55f to palette.deepAmbient.copy(alpha = 0.98f),
-                        1.0f to Color(0xFF07080C),
-                    ),
-                ),
+            // Solid opaque base guarantees underlying page can never show through
+            .background(Color(0xFF07080C))
+            // Consume stray taps so nothing behind Dazzle can be clicked
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
             )
+            // Consume vertical scrolls and optionally forward downward drag to dismiss the sheet
+            .pointerInput(onSheetDragDelta, onSheetDragEnd, onSheetDragCancel) {
+                val velocityTracker = VelocityTracker()
+                var sheetDragging = false
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        velocityTracker.resetTracking()
+                        sheetDragging = false
+                    },
+                    onDragCancel = {
+                        if (sheetDragging) onSheetDragCancel?.invoke()
+                        sheetDragging = false
+                    },
+                    onDragEnd = {
+                        if (sheetDragging) {
+                            onSheetDragEnd?.invoke(velocityTracker.calculateVelocity().y)
+                        }
+                        sheetDragging = false
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        if (onSheetDragDelta != null) {
+                            if (!sheetDragging && dragAmount > 2f) {
+                                sheetDragging = true
+                            }
+                            if (sheetDragging) {
+                                onSheetDragDelta(dragAmount)
+                            }
+                        }
+                    },
+                )
+            }
             .testTag("apple_music_player_screen"),
     ) {
-        val artHeight = maxHeight * config.artworkTopFraction.coerceIn(0.42f, 0.68f)
-        val dissolveHeight = artHeight * config.blurDissolveHeightFraction.coerceIn(0.14f, 0.45f)
+        // Solid tonal backing gradient + living Cider/Diffuse backdrop behind controls
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to palette.dominant,
+                            0.55f to palette.deepAmbient,
+                            1.0f to Color(0xFF07080C),
+                        ),
+                    ),
+                ),
+        )
+        if (!isPerformance) {
+            AmbientAlbumMeshBackdrop(
+                trackUri = track?.uri,
+                isPlaying = uiState.isPlaying,
+                backdropStyle = uiState.settings.playerBackdropStyle,
+                coverUrl = track?.coverUrl,
+                fallbackKey = track?.id,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = config.ambientWashIntensity.coerceIn(0.25f, 1.0f) },
+            )
+        }
 
-        // Layer 1: Full-bleed edge-to-edge sharp top artwork
+        val artHeight = maxHeight * config.artworkTopFraction.coerceIn(0.46f, 0.72f)
+        val featherFraction = config.blurDissolveHeightFraction.coerceIn(0.24f, 0.48f)
+        val washAlpha = config.ambientWashIntensity.coerceIn(0.25f, 1.0f)
+
+        // Layer 1a: Extended blurred continuation reaching past artHeight so color bleeds seamlessly
+        // into the Cider / Diffuse backdrop with zero hard cutoff line on any API level.
+        if (!isPerformance && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(artHeight * 1.24f)
+                    .align(Alignment.TopCenter)
+                    .graphicsLayer {
+                        compositingStrategy = CompositingStrategy.Offscreen
+                        alpha = 0.88f * washAlpha
+                    }
+                    .drawWithCache {
+                        val bleedMask = Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.42f to Color.Black.copy(alpha = 0.82f),
+                            0.74f to Color.Black.copy(alpha = 0.56f),
+                            0.90f to Color.Black.copy(alpha = 0.18f),
+                            1.0f to Color.Transparent,
+                        )
+                        onDrawWithContent {
+                            drawContent()
+                            drawRect(bleedMask, blendMode = BlendMode.DstIn)
+                        }
+                    }
+                    .blur(38.dp),
+            ) {
+                if (!track?.coverUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = upgradeYouTubeArtworkUrl(track?.coverUrl.orEmpty()),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    StitchTrackArtwork(uri = track?.uri, contentDescription = null, modifier = Modifier.fillMaxSize())
+                }
+            }
+        }
+
+        // Layer 1b: Full-bleed crisp top artwork masked via DstIn ALL THE WAY TO 0% opacity
+        // so its bottom edge can never form an abrupt horizontal line.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(artHeight)
-                .align(Alignment.TopCenter),
+                .align(Alignment.TopCenter)
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithCache {
+                    val topFadeStart = (1f - featherFraction * 1.35f).coerceIn(0.28f, 0.72f)
+                    val artMask = Brush.verticalGradient(
+                        0.0f to Color.Black,
+                        topFadeStart to Color.Black,
+                        (topFadeStart + (1f - topFadeStart) * 0.42f) to Color.Black.copy(alpha = 0.68f),
+                        (topFadeStart + (1f - topFadeStart) * 0.76f) to Color.Black.copy(alpha = 0.22f),
+                        1.0f to Color.Transparent,
+                    )
+                    onDrawWithContent {
+                        drawContent()
+                        drawRect(artMask, blendMode = BlendMode.DstIn)
+                    }
+                },
         ) {
             if (!track?.coverUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -172,73 +348,24 @@ fun AppleMusicNowPlayingScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-
-            // Keep the blur in the same crop as the sharp artwork. Only composite the lower band.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && config.ambientWashIntensity > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(dissolveHeight)
-                        .align(Alignment.BottomCenter)
-                        .graphicsLayer {
-                            compositingStrategy = CompositingStrategy.Offscreen
-                            alpha = config.ambientWashIntensity.coerceIn(0f, 1f)
-                        }
-                        .drawWithCache {
-                            val mask = Brush.verticalGradient(listOf(Color.Transparent, Color.Black))
-                            onDrawWithContent {
-                                drawContent()
-                                drawRect(mask, blendMode = BlendMode.DstIn)
-                            }
-                        }
-                        .blur(22.dp),
-                ) {
-                    val alignedArtwork = Modifier.fillMaxWidth()
-                        .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
-                        .height(artHeight)
-                    if (!track?.coverUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = upgradeYouTubeArtworkUrl(track?.coverUrl.orEmpty()),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = alignedArtwork,
-                        )
-                    } else {
-                        StitchTrackArtwork(uri = track?.uri, contentDescription = null, modifier = alignedArtwork)
-                    }
-                }
-            }
-
-            // Layer 3: Vertical ambient dissolve scrim into background palette
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(dissolveHeight * 1.18f)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.Transparent,
-                                0.36f to palette.dominant.copy(alpha = 0.48f * config.ambientWashIntensity),
-                                0.72f to palette.deepAmbient.copy(alpha = 0.86f),
-                                1.0f to palette.deepAmbient,
-                            ),
-                        ),
-                    ),
-            )
-            // Gentle top scrim so dismiss handle stays crisp over bright covers
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(92.dp)
-                    .align(Alignment.TopCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Black.copy(alpha = 0.36f), Color.Transparent),
-                        ),
-                    ),
-            )
         }
+
+        // Gentle atmospheric color veil helping the transition into controls without sealing the edge
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(artHeight * 1.28f)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Black.copy(alpha = 0.30f),
+                        0.16f to Color.Transparent,
+                        0.58f to Color.Transparent,
+                        0.82f to palette.deepAmbient.copy(alpha = 0.26f * washAlpha),
+                        1.0f to Color.Transparent,
+                    ),
+                ),
+        )
 
         // Top dismiss pill & bar respecting status-bar inset
         Row(
@@ -265,12 +392,18 @@ fun AppleMusicNowPlayingScreen(
             }
             Box(
                 modifier = Modifier
-                    .height(5.dp)
-                    .widthIn(min = 38.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.55f))
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clickable(onClick = onBack),
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .height(5.dp)
+                        .widthIn(min = 38.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.58f)),
+                )
+            }
             Spacer(modifier = Modifier.size(48.dp))
         }
 
@@ -284,57 +417,114 @@ fun AppleMusicNowPlayingScreen(
                 .padding(horizontal = 24.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Optional widened Mini-Lyrics pill supporting all 5 MiniLyricsStyle looks
-            if (uiState.settings.showBottomLyricsCaption && activeLyricPair != null) {
-                val (primaryLine, secondaryLine) = activeLyricPair
+            // Enlarged Apple-style spring-animated lyrics preview supporting all 5 MiniLyricsStyle looks
+            if (uiState.settings.showBottomLyricsCaption && lyricSnapshot != null) {
                 val miniStyle = uiState.settings.miniLyricsStyle
                 val pillModifier = when (miniStyle) {
                     MiniLyricsStyle.SEAMLESS_BORDERLESS -> Modifier
                     MiniLyricsStyle.BORDERED -> Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(20.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(20.dp))
                     MiniLyricsStyle.TRANSLUCENT_GLASS -> Modifier
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(Color.White.copy(alpha = 0.12f))
                     MiniLyricsStyle.FROSTED_CARD -> Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color.Black.copy(alpha = 0.34f))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color.Black.copy(alpha = 0.32f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
                     MiniLyricsStyle.ARTWORK_GRADIENT_PILL -> Modifier
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(
                             Brush.horizontalGradient(
                                 listOf(palette.dominant.copy(alpha = 0.58f), palette.secondary.copy(alpha = 0.42f)),
                             ),
                         )
-                        .border(0.75.dp, palette.vibrant.copy(alpha = 0.38f), RoundedCornerShape(18.dp))
+                        .border(0.75.dp, palette.vibrant.copy(alpha = 0.38f), RoundedCornerShape(20.dp))
                 }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
+                        .defaultMinSize(minHeight = 64.dp)
                         .then(pillModifier)
                         .clickable(onClick = onOpenLyrics)
-                        .padding(horizontal = if (miniStyle == MiniLyricsStyle.SEAMLESS_BORDERLESS) 2.dp else 16.dp, vertical = 8.dp)
+                        .padding(
+                            horizontal = if (miniStyle == MiniLyricsStyle.SEAMLESS_BORDERLESS) 2.dp else 16.dp,
+                            vertical = 10.dp,
+                        )
                         .testTag("apple_music_mini_lyrics_pill"),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = primaryLine,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (!secondaryLine.isNullOrBlank()) {
+                    AnimatedContent(
+                        targetState = lyricSnapshot,
+                        transitionSpec = {
+                            if (!motion.enabled) {
+                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            } else {
+                                (slideInVertically(
+                                    spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow),
+                                ) { (it * 0.55f).toInt() } + fadeIn(tween(280))) togetherWith
+                                    (slideOutVertically(
+                                        spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium),
+                                    ) { (-it * 0.45f).toInt() } + fadeOut(tween(200)))
+                            }
+                        },
+                        label = "dazzleAppleLyrics",
+                    ) { snap ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = secondaryLine,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.68f),
-                                maxLines = 1,
+                                text = snap.primary,
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontSize = 21.5.sp,
+                                    lineHeight = 27.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = (-0.55).sp,
+                                    shadow = Shadow(
+                                        color = palette.vibrant.copy(alpha = 0.40f),
+                                        blurRadius = 16f,
+                                    ),
+                                ),
+                                color = Color.White,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (!snap.secondary.isNullOrBlank()) {
+                                Text(
+                                    text = snap.secondary,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 16.sp,
+                                    ),
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            } else if (!snap.nextLine.isNullOrBlank()) {
+                                Text(
+                                    text = snap.nextLine,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontSize = 14.5.sp,
+                                        lineHeight = 19.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = (-0.25).sp,
+                                    ),
+                                    color = Color.White.copy(alpha = 0.46f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (isLyricsUnsynced) {
+                                Text(
+                                    text = "UNSYNCED · AUTO-SCROLL",
+                                    style = MonoSmStyle.copy(fontSize = 9.sp, letterSpacing = 0.6.sp),
+                                    color = Color(0xFFFFD166),
+                                    modifier = Modifier
+                                        .padding(top = 2.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color(0xFFFFD166).copy(alpha = 0.16f))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        .testTag("dazzle_lyrics_unsynced_badge"),
+                                )
+                            }
                         }
                     }
                 }
@@ -360,7 +550,7 @@ fun AppleMusicNowPlayingScreen(
                     Text(
                         text = track?.artist ?: "Select a track",
                         style = MaterialTheme.typography.titleMedium,
-                        color = Color.White.copy(alpha = 0.72f),
+                        color = Color.White.copy(alpha = 0.74f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -406,13 +596,13 @@ fun AppleMusicNowPlayingScreen(
                     Text(
                         text = formatDurationMs((progress * durationMs).toLong()),
                         style = MonoSmStyle,
-                        color = Color.White.copy(alpha = 0.68f),
+                        color = Color.White.copy(alpha = 0.70f),
                     )
                     if (config.showLosslessBadge && track != null && track.codec.isLossless()) {
                         Text(
                             text = "LOSSLESS · ${track.codec.name}",
                             style = MonoSmStyle.copy(fontSize = 9.sp, letterSpacing = 0.9.sp),
-                            color = Color.White.copy(alpha = 0.78f),
+                            color = Color.White.copy(alpha = 0.82f),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(Color.White.copy(alpha = 0.14f))
@@ -422,12 +612,12 @@ fun AppleMusicNowPlayingScreen(
                     Text(
                         text = formatDurationMs(durationMs),
                         style = MonoSmStyle,
-                        color = Color.White.copy(alpha = 0.68f),
+                        color = Color.White.copy(alpha = 0.70f),
                     )
                 }
             }
 
-            // Large bold Apple-style transport controls
+            // Large bold transport controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -517,20 +707,46 @@ fun AppleMusicNowPlayingScreen(
                     Icon(
                         imageVector = Icons.Outlined.Lyrics,
                         contentDescription = "Open Lyrics",
-                        tint = Color.White.copy(alpha = 0.82f),
+                        tint = Color.White.copy(alpha = 0.86f),
                     )
                 }
                 IconButton(
-                    onClick = onOpenQueue,
+                    onClick = {
+                        if (hasInlineQueueCallbacks) {
+                            showQueueSheet = true
+                        } else {
+                            onOpenQueue()
+                        }
+                    },
                     modifier = Modifier.size(48.dp).testTag("apple_music_queue_btn"),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.QueueMusic,
                         contentDescription = "Open Queue",
-                        tint = Color.White.copy(alpha = 0.82f),
+                        tint = Color.White.copy(alpha = 0.86f),
                     )
                 }
             }
+        }
+    }
+
+    if (showQueueSheet && hasInlineQueueCallbacks) {
+        ModalBottomSheet(
+            onDismissRequest = { showQueueSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            QueueSheet(
+                uiState = uiState,
+                onPlayFromUpNext = { idx ->
+                    showQueueSheet = false
+                    onPlayFromUpNext?.invoke(idx)
+                },
+                onMoveUpNext = { from, to -> onMoveUpNext?.invoke(from, to) },
+                onRemoveFromUpNext = { idx -> onRemoveFromUpNext?.invoke(idx) },
+                onClearUpNext = { onClearUpNext?.invoke() },
+                onToggleAutoContinue = onToggleQueueAutoContinue,
+            )
         }
     }
 }

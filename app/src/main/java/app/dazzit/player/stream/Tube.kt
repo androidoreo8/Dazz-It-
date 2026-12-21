@@ -57,10 +57,11 @@ private fun fetch(
     url: String,
     body: JSONObject? = null,
     session: InnerTubeSession? = null,
+    origin: String = InnerTubeAuthInterceptor.MUSIC_ORIGIN,
 ): JSONObject {
     val c = connect(url)
     try {
-        InnerTubeAuthInterceptor.apply(c, session)
+        InnerTubeAuthInterceptor.apply(c, session, origin = origin)
         if (body != null) {
             c.setRequestProperty("Content-Type", "application/json")
             c.doOutput = true
@@ -79,22 +80,53 @@ private fun fetch(
     }
 }
 
+private val WEB_REMIX_VERSIONS = listOf("1.20250915.01.00", "1.20241118.01.00")
+
+private fun cloneArgs(args: JSONObject): JSONObject = JSONObject(args.toString())
+
 internal fun request(
     endpoint: String,
     args: JSONObject,
     session: InnerTubeSession? = null,
 ): JSONObject {
     val (hl, gl) = InnerTubeLocaleContext.resolve()
-    val client = JSONObject()
-        .put("clientName", "WEB_REMIX")
-        .put("clientVersion", "1.20250915.01.00")
-        .put("hl", hl)
-        .put("gl", gl)
-    return fetch(
-        url = "https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false",
-        body = args.put("context", JSONObject().put("client", client)),
-        session = session,
-    )
+    val url = "https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false"
+    val isReadOnly = endpoint == "search" || endpoint == "browse" || endpoint == "player"
+    val attempts = mutableListOf<Triple<InnerTubeSession?, String, String>>()
+    if (session != null && session.hasValidAuth) {
+        attempts += Triple(session, InnerTubeAuthInterceptor.MUSIC_ORIGIN, WEB_REMIX_VERSIONS[0])
+        attempts += Triple(session, InnerTubeAuthInterceptor.YOUTUBE_ORIGIN, WEB_REMIX_VERSIONS[0])
+        attempts += Triple(session, InnerTubeAuthInterceptor.MUSIC_ORIGIN, WEB_REMIX_VERSIONS[1])
+        if (isReadOnly) {
+            attempts += Triple(null, InnerTubeAuthInterceptor.MUSIC_ORIGIN, WEB_REMIX_VERSIONS[0])
+        }
+    } else {
+        attempts += Triple(null, InnerTubeAuthInterceptor.MUSIC_ORIGIN, WEB_REMIX_VERSIONS[0])
+        attempts += Triple(null, InnerTubeAuthInterceptor.MUSIC_ORIGIN, WEB_REMIX_VERSIONS[1])
+    }
+
+    var lastError: Exception? = null
+    for ((attemptSession, origin, clientVersion) in attempts) {
+        val client = JSONObject()
+            .put("clientName", "WEB_REMIX")
+            .put("clientVersion", clientVersion)
+            .put("hl", hl)
+            .put("gl", gl)
+        val payload = cloneArgs(args).put("context", JSONObject().put("client", client))
+        try {
+            return fetch(url = url, body = payload, session = attemptSession, origin = origin)
+        } catch (e: InnerTubeSessionExpiredException) {
+            lastError = e
+            continue
+        } catch (e: IOException) {
+            lastError = e
+            val msg = e.message.orEmpty()
+            val retryable = msg.contains("HTTP 400") || msg.contains("HTTP 401") ||
+                msg.contains("HTTP 403") || msg.contains("HTTP 429") || msg.contains("HTTP 5")
+            if (!retryable) throw e
+        }
+    }
+    throw lastError ?: IOException("InnerTube request failed")
 }
 
 internal fun objects(value: Any?): Sequence<JSONObject> = sequence {
@@ -106,6 +138,18 @@ internal fun objects(value: Any?): Sequence<JSONObject> = sequence {
         is JSONArray -> for (i in 0 until value.length()) yieldAll(objects(value.opt(i)))
     }
 }
+
+data class YoutubeArtistResult(
+    val browseId: String,
+    val name: String,
+    val subtitle: String = "Artist",
+    val avatarUrl: String = "",
+)
+
+data class YoutubeSearchResult(
+    val primaryArtist: YoutubeArtistResult? = null,
+    val tracks: List<LibraryTrack> = emptyList(),
+)
 
 private fun JSONObject.runs() = optJSONArray("runs")?.optJSONObject(0)?.optString("text").orEmpty()
 private fun duration(text: String): Long = if (text.matches(Regex("(?:[0-9]+:){1,2}[0-9]{2}")))
@@ -154,17 +198,140 @@ internal fun parseTrackNodes(data: JSONObject): List<LibraryTrack> {
     }.distinctBy { it.id }.take(50).toList()
 }
 
-internal fun catalogue(query: String, session: InnerTubeSession? = null): List<LibraryTrack> {
-    val data = if (query.isBlank()) {
-        request("browse", JSONObject().put("browseId", "FEmusic_home"), session)
-    } else {
-        request(
-            endpoint = "search",
-            args = JSONObject().put("query", query).put("params", "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"),
-            session = session,
+internal fun parsePrimaryArtist(query: String, data: JSONObject): YoutubeArtistResult? {
+    val cleanQuery = query.trim().lowercase()
+    if (cleanQuery.isBlank()) return null
+    val candidates = mutableListOf<YoutubeArtistResult>()
+
+    for (node in objects(data)) {
+        val card = node.optJSONObject("musicCardShelfRenderer")
+        if (card != null) {
+            val navBrowse = card.optJSONObject("title")
+                ?.optJSONArray("runs")?.optJSONObject(0)
+                ?.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")
+            val browseId = navBrowse?.optString("browseId").orEmpty()
+            val pageType = navBrowse?.optJSONObject("browseEndpointContextSupportedConfigs")
+                ?.optJSONObject("browseEndpointContextMusicConfig")
+                ?.optString("pageType").orEmpty()
+            val name = card.optJSONObject("title")?.runs().orEmpty().trim()
+            val subtitle = card.optJSONObject("subtitle")?.runs().orEmpty().trim()
+            if (browseId.startsWith("UC") && name.isNotBlank() &&
+                (pageType.contains("ARTIST", ignoreCase = true) || subtitle.contains("Artist", ignoreCase = true))
+            ) {
+                val art = objects(card).map { it.optString("url") }.lastOrNull { it.startsWith("https://") }.orEmpty()
+                candidates += YoutubeArtistResult(
+                    browseId = browseId,
+                    name = name,
+                    subtitle = subtitle.ifBlank { "Artist" },
+                    avatarUrl = upgradeYouTubeArtworkUrl(art),
+                )
+            }
+        }
+        val row = node.optJSONObject("musicResponsiveListItemRenderer") ?: continue
+        val navBrowse = row.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")
+            ?: continue
+        val browseId = navBrowse.optString("browseId").orEmpty()
+        val pageType = navBrowse.optJSONObject("browseEndpointContextSupportedConfigs")
+            ?.optJSONObject("browseEndpointContextMusicConfig")
+            ?.optString("pageType").orEmpty()
+        if (!browseId.startsWith("UC") && !pageType.contains("ARTIST", ignoreCase = true)) continue
+        val name = row.optJSONArray("flexColumns")?.optJSONObject(0)
+            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text")?.runs().orEmpty().trim()
+        val sub = row.optJSONArray("flexColumns")?.optJSONObject(1)
+            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text")?.runs().orEmpty().trim()
+        if (name.isBlank()) continue
+        val art = objects(row).map { it.optString("url") }.lastOrNull { it.startsWith("https://") }.orEmpty()
+        candidates += YoutubeArtistResult(
+            browseId = browseId,
+            name = name,
+            subtitle = sub.ifBlank { "Artist" },
+            avatarUrl = upgradeYouTubeArtworkUrl(art),
         )
     }
-    return parseTrackNodes(data)
+
+    if (candidates.isEmpty()) return null
+    val ranked = candidates.distinctBy { it.browseId }.sortedByDescending { artist ->
+        val norm = artist.name.trim().lowercase()
+        when {
+            norm == cleanQuery -> 100
+            norm.startsWith(cleanQuery) -> 80
+            norm.contains(cleanQuery) -> 60
+            cleanQuery.contains(norm) && norm.length >= 3 -> 45
+            else -> 10
+        }
+    }
+    val top = ranked.firstOrNull() ?: return null
+    val topNorm = top.name.trim().lowercase()
+    return if (
+        topNorm == cleanQuery ||
+        topNorm.startsWith(cleanQuery) ||
+        topNorm.contains(cleanQuery) ||
+        (cleanQuery.contains(topNorm) && topNorm.length >= 3)
+    ) {
+        top
+    } else {
+        null
+    }
+}
+
+internal fun searchCatalogueRanked(query: String, session: InnerTubeSession? = null): YoutubeSearchResult {
+    val clean = query.trim()
+    if (clean.isBlank()) {
+        return YoutubeSearchResult(tracks = catalogue("", session))
+    }
+
+    fun attemptUnfiltered(): YoutubeSearchResult {
+        val data = request(
+            endpoint = "search",
+            args = JSONObject().put("query", clean),
+            session = session,
+        )
+        return YoutubeSearchResult(
+            primaryArtist = parsePrimaryArtist(clean, data),
+            tracks = parseTrackNodes(data),
+        )
+    }
+
+    var result = runCatching { attemptUnfiltered() }.getOrElse { YoutubeSearchResult() }
+    if (result.tracks.isEmpty()) {
+        // Cold-launch retry: fall back to songs-filtered search once (and unauthenticated if needed)
+        val filtered = runCatching {
+            val data = request(
+                endpoint = "search",
+                args = JSONObject().put("query", clean).put("params", "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"),
+                session = session,
+            )
+            parseTrackNodes(data)
+        }.getOrDefault(emptyList())
+        if (filtered.isNotEmpty()) {
+            result = result.copy(tracks = filtered)
+        } else if (session != null) {
+            val anonTracks = runCatching {
+                val data = request(
+                    endpoint = "search",
+                    args = JSONObject().put("query", clean),
+                    session = null,
+                )
+                YoutubeSearchResult(
+                    primaryArtist = parsePrimaryArtist(clean, data),
+                    tracks = parseTrackNodes(data),
+                )
+            }.getOrNull()
+            if (anonTracks != null && (anonTracks.tracks.isNotEmpty() || anonTracks.primaryArtist != null)) {
+                result = anonTracks
+            }
+        }
+    }
+    return result
+}
+
+internal fun catalogue(query: String, session: InnerTubeSession? = null): List<LibraryTrack> {
+    return if (query.isBlank()) {
+        val data = request("browse", JSONObject().put("browseId", "FEmusic_home"), session)
+        parseTrackNodes(data)
+    } else {
+        searchCatalogueRanked(query, session).tracks
+    }
 }
 
 internal fun likedMusic(session: InnerTubeSession): List<LibraryTrack> {

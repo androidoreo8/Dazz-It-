@@ -37,6 +37,7 @@ enum class PlayerUiStyle(
     val badge: String,
 ) {
     DEFAULT("Default", "Default"),
+    APPLE_MUSIC("Dazzle", "Stage"),
     COVERFLOW("Cover Flow", "Stage"),
     CASSETTE("Cassette Tape", "Analog"),
     VINYL("Vinyl Turntable", "Analog"),
@@ -44,7 +45,6 @@ enum class PlayerUiStyle(
     CD_TRAY("CD Tray", "Deck"),
     DAZU_OSU("dazu!", "Rhythm"),
     DAZHU_GD("dazhu", "Dash"),
-    APPLE_MUSIC("Apple Music", "Stage"),
     ;
 
     val isMechanicalGateStyle: Boolean

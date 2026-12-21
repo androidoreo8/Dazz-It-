@@ -1,0 +1,405 @@
+package app.dazzit.player.ui.components
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.SystemUpdateAlt
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import app.dazzit.player.core.BackupSection
+import app.dazzit.player.core.CheckedUpdateResult
+import app.dazzit.player.data.DisplayRefreshRateTarget
+
+/**
+ * Audio Quality card hosting Seamless Quality Upgrade and Direct Source Stream toggles.
+ * Both default to OFF.
+ */
+@Composable
+fun QualityUpgradeSettingsCard(
+    seamlessUpgradeEnabled: Boolean,
+    directSourceEnabled: Boolean,
+    onToggleSeamlessUpgrade: (Boolean) -> Unit,
+    onToggleDirectSource: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "Audio Quality",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(10.dp))
+            AppleToggleRow(
+                title = "Seamless Quality Upgrade",
+                subtitle = "Automatically switch lossy or lower-res tracks to verified lossless or Hi-Res copies mid-song.",
+                checked = seamlessUpgradeEnabled,
+                onCheckedChange = onToggleSeamlessUpgrade,
+                testTag = "seamless_quality_upgrade_toggle",
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 10.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+            )
+            AppleToggleRow(
+                title = "Direct Source Stream",
+                subtitle = "Wait briefly before playback starts to resolve your highest-quality verified source first.",
+                checked = directSourceEnabled,
+                onCheckedChange = onToggleDirectSource,
+                testTag = "direct_source_stream_toggle",
+            )
+        }
+    }
+}
+
+/**
+ * Deep Performance Mode & 30–185 Hz FPS selector card for smooth battery/low-end tuning.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PerformanceAndFpsSettingsCard(
+    deepPerformanceMode: Boolean,
+    refreshRateTarget: DisplayRefreshRateTarget,
+    onToggleDeepPerformance: (Boolean) -> Unit,
+    onSelectRefreshRate: (DisplayRefreshRateTarget) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            AppleToggleRow(
+                title = "Performance Mode",
+                subtitle = "Freeze waves and background motion and pause non-essential polling for smoother playback.",
+                checked = deepPerformanceMode,
+                onCheckedChange = onToggleDeepPerformance,
+                testTag = "deep_performance_mode_toggle",
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 12.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+            )
+            Text(
+                text = "Display Refresh Rate",
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                DisplayRefreshRateTarget.entries.forEach { target ->
+                    FilterChip(
+                        selected = refreshRateTarget == target,
+                        onClick = { onSelectRefreshRate(target) },
+                        label = { Text(target.title) },
+                        modifier = Modifier.testTag("fps_chip_${target.name.lowercase()}"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * GitHub Releases API auto-updater configuration card.
+ */
+@Composable
+fun GitHubUpdaterSettingsCard(
+    repoSlug: String,
+    currentVersion: String,
+    isChecking: Boolean,
+    statusMessage: String?,
+    onSaveRepoSlug: (String) -> Unit,
+    onCheckNow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var draftSlug by remember(repoSlug) { mutableStateOf(repoSlug) }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdateAlt,
+                    contentDescription = "App Updates",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = "App Updates",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.weight(1f))
+                MorphingPill(
+                    label = "v$currentVersion",
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = draftSlug,
+                onValueChange = { draftSlug = it },
+                label = { Text("GitHub repository (owner/repo)") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("updater_repo_slug_input"),
+            )
+            if (!statusMessage.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = statusMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { onSaveRepoSlug(draftSlug.trim()) },
+                    modifier = Modifier.testTag("updater_save_slug_button"),
+                ) {
+                    Text("Save")
+                }
+                Button(
+                    onClick = {
+                        if (draftSlug.trim() != repoSlug) onSaveRepoSlug(draftSlug.trim())
+                        onCheckNow()
+                    },
+                    enabled = !isChecking,
+                    modifier = Modifier.testTag("updater_check_now_button"),
+                ) {
+                    Text(if (isChecking) "Checking…" else "Check Updates")
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Release changelog prompt with Never Remind, Later, and Update buttons.
+ */
+@Composable
+fun GitHubUpdateChangelogDialog(
+    result: CheckedUpdateResult,
+    onUpdate: () -> Unit,
+    onLater: () -> Unit,
+    onNeverRemind: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onLater,
+        title = {
+            Text(
+                text = "Update ${result.latestVersion}",
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (result.publishedAt.isNotBlank()) {
+                    Text(
+                        text = result.publishedAt,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = result.changelogMarkdown,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onUpdate,
+                modifier = Modifier.testTag("update_dialog_update_button"),
+            ) {
+                Text("Update")
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = onNeverRemind,
+                    modifier = Modifier.testTag("update_dialog_never_remind_button"),
+                ) {
+                    Text("Never Remind")
+                }
+                TextButton(
+                    onClick = onLater,
+                    modifier = Modifier.testTag("update_dialog_later_button"),
+                ) {
+                    Text("Later")
+                }
+            }
+        },
+    )
+}
+
+/**
+ * Selectable single-file JSON Backup Import/Export card using Android SAF pickers.
+ */
+@Composable
+fun SelectableBackupSettingsCard(
+    selectedSections: Set<BackupSection>,
+    statusMessage: String?,
+    onToggleSection: (BackupSection, Boolean) -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "Backup & Restore",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "Choose what to include in a single JSON backup file.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            BackupSection.entries.forEach { section ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = section in selectedSections,
+                        onCheckedChange = { onToggleSection(section, it) },
+                        modifier = Modifier.testTag("backup_cb_${section.name.lowercase()}"),
+                    )
+                    Text(
+                        text = section.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            if (!statusMessage.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = statusMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onExportBackup,
+                    enabled = selectedSections.isNotEmpty(),
+                    modifier = Modifier.testTag("backup_export_button"),
+                ) {
+                    Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Export")
+                }
+                OutlinedButton(
+                    onClick = onImportBackup,
+                    enabled = selectedSections.isNotEmpty(),
+                    modifier = Modifier.testTag("backup_import_button"),
+                ) {
+                    Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Import")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppleToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag),
+        )
+    }
+}

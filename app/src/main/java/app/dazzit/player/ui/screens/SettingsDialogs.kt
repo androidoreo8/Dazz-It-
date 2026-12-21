@@ -412,10 +412,10 @@ fun LibraryImportSheet(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
-                                imageVector = if (depth == LibraryScanDepth.QUICK) {
-                                    Icons.Outlined.Bolt
-                                } else {
-                                    Icons.Outlined.ManageSearch
+                                imageVector = when (depth) {
+                                    LibraryScanDepth.QUICK -> Icons.Outlined.Bolt
+                                    LibraryScanDepth.FULL -> Icons.Outlined.ManageSearch
+                                    LibraryScanDepth.FORCE_REBUILD -> Icons.Outlined.Refresh
                                 },
                                 contentDescription = null,
                                 tint = if (isSelected) MaterialTheme.colorScheme.primary

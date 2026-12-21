@@ -103,6 +103,7 @@ import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.SpotifyCanvasBackdrop
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
+import app.dazzit.player.ui.components.DixxitMixerSheet
 import app.dazzit.player.ui.components.XmbAudioPipelineSheet
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -193,6 +194,7 @@ internal fun AnalogNowPlayingShell(
     var showSmartDjSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showPlaylistSheet by remember { mutableStateOf(false) }
+    var showDixxitSheet by remember { mutableStateOf(false) }
     var showVolumeHud by remember { mutableStateOf(false) }
     var interactionEpoch by remember { mutableIntStateOf(0) }
     var controlsVisible by remember { mutableStateOf(true) }
@@ -464,6 +466,7 @@ internal fun AnalogNowPlayingShell(
                                 trackTitle = activeTrack?.title.orEmpty(),
                                 trackArtist = activeTrack?.artist.orEmpty(),
                                 trackAlbum = activeTrack?.album.orEmpty(),
+                                durationMs = uiState.durationMs,
                                 onOpenFullLyrics = onToggleLyrics,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -649,6 +652,7 @@ internal fun AnalogNowPlayingShell(
                     val latestOnNavigateLibrary by rememberUpdatedState(onNavigateLibrary)
                     val latestOnNavigateEq by rememberUpdatedState(onNavigateEq)
                     val latestOnNavigateProbe by rememberUpdatedState(onNavigateProbe)
+                    val latestPidazzIt by rememberUpdatedState(app.dazzit.player.ui.components.LocalPidazzItTrigger.current)
                     val latestOnCycleMode by rememberUpdatedState(onCyclePlaybackMode)
 
                     BoxWithConstraints(
@@ -750,6 +754,8 @@ internal fun AnalogNowPlayingShell(
                                                         ModeSwipeAction.OPEN_LIBRARY -> latestOnNavigateLibrary()
                                                         ModeSwipeAction.OPEN_EQ -> latestOnNavigateEq()
                                                         ModeSwipeAction.OPEN_PROBE -> latestOnNavigateProbe()
+                                                        ModeSwipeAction.OPEN_DIXXIT -> showDixxitSheet = true
+                                                        ModeSwipeAction.PIDAZZ_IT -> latestPidazzIt()
                                                     }
                                                 }
                                                 modeDragX = 0f
@@ -798,6 +804,8 @@ internal fun AnalogNowPlayingShell(
                                                         PlaySwipeAction.OPEN_LIBRARY -> latestOnNavigateLibrary()
                                                         PlaySwipeAction.OPEN_EQ -> latestOnNavigateEq()
                                                         PlaySwipeAction.CYCLE_MODE -> latestOnCycleMode(1)
+                                                        PlaySwipeAction.OPEN_DIXXIT -> showDixxitSheet = true
+                                                        PlaySwipeAction.PIDAZZ_IT -> latestPidazzIt()
                                                     }
                                                 }
                                                 playDragX = 0f
@@ -905,6 +913,7 @@ internal fun AnalogNowPlayingShell(
     if (showQueueSheet) {
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             QueueSheet(
@@ -963,6 +972,14 @@ internal fun AnalogNowPlayingShell(
             activeMinutes = uiState.sleepTimerRemainingMinutes,
             onSelectMinutes = extraActions.onSetSleepTimerMinutes,
             onDismiss = { showSleepTimerDialog = false },
+        )
+    }
+
+    if (showDixxitSheet) {
+        DixxitMixerSheet(
+            song1 = activeTrack,
+            song2 = uiState.upNextQueue.firstOrNull { it.id != activeTrack?.id } ?: uiState.queue.getOrNull(1),
+            onDismiss = { showDixxitSheet = false },
         )
     }
 }

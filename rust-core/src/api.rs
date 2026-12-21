@@ -1457,6 +1457,182 @@ impl LinkDecoder {
     }
 }
 
+// ---------------------------------------------------------------------
+// Authentic deterministic osu!-style beatmap generator & auto-play simulation
+// (Strictly read-only analysis; never modifies PCM/DSD output or fidelity.rs)
+// ---------------------------------------------------------------------
+
+#[derive(uniffi::Object)]
+pub struct BeatmapEngine(crate::beatmap::CompiledBeatmap);
+
+#[uniffi::export]
+impl BeatmapEngine {
+    #[uniffi::constructor]
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_pcm(
+        track_key: String,
+        samples_mono: Vec<f32>,
+        sample_rate: u32,
+        fallback_bpm: f32,
+        duration_ms: u64,
+        approach_rate: f32,
+        circle_size: f32,
+        density_scale: f32,
+    ) -> Self {
+        let profile =
+            crate::beatmap::analyze_audio(&samples_mono, sample_rate, fallback_bpm, duration_ms);
+        let fingerprint = samples_mono
+            .iter()
+            .step_by((samples_mono.len() / 64).max(1))
+            .fold(0u64, |acc, s| {
+                acc.wrapping_mul(31).wrapping_add(s.to_bits() as u64)
+            });
+        Self(crate::beatmap::generate_beatmap(
+            &track_key,
+            &profile,
+            fingerprint,
+            approach_rate,
+            circle_size,
+            density_scale,
+        ))
+    }
+
+    pub fn compiled(&self) -> crate::beatmap::CompiledBeatmap {
+        self.0.clone()
+    }
+
+    pub fn frame_state(
+        &self,
+        playback_position_ms: u64,
+        visual_offset_ms: i32,
+    ) -> crate::beatmap::BeatmapFrameState {
+        crate::beatmap::evaluate_frame_state(&self.0, playback_position_ms, visual_offset_ms)
+    }
+}
+
+#[uniffi::export]
+pub fn analyze_beatmap_audio(
+    samples_mono: Vec<f32>,
+    sample_rate: u32,
+    fallback_bpm: f32,
+    duration_ms: u64,
+) -> crate::beatmap::AudioAnalysisProfile {
+    crate::beatmap::analyze_audio(&samples_mono, sample_rate, fallback_bpm, duration_ms)
+}
+
+#[uniffi::export]
+pub fn generate_compiled_beatmap(
+    track_key: String,
+    analysis: crate::beatmap::AudioAnalysisProfile,
+    audio_fingerprint: u64,
+    approach_rate: f32,
+    circle_size: f32,
+    density_scale: f32,
+) -> crate::beatmap::CompiledBeatmap {
+    crate::beatmap::generate_beatmap(
+        &track_key,
+        &analysis,
+        audio_fingerprint,
+        approach_rate,
+        circle_size,
+        density_scale,
+    )
+}
+
+// ---------------------------------------------------------------------
+// Seamless Quality Upgrade / Pidazz It! waveform verification & alignment
+// (Strictly read-only analysis; never modifies PCM/DSD output or fidelity.rs)
+// ---------------------------------------------------------------------
+
+#[uniffi::export]
+pub fn verify_quality_upgrade_alignment(
+    reference_mono: Vec<f32>,
+    candidate_mono: Vec<f32>,
+    sample_rate: u32,
+    max_lag_samples: u32,
+    min_confidence: f32,
+) -> crate::quality_upgrade::AlignmentVerification {
+    crate::quality_upgrade::verify_and_align_waveforms(
+        &reference_mono,
+        &candidate_mono,
+        sample_rate,
+        max_lag_samples,
+        min_confidence,
+    )
+}
+
+// ---------------------------------------------------------------------
+// On-device multi-language Smart Lyric Sync (16 kHz mono f32 isolated path)
+// ---------------------------------------------------------------------
+
+#[uniffi::export]
+pub fn smart_lyric_model_catalog() -> Vec<crate::lyric_sync::LyricModelSpec> {
+    crate::lyric_sync::model_catalog()
+}
+
+#[uniffi::export]
+pub fn smart_lyric_required_models(selected_model_ids: Vec<String>) -> Vec<String> {
+    crate::lyric_sync::resolve_required_models(&selected_model_ids)
+}
+
+#[uniffi::export]
+pub fn smart_lyric_route_line(
+    line: String,
+    installed_model_ids: Vec<String>,
+) -> crate::lyric_sync::RouteDecision {
+    crate::lyric_sync::route_lyric_line(&line, &installed_model_ids)
+}
+
+#[uniffi::export]
+pub fn smart_lyric_segment_vocals(pcm_16k_mono: Vec<f32>) -> Vec<crate::lyric_sync::VocalSegment> {
+    crate::lyric_sync::segment_vocals_16k(&pcm_16k_mono)
+}
+
+#[uniffi::export]
+pub fn smart_lyric_format_timestamp(ms: u64) -> String {
+    crate::lyric_sync::format_lrc_timestamp(ms)
+}
+
+#[uniffi::export]
+pub fn smart_lyric_backends_status() -> String {
+    crate::lyric_sync::native_backends_status()
+}
+
+#[uniffi::export]
+pub fn smart_lyric_align_plain_lyrics(
+    plain_lines: Vec<String>,
+    pcm_16k_mono: Vec<f32>,
+    installed_model_ids: Vec<String>,
+    callback: Box<dyn crate::lyric_sync::LyricProgressCallback>,
+) -> Vec<crate::lyric_sync::SyncedLyricLine> {
+    let segments = crate::lyric_sync::segment_vocals_16k(&pcm_16k_mono);
+    let mut pool = crate::lyric_sync::LruSessionPool::new(2);
+    let mut results = Vec::with_capacity(plain_lines.len());
+    let total = plain_lines.len().max(1) as f32;
+    for (idx, line) in plain_lines.into_iter().enumerate() {
+        let decision = crate::lyric_sync::route_lyric_line(&line, &installed_model_ids);
+        let _ = pool.acquire(&decision.model_id);
+        let ts_ms = if let Some(seg) = segments.get(idx) {
+            seg.start_ms
+        } else if let Some(last) = segments.last() {
+            let extra = (idx.saturating_sub(segments.len() - 1) as u64) * 2_800;
+            last.start_ms.saturating_add(extra)
+        } else {
+            (idx as u64) * 3_000
+        };
+        let stamp = crate::lyric_sync::format_lrc_timestamp(ts_ms);
+        let lrc_line = format!("{stamp}{line}");
+        callback.on_progress(ts_ms, lrc_line, (idx + 1) as f32 / total);
+        results.push(crate::lyric_sync::SyncedLyricLine {
+            timestamp_ms: ts_ms,
+            text: line,
+            language_pack: decision.language_pack,
+            model_id: decision.model_id,
+        });
+    }
+    results
+}
+
 /// Immutable visual data. Send a single score over FFI instead of allocating
 /// a list of visible objects for every display refresh.
 #[derive(Clone, Debug, uniffi::Record)]
@@ -1475,7 +1651,7 @@ pub struct VisualNote {
 
 #[derive(uniffi::Object)]
 pub struct VisualScan {
-    inner: Mutex<crate::rhythm::Scanner>,
+    inner: Mutex<crate::visual_scan::Scanner>,
 }
 
 #[uniffi::export]
@@ -1483,7 +1659,7 @@ impl VisualScan {
     #[uniffi::constructor]
     pub fn new(input_fd: i32) -> Result<Self, PlayerError> {
         Ok(Self {
-            inner: Mutex::new(crate::rhythm::Scanner::open(input_fd)?),
+            inner: Mutex::new(crate::visual_scan::Scanner::open(input_fd)?),
         })
     }
 

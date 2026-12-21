@@ -221,6 +221,24 @@ data class Bpa1DecodedFrame(
 
 fun bpa1DecodeAudioFrame(frameBytes: ByteArray): Bpa1DecodedFrame = missingNativeCore()
 
+data class ReceiverBufferStats(
+    val bufferedMs: UInt,
+    val targetMs: UInt,
+    val underruns: UInt,
+    val freeBytes: UInt,
+)
+
+class Bpa1FileSource(inputFd: Int) : AutoCloseable {
+    init {
+        missingNativeCore()
+    }
+
+    fun format(): AudioFormat = missingNativeCore()
+    fun skipFrames(frames: ULong): ULong = missingNativeCore()
+    fun nextPacket(maxBytes: UInt): ByteArray? = missingNativeCore()
+    override fun close() = Unit
+}
+
 class Bpa1StreamSession(
     format: AudioFormat,
     targetMs: UInt,
@@ -231,9 +249,12 @@ class Bpa1StreamSession(
     }
 
     fun pushFrameBytes(frameBytes: ByteArray): UInt = missingNativeCore()
+    fun finishInput() = Unit
+    fun drainPcmBytes(maxSamples: UInt): ByteArray = ByteArray(0)
     fun drainSamples(maxSamples: UInt): List<Int> = emptyList()
     fun bufferedMs(): UInt = 0u
     fun targetMs(): UInt = 0u
+    fun bufferStats(): ReceiverBufferStats = ReceiverBufferStats(0u, 0u, 0u, 0u)
     fun freeBytes(): UInt = 0u
     fun underruns(): UInt = 0u
     fun sequenceGaps(): UInt = 0u
@@ -326,4 +347,207 @@ fun evaluateModuleUrlGuard(
 
 fun evaluateModuleRedirectGuard(req: ModuleRedirectRequest): ModuleRedirectDecision =
     missingNativeCore()
+
+data class SourceTrack(
+    val title: String,
+    val artist: String,
+    val album: String,
+    val url: String,
+)
+
+data class SourceCatalog(
+    val version: UInt,
+    val name: String,
+    val tracks: List<SourceTrack>,
+)
+
+fun parseSourceCatalog(text: String): SourceCatalog = missingNativeCore()
+
+fun btPack(pcm: ByteArray, bits: UShort, divisor: UByte): ByteArray = missingNativeCore()
+
+fun btUnpack(block: ByteArray): ByteArray = missingNativeCore()
+
+fun playerStereo(pcm: ByteArray, width: UByte, channels: UByte): ByteArray = missingNativeCore()
+
+class LinkEncoder(
+    input: UInt,
+    bits: UShort,
+    output: UInt,
+    kbps: UInt,
+) : AutoCloseable {
+    init {
+        missingNativeCore()
+    }
+
+    fun push(bytes: ByteArray, end: Boolean): List<ByteArray> = missingNativeCore()
+    override fun close() = Unit
+}
+
+class LinkDecoder() : AutoCloseable {
+    init {
+        missingNativeCore()
+    }
+
+    fun decode(packet: ByteArray): ByteArray = missingNativeCore()
+    override fun close() = Unit
+}
+
+enum class BeatmapObjectKind {
+    CIRCLE,
+    SLIDER,
+    SPINNER,
+}
+
+enum class BeatmapSliderKind {
+    LINEAR,
+    PERFECT_CIRCLE,
+    BEZIER,
+}
+
+enum class BeatmapPatternKind {
+    FLOW,
+    JUMP,
+    BURST,
+    STREAM,
+    KICKSLIDER,
+    SUSTAIN_SLIDER,
+    STACK,
+    SPINNER,
+}
+
+data class BeatmapPoint(
+    val x: Float,
+    val y: Float,
+)
+
+data class AudioOnset(
+    val timeMs: ULong,
+    val subdivision: UByte,
+    val subBassStrength: Float,
+    val midStrength: Float,
+    val highStrength: Float,
+    val sustainMs: UInt,
+    val energyNorm: Float,
+)
+
+data class AudioAnalysisProfile(
+    val bpm: Float,
+    val beatOffsetMs: ULong,
+    val durationMs: ULong,
+    val energyWindows: List<Float>,
+    val onsets: List<AudioOnset>,
+)
+
+data class CompiledHitObject(
+    val id: UInt,
+    val kind: BeatmapObjectKind,
+    val sliderKind: BeatmapSliderKind,
+    val patternKind: BeatmapPatternKind,
+    val timeMs: ULong,
+    val endTimeMs: ULong,
+    val x: Float,
+    val y: Float,
+    val endX: Float,
+    val endY: Float,
+    val repeats: UByte,
+    val stackDepth: UByte,
+    val comboNumber: UShort,
+    val comboColorIndex: UByte,
+    val newCombo: Boolean,
+    val sliderPoints: List<BeatmapPoint>,
+    val pixelLength: Float,
+)
+
+data class CursorKeyframe(
+    val timeMs: ULong,
+    val x: Float,
+    val y: Float,
+)
+
+data class CompiledBeatmap(
+    val seedHash: ULong,
+    val bpm: Float,
+    val approachRate: Float,
+    val circleSize: Float,
+    val circleRadiusPx: Float,
+    val preemptMs: ULong,
+    val fadeInMs: ULong,
+    val durationMs: ULong,
+    val objects: List<CompiledHitObject>,
+    val cursorKeyframes: List<CursorKeyframe>,
+)
+
+data class VisibleHitObjectState(
+    val id: UInt,
+    val kind: BeatmapObjectKind,
+    val patternKind: BeatmapPatternKind,
+    val x: Float,
+    val y: Float,
+    val endX: Float,
+    val endY: Float,
+    val repeats: UByte,
+    val comboNumber: UShort,
+    val comboColorIndex: UByte,
+    val approachProgress: Float,
+    val opacity: Float,
+    val hitProgress: Float,
+    val sliderBall: BeatmapPoint?,
+    val sliderActive: Boolean,
+    val showReverseEnd: Boolean,
+    val sliderPoints: List<BeatmapPoint>,
+)
+
+data class HitRippleState(
+    val x: Float,
+    val y: Float,
+    val comboColorIndex: UByte,
+    val age: Float,
+)
+
+data class BeatmapFrameState(
+    val effectiveTimeMs: Long,
+    val circleRadiusPx: Float,
+    val cursorX: Float,
+    val cursorY: Float,
+    val cursorTrail: List<BeatmapPoint>,
+    val visibleObjects: List<VisibleHitObjectState>,
+    val ripples: List<HitRippleState>,
+    val comboCount: UInt,
+)
+
+class BeatmapEngine private constructor() : AutoCloseable {
+    companion object {
+        fun fromPcm(
+            trackKey: String,
+            samplesMono: List<Float>,
+            sampleRate: UInt,
+            fallbackBpm: Float,
+            durationMs: ULong,
+            approachRate: Float,
+            circleSize: Float,
+            densityScale: Float,
+        ): BeatmapEngine = missingNativeCore()
+    }
+
+    fun compiled(): CompiledBeatmap = missingNativeCore()
+    fun frameState(playbackPositionMs: ULong, visualOffsetMs: Int): BeatmapFrameState = missingNativeCore()
+    override fun close() = Unit
+}
+
+fun analyzeBeatmapAudio(
+    samplesMono: List<Float>,
+    sampleRate: UInt,
+    fallbackBpm: Float,
+    durationMs: ULong,
+): AudioAnalysisProfile = missingNativeCore()
+
+fun generateCompiledBeatmap(
+    trackKey: String,
+    analysis: AudioAnalysisProfile,
+    audioFingerprint: ULong,
+    approachRate: Float,
+    circleSize: Float,
+    densityScale: Float,
+): CompiledBeatmap = missingNativeCore()
+
 

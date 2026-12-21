@@ -375,6 +375,9 @@ fun LibraryScreen(
     val emitUiTick = LocalUiSoundTick.current
     val context = LocalContext.current
     val collapseState = rememberScrollChromeCollapseState()
+    LaunchedEffect(uiState.settings.miniplayerManualToggleEnabled) {
+        collapseState.setManualMode(uiState.settings.miniplayerManualToggleEnabled)
+    }
     val isEmptyUnfilteredLibrary =
         items.isEmpty() && activeDrillDownItem == null && !searchExpanded && searchQuery.isBlank()
     val canMorphMiniplayer =
@@ -1228,6 +1231,16 @@ fun LibraryScreen(
                     lerp(expandedCenterOffsetPx, collapsedPillBottomOffsetPx, collapseFraction)
                 } else {
                     collapsedPillBottomOffsetPx
+                }
+
+                if (uiState.settings.miniplayerManualToggleEnabled && uiState.isMiniplayerVisible && !adaptive.useNavigationRail) {
+                    app.dazzit.player.ui.components.MiniplayerManualToggleButton(
+                        isCollapsed = collapseState.isCollapsed,
+                        onToggle = { collapseState.toggle() },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = hPad, bottom = 104.dp),
+                    )
                 }
 
                 Box(

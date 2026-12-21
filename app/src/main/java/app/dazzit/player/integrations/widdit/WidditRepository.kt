@@ -37,7 +37,12 @@ class WidditFirestoreRepository(
         auth.currentUser?.uid
             ?: throw IllegalStateException("Sign in with Google to use cloud Widdit rooms.")
 
+    @Volatile
+    var displayNameOverride: String = ""
+
     fun currentDisplayName(): String {
+        val custom = displayNameOverride.trim().take(32)
+        if (custom.isNotEmpty()) return custom
         val user = auth.currentUser
         return user?.displayName?.trim()?.takeIf { it.isNotEmpty() }?.take(80)
             ?: user?.email?.substringBefore('@')?.take(40)

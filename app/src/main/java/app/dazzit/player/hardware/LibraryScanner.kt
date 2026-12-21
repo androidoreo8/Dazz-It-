@@ -4,11 +4,9 @@ import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
-import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
@@ -22,14 +20,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.coroutines.resume
 
 data class DiscoveredAudioCandidate(
     val uri: Uri,
@@ -59,6 +54,8 @@ data class LibraryScanOutcome(
 )
 
 object LibraryScanner {
+
+    private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 
     private val AUDIO_EXTENSIONS = setOf(
         "flac", "wav", "wave", "aif", "aiff", "alac", "m4a", "aac",
@@ -91,6 +88,43 @@ object LibraryScanner {
         return extension in AUDIO_EXTENSIONS
     }
 
+    /**
+     * Converts a standard SAF tree URI (`primary:Music/FLAC` or `<uuid>:HiRes`) to a real
+     * filesystem path when possible. Returns null for USB OTG or virtual document providers.
+     */
+    internal fun resolveSafTreeToPath(treeUri: Uri): String? {
+        if (treeUri.authority != EXTERNAL_STORAGE_AUTHORITY) return null
+        val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: return null
+        val colonIdx = docId.indexOf(':')
+        if (colonIdx <= 0) return null
+        val volumeId = docId.substring(0, colonIdx)
+        val relPath = docId.substring(colonIdx + 1).trim('/')
+        val baseRoot = if (volumeId.equals("primary", ignoreCase = true)) {
+            @Suppress("DEPRECATION")
+            Environment.getExternalStorageDirectory()?.absolutePath ?: "/storage/emulated/0"
+        } else if (volumeId.matches(Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}"))) {
+            "/storage/$volumeId"
+        } else {
+            return null
+        }
+        return if (relPath.isEmpty()) baseRoot else "$baseRoot/$relPath"
+    }
+
+    /**
+     * Removes nested child paths whose ancestor folder is already covered.
+     */
+    internal fun deduplicateFolderPaths(paths: Collection<String>): List<String> {
+        val normalized = paths.map { it.trimEnd('/') }.filter { it.isNotBlank() }.distinct().sortedBy { it.length }
+        val kept = mutableListOf<String>()
+        for (path in normalized) {
+            if (kept.none { parent -> path == parent || path.startsWith("$parent/") }) {
+                kept += path
+            }
+        }
+        return kept
+    }
+
     suspend fun scanSources(
         context: Context,
         localEngine: LocalAudioEngine,
@@ -103,53 +137,86 @@ object LibraryScanner {
         val existingById = existingTracks.associateBy { it.id }
         val discovered = LinkedHashMap<String, DiscoveredAudioCandidate>()
         val discoveredCues = mutableListOf<Pair<Uri, String>>() // (cueUri, parentDirKey)
+        val hasStoragePerm = hasAllStorageAudioPermission(context)
         var sourcesScanned = 0
 
-        if (includeAllStorage && hasAllStorageAudioPermission(context)) {
-            if (depth == LibraryScanDepth.FULL) {
-                onProgress(LibraryScanProgress(0, 0, "Refreshing storage index..."))
-                refreshMountedStorageRoots(context)
+        onProgress(LibraryScanProgress(0, 0, "Scanning sources..."))
+
+        // Split user-selected SAF folders into MediaStore-mappable paths vs. virtual/USB OTG trees
+        val mappedFolderPaths = mutableListOf<String>()
+        val fallbackSafFolders = mutableListOf<Pair<LibraryFolderEntry, Uri>>()
+        folders.forEach { folder ->
+            val treeUri = Uri.parse(folder.uriString)
+            val resolvedPath = if (hasStoragePerm) resolveSafTreeToPath(treeUri) else null
+            if (resolvedPath != null && File(resolvedPath).exists()) {
+                mappedFolderPaths += resolvedPath
+            } else {
+                fallbackSafFolders += folder to treeUri
             }
         }
+        val dedupedPaths = deduplicateFolderPaths(mappedFolderPaths)
 
-        // Parallelize MediaStore volume queries and SAF directory trees simultaneously
-        onProgress(LibraryScanProgress(0, 0, "Scanning sources..."))
-        val volumeFuture = if (includeAllStorage && hasAllStorageAudioPermission(context)) {
-            sourcesScanned++
-            coroutineScope { async(Dispatchers.IO) { queryAllStorageVolumes(context) } }
+        // Run single MediaStore volume query (filtered by folder paths when not scanning all storage)
+        // in parallel with any USB OTG / virtual SAF document trees.
+        val mediaStoreFuture = if (hasStoragePerm && (includeAllStorage || dedupedPaths.isNotEmpty())) {
+            sourcesScanned += if (includeAllStorage) 1 else dedupedPaths.size
+            coroutineScope {
+                async(Dispatchers.IO) {
+                    queryMediaStoreVolumes(
+                        context = context,
+                        pathPrefixes = if (includeAllStorage) emptyList() else dedupedPaths,
+                    )
+                }
+            }
         } else {
             null
         }
-        val folderResults = coroutineScope {
-            folders.map { folder ->
+
+        // Collect sidecar .cue sheets quickly from mapped real paths without full DocumentsContract walking
+        if (dedupedPaths.isNotEmpty()) {
+            dedupedPaths.forEach { rootPath ->
+                collectCueFilesFromDirectory(File(rootPath), discoveredCues)
+            }
+        }
+
+        val safResults = coroutineScope {
+            fallbackSafFolders.map { (folder, treeUri) ->
                 sourcesScanned++
                 async(Dispatchers.IO) {
-                    val treeUri = Uri.parse(folder.uriString)
-                    traverseSafFolder(context, treeUri, sourceTag = "folder:${folder.uriString}", cueCollector = discoveredCues)
+                    traverseSafFolder(
+                        context = context,
+                        treeUri = treeUri,
+                        sourceTag = "folder:${folder.uriString}",
+                        cueCollector = discoveredCues,
+                    )
                 }
             }.awaitAll()
         }
-        volumeFuture?.await()?.forEach { cand ->
+
+        mediaStoreFuture?.await()?.forEach { cand ->
             discovered.putIfAbsent(cand.uri.toString(), cand)
         }
-        folderResults.forEach { batch ->
+        safResults.forEach { batch ->
             batch.forEach { cand ->
                 discovered.putIfAbsent(cand.uri.toString(), cand)
             }
         }
 
-        // Preserve manually picked files (and reference tone) while pruning deleted files on Full Rescan
+        // Preserve manually picked files (and reference tones) while pruning missing files
         val preservedManual = mutableListOf<PersistedLibraryTrack>()
         var removedCount = 0
         val refTones = existingTracks.filter { it.isReferenceTone }
+        val verifyManual = depth != LibraryScanDepth.QUICK
 
         existingTracks.forEach { old ->
             if (old.isReferenceTone) return@forEach
             val isManual = old.sourceTag == "manual"
             if (isManual) {
-                val stillAccessible = !old.uriString.isNullOrBlank() && if (depth == LibraryScanDepth.FULL) {
+                val stillAccessible = !old.uriString.isNullOrBlank() && if (verifyManual) {
                     isUriReadable(context, old.uriString)
-                } else true
+                } else {
+                    true
+                }
                 if (stillAccessible) {
                     preservedManual.add(old)
                 } else {
@@ -163,26 +230,47 @@ object LibraryScanner {
         val total = discovered.size
         val addedCounter = AtomicInteger(0)
         val processedCounter = AtomicInteger(0)
-        val inspectSemaphore = Semaphore(permits = 6)
+        val inspectSemaphore = Semaphore(permits = 8)
+        val bypassCache = depth == LibraryScanDepth.FORCE_REBUILD
 
         val resultTracks = coroutineScope {
             discovered.entries.map { (id, cand) ->
                 async(Dispatchers.IO) {
                     try {
                         val prev = existingById[id]
-                        val canReuseCached = depth == LibraryScanDepth.QUICK &&
-                            prev != null && prev.durationMs > 0 && !prev.uriString.isNullOrBlank() &&
+                        // Always reuse unchanged cached entries during QUICK and FULL scans.
+                        // Only FORCE_REBUILD bypasses lastModifiedMs delta caching.
+                        val canReuseCached = !bypassCache &&
+                            prev != null &&
+                            prev.durationMs > 0L &&
+                            !prev.uriString.isNullOrBlank() &&
                             (cand.lastModifiedMs <= 0L || prev.lastModifiedMs == cand.lastModifiedMs)
 
                         val trackRecord = if (canReuseCached && prev != null) {
                             prev.copy(sourceTag = cand.sourceTag)
                         } else {
                             val fastCodec = LocalCodec.fromMimeOrExtension(cand.mimeType, cand.displayName)
-                            if (depth == LibraryScanDepth.FULL || cand.durationMsHint <= 0 || !cand.sourceTag.startsWith("mediastore:") || fastCodec.isDsd()) {
+                            val fromMediaStore = cand.sourceTag.startsWith("mediastore:")
+                            val trustMediaStoreFast = fromMediaStore &&
+                                !bypassCache &&
+                                cand.durationMsHint > 0L &&
+                                !fastCodec.isDsd() &&
+                                depth != LibraryScanDepth.FORCE_REBUILD
+
+                            val needsDeepInspect = bypassCache ||
+                                !trustMediaStoreFast ||
+                                cand.durationMsHint <= 0L ||
+                                !fromMediaStore ||
+                                fastCodec.isDsd()
+
+                            if (needsDeepInspect && (!fromMediaStore || bypassCache || cand.durationMsHint <= 0L || fastCodec.isDsd())) {
                                 val info = inspectSemaphore.withPermit {
-                                    localEngine.inspectUri(cand.uri)
+                                    localEngine.inspectUri(
+                                        uri = cand.uri,
+                                        knownDisplayName = cand.displayName,
+                                        knownMimeType = cand.mimeType,
+                                    )
                                 }
-                                // Metadata defaults alone do not establish that this document contains audio.
                                 if (!info.audioDetected) return@async null
                                 val rawTitle = info.title.ifBlank { cand.titleHint ?: cand.displayName.substringBeforeLast('.') }
                                 val repaired = TagEncodingRepair.repairTrackTags(
@@ -219,17 +307,17 @@ object LibraryScanner {
                         trackRecord
                     } finally {
                         val done = processedCounter.incrementAndGet()
-                        if (done == 1 || done % 12 == 0 || done == total) {
+                        if (done == 1 || done % 24 == 0 || done == total) {
                             onProgress(
                                 LibraryScanProgress(
                                     discoveredCount = total,
                                     processedCount = done,
-                                    stageLabel = if (depth == LibraryScanDepth.FULL) {
-                                        "Inspecting $done / $total..."
-                                    } else {
-                                        "Indexing $done / $total..."
+                                    stageLabel = when (depth) {
+                                        LibraryScanDepth.FORCE_REBUILD -> "Rebuilding $done / $total..."
+                                        LibraryScanDepth.FULL -> "Inspecting $done / $total..."
+                                        LibraryScanDepth.QUICK -> "Indexing $done / $total..."
                                     },
-                                )
+                                ),
                             )
                         }
                     }
@@ -246,15 +334,12 @@ object LibraryScanner {
         )
         val finalTracks = cueExpandedTracks.toMutableList()
 
-        // Merge preserved manual files that weren't already matched in discovered folders/storage
         val seenIds = finalTracks.map { it.id }.toHashSet()
         preservedManual.forEach { manual ->
             if (seenIds.add(manual.id)) {
                 finalTracks.add(manual)
             }
         }
-
-        // Keep reference tone at the end (or alone if empty) so hardware check remains accessible
         refTones.forEach { ref ->
             if (seenIds.add(ref.id)) {
                 finalTracks.add(ref)
@@ -267,6 +352,19 @@ object LibraryScanner {
             removedCount = removedCount,
             scannedSources = sourcesScanned,
         )
+    }
+
+    private fun collectCueFilesFromDirectory(
+        root: File,
+        cueCollector: MutableList<Pair<Uri, String>>,
+    ) {
+        runCatching {
+            root.walkTopDown().maxDepth(6).forEach { file ->
+                if (file.isFile && file.extension.equals("cue", ignoreCase = true)) {
+                    cueCollector.add(Uri.fromFile(file) to (file.parent ?: ""))
+                }
+            }
+        }
     }
 
     private fun expandCueSheets(
@@ -317,7 +415,7 @@ object LibraryScanner {
                         cueEndMs = if (endMs < containerTrack.durationMs) endMs else 0L,
                         replayGainTrackDb = entry.replayGainTrackDb ?: containerTrack.replayGainTrackDb,
                         replayGainAlbumDb = entry.replayGainAlbumDb ?: containerTrack.replayGainAlbumDb,
-                    )
+                    ),
                 )
             }
         }
@@ -365,6 +463,9 @@ object LibraryScanner {
         )
     }
 
+    /**
+     * Fallback strictly for external USB OTG or non-MediaStore document providers.
+     */
     private fun traverseSafFolder(
         context: Context,
         treeUri: Uri,
@@ -428,7 +529,7 @@ object LibraryScanner {
                                     sizeBytes = size,
                                     lastModifiedMs = lastMod,
                                     sourceTag = sourceTag,
-                                )
+                                ),
                             )
                         }
                     }
@@ -439,7 +540,10 @@ object LibraryScanner {
         return results
     }
 
-    private fun queryAllStorageVolumes(context: Context): List<DiscoveredAudioCandidate> {
+    private fun queryMediaStoreVolumes(
+        context: Context,
+        pathPrefixes: List<String>,
+    ): List<DiscoveredAudioCandidate> {
         val results = mutableListOf<DiscoveredAudioCandidate>()
         val collectionUris = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val volNames = try {
@@ -470,15 +574,30 @@ object LibraryScanner {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             projectionList += MediaStore.Audio.Media.ALBUM_ARTIST
         }
+        @Suppress("DEPRECATION")
+        val dataColumnName = MediaStore.Audio.Media.DATA
+        if (pathPrefixes.isNotEmpty()) {
+            projectionList += dataColumnName
+        }
         val projection = projectionList.toTypedArray()
+
+        val selection: String?
+        val selectionArgs: Array<String>?
+        if (pathPrefixes.isNotEmpty()) {
+            selection = pathPrefixes.joinToString(" OR ") { "$dataColumnName LIKE ?" }
+            selectionArgs = pathPrefixes.map { "${it.trimEnd('/')}/%" }.toTypedArray()
+        } else {
+            selection = null
+            selectionArgs = null
+        }
 
         collectionUris.forEach { collectionUri ->
             try {
                 context.contentResolver.query(
                     collectionUri,
                     projection,
-                    null,
-                    null,
+                    selection,
+                    selectionArgs,
                     "${MediaStore.Audio.Media.TITLE} ASC",
                 )?.use { cursor ->
                     val idCol = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
@@ -517,7 +636,7 @@ object LibraryScanner {
                                 sizeBytes = size,
                                 lastModifiedMs = if (modCol >= 0 && !cursor.isNull(modCol)) cursor.getLong(modCol) * 1000L else 0L,
                                 sourceTag = "mediastore:${collectionUri.lastPathSegment ?: "external"}",
-                            )
+                            ),
                         )
                     }
                 }
@@ -525,32 +644,6 @@ object LibraryScanner {
             }
         }
         return results
-    }
-
-    private suspend fun refreshMountedStorageRoots(context: Context) {
-        val paths = LinkedHashSet<String>()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val sm = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
-            sm?.storageVolumes?.forEach { vol ->
-                vol.directory?.absolutePath?.let { paths.add(it) }
-            }
-        }
-        @Suppress("DEPRECATION")
-        Environment.getExternalStorageDirectory()?.absolutePath?.let { paths.add(it) }
-        val validPaths = paths.filter { File(it).exists() }.toTypedArray()
-        if (validPaths.isEmpty()) return
-
-        withTimeoutOrNull(2500L) {
-            suspendCancellableCoroutine<Unit> { cont ->
-                var remaining = validPaths.size
-                MediaScannerConnection.scanFile(context, validPaths, null) { _, _ ->
-                    remaining--
-                    if (remaining <= 0 && cont.isActive) {
-                        cont.resume(Unit)
-                    }
-                }
-            }
-        }
     }
 
     private fun isUriReadable(context: Context, uriString: String?): Boolean {

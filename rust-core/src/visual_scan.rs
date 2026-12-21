@@ -1,12 +1,12 @@
 //! Independent, cancellable visual pre-scan. No playback handles or output writes.
 use crate::api::{PlayerError, VisualNote};
 use crate::local::PacketSource;
+use crc32fast::Hasher;
 use rand_chacha::{
     rand_core::{RngCore, SeedableRng},
     ChaCha8Rng,
 };
 use rustfft::{num_complex::Complex32, Fft, FftPlanner};
-use sha2::{Digest, Sha256};
 use std::{f32::consts::PI, sync::Arc};
 
 const N: usize = 2048;
@@ -30,7 +30,7 @@ pub(crate) struct Scanner {
     prior: Vec<f32>,
     frames: Vec<Frame>,
     samples: usize,
-    hash: Sha256,
+    hash: Hasher,
 }
 impl Scanner {
     pub(crate) fn open(fd: i32) -> Result<Self, PlayerError> {
@@ -63,7 +63,7 @@ impl Scanner {
             prior: vec![0.0; N / 2],
             frames: Vec::new(),
             samples: 0,
-            hash: Sha256::new(),
+            hash: Hasher::new(),
         })
     }
     pub(crate) fn batch(&mut self) -> Result<bool, PlayerError> {
@@ -134,7 +134,7 @@ impl Scanner {
         self.window.truncate(N - hop);
     }
     pub(crate) fn compile(&self, density: f32) -> Vec<VisualNote> {
-        let mut rng = ChaCha8Rng::from_seed(self.hash.clone().finalize().into());
+        let mut rng = ChaCha8Rng::seed_from_u64(self.hash.clone().finalize().into());
         let peaks = onsets(&self.frames);
         let events = grid(&peaks, N as i64 * 500 / self.rate as i64);
         let mut notes = Vec::new();

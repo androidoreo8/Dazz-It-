@@ -339,7 +339,7 @@ class ExperienceOverhaulTests {
 
         val ts = 1_735_000_000L
         val sap = "MY_SAPISID_TOKEN"
-        val expectedRaw = "$ts $sap https://youtube.com"
+        val expectedRaw = "$ts $sap https://music.youtube.com"
         val expectedDigest = MessageDigest.getInstance("SHA-1")
             .digest(expectedRaw.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
@@ -353,10 +353,22 @@ class ExperienceOverhaulTests {
         )
         val headers = InnerTubeAuthInterceptor.buildHeaders(session, timestampSeconds = ts)
         assertEquals("SAPISIDHASH ${ts}_$expectedDigest", headers["Authorization"])
-        assertEquals("https://youtube.com", headers["Origin"])
+        assertEquals("https://music.youtube.com", headers["Origin"])
         assertEquals("0", headers["X-Goog-AuthUser"])
         assertEquals("brand123", headers["X-Goog-PageId"])
         assertEquals(session.cookieHeader, headers["Cookie"])
+
+        val fallbackRaw = "$ts $sap https://youtube.com"
+        val fallbackDigest = MessageDigest.getInstance("SHA-1")
+            .digest(fallbackRaw.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val ytHeaders = InnerTubeAuthInterceptor.buildHeaders(
+            session,
+            timestampSeconds = ts,
+            origin = InnerTubeAuthInterceptor.YOUTUBE_ORIGIN,
+        )
+        assertEquals("SAPISIDHASH ${ts}_$fallbackDigest", ytHeaders["Authorization"])
+        assertEquals("https://youtube.com", ytHeaders["Origin"])
 
         val (hl, gl) = InnerTubeLocaleContext.resolve(Locale.JAPAN)
         assertEquals("ja", hl)

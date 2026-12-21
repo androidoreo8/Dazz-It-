@@ -237,11 +237,23 @@ enum class PlayerBackgroundStyle(val title: String, val subtitle: String) {
     }
 }
 
+enum class PlayerBackdropStyle(val title: String, val subtitle: String) {
+    CIDER("Cider", "Reactive fluid artwork mesh"),
+    DIFFUSE("Diffuse", "Calm blurred album bloom"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): PlayerBackdropStyle =
+            entries.firstOrNull { it.name == raw } ?: CIDER
+    }
+}
+
 enum class DisplayRefreshRateTarget(
     val title: String,
     val targetHz: Int,
 ) {
     AUTO("Auto", 0),
+    HZ_30("30 Hz", 30),
     HZ_60("60 Hz", 60),
     HZ_90("90 Hz", 90),
     HZ_120("120 Hz", 120),
@@ -321,6 +333,7 @@ data class DazuVisualizerConfig(
     val showCursorTrail: Boolean = true,
     val showComboHud: Boolean = true,
     val uiSoundsEnabled: Boolean = false,
+    val visualOffsetMs: Int = 0,
 ) {
     fun clamped(): DazuVisualizerConfig = copy(
         blurStrengthDp = blurStrengthDp.coerceIn(0f, 32f),
@@ -328,6 +341,7 @@ data class DazuVisualizerConfig(
         approachSpeed = approachSpeed.coerceIn(0.6f, 1.6f),
         beatDensity = beatDensity.coerceIn(0.4f, 1.5f),
         circleScale = circleScale.coerceIn(0.70f, 1.35f),
+        visualOffsetMs = visualOffsetMs.coerceIn(-150, 150),
     )
 }
 

@@ -1,0 +1,893 @@
+package app.dazzit.player.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.dazzit.player.data.DixxitBandMutes
+import app.dazzit.player.data.DixxitFadeCurve
+import app.dazzit.player.data.DixxitMixConfig
+import app.dazzit.player.data.DixxitMixStore
+import app.dazzit.player.data.DixxitPreset
+import app.dazzit.player.data.DixxitTempoMode
+import app.dazzit.player.data.generatePreviewWaveformBars
+import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.theme.MonoSmStyle
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun DixxitMixerSheet(
+    song1: LibraryTrack?,
+    song2: LibraryTrack?,
+    onDismiss: () -> Unit,
+    onSaved: (DixxitMixConfig) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val store = remember(context) { DixxitMixStore.fromContext(context) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val s1Id = song1?.id ?: "song_1"
+    val s2Id = song2?.id ?: "song_2"
+    val s1Dur = (song1?.durationMs ?: 180_000L).coerceAtLeast(1_000L)
+    val s2Dur = (song2?.durationMs ?: 180_000L).coerceAtLeast(1_000L)
+
+    var config by remember(s1Id, s2Id, s1Dur, s2Dur) {
+        mutableStateOf(
+            store.getMix(s1Id, s2Id)?.copy(song1DurationMs = s1Dur, song2DurationMs = s2Dur)?.sanitized()
+                ?: DixxitMixConfig.defaultForPair(
+                    song1Id = s1Id,
+                    song2Id = s2Id,
+                    song1DurationMs = s1Dur,
+                    song2DurationMs = s2Dur,
+                    song1Bpm = 122f,
+                    song2Bpm = 128f,
+                ),
+        )
+    }
+    var savedBanner by remember { mutableStateOf<String?>(null) }
+
+    val wave1 = remember(s1Id) { generatePreviewWaveformBars(s1Id, 80) }
+    val wave2 = remember(s2Id) { generatePreviewWaveformBars(s2Id, 80) }
+
+    LaunchedEffect(savedBanner) {
+        if (savedBanner != null) {
+            kotlinx.coroutines.delay(2400L)
+            savedBanner = null
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.testTag("dixxit_mixer_sheet"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.GraphicEq,
+                            contentDescription = "Dixxit custom automix",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "Dixxit!",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Custom transition saved for this song pair",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("dixxit_close_button"),
+                ) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Close Dixxit!")
+                }
+            }
+
+            // Track pair header
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "SONG 1 · OUT",
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = song1?.title ?: "Select a track",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = song1?.artist ?: "Current track",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = "→",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "SONG 2 · IN",
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                        Text(
+                            text = song2?.title ?: "Next track",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = song2?.artist ?: "Queued track",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            if (savedBanner != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = savedBanner!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
+            // Dual draggable waveform timeline
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Transition Timeline",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "${formatMsPrecise(config.mixDurationMs)} overlap",
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Text(
+                        text = "Drag handles right to mix later or left to mix earlier.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    DixxitWaveformTimeline(
+                        config = config,
+                        wave1 = wave1,
+                        wave2 = wave2,
+                        onConfigChange = { next ->
+                            config = next.sanitized()
+                        },
+                    )
+
+                    // Millisecond readouts
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        TimingPill(
+                            label = "Mix Start",
+                            value = formatMsPrecise(config.mixStartMs),
+                            accent = MaterialTheme.colorScheme.primary,
+                        )
+                        TimingPill(
+                            label = "Song 2 In",
+                            value = "+${formatMsPrecise(config.clampedEntryOffsetMs)}",
+                            accent = MaterialTheme.colorScheme.tertiary,
+                        )
+                        TimingPill(
+                            label = "Mix End",
+                            value = formatMsPrecise(config.mixEndMs),
+                            accent = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+                }
+            }
+
+            // Presets
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Mix Preset",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DixxitPreset.entries.forEach { preset ->
+                        FilterChip(
+                            selected = config.preset == preset,
+                            onClick = { config = config.withPreset(preset) },
+                            label = { Text(preset.label) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("dixxit_preset_${preset.name.lowercase()}"),
+                        )
+                    }
+                }
+                Text(
+                    text = config.preset.description,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            // Editable fade curves
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Fade Curves",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Drag curve points vertically",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    DixxitFadeCurveEditor(
+                        curve = config.fadeCurve,
+                        onCurveChange = { nextCurve ->
+                            config = config.copy(
+                                preset = DixxitPreset.CUSTOM,
+                                fadeCurve = nextCurve,
+                            )
+                        },
+                    )
+                }
+            }
+
+            // Tempo mode selector
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Speed,
+                            contentDescription = "Tempo mode",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "BPM Tempo Mixer",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        DixxitTempoMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = config.tempoMode == mode,
+                                onClick = { config = config.copy(tempoMode = mode) },
+                                label = { Text(mode.label) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("dixxit_tempo_${mode.name.lowercase()}"),
+                            )
+                        }
+                    }
+                    Text(
+                        text = config.tempoMode.description,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // Overlap band mute toggles
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Mute Bands During Overlap",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Drop lows, mids, or highs while both songs overlap.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    BandMuteRow(
+                        label = "Song 1",
+                        accent = MaterialTheme.colorScheme.primary,
+                        mutes = config.song1Mutes,
+                        tagPrefix = "dixxit_s1_mute",
+                        onChange = { m ->
+                            config = config.copy(preset = DixxitPreset.CUSTOM, song1Mutes = m)
+                        },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    BandMuteRow(
+                        label = "Song 2",
+                        accent = MaterialTheme.colorScheme.tertiary,
+                        mutes = config.song2Mutes,
+                        tagPrefix = "dixxit_s2_mute",
+                        onChange = { m ->
+                            config = config.copy(preset = DixxitPreset.CUSTOM, song2Mutes = m)
+                        },
+                    )
+                }
+            }
+
+            // Actions
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        store.deleteMix(s1Id, s2Id)
+                        config = DixxitMixConfig.defaultForPair(
+                            song1Id = s1Id,
+                            song2Id = s2Id,
+                            song1DurationMs = s1Dur,
+                            song2DurationMs = s2Dur,
+                        )
+                        savedBanner = "Mix reset to default Smooth blend."
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("dixxit_reset_button"),
+                ) {
+                    Icon(Icons.Outlined.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Reset")
+                }
+                Button(
+                    onClick = {
+                        val saved = store.saveMix(config)
+                        config = saved
+                        onSaved(saved)
+                        savedBanner = "Saved mix for this pair (${formatMsPrecise(saved.mixDurationMs)})."
+                    },
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .height(48.dp)
+                        .testTag("dixxit_save_button"),
+                ) {
+                    Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Save Mix")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DixxitWaveformTimeline(
+    config: DixxitMixConfig,
+    wave1: FloatArray,
+    wave2: FloatArray,
+    onConfigChange: (DixxitMixConfig) -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val bgColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val onSurface = MaterialTheme.colorScheme.onSurface
+
+    // View window shows up to last 45s of Song 1 so dragging has comfortable ms precision
+    val viewDurationMs = config.song1DurationMs.coerceAtMost(45_000L).coerceAtLeast(5_000L)
+    val viewStartMs = (config.song1DurationMs - viewDurationMs).coerceAtLeast(0L)
+    val activeDragHandle = remember { mutableIntStateOf(0) } // 1=start, 2=entry, 3=end
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(132.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(bgColor)
+            .pointerInput(config.song1DurationMs, viewStartMs, viewDurationMs) {
+                detectDragGestures(
+                    onDragStart = { offset ->
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        val sx = msToX(config.mixStartMs, viewStartMs, viewDurationMs, w)
+                        val ex = msToX(config.mixEndMs, viewStartMs, viewDurationMs, w)
+                        val s2x = msToX(config.mixStartMs + config.clampedEntryOffsetMs, viewStartMs, viewDurationMs, w)
+                        val ds = abs(offset.x - sx)
+                        val de = abs(offset.x - ex)
+                        val d2 = abs(offset.x - s2x)
+                        activeDragHandle.intValue = when {
+                            d2 <= ds && d2 <= de && offset.y > size.height * 0.45f -> 2
+                            ds <= de -> 1
+                            else -> 3
+                        }
+                    },
+                    onDragEnd = { activeDragHandle.intValue = 0 },
+                    onDragCancel = { activeDragHandle.intValue = 0 },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        val deltaMs = (dragAmount.x / w * viewDurationMs).roundToLong()
+                        if (deltaMs == 0L) return@detectDragGestures
+                        when (activeDragHandle.intValue) {
+                            1 -> onConfigChange(config.copy(mixStartMs = config.mixStartMs + deltaMs))
+                            2 -> onConfigChange(
+                                config.copy(
+                                    song2EntryOffsetMs = (config.clampedEntryOffsetMs + deltaMs)
+                                        .coerceIn(0L, (config.mixDurationMs - 100L).coerceAtLeast(0L)),
+                                ),
+                            )
+                            3 -> onConfigChange(config.copy(mixEndMs = config.mixEndMs + deltaMs))
+                        }
+                    },
+                )
+            }
+            .testTag("dixxit_waveform_timeline"),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val lane1Center = h * 0.30f
+            val lane2Center = h * 0.72f
+            val halfAmp = h * 0.19f
+
+            val startX = msToX(config.mixStartMs, viewStartMs, viewDurationMs, w)
+            val endX = msToX(config.mixEndMs, viewStartMs, viewDurationMs, w)
+            val s2StartX = msToX(config.mixStartMs + config.clampedEntryOffsetMs, viewStartMs, viewDurationMs, w)
+
+            // Shaded overlap region
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(primary.copy(alpha = 0.14f), tertiary.copy(alpha = 0.18f)),
+                    startX = startX,
+                    endX = endX.coerceAtLeast(startX + 4f),
+                ),
+                topLeft = Offset(startX, 0f),
+                size = Size((endX - startX).coerceAtLeast(4f), h),
+            )
+
+            // Song 1 bars
+            val barW1 = w / wave1.size.toFloat()
+            wave1.forEachIndexed { idx, amp ->
+                val bx = idx * barW1 + barW1 * 0.18f
+                val bh = amp * halfAmp * 2f
+                val mutedOut = bx > endX
+                drawRoundRect(
+                    color = primary.copy(alpha = if (mutedOut) 0.22f else 0.85f),
+                    topLeft = Offset(bx, lane1Center - bh / 2f),
+                    size = Size((barW1 * 0.64f).coerceAtLeast(2f), bh),
+                    cornerRadius = CornerRadius(3f, 3f),
+                )
+            }
+
+            // Song 2 bars starting at s2StartX
+            val remainingW = (w - s2StartX).coerceAtLeast(1f)
+            val barsToDraw = wave2.size
+            val step2 = (w / barsToDraw.toFloat()).coerceAtLeast(4f)
+            for (i in 0 until barsToDraw) {
+                val bx = s2StartX + i * step2
+                if (bx > w) break
+                val bh = wave2[i] * halfAmp * 2f
+                drawRoundRect(
+                    color = tertiary.copy(alpha = 0.85f),
+                    topLeft = Offset(bx, lane2Center - bh / 2f),
+                    size = Size((step2 * 0.64f).coerceAtLeast(2f), bh.coerceAtMost(remainingW.coerceAtLeast(halfAmp * 2f))),
+                    cornerRadius = CornerRadius(3f, 3f),
+                )
+            }
+
+            // Vertical divider handles
+            drawHandleLine(startX, h, primary, dashed = false)
+            drawHandleLine(endX, h, secondary, dashed = false)
+            drawHandleLine(s2StartX, h, tertiary, dashed = true)
+
+            // Handle knobs
+            drawCircle(color = primary, radius = 9f, center = Offset(startX, 14f))
+            drawCircle(color = secondary, radius = 9f, center = Offset(endX, 14f))
+            drawCircle(color = tertiary, radius = 9f, center = Offset(s2StartX, h - 14f))
+
+            // Track divider
+            drawLine(
+                color = onSurface.copy(alpha = 0.14f),
+                start = Offset(0f, h * 0.51f),
+                end = Offset(w, h * 0.51f),
+                strokeWidth = 1f,
+            )
+        }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHandleLine(
+    x: Float,
+    h: Float,
+    color: Color,
+    dashed: Boolean,
+) {
+    drawLine(
+        color = color,
+        start = Offset(x, 0f),
+        end = Offset(x, h),
+        strokeWidth = 3f,
+        pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) else null,
+    )
+}
+
+@Composable
+private fun DixxitFadeCurveEditor(
+    curve: DixxitFadeCurve,
+    onCurveChange: (DixxitFadeCurve) -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val bgColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    var draggingSong by remember { mutableIntStateOf(0) }
+    var draggingIdx by remember { mutableIntStateOf(-1) }
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(104.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(bgColor)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+            .pointerInput(curve) {
+                detectTapGestures { pos ->
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    val h = size.height.toFloat().coerceAtLeast(1f)
+                    val count = curve.song1Points.size.coerceAtLeast(2)
+                    val idx = ((pos.x / w) * (count - 1)).roundToInt().coerceIn(0, count - 1)
+                    val level = (1f - pos.y / h).coerceIn(0f, 1f)
+                    val dist1 = abs(level - curve.song1Points[idx])
+                    val dist2 = abs(level - curve.song2Points[idx])
+                    if (dist1 <= dist2) {
+                        val pts = curve.song1Points.toMutableList()
+                        pts[idx] = level
+                        onCurveChange(curve.copy(song1Points = pts))
+                    } else {
+                        val pts = curve.song2Points.toMutableList()
+                        pts[idx] = level
+                        onCurveChange(curve.copy(song2Points = pts))
+                    }
+                }
+            }
+            .pointerInput(curve) {
+                detectDragGestures(
+                    onDragStart = { pos ->
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        val h = size.height.toFloat().coerceAtLeast(1f)
+                        val count = curve.song1Points.size.coerceAtLeast(2)
+                        val idx = ((pos.x / w) * (count - 1)).roundToInt().coerceIn(0, count - 1)
+                        val level = (1f - pos.y / h).coerceIn(0f, 1f)
+                        val dist1 = abs(level - curve.song1Points[idx])
+                        val dist2 = abs(level - curve.song2Points[idx])
+                        draggingIdx = idx
+                        draggingSong = if (dist1 <= dist2) 1 else 2
+                    },
+                    onDragEnd = {
+                        draggingSong = 0
+                        draggingIdx = -1
+                    },
+                    onDragCancel = {
+                        draggingSong = 0
+                        draggingIdx = -1
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        if (draggingIdx < 0 || draggingSong == 0) return@detectDragGestures
+                        val h = size.height.toFloat().coerceAtLeast(1f)
+                        val level = (1f - change.position.y / h).coerceIn(0f, 1f)
+                        if (draggingSong == 1) {
+                            val pts = curve.song1Points.toMutableList()
+                            if (draggingIdx in pts.indices) pts[draggingIdx] = level
+                            onCurveChange(curve.copy(song1Points = pts))
+                        } else {
+                            val pts = curve.song2Points.toMutableList()
+                            if (draggingIdx in pts.indices) pts[draggingIdx] = level
+                            onCurveChange(curve.copy(song2Points = pts))
+                        }
+                    },
+                )
+            }
+            .testTag("dixxit_fade_curve_editor"),
+    ) {
+        val w = size.width
+        val h = size.height
+        val pad = 10f
+        val innerH = (h - pad * 2).coerceAtLeast(1f)
+
+        // Subtle horizontal guides
+        listOf(0.25f, 0.5f, 0.75f).forEach { frac ->
+            val y = pad + innerH * frac
+            drawLine(
+                color = Color.White.copy(alpha = 0.08f),
+                start = Offset(0f, y),
+                end = Offset(w, y),
+                strokeWidth = 1f,
+            )
+        }
+
+        drawCurvePath(curve.song1Points, primary, w, pad, innerH)
+        drawCurvePath(curve.song2Points, tertiary, w, pad, innerH)
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCurvePath(
+    points: List<Float>,
+    color: Color,
+    width: Float,
+    pad: Float,
+    innerH: Float,
+) {
+    if (points.size < 2) return
+    val path = Path()
+    points.forEachIndexed { idx, v ->
+        val x = (idx.toFloat() / (points.size - 1).toFloat()) * width
+        val y = pad + (1f - v.coerceIn(0f, 1f)) * innerH
+        if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    drawPath(path = path, color = color, style = Stroke(width = 4f, cap = StrokeCap.Round))
+    points.forEachIndexed { idx, v ->
+        val x = (idx.toFloat() / (points.size - 1).toFloat()) * width
+        val y = pad + (1f - v.coerceIn(0f, 1f)) * innerH
+        drawCircle(color = color, radius = 6.5f, center = Offset(x, y))
+    }
+}
+
+@Composable
+private fun BandMuteRow(
+    label: String,
+    accent: Color,
+    mutes: DixxitBandMutes,
+    tagPrefix: String,
+    onChange: (DixxitBandMutes) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = accent,
+            modifier = Modifier.width(56.dp),
+        )
+        FilterChip(
+            selected = mutes.lows,
+            onClick = { onChange(mutes.copy(lows = !mutes.lows)) },
+            label = { Text(if (mutes.lows) "Lows OFF" else "Lows") },
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("${tagPrefix}_lows"),
+        )
+        FilterChip(
+            selected = mutes.mids,
+            onClick = { onChange(mutes.copy(mids = !mutes.mids)) },
+            label = { Text(if (mutes.mids) "Mids OFF" else "Mids") },
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("${tagPrefix}_mids"),
+        )
+        FilterChip(
+            selected = mutes.highs,
+            onClick = { onChange(mutes.copy(highs = !mutes.highs)) },
+            label = { Text(if (mutes.highs) "Highs OFF" else "Highs") },
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("${tagPrefix}_highs"),
+        )
+    }
+}
+
+@Composable
+private fun TimingPill(
+    label: String,
+    value: String,
+    accent: Color,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MonoSmStyle.copy(fontWeight = FontWeight.Bold),
+            color = accent,
+        )
+    }
+}
+
+private fun msToX(ms: Long, viewStartMs: Long, viewDurationMs: Long, width: Float): Float =
+    (((ms - viewStartMs).toFloat() / viewDurationMs.toFloat()).coerceIn(0f, 1f)) * width
+
+private fun formatMsPrecise(ms: Long): String {
+    val clamped = ms.coerceAtLeast(0L)
+    val totalSec = clamped / 1000L
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    val millis = clamped % 1000L
+    return String.format(Locale.US, "%d:%02d.%03d", mins, secs, millis)
+}

@@ -125,7 +125,11 @@ internal class MusicLogin(
                 store.saveSession(updated)
             }.onFailure { err ->
                 if (err is InnerTubeSessionExpiredException) {
-                    handleSessionExpired()
+                    val ageMs = System.currentTimeMillis() - current.updatedAtEpochMs
+                    val isFreshlySignedIn = ageMs in 0L..60_000L
+                    if (!isFreshlySignedIn && !current.accountName.isNullOrBlank()) {
+                        handleSessionExpired()
+                    }
                 }
             }
         }

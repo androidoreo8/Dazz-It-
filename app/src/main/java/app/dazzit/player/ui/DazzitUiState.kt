@@ -18,6 +18,7 @@ import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.smart.SmartPlaylist
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.DazzWazzItSummary
+import app.dazzit.player.data.ListeningStatsData
 import app.dazzit.player.data.LibraryFolderEntry
 import app.dazzit.player.data.ModuleSecuritySnapshot
 import app.dazzit.player.integrations.DiscordStatusSnapshot
@@ -65,8 +66,9 @@ data class LibraryTrack(
 data class AppUpdateState(
     val updateAvailable: Boolean = false,
     val latestVersion: String? = null,
-    val checksEnabled: Boolean = false,
     val downloadUrl: String? = null,
+    val releaseNotes: String? = null,
+    val publishedAt: String? = null,
 )
 
 data class BatchEnrichProgress(
@@ -112,6 +114,7 @@ data class DazzitUiState(
     val isLoadingLyrics: Boolean = false,
     val lyricsLookupFailedPromptToken: Int = 0,
     val cassetteSimulationPositionsMs: Map<String, Long> = emptyMap(),
+    val listeningStatsData: ListeningStatsData = ListeningStatsData(),
     val dazzWazzItSummary: DazzWazzItSummary = DazzWazzItSummary(),
     val libraryFolders: List<LibraryFolderEntry> = emptyList(),
     val includeAllStorageInIndex: Boolean = false,
@@ -184,6 +187,10 @@ data class DazzitUiState(
     val lastSpotifySyncSummary: String? = null,
     val youtubeMusicPlaylists: List<app.dazzit.player.stream.YoutubeMusicSyncedPlaylist> = emptyList(),
     val playCountsById: Map<String, Int> = emptyMap(),
+    val qualityUpgradeStatus: app.dazzit.player.ui.components.QualityUpgradeUiStatus =
+        app.dazzit.player.ui.components.QualityUpgradeUiStatus(),
+    val smartLyricSyncStatus: String? = null,
+    val smartLyricSyncProgress: Float? = null,
 ) {
     /**
      * Liked tracks imported from Spotify when the unofficial Spotify integration toggle is enabled.

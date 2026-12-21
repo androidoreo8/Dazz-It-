@@ -98,6 +98,7 @@ import app.dazzit.player.data.DefaultPlayerConfig
 import app.dazzit.player.data.DisplayRefreshRateTarget
 import app.dazzit.player.data.MiniLyricsStyle
 import app.dazzit.player.data.MiniplayerTransitionStyle
+import app.dazzit.player.data.PlayerBackdropStyle
 import app.dazzit.player.data.PlayerBackgroundStyle
 import app.dazzit.player.data.PlayerDockAction
 import app.dazzit.player.data.PlayerElementColorStyle
@@ -170,6 +171,7 @@ fun PlayerUiStudioScreen(
     onResetAppleMusicPlayerConfig: () -> Unit = {},
     onSetPlayerElementColorStyle: (PlayerElementColorStyle) -> Unit = {},
     onSetPlayerBackgroundStyle: (PlayerBackgroundStyle) -> Unit = {},
+    onSetPlayerBackdropStyle: (PlayerBackdropStyle) -> Unit = {},
     onSetMiniLyricsStyle: (MiniLyricsStyle) -> Unit = {},
     onSetDisplayRefreshRateTarget: (DisplayRefreshRateTarget) -> Unit = {},
     onApplyDeclarativeThemePack: (DeclarativeThemePack) -> Unit = {},
@@ -433,6 +435,13 @@ fun PlayerUiStudioScreen(
                                     range = 0f..1f,
                                     tag = "default_player_ambient_slider",
                                     onValueChange = { onUpdateDefaultPlayerConfig(cfg.copy(ambientBackdropAlpha = it)) },
+                                )
+                                LiveBackdropSelectorRow(
+                                    selected = settings.playerBackdropStyle,
+                                    onSelect = { style ->
+                                        onSetPlayerBackdropStyle(style)
+                                        emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                                    },
                                 )
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.VolumeUp,
@@ -990,6 +999,14 @@ fun PlayerUiStudioScreen(
                                     tag = "dazu_density_slider",
                                     onValueChange = { onUpdateDazuVisualizerConfig(cfg.copy(beatDensity = it)) },
                                 )
+                                StudioSliderCard(
+                                    title = "Visual Offset (DAC / BT)",
+                                    valueText = "${if (cfg.visualOffsetMs > 0) "+" else ""}${cfg.visualOffsetMs} ms",
+                                    value = cfg.visualOffsetMs.toFloat(),
+                                    range = -150f..150f,
+                                    tag = "dazu_visual_offset_slider",
+                                    onValueChange = { onUpdateDazuVisualizerConfig(cfg.copy(visualOffsetMs = it.roundToInt())) },
+                                )
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.AutoAwesome,
                                     title = "Show Auto-Cursor Trail",
@@ -1090,6 +1107,13 @@ fun PlayerUiStudioScreen(
                                     checked = cfg.showLosslessBadge,
                                     tag = "apple_music_lossless_badge_toggle",
                                     onToggle = { onUpdateAppleMusicPlayerConfig(cfg.copy(showLosslessBadge = it)) },
+                                )
+                                LiveBackdropSelectorRow(
+                                    selected = settings.playerBackdropStyle,
+                                    onSelect = { style ->
+                                        onSetPlayerBackdropStyle(style)
+                                        emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                                    },
                                 )
                             }
                         }
@@ -1741,7 +1765,7 @@ private fun PlayerUiLivePreviewCard(
                         ) {
                             StitchTrackArtwork(
                                 uri = track?.uri,
-                                contentDescription = "Apple Music style preview",
+                                contentDescription = "Dazzle style preview",
                                 maxDimPx = 320,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -2446,4 +2470,94 @@ private fun PlayerDockActionsCustomizerCard(
         }
     }
 }
+
+@Composable
+private fun LiveBackdropSelectorRow(
+    selected: PlayerBackdropStyle,
+    onSelect: (PlayerBackdropStyle) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.BlurOn,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "Live Backdrop",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PlayerBackdropStyle.entries.forEach { style ->
+                val isSelected = style == selected
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 52.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelect(style) }
+                        .testTag("player_backdrop_style_${style.name.lowercase()}"),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    border = if (isSelected) {
+                        androidx.compose.foundation.BorderStroke(
+                            1.5.dp,
+                            MaterialTheme.colorScheme.primary,
+                        )
+                    } else {
+                        null
+                    },
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = style.title,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = style.subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 

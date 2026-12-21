@@ -1,5 +1,6 @@
 package app.dazzit.player.ui
 
+import app.dazzit.player.stream.YoutubeArtistResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,9 +10,11 @@ import java.util.Locale
 data class ExploreSearchSessionState(
     val draft: String = "",
     val activeQuery: String = "",
+    val primaryArtist: YoutubeArtistResult? = null,
     val remoteResults: List<LibraryTrack> = emptyList(),
     val isSearching: Boolean = false,
     val resultCache: Map<String, List<LibraryTrack>> = emptyMap(),
+    val artistCache: Map<String, YoutubeArtistResult?> = emptyMap(),
     val firstVisibleItemIndex: Int = 0,
     val firstVisibleItemScrollOffset: Int = 0,
     val lastConsumedInitialQuery: String? = null,
@@ -52,12 +55,14 @@ class ExploreSearchSessionController(
             _state.update { it.copy(lastConsumedInitialQuery = clean) }
             return null
         }
-        val cached = current.resultCache[cacheKey(clean)]
-        if (cached != null) {
+        val key = cacheKey(clean)
+        val cached = current.resultCache[key]
+        if (cached != null && cached.isNotEmpty()) {
             _state.update {
                 it.copy(
                     draft = clean,
                     activeQuery = clean,
+                    primaryArtist = current.artistCache[key],
                     remoteResults = cached,
                     isSearching = false,
                     firstVisibleItemIndex = 0,
@@ -71,6 +76,7 @@ class ExploreSearchSessionController(
             it.copy(
                 draft = clean,
                 activeQuery = clean,
+                primaryArtist = null,
                 remoteResults = emptyList(),
                 isSearching = true,
                 firstVisibleItemIndex = 0,
@@ -96,12 +102,14 @@ class ExploreSearchSessionController(
             return null
         }
         val current = _state.value
-        val cached = if (forceRefresh) null else current.resultCache[cacheKey(clean)]
-        if (cached != null) {
+        val key = cacheKey(clean)
+        val cached = if (forceRefresh) null else current.resultCache[key]
+        if (cached != null && cached.isNotEmpty()) {
             _state.update {
                 it.copy(
                     draft = clean,
                     activeQuery = clean,
+                    primaryArtist = current.artistCache[key],
                     remoteResults = cached,
                     isSearching = false,
                     firstVisibleItemIndex = 0,
@@ -114,6 +122,7 @@ class ExploreSearchSessionController(
             it.copy(
                 draft = clean,
                 activeQuery = clean,
+                primaryArtist = null,
                 remoteResults = emptyList(),
                 isSearching = true,
                 firstVisibleItemIndex = 0,
@@ -123,21 +132,44 @@ class ExploreSearchSessionController(
         return clean
     }
 
-    fun recordRemoteResults(query: String, results: List<LibraryTrack>) {
+    fun recordRemoteResults(
+        query: String,
+        results: List<LibraryTrack>,
+        primaryArtist: YoutubeArtistResult? = null,
+    ) {
         val clean = query.trim()
         val key = cacheKey(clean)
         _state.update { current ->
-            val updatedCache = LinkedHashMap<String, List<LibraryTrack>>(current.resultCache).apply {
-                remove(key)
-                put(key, results)
-                while (size > maxCachedQueries) {
-                    val oldest = keys.firstOrNull() ?: break
-                    remove(oldest)
+            val shouldCache = results.isNotEmpty() || primaryArtist != null
+            val updatedCache = if (shouldCache) {
+                LinkedHashMap<String, List<LibraryTrack>>(current.resultCache).apply {
+                    remove(key)
+                    put(key, results)
+                    while (size > maxCachedQueries) {
+                        val oldest = keys.firstOrNull() ?: break
+                        remove(oldest)
+                    }
                 }
+            } else {
+                current.resultCache
+            }
+            val updatedArtistCache = if (shouldCache) {
+                LinkedHashMap<String, YoutubeArtistResult?>(current.artistCache).apply {
+                    remove(key)
+                    put(key, primaryArtist)
+                    while (size > maxCachedQueries) {
+                        val oldest = keys.firstOrNull() ?: break
+                        remove(oldest)
+                    }
+                }
+            } else {
+                current.artistCache
             }
             val stillMatches = current.activeQuery.equals(clean, ignoreCase = true)
             current.copy(
                 resultCache = updatedCache,
+                artistCache = updatedArtistCache,
+                primaryArtist = if (stillMatches) primaryArtist else current.primaryArtist,
                 remoteResults = if (stillMatches) results else current.remoteResults,
                 isSearching = if (stillMatches) false else current.isSearching,
             )
@@ -175,6 +207,7 @@ class ExploreSearchSessionController(
             current.copy(
                 draft = "",
                 activeQuery = "",
+                primaryArtist = null,
                 remoteResults = emptyList(),
                 isSearching = false,
                 firstVisibleItemIndex = 0,

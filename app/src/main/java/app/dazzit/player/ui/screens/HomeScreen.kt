@@ -77,6 +77,9 @@ fun HomeScreen(
     val extraActions = LocalPlayerExtraActions.current
     val hPad = adaptive.horizontalPadding
     val collapseState = rememberScrollChromeCollapseState()
+    androidx.compose.runtime.LaunchedEffect(uiState.settings.miniplayerManualToggleEnabled) {
+        collapseState.setManualMode(uiState.settings.miniplayerManualToggleEnabled)
+    }
     val imeVisible = rememberIsImeVisible()
     var isSearchFocused by remember { mutableStateOf(false) }
     var spotlightTarget by remember { mutableStateOf<SpotlightMenuTarget?>(null) }
@@ -266,6 +269,16 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+
+            if (uiState.settings.miniplayerManualToggleEnabled && canMorphMiniplayer) {
+                app.dazzit.player.ui.components.MiniplayerManualToggleButton(
+                    isCollapsed = collapseState.isCollapsed,
+                    onToggle = { collapseState.toggle() },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = hPad, bottom = 104.dp),
+                )
             }
 
             BatchActionPopupHost(

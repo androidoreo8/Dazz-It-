@@ -648,9 +648,13 @@ fun ExploreSearchScreen(
                             }
                         }
                     } else {
-                        // Top Result Hero Card (Editorial Spotlight)
+                        // Top Result Hero Card (Editorial Spotlight — prefers real Artist entity)
                         val leadTrack = combinedResults.first()
-                        val topArtist = leadTrack.artist
+                        val rankedArtist = searchSession.primaryArtist
+                        val topArtist = rankedArtist?.name?.takeIf { it.isNotBlank() } ?: leadTrack.artist
+                        val topArtistAvatar = rankedArtist?.avatarUrl?.takeIf { it.isNotBlank() } ?: leadTrack.coverUrl
+                        val topArtistSubtitle = rankedArtist?.subtitle?.takeIf { it.isNotBlank() && !it.equals("Artist", ignoreCase = true) }
+                            ?: "${combinedResults.size} matching tracks · tap to open discography"
                         if (topArtist.isNotBlank()) {
                             item(key = "explore_top_artist") {
                                 Surface(
@@ -698,9 +702,9 @@ fun ExploreSearchScreen(
                                                         ArtistAvatarShape,
                                                     ),
                                             ) {
-                                                if (leadTrack.coverUrl.isNotBlank()) {
+                                                if (topArtistAvatar.isNotBlank()) {
                                                     AsyncImage(
-                                                        model = upgradeYouTubeArtworkUrl(leadTrack.coverUrl),
+                                                        model = upgradeYouTubeArtworkUrl(topArtistAvatar),
                                                         contentDescription = topArtist,
                                                         contentScale = ContentScale.Crop,
                                                         modifier = Modifier.fillMaxSize(),
@@ -734,7 +738,7 @@ fun ExploreSearchScreen(
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                                 Text(
-                                                    text = "${combinedResults.size} matching tracks · tap to open discography",
+                                                    text = topArtistSubtitle,
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,

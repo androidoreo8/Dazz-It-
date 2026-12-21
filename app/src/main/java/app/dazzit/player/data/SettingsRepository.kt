@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import app.dazzit.player.core.DsdOutputMode
@@ -346,6 +347,14 @@ enum class PlaySwipeAction(
         title = "Cycle Mode",
         subtitle = "Shuffle or repeat",
     ),
+    OPEN_DIXXIT(
+        title = "Open Dixxit!",
+        subtitle = "Custom automix designer",
+    ),
+    PIDAZZ_IT(
+        title = "Pidazz It!",
+        subtitle = "Upgrade track quality",
+    ),
 }
 
 /**
@@ -395,6 +404,14 @@ enum class ModeSwipeAction(
     OPEN_PROBE(
         title = "Open DAC Probe",
         subtitle = "Inspect USB audio",
+    ),
+    OPEN_DIXXIT(
+        title = "Open Dixxit!",
+        subtitle = "Custom automix designer",
+    ),
+    PIDAZZ_IT(
+        title = "Pidazz It!",
+        subtitle = "Upgrade track quality",
     ),
 }
 
@@ -457,11 +474,11 @@ enum class LyricsSaveDestination(
 
 enum class SettingsCategory(val label: String) {
     PLAYER_UI("Player UI"),
-    AUDIO_DAC("Audio"),
     LIBRARY_UI("Library Interface"),
+    AUDIO_DAC("Audio"),
     DSP_PEQ("DSP"),
-    ADVANCED("Advanced"),
     STREAMING("Streaming"),
+    ADVANCED("Advanced"),
     ;
 
     companion object {
@@ -498,7 +515,11 @@ enum class LibraryScanDepth(
     ),
     FULL(
         title = "Full",
-        subtitle = "Deep tag scan",
+        subtitle = "Check missing & tags",
+    ),
+    FORCE_REBUILD(
+        title = "Force Rebuild",
+        subtitle = "Bypass cache & rescan",
     ),
 }
 
@@ -563,6 +584,7 @@ data class UserSettings(
     val firstTapInstaPlay: Boolean = false,
     val playerUiStyle: PlayerUiStyle = PlayerUiStyle.DEFAULT,
     val miniplayerTransitionStyle: MiniplayerTransitionStyle = MiniplayerTransitionStyle.PAINT_DROPLET,
+    val miniplayerManualToggleEnabled: Boolean = false,
     val performanceTelemetryEnabled: Boolean = true,
     val rescanIntervalValue: Int = 1,
     val rescanIntervalUnit: RescanIntervalUnit = RescanIntervalUnit.DAYS,
@@ -667,6 +689,7 @@ data class UserSettings(
     val appleMusicPlayerConfig: AppleMusicPlayerConfig = AppleMusicPlayerConfig(),
     val playerElementColorStyle: PlayerElementColorStyle = PlayerElementColorStyle.DEFAULT,
     val playerBackgroundStyle: PlayerBackgroundStyle = PlayerBackgroundStyle.DEFAULT,
+    val playerBackdropStyle: PlayerBackdropStyle = PlayerBackdropStyle.CIDER,
     val miniLyricsStyle: MiniLyricsStyle = MiniLyricsStyle.SEAMLESS_BORDERLESS,
     val swapRomanizationAsMain: Boolean = false,
     val displayRefreshRateTarget: DisplayRefreshRateTarget = DisplayRefreshRateTarget.AUTO,
@@ -675,6 +698,15 @@ data class UserSettings(
     val librarySourceFilter: LibrarySourceFilter = LibrarySourceFilter.ALL,
     val activeThemePackName: String? = null,
     val previousThemeSnapshotJson: String? = null,
+    val widditDisplayName: String = "",
+    val deepPerformanceMode: Boolean = false,
+    val seamlessQualityUpgradeEnabled: Boolean = false,
+    val directSourceStreamEnabled: Boolean = false,
+    val smartLyricSyncEnabled: Boolean = false,
+    val smartLyricEnabledModels: Set<String> = emptySet(),
+    val githubUpdaterRepoSlug: String = "",
+    val updaterNeverRemindVersion: String = "",
+    val updaterSnoozedUntilMs: Long = 0L,
 )
 
 private val ConfigJson = Json {
@@ -723,6 +755,7 @@ class SettingsRepository(private val context: Context) {
         val FIRST_TAP_INSTA_PLAY = booleanPreferencesKey("first_tap_insta_play")
         val PLAYER_UI_STYLE = stringPreferencesKey("player_ui_style")
         val MINIPLAYER_TRANSITION_STYLE = stringPreferencesKey("miniplayer_transition_style")
+        val MINIPLAYER_MANUAL_TOGGLE_ENABLED = booleanPreferencesKey("miniplayer_manual_toggle_enabled")
         val PERFORMANCE_TELEMETRY_ENABLED = booleanPreferencesKey("performance_telemetry_enabled")
         val RESCAN_INTERVAL_VALUE = intPreferencesKey("rescan_interval_value")
         val RESCAN_INTERVAL_UNIT = stringPreferencesKey("rescan_interval_unit")
@@ -831,6 +864,7 @@ class SettingsRepository(private val context: Context) {
         val APPLE_MUSIC_PLAYER_CONFIG_JSON = stringPreferencesKey("apple_music_player_config_json")
         val PLAYER_ELEMENT_COLOR_STYLE = stringPreferencesKey("player_element_color_style")
         val PLAYER_BACKGROUND_STYLE = stringPreferencesKey("player_background_style")
+        val PLAYER_BACKDROP_STYLE = stringPreferencesKey("player_backdrop_style")
         val MINI_LYRICS_STYLE = stringPreferencesKey("mini_lyrics_style")
         val SWAP_ROMANIZATION_AS_MAIN = booleanPreferencesKey("swap_romanization_as_main")
         val DISPLAY_REFRESH_RATE_TARGET = stringPreferencesKey("display_refresh_rate_target")
@@ -839,6 +873,15 @@ class SettingsRepository(private val context: Context) {
         val LIBRARY_SOURCE_FILTER = stringPreferencesKey("library_source_filter")
         val ACTIVE_THEME_PACK_NAME = stringPreferencesKey("active_theme_pack_name")
         val PREVIOUS_THEME_SNAPSHOT_JSON = stringPreferencesKey("previous_theme_snapshot_json")
+        val WIDDIT_DISPLAY_NAME = stringPreferencesKey("widdit_display_name")
+        val DEEP_PERFORMANCE_MODE = booleanPreferencesKey("deep_performance_mode")
+        val SEAMLESS_QUALITY_UPGRADE_ENABLED = booleanPreferencesKey("seamless_quality_upgrade_enabled")
+        val DIRECT_SOURCE_STREAM_ENABLED = booleanPreferencesKey("direct_source_stream_enabled")
+        val SMART_LYRIC_SYNC_ENABLED = booleanPreferencesKey("smart_lyric_sync_enabled")
+        val SMART_LYRIC_ENABLED_MODELS_JSON = stringPreferencesKey("smart_lyric_enabled_models_json")
+        val GITHUB_UPDATER_REPO_SLUG = stringPreferencesKey("github_updater_repo_slug")
+        val UPDATER_NEVER_REMIND_VERSION = stringPreferencesKey("updater_never_remind_version")
+        val UPDATER_SNOOZED_UNTIL_MS = longPreferencesKey("updater_snoozed_until_ms")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data
@@ -920,6 +963,7 @@ class SettingsRepository(private val context: Context) {
             dazuVisualizerConfig = decodeOrDefault(prefs[Keys.DAZU_VISUALIZER_CONFIG_JSON]) { DazuVisualizerConfig() }.clamped(),
             dazhuVisualizerConfig = decodeOrDefault(prefs[Keys.DAZHU_VISUALIZER_CONFIG_JSON]) { DazhuVisualizerConfig() }.clamped(),
             miniplayerTransitionStyle = MiniplayerTransitionStyle.fromStoredName(prefs[Keys.MINIPLAYER_TRANSITION_STYLE]),
+            miniplayerManualToggleEnabled = prefs[Keys.MINIPLAYER_MANUAL_TOGGLE_ENABLED] ?: false,
             uiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
             libraryUiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
             libraryUiSoundChannel = UiSoundOutputChannel.fromLibraryStoredName(prefs[Keys.LIBRARY_UI_SOUND_CHANNEL]),
@@ -1042,6 +1086,7 @@ class SettingsRepository(private val context: Context) {
             appleMusicPlayerConfig = decodeOrDefault(prefs[Keys.APPLE_MUSIC_PLAYER_CONFIG_JSON]) { AppleMusicPlayerConfig() }.clamped(),
             playerElementColorStyle = PlayerElementColorStyle.fromStoredName(prefs[Keys.PLAYER_ELEMENT_COLOR_STYLE]),
             playerBackgroundStyle = PlayerBackgroundStyle.fromStoredName(prefs[Keys.PLAYER_BACKGROUND_STYLE]),
+            playerBackdropStyle = PlayerBackdropStyle.fromStoredName(prefs[Keys.PLAYER_BACKDROP_STYLE]),
             miniLyricsStyle = MiniLyricsStyle.fromStoredName(prefs[Keys.MINI_LYRICS_STYLE]),
             swapRomanizationAsMain = prefs[Keys.SWAP_ROMANIZATION_AS_MAIN] ?: false,
             displayRefreshRateTarget = DisplayRefreshRateTarget.fromStoredName(prefs[Keys.DISPLAY_REFRESH_RATE_TARGET]),
@@ -1050,6 +1095,15 @@ class SettingsRepository(private val context: Context) {
             librarySourceFilter = LibrarySourceFilter.fromStoredName(prefs[Keys.LIBRARY_SOURCE_FILTER]),
             activeThemePackName = prefs[Keys.ACTIVE_THEME_PACK_NAME]?.takeIf { it.isNotBlank() },
             previousThemeSnapshotJson = prefs[Keys.PREVIOUS_THEME_SNAPSHOT_JSON]?.takeIf { it.isNotBlank() },
+            widditDisplayName = prefs[Keys.WIDDIT_DISPLAY_NAME]?.trim()?.take(32).orEmpty(),
+            deepPerformanceMode = prefs[Keys.DEEP_PERFORMANCE_MODE] ?: false,
+            seamlessQualityUpgradeEnabled = prefs[Keys.SEAMLESS_QUALITY_UPGRADE_ENABLED] ?: false,
+            directSourceStreamEnabled = prefs[Keys.DIRECT_SOURCE_STREAM_ENABLED] ?: false,
+            smartLyricSyncEnabled = prefs[Keys.SMART_LYRIC_SYNC_ENABLED] ?: false,
+            smartLyricEnabledModels = decodeOrDefault(prefs[Keys.SMART_LYRIC_ENABLED_MODELS_JSON]) { emptyList<String>() }.toSet(),
+            githubUpdaterRepoSlug = prefs[Keys.GITHUB_UPDATER_REPO_SLUG].orEmpty().trim(),
+            updaterNeverRemindVersion = prefs[Keys.UPDATER_NEVER_REMIND_VERSION].orEmpty().trim(),
+            updaterSnoozedUntilMs = prefs[Keys.UPDATER_SNOOZED_UNTIL_MS] ?: 0L,
         )
     }
 
@@ -1079,6 +1133,11 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setModeSwipeRightAction(action: ModeSwipeAction) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.MODE_SWIPE_RIGHT] = action.name }
+    }
+
+    suspend fun setWidditDisplayName(name: String) {
+        val clean = name.trim().take(32)
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.WIDDIT_DISPLAY_NAME] = clean }
     }
 
     suspend fun setControlsFadeSeconds(seconds: Int) {
@@ -1210,6 +1269,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setMiniplayerTransitionStyle(style: MiniplayerTransitionStyle) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.MINIPLAYER_TRANSITION_STYLE] = style.name }
+    }
+
+    suspend fun setMiniplayerManualToggleEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.MINIPLAYER_MANUAL_TOGGLE_ENABLED] = enabled }
     }
 
     suspend fun setPerformanceTelemetryEnabled(enabled: Boolean) {
@@ -1795,6 +1858,10 @@ class SettingsRepository(private val context: Context) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAYER_BACKGROUND_STYLE] = style.name }
     }
 
+    suspend fun setPlayerBackdropStyle(style: PlayerBackdropStyle) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAYER_BACKDROP_STYLE] = style.name }
+    }
+
     suspend fun setMiniLyricsStyle(style: MiniLyricsStyle) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.MINI_LYRICS_STYLE] = style.name }
     }
@@ -1831,6 +1898,51 @@ class SettingsRepository(private val context: Context) {
             else prefs[Keys.ACTIVE_THEME_PACK_NAME] = name
             if (previousSnapshotJson.isNullOrBlank()) prefs.remove(Keys.PREVIOUS_THEME_SNAPSHOT_JSON)
             else prefs[Keys.PREVIOUS_THEME_SNAPSHOT_JSON] = previousSnapshotJson
+        }
+    }
+
+    suspend fun setDeepPerformanceMode(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.DEEP_PERFORMANCE_MODE] = enabled }
+    }
+
+    suspend fun setSeamlessQualityUpgradeEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.SEAMLESS_QUALITY_UPGRADE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setDirectSourceStreamEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.DIRECT_SOURCE_STREAM_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setSmartLyricSyncEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.SMART_LYRIC_SYNC_ENABLED] = enabled }
+    }
+
+    suspend fun setSmartLyricEnabledModels(modelIds: Set<String>) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.SMART_LYRIC_ENABLED_MODELS_JSON] =
+                ConfigJson.encodeToString(modelIds.toList().sorted())
+        }
+    }
+
+    suspend fun setGithubUpdaterRepoSlug(slug: String) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.GITHUB_UPDATER_REPO_SLUG] = slug.trim().take(128)
+        }
+    }
+
+    suspend fun setUpdaterNeverRemindVersion(version: String) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.UPDATER_NEVER_REMIND_VERSION] = version.trim().take(64)
+        }
+    }
+
+    suspend fun setUpdaterSnoozedUntilMs(epochMs: Long) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.UPDATER_SNOOZED_UNTIL_MS] = epochMs.coerceAtLeast(0L)
         }
     }
 }

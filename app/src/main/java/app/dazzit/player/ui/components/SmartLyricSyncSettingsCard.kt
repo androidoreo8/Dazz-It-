@@ -1,0 +1,262 @@
+package app.dazzit.player.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import app.dazzit.player.core.SmartLyricDownloadState
+import app.dazzit.player.core.SmartLyricLanguage
+import app.dazzit.player.core.SmartLyricModelInfo
+import app.dazzit.player.core.SmartLyricSyncCatalog
+
+/**
+ * Apple-inspired expandable Smart Lyric Sync settings card.
+ * Master toggle defaults OFF. Any combination of language packs & tiers may be enabled.
+ * Silero VAD (`ggml-silero-v5.1.2.bin`, ~2 MB) is strictly automatic — NO user toggle.
+ */
+@Composable
+fun SmartLyricSyncSettingsCard(
+    enabled: Boolean,
+    selectedModelIds: Set<String>,
+    downloadStates: Map<String, SmartLyricDownloadState>,
+    onToggleEnabled: (Boolean) -> Unit,
+    onToggleModel: (SmartLyricModelInfo, Boolean) -> Unit,
+    onDeleteModel: (SmartLyricModelInfo) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val expanded = remember { mutableStateMapOf<SmartLyricLanguage, Boolean>() }
+    val perfMode = LocalDeepPerformanceMode.current
+    val requiredCount = remember(selectedModelIds) {
+        SmartLyricSyncCatalog.resolveRequiredModelIds(selectedModelIds).size
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Smart Lyric Sync",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Offline 16 kHz lyric alignment isolated from bit-perfect output.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onToggleEnabled,
+                    modifier = Modifier.testTag("smart_lyric_sync_master_toggle"),
+                )
+            }
+
+            val showBody = enabled || selectedModelIds.isNotEmpty()
+            AnimatedVisibility(
+                visible = showBody,
+                enter = if (perfMode) fadeIn() else fadeIn() + expandVertically(),
+                exit = if (perfMode) fadeOut() else fadeOut() + shrinkVertically(),
+            ) {
+                Column(modifier = Modifier.padding(top = 12.dp)) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    Spacer(Modifier.height(8.dp))
+
+                    val grouped = remember { SmartLyricSyncCatalog.entries.groupBy { it.language } }
+                    SmartLyricLanguage.entries.forEach { lang ->
+                        val isOpen = expanded[lang] == true
+                        val models = grouped[lang].orEmpty()
+                        val checkedCount = models.count { it.modelId in selectedModelIds }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { expanded[lang] = !isOpen }
+                                .padding(vertical = 10.dp)
+                                .testTag("smart_lyric_lang_${lang.name.lowercase()}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = lang.label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            if (checkedCount > 0) {
+                                MorphingPill(
+                                    label = "$checkedCount active",
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(end = 6.dp),
+                                )
+                            }
+                            Icon(
+                                imageVector = if (isOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (isOpen) "Collapse ${lang.label}" else "Expand ${lang.label}",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        AnimatedVisibility(visible = isOpen) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 4.dp, bottom = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                models.forEach { info ->
+                                    val checked = info.modelId in selectedModelIds
+                                    val dl = downloadStates[info.modelId]
+                                    SmartLyricModelRow(
+                                        info = info,
+                                        checked = checked,
+                                        state = dl,
+                                        onCheckedChange = { onToggleModel(info, it) },
+                                        onDelete = { onDeleteModel(info) },
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = if (requiredCount > 0) {
+                            "Voice activity detection (Silero VAD, ~2 MB) is managed automatically."
+                        } else {
+                            "Select any language tier to enable automatic voice detection."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartLyricModelRow(
+    info: SmartLyricModelInfo,
+    checked: Boolean,
+    state: SmartLyricDownloadState?,
+    onCheckedChange: (Boolean) -> Unit,
+    onDelete: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = checked,
+                    onCheckedChange = onCheckedChange,
+                    modifier = Modifier.testTag("smart_lyric_cb_${info.language.name.lowercase()}_${info.tier.name.lowercase()}"),
+                )
+                Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "${info.tier.label} · ${info.sizeMb} MB",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        if (state?.installed == true && state.verifiedSha256) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Verified",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = info.displayName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!info.sharedNote.isNullOrBlank()) {
+                        Text(
+                            text = info.sharedNote,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                }
+                if (state?.installed == true || checked) {
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.testTag("smart_lyric_delete_${info.language.name.lowercase()}_${info.tier.name.lowercase()}"),
+                    ) {
+                        Icon(
+                            imageVector = if (state?.installed == true) Icons.Rounded.DeleteOutline else Icons.Rounded.Download,
+                            contentDescription = if (state?.installed == true) "Delete ${info.displayName}" else "Download ${info.displayName}",
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            if (state?.downloading == true) {
+                LinearProgressIndicator(
+                    progress = { state.progress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}

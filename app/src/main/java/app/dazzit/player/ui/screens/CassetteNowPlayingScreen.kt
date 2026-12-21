@@ -1652,22 +1652,56 @@ fun CassetteNowPlayingScreen(
                                             val maxSpoolR = (h * 0.45f).coerceAtLeast(hubR + 10.dp.toPx())
                                             val tapePack = app.dazzit.player.ui.components.computeRealisticTapePackState(progress)
 
-                                            // Subtle connecting ribbon strand stretching between left & right packs
+                                            // True common-tangent connecting ribbon with smooth white -> splice -> oxide transition
                                             val ribbonCol = when (cassetteCfg.tapeColor) {
-                                                app.dazzit.player.data.TapeMagneticColor.CLASSIC_BROWN -> Color(0xFF5D3A24)
+                                                app.dazzit.player.data.TapeMagneticColor.CLASSIC_BROWN -> Color(0xFF6B4226)
                                                 app.dazzit.player.data.TapeMagneticColor.JET_BLACK -> Color(0xFF22252A)
                                                 app.dazzit.player.data.TapeMagneticColor.CHROME_COBALT -> Color(0xFF2E4360)
                                                 app.dazzit.player.data.TapeMagneticColor.METAL_SILVER -> Color(0xFF586472)
                                             }
+                                            val leaderCol = Color(0xFFEDF3F8).copy(alpha = 0.86f)
+                                            val spliceCol = Color(0xFFD6CFC4).copy(alpha = 0.88f)
+                                            val supplyR = if (tapePack.supplyLeaderOnly || tapePack.supplyPackFraction <= 0.01f) {
+                                                hubR + 1.9.dp.toPx()
+                                            } else {
+                                                hubR + 2.2.dp.toPx() + (maxSpoolR - hubR - 2.2.dp.toPx()).coerceAtLeast(0f) * tapePack.supplyPackFraction.coerceIn(0f, 1f)
+                                            }
+                                            val takeUpR = if (tapePack.takeUpLeaderOnly || tapePack.takeUpPackFraction <= 0.01f) {
+                                                hubR + 1.9.dp.toPx()
+                                            } else {
+                                                hubR + 2.2.dp.toPx() + (maxSpoolR - hubR - 2.2.dp.toPx()).coerceAtLeast(0f) * tapePack.takeUpPackFraction.coerceIn(0f, 1f)
+                                            }
+                                            val (tanStart, tanEnd) = app.dazzit.player.ui.components.computeExternalCommonTangent(
+                                                c1 = leftCenter,
+                                                r1 = supplyR,
+                                                c2 = rightCenter,
+                                                r2 = takeUpR,
+                                                bottomSide = true,
+                                            )
+                                            val leftBlend = tapePack.supplyLeaderBlend
+                                            val rightBlend = tapePack.takeUpLeaderBlend
+                                            val leftEdgeCol = when {
+                                                leftBlend <= 0.01f -> ribbonCol.copy(alpha = 0.88f)
+                                                leftBlend < 0.48f -> androidx.compose.ui.graphics.lerp(ribbonCol, spliceCol, leftBlend / 0.48f)
+                                                else -> androidx.compose.ui.graphics.lerp(spliceCol, leaderCol, (leftBlend - 0.48f) / 0.52f)
+                                            }
+                                            val rightEdgeCol = when {
+                                                rightBlend <= 0.01f -> ribbonCol.copy(alpha = 0.88f)
+                                                rightBlend < 0.48f -> androidx.compose.ui.graphics.lerp(ribbonCol, spliceCol, rightBlend / 0.48f)
+                                                else -> androidx.compose.ui.graphics.lerp(spliceCol, leaderCol, (rightBlend - 0.48f) / 0.52f)
+                                            }
                                             drawLine(
-                                                color = if (tapePack.supplyLeaderOnly || tapePack.takeUpLeaderOnly) {
-                                                    Color(0xFFEAF2FA).copy(alpha = 0.72f)
-                                                } else {
-                                                    ribbonCol.copy(alpha = 0.85f)
-                                                },
-                                                start = Offset(leftCenter.x, leftCenter.y + hubR * 0.92f),
-                                                end = Offset(rightCenter.x, rightCenter.y + hubR * 0.92f),
-                                                strokeWidth = 1.6.dp.toPx(),
+                                                brush = Brush.linearGradient(
+                                                    0.0f to leftEdgeCol,
+                                                    0.38f to ribbonCol.copy(alpha = 0.86f),
+                                                    0.62f to ribbonCol.copy(alpha = 0.86f),
+                                                    1.0f to rightEdgeCol,
+                                                    start = tanStart,
+                                                    end = tanEnd,
+                                                ),
+                                                start = tanStart,
+                                                end = tanEnd,
+                                                strokeWidth = 1.65.dp.toPx(),
                                                 cap = StrokeCap.Round,
                                             )
 
@@ -1684,6 +1718,7 @@ fun CassetteNowPlayingScreen(
                                                 albumAccent = accent,
                                                 tapeColor = cassetteCfg.tapeColor,
                                                 outlineColor = outline,
+                                                leaderBlend = tapePack.supplyLeaderBlend,
                                             )
                                             drawCustomizedTapeSpoolAndHexHub(
                                                 center = rightCenter,
@@ -1698,6 +1733,7 @@ fun CassetteNowPlayingScreen(
                                                 albumAccent = accent,
                                                 tapeColor = cassetteCfg.tapeColor,
                                                 outlineColor = outline,
+                                                leaderBlend = tapePack.takeUpLeaderBlend,
                                             )
 
                                             // Center 5 Vertical Tape Window Scale Marks (8/12/8/12/8 dp alternating)

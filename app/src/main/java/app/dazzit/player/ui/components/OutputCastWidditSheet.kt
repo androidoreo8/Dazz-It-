@@ -129,6 +129,8 @@ fun OutputCastWidditSheet(
     stopStream: () -> Unit = {},
     offlineContent: @Composable () -> Unit = {},
     onSelectedOutputDevice: (AudioOutputEndpoint) -> Unit = {},
+    widditDisplayName: String = "",
+    onSaveWidditDisplayName: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -323,7 +325,36 @@ fun OutputCastWidditSheet(
                 }
 
                 OutputHubTab.WIDDIT -> {
-                    Row {
+                    var draftName by remember(widditDisplayName) { mutableStateOf(widditDisplayName) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = draftName,
+                            onValueChange = { draftName = it.take(32) },
+                            label = { Text("Widdit username") },
+                            placeholder = { Text("Display name") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("widdit_username_input"),
+                        )
+                        androidx.compose.material3.Button(
+                            onClick = {
+                                val clean = draftName.trim().take(32)
+                                onSaveWidditDisplayName(clean)
+                                feedbackBanner = if (clean.isNotEmpty()) "Widdit name set to $clean" else "Cleared Widdit name"
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("widdit_username_save_button"),
+                        ) {
+                            Text("Save")
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         androidx.compose.material3.FilterChip(!offline, { offline = false }, { Text("Online") })
                         androidx.compose.material3.FilterChip(offline, { offline = true }, { Text("Offline") })
                     }

@@ -688,7 +688,7 @@ internal fun MusicHomeFeedList(
                                     activity?.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                                 }
                             } else {
-                                vm.setTransientStatus("Release unavailable")
+                                vm.setTransientStatus("App update backend lands in Phase 8")
                             }
                         },
                     )
@@ -1563,7 +1563,7 @@ private fun HomeAccountAndUpdateControl(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Download,
-                            contentDescription = "View release ${appUpdate.latestVersion}",
+                            contentDescription = "Download app update",
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(18.dp),
                         )

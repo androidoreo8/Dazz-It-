@@ -232,13 +232,18 @@ internal class DacItSender(
             plan.kbps > 0 -> "Opus · ${plan.kbps} kbps"
             else -> "PCM · ${plan.rate} Hz · ${plan.frameBytes * 4} bit"
         })
+        val framed = header.size >= 4 &&
+            (((header[0].toInt() and 0xFF) shl 24) or
+                ((header[1].toInt() and 0xFF) shl 16) or
+                ((header[2].toInt() and 0xFF) shl 8) or
+                (header[3].toInt() and 0xFF)) == MAGIC_FRAMED
         var sent = 0L
         // Limit UDP bursts to roughly 5 ms and USB transfers to a single bulk buffer.
         val packetLimit = when {
             divisor > 0 -> minOf(65535, rate / 50) / (divisor * info.format.bitDepth / 4) * (divisor * info.format.bitDepth / 4)
             session -> minOf(16384 - 5, info.format.sampleRate / 25 * (info.format.bitDepth / 4))
             peers.first().audio is UdpAudioOutputStream -> minOf(rate / 200, 65535)
-            java.nio.ByteBuffer.wrap(header).int == MAGIC_FRAMED -> 16384 - 5
+            framed -> 16384 - 5
             else -> 65535
         }.let { limit ->
             val stride = info.format.channels * (info.format.bitDepth / 8)
@@ -263,7 +268,7 @@ internal class DacItSender(
             val packet = adapter.next(packetLimit) ?: break
             val offset = adapter.offset
             val decodedBytes = if (plan.kbps == 0) packet.size - offset
-                else (java.nio.ByteBuffer.wrap(packet).getShort(2).toInt() and 65535) * 4
+                else (((packet[2].toInt() and 0xFF) shl 8) or (packet[3].toInt() and 0xFF)) * 4
             if (paced) peers.forEach { it.window.reserve(decodedBytes, rate) { sender.cancelled } }
             if (divisor > 0) {
                 val compressed = uniffi.dazzit_core.btPack(packet.copyOfRange(offset, packet.size),
@@ -289,7 +294,7 @@ internal class DacItSender(
         hub?.end(switched)
         if (session && !sender.cancelled) {
             peers.forEach { it.signal(ControlEnvelope.buildFrame(END_EXT, byteArrayOf(if (switched) 1 else 0))) }
-        } else if (java.nio.ByteBuffer.wrap(header).int == MAGIC_FRAMED || peers.first().audio is UdpAudioOutputStream) {
+        } else if (framed || peers.first().audio is UdpAudioOutputStream) {
             peers.forEach { runCatching { it.signal(byteArrayOf(CMD_SHUTDOWN.toByte())) } }
         }
         if (!switched && !sender.cancelled) monitor?.drain()

@@ -35,8 +35,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -57,6 +61,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -113,6 +118,11 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.core.AudioAnalysisEngine
@@ -1631,11 +1641,51 @@ fun QueueSheet(
     val active = uiState.activeTrack
     val upNext = uiState.upNextQueue
     val autoContinueEnabled = uiState.settings.queueAutoContinueEnabled
+    val listState = rememberLazyListState()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val latestUpNext by rememberUpdatedState(upNext)
+    val latestOnMove by rememberUpdatedState(onMoveUpNext)
+
+    var draggedIndex by remember { mutableStateOf<Int?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var autoScrollVelocity by remember { mutableFloatStateOf(0f) }
+
+    val handleWidthPx = with(density) { 48.dp.toPx() }
+    val autoScrollEdgePx = with(density) { 64.dp.toPx() }
+    val maxAutoScrollPx = with(density) { 14.dp.toPx() }
+
+    LaunchedEffect(draggedIndex, autoScrollVelocity) {
+        if (draggedIndex == null || autoScrollVelocity == 0f) return@LaunchedEffect
+        while (draggedIndex != null && autoScrollVelocity != 0f) {
+            val consumed = listState.scrollBy(autoScrollVelocity)
+            if (consumed != 0f) {
+                val curIdx = draggedIndex ?: break
+                val visible = listState.layoutInfo.visibleItemsInfo
+                val curItem = visible.firstOrNull { it.index == curIdx }
+                if (curItem != null) {
+                    val curCenter = curItem.offset + curItem.size / 2f + dragOffsetY
+                    val target = visible.firstOrNull { item ->
+                        item.index != curIdx &&
+                            curCenter in item.offset.toFloat()..(item.offset + item.size).toFloat()
+                    }
+                    if (target != null && target.index in latestUpNext.indices) {
+                        val deltaOffset = (curItem.offset - target.offset).toFloat()
+                        latestOnMove(curIdx, target.index)
+                        draggedIndex = target.index
+                        dragOffsetY += deltaOffset
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                }
+            }
+            kotlinx.coroutines.delay(16L)
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
             .navigationBarsPadding()
             .testTag("queue_sheet"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1754,17 +1804,30 @@ fun QueueSheet(
             }
         }
 
-        Text(
-            text = "UP NEXT (${upNext.size})",
-            style = MonoSmStyle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "UP NEXT (${upNext.size})",
+                style = MonoSmStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (upNext.size > 1) {
+                Text(
+                    text = "Drag handle to reorder",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                )
+            }
+        }
 
         if (upNext.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 20.dp),
+                    .padding(vertical = 24.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -1774,34 +1837,150 @@ fun QueueSheet(
                 )
             }
         } else {
+            // Full queue list — no arbitrary height cap; fills available sheet height seamlessly
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 360.dp),
-                contentPadding = PaddingValues(bottom = 8.dp),
+                    .weight(1f, fill = false)
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (latestUpNext.size <= 1 || down.position.x > handleWidthPx) {
+                                return@awaitEachGesture
+                            }
+                            val hit = listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                                down.position.y >= item.offset && down.position.y <= item.offset + item.size
+                            } ?: return@awaitEachGesture
+
+                            val pointerId = down.id
+                            down.consume()
+                            draggedIndex = hit.index
+                            dragOffsetY = 0f
+                            autoScrollVelocity = 0f
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                    if (!change.pressed) {
+                                        change.consume()
+                                        break
+                                    }
+                                    val dy = change.positionChange().y
+                                    if (dy != 0f) {
+                                        change.consume()
+                                        dragOffsetY += dy
+                                        val curIdx = draggedIndex ?: continue
+                                        val visible = listState.layoutInfo.visibleItemsInfo
+                                        val curItem = visible.firstOrNull { it.index == curIdx }
+                                        if (curItem != null) {
+                                            val curCenter = curItem.offset + curItem.size / 2f + dragOffsetY
+                                            val swapTarget = visible.firstOrNull { other ->
+                                                other.index != curIdx &&
+                                                    curCenter in other.offset.toFloat()..(other.offset + other.size).toFloat()
+                                            }
+                                            if (swapTarget != null && swapTarget.index in latestUpNext.indices) {
+                                                val deltaOffset = (curItem.offset - swapTarget.offset).toFloat()
+                                                latestOnMove(curIdx, swapTarget.index)
+                                                draggedIndex = swapTarget.index
+                                                dragOffsetY += deltaOffset
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        }
+                                        val vpStart = listState.layoutInfo.viewportStartOffset.toFloat()
+                                        val vpEnd = listState.layoutInfo.viewportEndOffset.toFloat()
+                                        val y = change.position.y
+                                        autoScrollVelocity = when {
+                                            y < vpStart + autoScrollEdgePx -> {
+                                                val t = ((vpStart + autoScrollEdgePx - y) / autoScrollEdgePx).coerceIn(0f, 1f)
+                                                -maxAutoScrollPx * t
+                                            }
+                                            y > vpEnd - autoScrollEdgePx -> {
+                                                val t = ((y - (vpEnd - autoScrollEdgePx)) / autoScrollEdgePx).coerceIn(0f, 1f)
+                                                maxAutoScrollPx * t
+                                            }
+                                            else -> 0f
+                                        }
+                                    }
+                                }
+                            } finally {
+                                draggedIndex = null
+                                dragOffsetY = 0f
+                                autoScrollVelocity = 0f
+                            }
+                        }
+                    }
+                    .testTag("queue_full_list"),
+                contentPadding = PaddingValues(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 itemsIndexed(upNext, key = { idx, t -> "${t.id}_$idx" }) { idx, track ->
+                    val isDragging = draggedIndex == idx
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 52.dp)
+                            .zIndex(if (isDragging) 1f else 0f)
+                            .graphicsLayer {
+                                translationY = if (isDragging) dragOffsetY else 0f
+                                scaleX = if (isDragging) 1.02f else 1f
+                                scaleY = if (isDragging) 1.02f else 1f
+                                shadowElevation = if (isDragging) 12f else 0f
+                            }
+                            .defaultMinSize(minHeight = 56.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .clickable { onPlayFromUpNext(idx) }
-                            .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+                            .background(
+                                if (isDragging) MaterialTheme.colorScheme.surfaceContainerHighest
+                                else MaterialTheme.colorScheme.surfaceContainer,
+                            )
+                            .then(
+                                if (isDragging) {
+                                    Modifier.border(
+                                        1.5.dp,
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                        RoundedCornerShape(12.dp),
+                                    )
+                                } else Modifier,
+                            )
+                            .clickable(enabled = draggedIndex == null) { onPlayFromUpNext(idx) }
+                            .padding(end = 4.dp, top = 4.dp, bottom = 4.dp)
                             .testTag("queue_item_${track.id}_$idx"),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        // Dedicated 48.dp drag handle strip for immediate reorder
+                        Box(
+                            modifier = Modifier
+                                .size(width = 48.dp, height = 48.dp)
+                                .testTag("queue_drag_handle_$idx"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DragHandle,
+                                contentDescription = "Drag to reorder ${track.title}",
+                                tint = if (isDragging) {
+                                    MaterialTheme.colorScheme.primary
+                                } else if (upNext.size > 1) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                },
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                         StitchTrackArtwork(
                             uri = track.uri,
                             contentDescription = "${track.title} artwork",
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(40.dp)
                                 .clip(RoundedCornerShape(6.dp)),
                         )
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 4.dp),
+                        ) {
                             Text(
                                 text = track.title,
                                 style = MaterialTheme.typography.labelLarge,
@@ -1822,32 +2001,6 @@ fun QueueSheet(
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
                                 QueueSourceBadge(isStream = track.videoId != null)
-                            }
-                        }
-                        if (upNext.size > 1) {
-                            IconButton(
-                                enabled = idx > 0,
-                                onClick = { onMoveUpNext(idx, idx - 1) },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ArrowUpward,
-                                    contentDescription = "Move up",
-                                    tint = if (idx > 0) MaterialTheme.colorScheme.onSurfaceVariant
-                                    else MaterialTheme.colorScheme.outlineVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(
-                                enabled = idx < upNext.lastIndex,
-                                onClick = { onMoveUpNext(idx, idx + 1) },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ArrowDownward,
-                                    contentDescription = "Move down",
-                                    tint = if (idx < upNext.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
-                                    else MaterialTheme.colorScheme.outlineVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
                             }
                         }
                         IconButton(

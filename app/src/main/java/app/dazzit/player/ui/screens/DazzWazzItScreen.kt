@@ -41,9 +41,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import app.dazzit.player.data.JournalRange
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +74,14 @@ import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.SuseFontFamily
 import kotlinx.coroutines.launch
 
+private enum class JournalTab(val label: String) {
+    STORIES("Stories"),
+    TIMELINE("Timeline"),
+    HEATMAP("Heatmap"),
+    TRENDS("Trends"),
+    CARD("Card"),
+}
+
 @Composable
 fun DazzWazzItScreen(
     uiState: DazzitUiState,
@@ -78,6 +91,9 @@ fun DazzWazzItScreen(
     onAddFiles: () -> Unit,
 ) {
     val summary = uiState.dazzWazzItSummary
+    val statsData = uiState.listeningStatsData
+    var activeTab by remember { mutableStateOf(JournalTab.STORIES) }
+    var selectedRange by remember { mutableStateOf(JournalRange.DAYS_30) }
     val slideCount = 4
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { slideCount })
     val scope = rememberCoroutineScope()
@@ -128,42 +144,44 @@ fun DazzWazzItScreen(
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    repeat(slideCount) { idx ->
-                        val fraction by animateFloatAsState(
-                            targetValue = when {
-                                idx < pagerState.currentPage -> 1f
-                                idx == pagerState.currentPage -> 1f
-                                else -> 0.25f
-                            },
-                            animationSpec = motion.tweenSpec(260),
-                            label = "storyBar_$idx",
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(3.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                                .clickable {
-                                    scope.launch {
-                                        if (motion.enabled) pagerState.animateScrollToPage(idx)
-                                        else pagerState.scrollToPage(idx)
-                                    }
+                if (activeTab == JournalTab.STORIES) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        repeat(slideCount) { idx ->
+                            val fraction by animateFloatAsState(
+                                targetValue = when {
+                                    idx < pagerState.currentPage -> 1f
+                                    idx == pagerState.currentPage -> 1f
+                                    else -> 0.25f
                                 },
-                        ) {
+                                animationSpec = motion.tweenSpec(260),
+                                label = "storyBar_$idx",
+                            )
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(fraction)
-                                    .fillMaxHeight()
-                                    .background(
-                                        if (idx <= pagerState.currentPage) MaterialTheme.colorScheme.primary
-                                        else Color.Transparent,
-                                    ),
-                            )
+                                    .weight(1f)
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                                    .clickable {
+                                        scope.launch {
+                                            if (motion.enabled) pagerState.animateScrollToPage(idx)
+                                            else pagerState.scrollToPage(idx)
+                                        }
+                                    },
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(fraction)
+                                        .fillMaxHeight()
+                                        .background(
+                                            if (idx <= pagerState.currentPage) MaterialTheme.colorScheme.primary
+                                            else Color.Transparent,
+                                        ),
+                                )
+                            }
                         }
                     }
                 }
@@ -227,91 +245,152 @@ fun DazzWazzItScreen(
                         }
                     }
                 }
-            }
-
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 1,
-                flingBehavior = PagerDefaults.flingBehavior(
-                    state = pagerState,
-                    snapPositionalThreshold = 0.25f,
-                    snapAnimationSpec = motion.springSpec(
-                        dampingRatio = 0.88f,
-                        baseStiffness = 380f,
-                    ),
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .testTag("dazz_wazz_it_pager"),
-            ) { page ->
-                when (page) {
-                    0 -> OverviewStoryCard(
-                        summary = summary,
-                        mergedEnabled = uiState.settings.mergeListeningStats,
-                        onNextSlide = {
-                            scope.launch {
-                                if (motion.enabled) pagerState.animateScrollToPage(1)
-                                else pagerState.scrollToPage(1)
+                // Tempo-inspired journal mode switcher
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    JournalTab.entries.forEach { tab ->
+                        val isSelected = tab == activeTab
+                        Surface(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(CircleShape)
+                                .clickable { activeTab = tab }
+                                .testTag("dazz_wazz_it_tab_${tab.name.lowercase()}"),
+                            shape = CircleShape,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+                            },
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    text = tab.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                )
                             }
-                        },
-                        onAddFiles = onAddFiles,
-                    )
-                    1 -> TopArtistsStoryCard(summary = summary)
-                    2 -> TopTracksStoryCard(
-                        summary = summary,
-                        queue = uiState.queue,
-                        onSelectTrack = onSelectTrack,
-                    )
-                    else -> AudioDnaStoryCard(summary = summary)
+                        }
+                    }
                 }
             }
 
-            // Bottom slide footer
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "${pagerState.currentPage + 1} / $slideCount",
-                    style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                when (activeTab) {
+                    JournalTab.STORIES -> HorizontalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = 1,
+                        flingBehavior = PagerDefaults.flingBehavior(
+                            state = pagerState,
+                            snapPositionalThreshold = 0.25f,
+                            snapAnimationSpec = motion.springSpec(
+                                dampingRatio = 0.88f,
+                                baseStiffness = 380f,
+                            ),
+                        ),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("dazz_wazz_it_pager"),
+                    ) { page ->
+                        when (page) {
+                            0 -> OverviewStoryCard(
+                                summary = summary,
+                                mergedEnabled = uiState.settings.mergeListeningStats,
+                                onNextSlide = {
+                                    scope.launch {
+                                        if (motion.enabled) pagerState.animateScrollToPage(1)
+                                        else pagerState.scrollToPage(1)
+                                    }
+                                },
+                                onAddFiles = onAddFiles,
+                            )
+                            1 -> TopArtistsStoryCard(summary = summary)
+                            2 -> TopTracksStoryCard(
+                                summary = summary,
+                                queue = uiState.queue,
+                                onSelectTrack = onSelectTrack,
+                            )
+                            else -> AudioDnaStoryCard(summary = summary)
+                        }
+                    }
+                    JournalTab.TIMELINE -> JournalTimelineView(
+                        stats = statsData,
+                        queue = uiState.queue,
+                        onSelectTrack = onSelectTrack,
+                    )
+                    JournalTab.HEATMAP -> JournalHeatmapView(stats = statsData)
+                    JournalTab.TRENDS -> JournalTrendsView(
+                        stats = statsData,
+                        range = selectedRange,
+                        onSelectRange = { selectedRange = it },
+                    )
+                    JournalTab.CARD -> JournalStatCardView(
+                        stats = statsData,
+                        range = selectedRange,
+                        onSelectRange = { selectedRange = it },
+                        onFallbackShareText = onShare,
+                    )
+                }
+            }
+
+            // Bottom slide footer (only on Stories mode)
+            if (activeTab == JournalTab.STORIES) {
                 Row(
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable {
-                            if (pagerState.currentPage < slideCount - 1) {
-                                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
-                            } else {
-                                onShare()
-                            }
-                        }
-                        .padding(horizontal = 18.dp, vertical = 10.dp)
-                        .testTag("dazz_wazz_it_next"),
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = if (pagerState.currentPage < slideCount - 1) "Next" else "Share Recap",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        text = "${pagerState.currentPage + 1} / $slideCount",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Icon(
-                        imageVector = if (pagerState.currentPage < slideCount - 1) {
-                            Icons.AutoMirrored.Outlined.ArrowForward
-                        } else {
-                            Icons.Outlined.Share
-                        },
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable {
+                                if (pagerState.currentPage < slideCount - 1) {
+                                    scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                                } else {
+                                    activeTab = JournalTab.CARD
+                                }
+                            }
+                            .padding(horizontal = 18.dp, vertical = 10.dp)
+                            .testTag("dazz_wazz_it_next"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = if (pagerState.currentPage < slideCount - 1) "Next" else "Stat Card",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                        Icon(
+                            imageVector = if (pagerState.currentPage < slideCount - 1) {
+                                Icons.AutoMirrored.Outlined.ArrowForward
+                            } else {
+                                Icons.Outlined.Share
+                            },
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }

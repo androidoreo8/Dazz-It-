@@ -306,19 +306,19 @@ internal object InnerTubeLocaleContext {
  * optional Brand Account `X-Goog-PageId`, and dynamic `Authorization: SAPISIDHASH <ts>_<sha1>`.
  */
 internal object InnerTubeAuthInterceptor {
-    private const val ORIGIN_HEADER = "https://youtube.com"
-    private const val MUSIC_ORIGIN = "https://music.youtube.com"
+    internal const val YOUTUBE_ORIGIN = "https://youtube.com"
+    internal const val MUSIC_ORIGIN = "https://music.youtube.com"
 
     /**
      * Builds the SAPISIDHASH signature required by YouTube internal endpoints:
-     *   payload = "$timestampSeconds $sapisid https://youtube.com"
+     *   payload = "$timestampSeconds $sapisid $origin"
      *   digest  = lowercase 40-char hex SHA-1(UTF-8 bytes of payload)
      *   header  = "SAPISIDHASH ${timestampSeconds}_$digest"
      */
     fun buildSapisidHash(
         sapisid: String,
         timestampSeconds: Long = System.currentTimeMillis() / 1000L,
-        origin: String = ORIGIN_HEADER,
+        origin: String = MUSIC_ORIGIN,
     ): String {
         val raw = "$timestampSeconds $sapisid $origin"
         val digestBytes = MessageDigest.getInstance("SHA-1").digest(raw.toByteArray(Charsets.UTF_8))
@@ -339,15 +339,16 @@ internal object InnerTubeAuthInterceptor {
     fun buildHeaders(
         session: InnerTubeSession?,
         timestampSeconds: Long = System.currentTimeMillis() / 1000L,
+        origin: String = MUSIC_ORIGIN,
     ): Map<String, String> {
         if (session == null || !session.hasValidAuth) return emptyMap()
         val headers = linkedMapOf(
             "Cookie" to session.cookieHeader,
-            "Origin" to ORIGIN_HEADER,
-            "Referer" to "$MUSIC_ORIGIN/",
-            "X-Origin" to MUSIC_ORIGIN,
+            "Origin" to origin,
+            "Referer" to "$origin/",
+            "X-Origin" to origin,
             "X-Goog-AuthUser" to session.authUser.coerceAtLeast(0).toString(),
-            "Authorization" to buildSapisidHash(session.sapisid, timestampSeconds, ORIGIN_HEADER),
+            "Authorization" to buildSapisidHash(session.sapisid, timestampSeconds, origin),
         )
         val effectivePageId = session.pageId?.takeIf { it.isNotBlank() }
             ?: InnerTubeCookieParser.extractPageIdFromDatasync(session.datasyncId)
@@ -361,8 +362,9 @@ internal object InnerTubeAuthInterceptor {
         connection: HttpURLConnection,
         session: InnerTubeSession?,
         timestampSeconds: Long = System.currentTimeMillis() / 1000L,
+        origin: String = MUSIC_ORIGIN,
     ) {
-        val authHeaders = buildHeaders(session, timestampSeconds)
+        val authHeaders = buildHeaders(session, timestampSeconds, origin)
         if (authHeaders.isEmpty()) {
             connection.setRequestProperty("Origin", MUSIC_ORIGIN)
             return

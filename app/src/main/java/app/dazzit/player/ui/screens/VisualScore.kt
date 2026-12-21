@@ -54,45 +54,6 @@ internal fun visualScore(track: LibraryTrack?, density: Float): List<VisualNote>
     return score
 }
 
-@Composable
-internal fun visualOffset(): MutableIntState {
-    val prefs = PlayerControls.prefs(LocalContext.current)
-    return remember { mutableIntStateOf(prefs.getInt("visualOffset", 0).coerceIn(-200, 200)) }
-}
-
-@Composable
-internal fun TimingChip(offset: MutableIntState, scanned: Boolean, modifier: Modifier) {
-    val prefs = PlayerControls.prefs(LocalContext.current)
-    var open by remember { mutableStateOf(false) }
-    Surface(modifier = modifier.padding(10.dp).clickable { open = true },
-        color = MaterialTheme.colorScheme.surface.copy(alpha = .84f),
-        shape = androidx.compose.foundation.shape.CircleShape) {
-        Text("${if (scanned) "Mapped" else "Live"} · ${offset.intValue} ms",
-            Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall)
-    }
-    if (open) AlertDialog(onDismissRequest = { open = false },
-        title = { Text("Visual timing") },
-        text = { Column {
-            Text("${offset.intValue} ms · Positive moves visuals ahead.")
-            Slider(offset.intValue.toFloat(), { offset.intValue = it.toInt() },
-                valueRange = -200f..200f, steps = 79)
-        } },
-        dismissButton = { TextButton({ offset.intValue = 0; prefs.edit().remove("visualOffset").apply() }) { Text("Reset") } },
-        confirmButton = { TextButton({
-            prefs.edit().putInt("visualOffset", offset.intValue).apply()
-            open = false
-        }) { Text("Save") } })
-}
-
-internal fun VisualNote.hit(index: Int): DazuHitObject {
-    val coords = FloatArray(points.size) { i -> points[i] / if (i % 2 == 0) 512f else 384f }
-    val end = coords.size - 2
-    return DazuHitObject(index, DazuObjectKind.entries[kind.toInt()], timeMs, endMs,
-        coords[0], coords[1], endNx = coords[end], endNy = coords[end + 1],
-        reverseSlider = repeats.toInt() % 2 == 1, comboNumber = combo.toInt(),
-        comboColorIndex = color.toInt(), samples = coords, reverses = repeats.toInt(), energy = energy)
-}
-
 internal fun visualCourse(notes: List<VisualNote>, portals: Boolean, density: Float): List<DazhuLevelElement> {
     val result = ArrayList<DazhuLevelElement>()
     var mode = DazhuVehicleMode.CUBE
@@ -131,23 +92,4 @@ internal fun visualCourse(notes: List<VisualNote>, portals: Boolean, density: Fl
             (note.periodMs * (1.5f - note.energy * .6f) / density.coerceIn(.5f, 2f)).toLong())
     }
     return result
-}
-
-internal fun cursorBetween(a: DazuHitObject, b: DazuHitObject, u: Float): Offset {
-    val tail = a.kind == DazuObjectKind.SLIDER && !a.reverseSlider
-    val start = if (tail) Offset(a.endNx, a.endNy) else Offset(a.nx, a.ny)
-    val target = Offset(b.nx, b.ny)
-    val delta = target - start
-    fun tangent(obj: DazuHitObject, exit: Boolean): Offset {
-        val pts = obj.samples
-        if (pts == null || pts.size < 4) return Offset(delta.x - .16f * delta.y, delta.y + .16f * delta.x)
-        val i = if (exit && !obj.reverseSlider) pts.size - 4 else 0
-        val v = Offset(pts[i+2] - pts[i], pts[i+3] - pts[i+1])
-        val sign = if (exit && obj.reverseSlider) -1f else 1f
-        return v * (sign * delta.getDistance() / v.getDistance().coerceAtLeast(.001f))
-    }
-    val t = u * u * (3f - 2f * u)
-    val pos = start + delta * (t*t*(3f-2f*t)) +
-        tangent(a, true) * (t*(1f-t)*(1f-t)) - tangent(b, false) * (t*t*(1f-t))
-    return Offset(pos.x.coerceIn(.02f, .98f), pos.y.coerceIn(.02f, .98f))
 }

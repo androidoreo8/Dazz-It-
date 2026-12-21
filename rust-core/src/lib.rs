@@ -2,6 +2,7 @@
 //! Rust and Kotlin. Everything else is internal.
 
 pub mod api;
+pub mod beatmap;
 mod bt;
 mod byos;
 pub mod dsd;
@@ -11,11 +12,13 @@ pub mod fidelity;
 mod library;
 mod link;
 mod local;
+pub mod lyric_sync;
 pub mod module_sandbox;
+pub mod quality_upgrade;
 mod remote;
-mod rhythm;
 pub mod stream;
 pub mod usb;
+mod visual_scan;
 
 // Generates the glue code UniFFI needs. Must be in the crate root.
 uniffi::setup_scaffolding!();
