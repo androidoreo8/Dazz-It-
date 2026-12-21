@@ -964,7 +964,7 @@ fun CdPlayerNowPlayingScreen(
                                                 closeLid(resumeAfter = false)
                                             } else if (abs(dxTotal) > swipeSwapThresholdPx) {
                                                 discTargetTxPx = 0f
-                                                swapCdDisc(if (dxTotal < 0f) 1 else -1, fromSwipe = true)
+                                                swapCdDisc(if (dxTotal < 0f) -1 else 1, fromSwipe = true)
                                             } else {
                                                 discTargetTxPx = 0f
                                                 scope.launch {

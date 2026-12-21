@@ -1002,7 +1002,7 @@ fun CdTrayNowPlayingScreen(
                                                     closeTray(resumeAfter = false)
                                                 } else if (abs(dxTotal) > swipeSwapThresholdPx) {
                                                     discTargetTxPx = 0f
-                                                    swapTrayDisc(if (dxTotal < 0f) 1 else -1, fromSwipe = true)
+                                                    swapTrayDisc(if (dxTotal < 0f) -1 else 1, fromSwipe = true)
                                                 } else {
                                                     discTargetTxPx = 0f
                                                     scope.launch {

@@ -1351,7 +1351,7 @@ fun CassetteNowPlayingScreen(
                                                         }
                                                     } else if (abs(dxTotal) > swipeSwapThresholdPx) {
                                                         shellTargetTxPx = 0f
-                                                        swapCassette(if (dxTotal < 0f) 1 else -1, fromSwipe = true)
+                                                        swapCassette(if (dxTotal < 0f) -1 else 1, fromSwipe = true)
                                                     } else {
                                                         shellTargetTxPx = 0f
                                                         scope.launch {

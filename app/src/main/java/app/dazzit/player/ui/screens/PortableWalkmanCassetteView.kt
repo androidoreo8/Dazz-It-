@@ -167,7 +167,25 @@ internal fun PortableWalkmanCassetteDeck(
     )
 
     var scrubbingProgress by remember { mutableStateOf<Float?>(null) }
-    val effectiveProgress = scrubbingProgress ?: clampedProgress
+    var heldTarget by remember(track?.id) { mutableStateOf<Long?>(null) }
+    val effectiveProgress = scrubbingProgress ?: heldTarget?.let { it.toFloat() / durationMs } ?: clampedProgress
+    fun previewSeek(delta: Long, total: Long) {
+        val before = heldTarget ?: latestPosition
+        val after = (before + delta).coerceIn(0L, total)
+        if (before == after) {
+            if (!shake.isRunning) scopeForSeek.launch {
+                emitSfx(PlayerUiSfx.CASSETTE_SEEK_RESIST)
+                for (x in listOf(-3f, 3f, -2f, 2f, 0f)) shake.animateTo(x, androidx.compose.animation.core.tween(36))
+            }
+        } else {
+            heldTarget = after
+            emitSfx(PlayerUiSfx.CASSETTE_SEEK_CHATTER)
+        }
+    }
+    val finishSeek: (Boolean) -> Unit = { commit ->
+        if (commit) heldTarget?.let { seek(it) }
+        heldTarget = null
+    }
     val packState = remember(effectiveProgress) { computeRealisticTapePackState(effectiveProgress) }
 
     val elapsedText = remember(uiState.positionMs) {
@@ -681,9 +699,10 @@ internal fun PortableWalkmanCassetteDeck(
                                     emitSfx(PlayerUiSfx.CASSETTE_KEY_STOP)
                                     onSkipPrevious()
                                 },
+                                onHoldEnd = finishSeek,
                                 onHoldSeekStep = { stepIndex ->
                                     val delta = if (stepIndex > 6) -4500L else -2500L
-                                    seekTape((currentPosMs + delta).coerceIn(0L, currentDurMs))
+                                    previewSeek(delta, currentDurMs)
                                 },
                                 modifier = Modifier.weight(1f),
                             )
@@ -695,9 +714,10 @@ internal fun PortableWalkmanCassetteDeck(
                                     emitSfx(PlayerUiSfx.CASSETTE_KEY_STOP)
                                     onSkipNext()
                                 },
+                                onHoldEnd = finishSeek,
                                 onHoldSeekStep = { stepIndex ->
                                     val delta = if (stepIndex > 6) 4500L else 2500L
-                                    seekTape((currentPosMs + delta).coerceIn(0L, currentDurMs))
+                                    previewSeek(delta, currentDurMs)
                                 },
                                 modifier = Modifier.weight(1f),
                             )
@@ -791,6 +811,7 @@ private fun WalkmanTactileButton(
     isAmberPlayKey: Boolean = false,
     amberGlowAlpha: Float = 0.5f,
     onHoldSeekStep: ((Int) -> Unit)? = null,
+    onHoldEnd: (Boolean) -> Unit = {},
 ) {
     val bgBrush = if (isAmberPlayKey) {
         Brush.verticalGradient(
@@ -816,6 +837,7 @@ private fun WalkmanTactileButton(
     }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val currentOnClick by androidx.compose.runtime.rememberUpdatedState(onClick)
+    val currentEnd by androidx.compose.runtime.rememberUpdatedState(onHoldEnd)
     val currentOnHold by androidx.compose.runtime.rememberUpdatedState(onHoldSeekStep)
 
     val interactionMod = if (onHoldSeekStep != null) {
@@ -830,11 +852,12 @@ private fun WalkmanTactileButton(
                             var step = 0
                             while (true) {
                                 currentOnHold?.invoke(step++)
-                                kotlinx.coroutines.delay(110L)
+                                kotlinx.coroutines.delay(220L)
                             }
                         }
                         val released = tryAwaitRelease()
                         holdJob.cancel()
+                        if (holding) currentEnd(released)
                         if (released && !holding) {
                             currentOnClick()
                         }

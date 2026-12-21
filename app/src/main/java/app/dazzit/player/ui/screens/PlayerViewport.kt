@@ -44,11 +44,11 @@ internal fun PlayerViewport(
     }
     val back by rememberUpdatedState(previous)
     val forward by rememberUpdatedState(next)
-    BoxWithConstraints(Modifier.fillMaxSize().pointerInput(openReel) {
+    BoxWithConstraints(Modifier.fillMaxSize().pointerInput(openReel, state.showLyrics) {
         awaitEachGesture {
             val start = awaitFirstDown(false, PointerEventPass.Initial)
             touches++
-            if (openReel) return@awaitEachGesture
+            if (openReel && !state.showLyrics) return@awaitEachGesture
             // Give scrubbing, carousels and mechanical gestures first refusal.
             val change = awaitHorizontalTouchSlopOrCancellation(start.id) { c, _ -> c.consume() }
                 ?: return@awaitEachGesture
@@ -57,7 +57,7 @@ internal fun PlayerViewport(
                     dx += it.positionChange().x
                     it.consume()
                 } && abs(dx) > 72.dp.toPx()) {
-                if (dx < 0) back() else forward()
+                if (playerSwipeDirection(dx) < 0) back() else forward()
             }
         }
     }) {
@@ -91,3 +91,5 @@ internal fun PlayerViewport(
         }
     }
 }
+
+internal fun playerSwipeDirection(dx: Float) = dx.compareTo(0f)

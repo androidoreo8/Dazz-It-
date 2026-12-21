@@ -146,3 +146,5 @@ internal class PlaylistEdits(
         }
     }
 }
+
+internal fun folderPlaylistId(uri: String) = "folder_" + java.util.UUID.nameUUIDFromBytes(uri.toByteArray())

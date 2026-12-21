@@ -2128,6 +2128,44 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         )
     }
 
+    fun folderPlaylist(uriString: String, destination: String) {
+        val folder = indexState.folderEntries.firstOrNull { it.uriString == uriString } ?: return
+        if (_uiState.value.isScanningLibrary) return
+        _uiState.update { it.copy(isScanningLibrary = true, scanProgressLabel = "Reading tags…") }
+        viewModelScope.launch {
+            try {
+                val result = LibraryScanner.scanSources(
+                    context = getApplication(), localEngine = localEngine, folders = listOf(folder),
+                    includeAllStorage = false, existingTracks = emptyList(), depth = LibraryScanDepth.FULL,
+                )
+                val tracks = result.tracks.map { it.toLibraryTrack() }.distinctBy { it.id }
+                    .sortedWith(compareBy({ it.albumArtist.ifBlank { it.artist } }, { it.album }, { it.title }))
+                if (tracks.isEmpty()) {
+                    setTransientStatus("No tracks in this folder")
+                    return@launch
+                }
+                val id = folderPlaylistId(uriString)
+                val name = _uiState.value.customPlaylists.find { it.id == id }?.name ?: folder.displayName
+                val playlist = CustomPlaylist(id = id, name = name, trackIds = tracks.map { it.id })
+                playlists.change { state ->
+                    state.copy(queue = (state.queue + tracks).distinctBy { it.id },
+                        customPlaylists = listOf(playlist) + state.customPlaylists.filterNot { it.id == id },
+                        transientStatus = "$name · ${tracks.size} tracks")
+                }
+                when (destination) {
+                    "youtube" -> exportPlaylistsToYoutubeMusic(false, listOf(playlist), tracks)
+                    "spotify" -> exportPlaylistsToSpotify(false, listOf(playlist), tracks)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                setTransientStatus("Couldn’t read folder")
+            } finally {
+                _uiState.update { it.copy(isScanningLibrary = false, scanProgressLabel = "") }
+            }
+        }
+    }
+
     fun removeFolderFromLibrary(uriString: String) {
         val updatedFolders = indexState.folderEntries.filterNot { it.uriString == uriString }
         indexState = indexState.copy(folderEntries = updatedFolders)
@@ -5788,7 +5826,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
-    fun exportPlaylistsToYoutubeMusic(silent: Boolean = false) {
+    fun exportPlaylistsToYoutubeMusic(silent: Boolean = false, selection: List<CustomPlaylist>? = null, folderTracks: List<LibraryTrack> = emptyList()) {
         val session = musicLogin.session
         if (session == null || !session.hasValidAuth) {
             if (!silent) setTransientStatus("Sign into YouTube Music first")
@@ -5798,11 +5836,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         _uiState.update { it.copy(isSyncingYoutubePlaylists = true) }
         viewModelScope.launch(Dispatchers.IO) {
             val stateSnap = _uiState.value
-            val lookup = buildAllTracksLookup(stateSnap)
+            val lookup = buildAllTracksLookup(stateSnap) + folderTracks.associateBy { it.id }
             val result = runCatching {
                 app.dazzit.player.stream.YoutubeMusicPlaylistSync.exportPlaylists(
                     session = session,
-                    playlists = stateSnap.customPlaylists,
+                    playlists = selection ?: stateSnap.customPlaylists,
                     trackLookup = lookup,
                 )
             }
@@ -5829,7 +5867,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
-    fun exportPlaylistsToSpotify(silent: Boolean = false) {
+    fun exportPlaylistsToSpotify(silent: Boolean = false, selection: List<CustomPlaylist>? = null, folderTracks: List<LibraryTrack> = emptyList()) {
         if (!_uiState.value.settings.spotifyUnofficialEnabled) {
             if (!silent) setTransientStatus("Spotify integration is off")
             return
@@ -5839,9 +5877,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             return
         }
         val stateSnap = _uiState.value
-        val lookup = buildAllTracksLookup(stateSnap)
+        val lookup = buildAllTracksLookup(stateSnap) + folderTracks.associateBy { it.id }
         spotify.exportLocalPlaylists(
-            playlistsToExport = stateSnap.customPlaylists,
+            playlistsToExport = selection ?: stateSnap.customPlaylists,
             trackLookup = lookup,
         ) { report ->
             _uiState.update {

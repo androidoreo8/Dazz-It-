@@ -2,7 +2,7 @@
 
 ## Player layout and media gestures
 
-Restore full-width landscape player constraints, add configurable navigation and minimize anchors, Pop lyrics, track-change effects and reel gestures. Pending device tests for layout, sounds and automatic transitions.
+Restore full-width landscape player constraints, add configurable navigation and minimize anchors, Pop lyrics, track-change effects and reel gestures. Library import folder menus create or refresh a metadata playlist and export a selected folder through existing Spotify and YouTube Music integrations. Pending device tests for layout, sounds and automatic transitions.
 
 ## Draft · Local rhythm analysis
 

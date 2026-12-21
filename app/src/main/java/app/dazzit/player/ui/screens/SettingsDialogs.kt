@@ -347,6 +347,7 @@ fun LibraryImportSheet(
     onScanLibrary: (LibraryScanDepth) -> Unit,
     onScanAllStorage: (LibraryScanDepth) -> Unit,
     onRemoveFolder: (String) -> Unit,
+    onFolderPlaylist: ((String, String) -> Unit)? = null,
     onImportPlaylist: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
@@ -507,8 +508,10 @@ fun LibraryImportSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     folders.forEach { folder ->
+                        var menu by remember(folder.uriString) { mutableStateOf(false) }
                         Row(
                             modifier = Modifier
+                                .clickable(enabled = onFolderPlaylist != null, onClickLabel = "Folder playlist") { menu = true }
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .border(
@@ -520,6 +523,16 @@ fun LibraryImportSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                                for ((target, label) in listOf("local" to "Create or refresh playlist",
+                                    "youtube" to "Export to YouTube Music", "spotify" to "Export to Spotify")) {
+                                    androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = {
+                                        menu = false
+                                        onFolderPlaylist?.invoke(folder.uriString, target)
+                                        onDismiss()
+                                    })
+                                }
+                            }
                             Icon(
                                 imageVector = Icons.Outlined.Folder,
                                 contentDescription = null,

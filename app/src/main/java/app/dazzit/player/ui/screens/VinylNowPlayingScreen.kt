@@ -1150,8 +1150,7 @@ fun VinylNowPlayingScreen(
                 }
             }
 
-            // Seamless vertical fade at bottom edge of vinyl above lyrics/track identity (matches HTML h-32 fade)
-            Box(
+            if (!isEdgeZoomed) Box(
                 modifier = Modifier
                     .zIndex(1f)
                     .fillMaxWidth()
@@ -1396,7 +1395,7 @@ fun VinylNowPlayingScreen(
                                             val needsTug = abs(lastFollowTxPx) < spindleTugThresholdPx
                                             discTargetTxPx = 0f
                                             swapVinyl(
-                                                dir = if (dxTotal < 0f) 1 else -1,
+                                                dir = if (dxTotal < 0f) -1 else 1,
                                                 fromSwipe = true,
                                                 startTxRatio = startRatio,
                                                 needsSpindleTug = needsTug,

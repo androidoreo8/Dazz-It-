@@ -409,10 +409,9 @@ internal fun AnalogNowPlayingShell(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .statusBarsPadding(),
+                                .then(if (immersiveStage && !controlsVisible) Modifier else Modifier.statusBarsPadding()),
                         ) {
-                            // Top minimal Fidelity status & minimize trigger
-                            Row(
+                            if (!immersiveStage || controlsVisible) Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .align(Alignment.TopCenter)
@@ -444,7 +443,7 @@ internal fun AnalogNowPlayingShell(
                                 lyrics = uiState.activeLyrics,
                                 positionMs = uiState.positionMs,
                                 isLoading = uiState.isLoadingLyrics,
-                                visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
+                                visible = (!immersiveStage || controlsVisible) && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
                                 autoRomanize = settings.autoRomanizeLyrics,
                                 swapRomanizationAsMain = settings.swapRomanizationAsMain,
                                 miniLyricsStyle = settings.miniLyricsStyle,

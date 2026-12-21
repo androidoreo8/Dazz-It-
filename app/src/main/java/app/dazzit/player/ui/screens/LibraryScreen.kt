@@ -159,6 +159,7 @@ fun LibraryScreen(
     onScanLibrary: (LibraryScanDepth) -> Unit,
     onScanAllStorage: (LibraryScanDepth) -> Unit,
     onRemoveFolder: (String) -> Unit,
+    onFolderPlaylist: ((String, String) -> Unit)? = null,
     onSelectTrack: (LibraryTrack) -> Unit,
     onPlayTrackList: (List<LibraryTrack>, Int, Boolean) -> Unit = { list, idx, _ ->
         list.getOrNull(idx)?.let(onSelectTrack)
@@ -1506,6 +1507,7 @@ fun LibraryScreen(
             onScanLibrary = onScanLibrary,
             onScanAllStorage = onScanAllStorage,
             onRemoveFolder = onRemoveFolder,
+            onFolderPlaylist = onFolderPlaylist,
             onImportPlaylist = {
                 showImportSheet = false
                 onImportPlaylist()

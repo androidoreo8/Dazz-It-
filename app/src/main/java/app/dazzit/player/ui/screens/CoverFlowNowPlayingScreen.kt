@@ -1199,7 +1199,7 @@ private fun CoverFlowTransportBar(
     val prefs = PlayerControls.prefs(androidx.compose.ui.platform.LocalContext.current)
     val anchor = prefs.getInt("anchor", 2)
     BoxWithConstraints(Modifier.fillMaxWidth().wakeOnly(faded).padding(bottom = prefs.getInt("bottom", 0).dp)) {
-    val space = (maxWidth - btnSize * 4 - playSize - 36.dp).coerceAtLeast(0.dp)
+    val space = (maxWidth - btnSize - playSize - 12.dp).coerceAtLeast(0.dp)
     val gap = prefs.getInt("edge", 0).dp.coerceAtMost(space)
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = if (anchor == 0) gap else 0.dp, end = if (anchor == 2) gap else 0.dp)
@@ -1212,19 +1212,56 @@ private fun CoverFlowTransportBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(if (adaptive.isTinyScreen) 6.dp else 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        var modeDragX by remember { mutableFloatStateOf(0f) }
+        var modeDragY by remember { mutableFloatStateOf(0f) }
+        val modeIcon = when (uiState.playbackMode) {
+            PlaybackMode.SMART_SHUFFLE -> Icons.Outlined.ShuffleOn
+            PlaybackMode.SMART_DJ -> Icons.Outlined.AutoAwesome
+            PlaybackMode.SHUFFLE -> Icons.Outlined.Shuffle
+            PlaybackMode.REPEAT_ALL -> Icons.Outlined.Repeat
+            PlaybackMode.REPEAT_ONE -> Icons.Outlined.RepeatOne
+            PlaybackMode.SEQUENTIAL -> Icons.AutoMirrored.Outlined.QueueMusic
+        }
+        Box(
+            modifier = Modifier
+                .size(btnSize)
+                .applePressScale(0.92f)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = {
+                        emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                        latestCycleMode(1)
+                    })
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = { modeDragX = 0f; modeDragY = 0f },
+                        onDragCancel = { modeDragX = 0f; modeDragY = 0f },
+                        onDrag = { change, drag ->
+                            change.consume()
+                            modeDragX += drag.x
+                            modeDragY += drag.y
+                        },
+                        onDragEnd = {
+                            if (abs(modeDragX) > abs(modeDragY) && abs(modeDragX) > 26f) {
+                                emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                                if (modeDragX < 0f) runModeAction(latestModeLeft) else runModeAction(latestModeRight)
+                            } else if (abs(modeDragY) > 26f) {
+                                emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                                if (modeDragY < 0f) latestCycleMode(1) else latestCycleMode(-1)
+                            }
+                            modeDragX = 0f
+                            modeDragY = 0f
+                        },
+                    )
+                }
+                .testTag("cf_mode_button"),
+            contentAlignment = Alignment.Center,
         ) {
-            IconButton(
-                onClick = onSkipPrevious,
-                modifier = Modifier
-                    .size(btnSize)
-                    .applePressScale(0.92f)
-                    .testTag("cf_prev_button"),
-            ) {
-                Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous track", tint = MaterialTheme.colorScheme.onSurface)
-            }
+            Icon(modeIcon, contentDescription = uiState.playbackMode.label, tint = MaterialTheme.colorScheme.primary)
+        }
 
             var playDragX by remember { mutableFloatStateOf(0f) }
             var playDragY by remember { mutableFloatStateOf(0f) }
@@ -1280,68 +1317,6 @@ private fun CoverFlowTransportBar(
                     )
                 }
             }
-
-            IconButton(
-                onClick = onSkipNext,
-                modifier = Modifier
-                    .size(btnSize)
-                    .applePressScale(0.92f)
-                    .testTag("cf_next_button"),
-            ) {
-                Icon(Icons.Outlined.SkipNext, contentDescription = "Next track", tint = MaterialTheme.colorScheme.onSurface)
-            }
-        }
-
-        var modeDragX by remember { mutableFloatStateOf(0f) }
-        var modeDragY by remember { mutableFloatStateOf(0f) }
-        val modeIcon = when (uiState.playbackMode) {
-            PlaybackMode.SMART_SHUFFLE -> Icons.Outlined.ShuffleOn
-            PlaybackMode.SMART_DJ -> Icons.Outlined.AutoAwesome
-            PlaybackMode.SHUFFLE -> Icons.Outlined.Shuffle
-            PlaybackMode.REPEAT_ALL -> Icons.Outlined.Repeat
-            PlaybackMode.REPEAT_ONE -> Icons.Outlined.RepeatOne
-            PlaybackMode.SEQUENTIAL -> Icons.AutoMirrored.Outlined.QueueMusic
-        }
-        Box(
-            modifier = Modifier
-                .size(btnSize)
-                .applePressScale(0.92f)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                .pointerInput(Unit) {
-                    detectTapGestures(onTap = {
-                        emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                        latestCycleMode(1)
-                    })
-                }
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragStart = { modeDragX = 0f; modeDragY = 0f },
-                        onDragCancel = { modeDragX = 0f; modeDragY = 0f },
-                        onDrag = { change, drag ->
-                            change.consume()
-                            modeDragX += drag.x
-                            modeDragY += drag.y
-                        },
-                        onDragEnd = {
-                            if (abs(modeDragX) > abs(modeDragY) && abs(modeDragX) > 26f) {
-                                emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                                if (modeDragX < 0f) runModeAction(latestModeLeft) else runModeAction(latestModeRight)
-                            } else if (abs(modeDragY) > 26f) {
-                                emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                                if (modeDragY < 0f) latestCycleMode(1) else latestCycleMode(-1)
-                            }
-                            modeDragX = 0f
-                            modeDragY = 0f
-                        },
-                    )
-                }
-                .testTag("cf_mode_button"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(modeIcon, contentDescription = uiState.playbackMode.label, tint = MaterialTheme.colorScheme.primary)
-        }
     }
 }
 }

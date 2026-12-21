@@ -1328,6 +1328,7 @@ class MainActivity : ComponentActivity() {
                                 onAddFolder = ::launchAddFolder,
                                 onScanLibrary = vm::scanLibrary,
                                 onScanAllStorage = ::launchScanAllStorage,
+                                onFolderPlaylist = vm::folderPlaylist,
                                 onRemoveFolder = vm::removeFolderFromLibrary,
                                 onSelectTrack = { vm.selectTrackAndPlay(it) },
                                 onPlayTrackList = vm::playTrackList,
