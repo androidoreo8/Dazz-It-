@@ -847,7 +847,30 @@ fun LibraryScreen(
                                     sourceFilter = uiState.settings.librarySourceFilter,
                                 ).let { (_, list) -> list to Unit }
                             }
-                            if (catItems.isEmpty()) {
+                            if (categoryState == LibraryCategory.FOLDERS) {
+                                app.dazzit.player.ui.components.FolderFileManagerBrowser(
+                                    tracks = uiState.queue,
+                                    activeTrackId = uiState.activeTrack?.id,
+                                    searchQuery = searchQuery,
+                                    youtubeSignedIn = uiState.youtubeMusicPlaylists.isNotEmpty() || uiState.settings.youtubeMusicAutoSyncPlaylists,
+                                    spotifyReady = uiState.settings.spotifyUnofficialEnabled,
+                                    onPlayTracks = { list, idx -> onPlayTrackList(list, idx, false) },
+                                    onCreateSmartPlaylist = { name, tracks ->
+                                        onCreatePlaylist(name, tracks)
+                                    },
+                                    onSyncPlaylistToYoutubeMusic = { name, tracks ->
+                                        onCreatePlaylist(name, tracks)
+                                        vm.exportPlaylistsToYoutubeMusic()
+                                    },
+                                    onSyncPlaylistToSpotify = { name, tracks ->
+                                        onCreatePlaylist(name, tracks)
+                                        vm.exportPlaylistsToSpotify()
+                                    },
+                                    onExportFolderM3u8 = { name, tracks ->
+                                        onExportPlaylist(name, tracks, PlaylistFormat.M3U8)
+                                    },
+                                )
+                            } else if (catItems.isEmpty()) {
                                 EmptyLibraryStage(
                                     hasSearchFilter = searchQuery.isNotBlank(),
                                     onClearFilter = { searchQuery = "" },

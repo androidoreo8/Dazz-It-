@@ -95,6 +95,34 @@ internal const val EDGE_ARM_OUTER_DEG = 21f
 internal const val EDGE_ARM_INNER_DEG = 46f
 internal const val EDGE_ARM_PAUSE_THRESHOLD_DEG = 15.5f
 
+internal fun solveEdgeTonearmAngleDeg(
+    pivot: Offset,
+    discCenter: Offset,
+    armLengthPx: Float,
+    targetRadiusPx: Float,
+): Float? {
+    val dx = discCenter.x - pivot.x
+    val dy = discCenter.y - pivot.y
+    val d = hypot(dx, dy)
+    if (d < 1f || d > armLengthPx + targetRadiusPx || d < abs(armLengthPx - targetRadiusPx)) {
+        return null
+    }
+    val a = (armLengthPx * armLengthPx - targetRadiusPx * targetRadiusPx + d * d) / (2f * d)
+    val hSq = (armLengthPx * armLengthPx - a * a).coerceAtLeast(0f)
+    val h = kotlin.math.sqrt(hSq)
+    val mx = pivot.x + a * (dx / d)
+    val my = pivot.y + a * (dy / d)
+    // Choose the lower-right intersection so the arm sweeps naturally across the right/bottom groove arc
+    val ix1 = mx + h * (-dy / d)
+    val iy1 = my + h * (dx / d)
+    val ix2 = mx - h * (-dy / d)
+    val iy2 = my - h * (dx / d)
+    val (tx, ty) = if (iy1 >= iy2) ix1 to iy1 else ix2 to iy2
+    // Clockwise angle from straight-down (+Y) axis
+    val rad = kotlin.math.atan2(pivot.x - tx, ty - pivot.y)
+    return (rad * (180.0 / PI)).toFloat()
+}
+
 internal fun edgeTonearmTargetAngleDeg(isPlaying: Boolean, progress: Float): Float {
     if (!isPlaying) return EDGE_ARM_PARKED_DEG
     val p = progress.coerceIn(0f, 1f)
@@ -301,7 +329,7 @@ fun VinylEdgeNowPlayingScreen(
         }
     }
 
-    fun swapRecord(dir: Int) {
+    fun swapRecord(dir: Int, callSkipCallback: Boolean = true) {
         if (isSwapping) return
         isSwapping = true
         val wasPlaying = latestIsPlaying
@@ -310,6 +338,7 @@ fun VinylEdgeNowPlayingScreen(
                 if (wasPlaying) {
                     latestOnTogglePlayPause()
                 }
+                emitPlayerSfx(PlayerUiSfx.VINYL_DISC_LIFT)
                 emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SLIDE)
                 val outTarget = if (dir > 0) -0.95f else 0.95f
                 val exitSlide = launch { swapSlideRatio.animateTo(outTarget, tween(motion.duration(250), easing = FastOutLinearInEasing)) }
@@ -317,7 +346,9 @@ fun VinylEdgeNowPlayingScreen(
                 exitSlide.join()
                 exitAlpha.join()
 
-                if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                if (callSkipCallback) {
+                    if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                }
                 swapSlideRatio.snapTo(if (dir > 0) 0.95f else -0.95f)
                 delay(24L)
 
@@ -341,10 +372,24 @@ fun VinylEdgeNowPlayingScreen(
     } else 0f
 
     val effectiveProgress = if (isScrubbingBar) scrubPreviewProgress else liveProgress
+    var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
+    LaunchedEffect(uiState.trackTransitionEvent.eventId) {
+        val ev = uiState.trackTransitionEvent
+        if (ev.eventId != lastObservedTransitionId) {
+            lastObservedTransitionId = ev.eventId
+            if (ev.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE) {
+                swapRecord(1, callSkipCallback = false)
+            }
+        }
+    }
+
+    var solvedOuterDeg by remember { mutableFloatStateOf(EDGE_ARM_OUTER_DEG) }
+    var solvedInnerDeg by remember { mutableFloatStateOf(EDGE_ARM_INNER_DEG) }
     val targetArmDeg = when {
-        isScrubbingBar -> EDGE_ARM_OUTER_DEG + effectiveProgress * (EDGE_ARM_INNER_DEG - EDGE_ARM_OUTER_DEG)
-        isEngagingPlay -> EDGE_ARM_OUTER_DEG + liveProgress * (EDGE_ARM_INNER_DEG - EDGE_ARM_OUTER_DEG)
-        else -> edgeTonearmTargetAngleDeg(isPlaying = uiState.isPlaying, progress = liveProgress)
+        isScrubbingBar -> solvedOuterDeg + effectiveProgress * (solvedInnerDeg - solvedOuterDeg)
+        isEngagingPlay -> solvedOuterDeg + liveProgress * (solvedInnerDeg - solvedOuterDeg)
+        uiState.isPlaying -> solvedOuterDeg + liveProgress * (solvedInnerDeg - solvedOuterDeg)
+        else -> (solvedOuterDeg - 14f).coerceIn(2f, 22f)
     }
     val animatedArmDeg by animateFloatAsState(
         targetValue = targetArmDeg,
@@ -410,19 +455,36 @@ fun VinylEdgeNowPlayingScreen(
                 val wPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
                 val hPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
 
-                // Giant left-cropped vinyl matching reference image: center near left edge
-                val discRadiusPx = min(wPx * 0.72f, hPx * 0.49f)
-                val discCenter = Offset(x = wPx * 0.14f, y = hPx * 0.50f)
-                val labelRadiusPx = discRadiusPx * 0.48f
+                // Oversized edge vinyl: peak diameter spans 80% of stage height, anchored at top edge,
+                // right rim extends to 80% of stage width without clipping the label.
+                val discRadiusPx = min(hPx * 0.40f, wPx * 0.72f).coerceAtLeast(1f)
+                val discCenter = Offset(
+                    x = (wPx * 0.80f - discRadiusPx).coerceAtLeast(wPx * 0.04f),
+                    y = discRadiusPx,
+                )
+                val labelRadiusPx = discRadiusPx * 0.44f
 
-                // Top-right tonearm pivot occupying the rest of the screen to the right of the disc
-                val pivot = Offset(x = wPx * 0.89f, y = hPx * 0.13f)
-                val armLengthPx = (hPx * 0.67f).coerceIn(discRadiusPx * 0.72f, hPx * 0.80f)
+                // Top-right tonearm pivot with analytically solved outer/inner groove angles
+                val pivot = Offset(x = wPx * 0.90f, y = hPx * 0.09f)
+                val rOuterGroove = discRadiusPx * 0.94f
+                val rInnerGroove = labelRadiusPx * 1.12f
+                val idealOuterTip = Offset(
+                    x = discCenter.x + rOuterGroove * 0.86f,
+                    y = discCenter.y + rOuterGroove * 0.51f,
+                )
+                val armLengthPx = hypot(idealOuterTip.x - pivot.x, idealOuterTip.y - pivot.y)
+                    .coerceIn(discRadiusPx * 0.65f, hPx * 0.86f)
+                val calcOuter = solveEdgeTonearmAngleDeg(pivot, discCenter, armLengthPx, rOuterGroove) ?: EDGE_ARM_OUTER_DEG
+                val calcInner = solveEdgeTonearmAngleDeg(pivot, discCenter, armLengthPx, rInnerGroove) ?: EDGE_ARM_INNER_DEG
+                SideEffect {
+                    solvedOuterDeg = calcOuter
+                    solvedInnerDeg = calcInner
+                }
 
                 // Wide invisible seek bar directly below the tonearm spanning the FULL vinyl radius
-                val seekBarRightX = (wPx * 0.95f).coerceAtLeast(discRadiusPx)
+                val seekBarRightX = (wPx * 0.96f).coerceAtLeast(discRadiusPx)
                 val seekBarLeftX = (seekBarRightX - discRadiusPx).coerceAtLeast(0f)
-                val seekBarTopY = (pivot.y + armLengthPx * 0.18f).coerceAtLeast(0f)
+                val seekBarTopY = (pivot.y + armLengthPx * 0.16f).coerceAtLeast(0f)
                 val seekBarBottomY = (hPx * 0.96f).coerceAtLeast(seekBarTopY + 48f)
 
                 val slideOffsetPx = swapSlideRatio.value * wPx * 0.7f

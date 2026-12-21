@@ -168,18 +168,20 @@ fun AppleMusicNowPlayingScreen(
         val lines = lyrics?.lines.orEmpty()
         if (lines.isEmpty()) return@remember null
         val activeIdx = when {
-            lyrics!!.isSynced -> LyricsResolver.activeLineIndex(lyrics, effectiveLyricsPosMs).coerceAtLeast(0)
+            lyrics!!.isSynced -> LyricsResolver.activeLineIndex(lyrics, effectiveLyricsPosMs)
             durationMs > 0L -> {
                 val frac = (effectiveLyricsPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 0.9999f)
                 (frac * lines.size).toInt().coerceIn(0, lines.lastIndex)
             }
             else -> ((effectiveLyricsPosMs / 3_500L) % lines.size.coerceAtLeast(1)).toInt()
         }
-        val activeLine = lines.getOrNull(activeIdx)?.text?.trim()?.takeIf { it.isNotBlank() }
-            ?: lines.drop(activeIdx).firstOrNull { it.text.isNotBlank() }?.text?.trim()
+        if (lyrics.isSynced && activeIdx < 0) return@remember null
+        val safeIdx = activeIdx.coerceAtLeast(0)
+        val activeLine = lines.getOrNull(safeIdx)?.text?.trim()?.takeIf { it.isNotBlank() }
+            ?: lines.drop(safeIdx).firstOrNull { it.text.isNotBlank() }?.text?.trim()
             ?: lines.firstOrNull { it.text.isNotBlank() }?.text?.trim()
             ?: return@remember null
-        val nextText = lines.drop(activeIdx + 1).firstOrNull { it.text.isNotBlank() }?.text?.trim()
+        val nextText = lines.drop(safeIdx + 1).firstOrNull { it.text.isNotBlank() }?.text?.trim()
         val rom = if (uiState.settings.autoRomanizeLyrics) {
             app.dazzit.player.hardware.LyricsRomanizer.getCached(activeLine)?.takeIf { it.isNotBlank() && it != activeLine }
         } else null
@@ -197,6 +199,11 @@ fun AppleMusicNowPlayingScreen(
             .fillMaxSize()
             // Solid opaque base guarantees underlying page can never show through
             .background(Color(0xFF07080C))
+            .horizontalTrackSkipSwipe(
+                enabled = !uiState.showLyrics,
+                onSkipPrevious = onPrevious,
+                onSkipNext = onNext,
+            )
             // Consume stray taps so nothing behind Dazzle can be clicked
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -367,29 +374,15 @@ fun AppleMusicNowPlayingScreen(
                 ),
         )
 
-        // Top dismiss pill & bar respecting status-bar inset
-        Row(
+        // Top dismiss grabber pill respecting status-bar inset (minimize button moved to customizable bottom-left)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 6.dp)
                 .align(Alignment.TopCenter),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            contentAlignment = Alignment.Center,
         ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("apple_music_back_btn"),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = "Collapse player",
-                    tint = Color.White,
-                    modifier = Modifier.size(30.dp),
-                )
-            }
             Box(
                 modifier = Modifier
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -404,7 +397,6 @@ fun AppleMusicNowPlayingScreen(
                         .background(Color.White.copy(alpha = 0.58f)),
                 )
             }
-            Spacer(modifier = Modifier.size(48.dp))
         }
 
         // Bottom controls column flowing smoothly out of the blurred artwork edge
@@ -728,6 +720,18 @@ fun AppleMusicNowPlayingScreen(
                 }
             }
         }
+
+        PlayerMinimizeButton(
+            onMinimize = onBack,
+            isLandscape = adaptive.useSplitLandscapeLayout,
+            avoidBottomConflictDp = 76.dp,
+            containerColor = Color.White.copy(alpha = 0.16f),
+            tint = Color.White,
+            modifier = Modifier
+                .navigationBarsPadding()
+                .padding(bottom = 14.dp),
+            testTag = "apple_music_back_btn",
+        )
     }
 
     if (showQueueSheet && hasInlineQueueCallbacks) {

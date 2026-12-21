@@ -346,6 +346,7 @@ object XmbAudioPipelineTelemetry {
                 when {
                     uiState.settings.graphicEqEnabled -> "10-Band GEQ Active"
                     uiState.eqEnabled -> "PEQ: ${uiState.eqPreset.name} (${String.format(Locale.US, "%+.1f", uiState.eqPreset.preampDb)} dB)"
+                    dspActive -> "EQ Off (Other DSP active)"
                     else -> "EQ Flat / Bypassed"
                 },
             )

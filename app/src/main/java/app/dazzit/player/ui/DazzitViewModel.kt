@@ -2877,6 +2877,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             memory = smartMemory,
         )
         if (target != null) {
+            emitTrackTransition(direction = -1, reason = TrackTransitionReason.MANUAL_SKIP)
             selectTrackAndPlay(target, recordInHistory = false, bypassMechanicalGate = bypassMechanicalGate)
         } else {
             seekTo(0L)
@@ -3095,6 +3096,18 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         advancePlayback(manual = false)
     }
 
+    private fun emitTrackTransition(direction: Int, reason: TrackTransitionReason) {
+        _uiState.update { st ->
+            st.copy(
+                trackTransitionEvent = TrackTransitionEvent(
+                    eventId = st.trackTransitionEvent.eventId + 1L,
+                    direction = direction,
+                    reason = reason,
+                ),
+            )
+        }
+    }
+
     private fun advancePlayback(manual: Boolean, bypassMechanicalGate: Boolean = false) {
         val next = playbackQueue.advance(manual, smartMemory)
         if (next == null) {
@@ -3106,6 +3119,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             return
         }
         if (!manual && next.origin == Origin.QUEUED && next.track.videoId != null) markQueueStopped()
+        emitTrackTransition(
+            direction = 1,
+            reason = if (manual) TrackTransitionReason.MANUAL_SKIP else TrackTransitionReason.AUTO_ADVANCE,
+        )
         selectTrackAndPlay(next.track, recordInHistory = next.origin != Origin.REPEAT,
             bypassMechanicalGate = bypassMechanicalGate)
     }
@@ -4064,6 +4081,46 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
+    fun downloadSmartLyricModel(info: app.dazzit.player.core.SmartLyricModelInfo) {
+        viewModelScope.launch {
+            val current = _uiState.value.settings.smartLyricEnabledModels.toMutableSet()
+            current.add(info.modelId)
+            settingsRepo.setSmartLyricEnabledModels(current)
+            _uiState.update { it.copy(transientStatus = "Downloading ${info.displayName}…") }
+            if (!smartLyricSyncManager.sileroVadInstalled()) {
+                smartLyricSyncManager.downloadModel(app.dazzit.player.core.SmartLyricSyncCatalog.sileroVadInfo())
+            }
+            val result = smartLyricSyncManager.downloadModel(info)
+            _uiState.update {
+                it.copy(
+                    transientStatus = result.fold(
+                        onSuccess = { "Downloaded ${info.displayName}" },
+                        onFailure = { err -> err.message ?: "Download failed for ${info.displayName}" },
+                    ),
+                )
+            }
+        }
+    }
+
+    fun importSmartLyricModel(info: app.dazzit.player.core.SmartLyricModelInfo, uri: android.net.Uri) {
+        viewModelScope.launch {
+            val result = smartLyricSyncManager.importLocalModel(info.modelId, uri)
+            if (result.isSuccess) {
+                val current = _uiState.value.settings.smartLyricEnabledModels.toMutableSet()
+                current.add(info.modelId)
+                settingsRepo.setSmartLyricEnabledModels(current)
+            }
+            _uiState.update {
+                it.copy(
+                    transientStatus = result.fold(
+                        onSuccess = { "Imported ${info.displayName}" },
+                        onFailure = { err -> err.message ?: "Import failed for ${info.displayName}" },
+                    ),
+                )
+            }
+        }
+    }
+
     fun deleteSmartLyricModel(modelId: String) {
         viewModelScope.launch {
             val remaining = _uiState.value.settings.smartLyricEnabledModels - modelId
@@ -4073,8 +4130,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 it.copy(
                     transientStatus = if (removed) {
                         "Removed $modelId"
-                    } else {
+                    } else if (remaining.contains(modelId)) {
                         "Kept $modelId (still used by another pack)"
+                    } else {
+                        "$modelId is not downloaded"
                     },
                 )
             }

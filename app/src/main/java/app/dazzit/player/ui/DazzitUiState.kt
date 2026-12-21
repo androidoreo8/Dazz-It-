@@ -191,6 +191,7 @@ data class DazzitUiState(
         app.dazzit.player.ui.components.QualityUpgradeUiStatus(),
     val smartLyricSyncStatus: String? = null,
     val smartLyricSyncProgress: Float? = null,
+    val trackTransitionEvent: TrackTransitionEvent = TrackTransitionEvent(),
 ) {
     /**
      * Liked tracks imported from Spotify when the unofficial Spotify integration toggle is enabled.
@@ -229,3 +230,15 @@ enum class MechanicalGateKind {
     TRACK_LOAD,
     RESUME,
 }
+
+enum class TrackTransitionReason {
+    MANUAL_SKIP,
+    AUTO_ADVANCE,
+    QUEUE_SELECT,
+}
+
+data class TrackTransitionEvent(
+    val eventId: Long = 0L,
+    val direction: Int = 1,
+    val reason: TrackTransitionReason = TrackTransitionReason.MANUAL_SKIP,
+)

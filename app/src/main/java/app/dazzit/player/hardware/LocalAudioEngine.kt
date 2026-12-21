@@ -664,6 +664,7 @@ class LocalAudioEngine(
                 var lastStatsReport = 0L
                 var currentSmoothedGain = if (effFadeInMs > 0L) 0.05f else volumeRef.get() * duckGainTargetRef.get()
                 var playedFrames = 0L
+                var seekHeadBaseFrames = 0L
 
                 while (!stopRequested.get()) {
                     if (sawOutputEos) {
@@ -692,6 +693,7 @@ class LocalAudioEngine(
                             sawInputEos = false
                             sawOutputEos = false
                             preloadAttempted = false
+                            seekHeadBaseFrames = track?.let { it.playbackHeadPosition.toLong() and 0xFFFFFFFFL } ?: 0L
                             playedFrames = 0L
                             lastPosReport = -1L
                             gaplessBridge?.onGaplessTransitioned(activeTrackId, durationMs)
@@ -717,6 +719,8 @@ class LocalAudioEngine(
                         val targetAbsMs = (activeCueStart + seekTo).coerceAtLeast(activeCueStart)
                         ext.seekTo(targetAbsMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                         mc.flush()
+                        seekHeadBaseFrames = track?.let { it.playbackHeadPosition.toLong() and 0xFFFFFFFFL } ?: 0L
+                        playedFrames = 0L
                         sawInputEos = false
                         sawOutputEos = false
                     }
@@ -913,13 +917,21 @@ class LocalAudioEngine(
                             mc.releaseOutputBuffer(outIdx, false)
 
                             val absPosMs = bufferInfo.presentationTimeUs / 1000L
-                            val relPosMs = (absPosMs - activeCueStart).coerceAtLeast(0L)
+                            val rawRelPosMs = (absPosMs - activeCueStart).coerceAtLeast(0L)
+                            val latencyMs = track?.let { outTrack ->
+                                val headFrames = outTrack.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                                val consumedSinceBase = (headFrames - seekHeadBaseFrames).coerceAtLeast(0L)
+                                val queuedFrames = (playedFrames - consumedSinceBase).coerceAtLeast(0L)
+                                val rate = outTrack.sampleRate.coerceAtLeast(1).toLong()
+                                ((queuedFrames * 1000L) / rate).coerceIn(0L, 1_500L)
+                            } ?: 0L
+                            val relPosMs = (rawRelPosMs - latencyMs).coerceAtLeast(0L)
                             // Early gapless pre-buffer 5 seconds before track or CUE end
-                            if (!preloadAttempted && gaplessEnabledRef.get() && durationMs > 5_000L && relPosMs >= durationMs - 5_000L) {
+                            if (!preloadAttempted && gaplessEnabledRef.get() && durationMs > 5_000L && rawRelPosMs >= durationMs - 5_000L) {
                                 preloadAttempted = true
                                 maybePreloadNext()
                             }
-                            if (relPosMs - lastPosReport >= 200L || relPosMs < lastPosReport) {
+                            if (relPosMs - lastPosReport >= 160L || relPosMs < lastPosReport) {
                                 lastPosReport = relPosMs
                                 onPosition(relPosMs, durationMs)
                             }

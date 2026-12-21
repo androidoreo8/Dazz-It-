@@ -432,6 +432,7 @@ fun DazuOsuVisualizerScreen(
         onSheetDragDelta = onSheetDragDelta,
         onSheetDragEnd = onSheetDragEnd,
         onSheetDragCancel = onSheetDragCancel,
+        fullScreenWhenControlsFade = true,
     ) { track, _, _ ->
         DazuPlayfieldStage(
             track = track,
@@ -573,12 +574,26 @@ private fun DazuPlayfieldStage(
         }
     }
 
+    val controlsVisible = LocalPlayerControlsVisible.current
+    val stagePadH by animateDpAsState(if (controlsVisible) 10.dp else 0.dp, tween(280), label = "dazuPadH")
+    val stagePadV by animateDpAsState(if (controlsVisible) 6.dp else 0.dp, tween(280), label = "dazuPadV")
+    val stageCorner by animateDpAsState(if (controlsVisible) 22.dp else 0.dp, tween(280), label = "dazuCorner")
+    val borderAlpha by animateFloatAsState(if (controlsVisible) 0.45f else 0f, tween(280), label = "dazuBorderAlpha")
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+            .padding(horizontal = stagePadH, vertical = stagePadV)
+            .clip(RoundedCornerShape(stageCorner))
+            .then(
+                if (borderAlpha > 0.01f) {
+                    Modifier.border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = borderAlpha),
+                        RoundedCornerShape(stageCorner),
+                    )
+                } else Modifier,
+            )
             .testTag("dazu_osu_stage"),
     ) {
         VisualizerAlbumArtBackdrop(

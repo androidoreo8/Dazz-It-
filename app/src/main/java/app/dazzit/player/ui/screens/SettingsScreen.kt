@@ -19,7 +19,9 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -374,6 +376,8 @@ fun SettingsScreen(
     onSetDirectSourceStream: (Boolean) -> Unit = {},
     onSetSmartLyricSyncEnabled: (Boolean) -> Unit = {},
     onToggleSmartLyricModel: (String, Boolean) -> Unit = { _, _ -> },
+    onDownloadSmartLyricModel: (app.dazzit.player.core.SmartLyricModelInfo) -> Unit = {},
+    onImportSmartLyricModel: (app.dazzit.player.core.SmartLyricModelInfo, android.net.Uri) -> Unit = { _, _ -> },
     onDeleteSmartLyricModel: (String) -> Unit = {},
     onSetGithubUpdaterRepoSlug: (String) -> Unit = {},
     onNeverRemindUpdate: (String) -> Unit = {},
@@ -1329,6 +1333,8 @@ fun SettingsScreen(
                                     downloadStates = smartLyricStates,
                                     onToggleEnabled = onSetSmartLyricSyncEnabled,
                                     onToggleModel = { info, checked -> onToggleSmartLyricModel(info.modelId, checked) },
+                                    onDownloadModel = onDownloadSmartLyricModel,
+                                    onImportLocalModel = onImportSmartLyricModel,
                                     onDeleteModel = { info -> onDeleteSmartLyricModel(info.modelId) },
                                 )
                             }
@@ -3378,28 +3384,46 @@ private fun PlayerNavTargetRow(
     onSelect: (PlayerNavButtonTarget) -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 52.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        StitchPrimaryNavIcon(
-            tab = if (selected == PlayerNavButtonTarget.HOME) PrimaryNavTab.HOME else PrimaryNavTab.LIBRARY,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(22.dp),
-        )
-        Text(
-            text = "Center Player Button",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (selected != PlayerNavButtonTarget.OFF) {
+                PlayerNavTargetIcon(
+                    target = selected,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Home / Nav Button",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = if (selected == PlayerNavButtonTarget.OFF) "Hidden on player screens"
+                    else "Opens ${selected.title} with its matching icon",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             PlayerNavButtonTarget.entries.forEach { target ->
                 val isSelected = target == selected
                 val bgColor by animateColorAsState(
@@ -3416,7 +3440,7 @@ private fun PlayerNavTargetRow(
                 )
                 Box(
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 36.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .applePressScale(0.95f)
                         .clip(RoundedCornerShape(10.dp))
                         .background(bgColor)

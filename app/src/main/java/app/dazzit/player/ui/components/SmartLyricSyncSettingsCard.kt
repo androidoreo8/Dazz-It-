@@ -21,6 +21,12 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,10 +61,22 @@ fun SmartLyricSyncSettingsCard(
     downloadStates: Map<String, SmartLyricDownloadState>,
     onToggleEnabled: (Boolean) -> Unit,
     onToggleModel: (SmartLyricModelInfo, Boolean) -> Unit,
+    onDownloadModel: (SmartLyricModelInfo) -> Unit = {},
+    onImportLocalModel: (SmartLyricModelInfo, android.net.Uri) -> Unit = { _, _ -> },
     onDeleteModel: (SmartLyricModelInfo) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val expanded = remember { mutableStateMapOf<SmartLyricLanguage, Boolean>() }
+    var pendingImportModel by remember { mutableStateOf<SmartLyricModelInfo?>(null) }
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val model = pendingImportModel
+        pendingImportModel = null
+        if (uri != null && model != null) {
+            onImportLocalModel(model, uri)
+        }
+    }
     val perfMode = LocalDeepPerformanceMode.current
     val requiredCount = remember(selectedModelIds) {
         SmartLyricSyncCatalog.resolveRequiredModelIds(selectedModelIds).size
@@ -156,6 +174,11 @@ fun SmartLyricSyncSettingsCard(
                                         checked = checked,
                                         state = dl,
                                         onCheckedChange = { onToggleModel(info, it) },
+                                        onDownload = { onDownloadModel(info) },
+                                        onImportLocal = {
+                                            pendingImportModel = info
+                                            importLauncher.launch(arrayOf("*/*"))
+                                        },
                                         onDelete = { onDeleteModel(info) },
                                     )
                                 }
@@ -165,11 +188,13 @@ fun SmartLyricSyncSettingsCard(
                     }
 
                     Spacer(Modifier.height(8.dp))
+                    val vadState = downloadStates[SmartLyricSyncCatalog.SILERO_VAD_MODEL_ID]
                     Text(
                         text = if (requiredCount > 0) {
-                            "Voice activity detection (Silero VAD, ~2 MB) is managed automatically."
+                            val vadLabel = if (vadState?.installed == true) "installed" else if (vadState?.downloading == true) "downloading" else "auto-fetched on download"
+                            "Voice activity detection (Silero VAD, ~2 MB) is managed automatically ($vadLabel). Local alignment inference requires the optional Rust ai-whisper/ai-onnx build."
                         } else {
-                            "Select any language tier to enable automatic voice detection."
+                            "Select any language tier to download or import local .bin/.onnx model files."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -186,6 +211,8 @@ private fun SmartLyricModelRow(
     checked: Boolean,
     state: SmartLyricDownloadState?,
     onCheckedChange: (Boolean) -> Unit,
+    onDownload: () -> Unit,
+    onImportLocal: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Surface(
@@ -234,17 +261,49 @@ private fun SmartLyricModelRow(
                             color = MaterialTheme.colorScheme.tertiary,
                         )
                     }
+                    if (!state?.statusText.isNullOrBlank()) {
+                        Text(
+                            text = state.statusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (state.installed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                if (state?.installed == true || checked) {
+                IconButton(
+                    onClick = onImportLocal,
+                    enabled = state?.downloading != true,
+                    modifier = Modifier.testTag("smart_lyric_import_${info.language.name.lowercase()}_${info.tier.name.lowercase()}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.UploadFile,
+                        contentDescription = "Import local file for ${info.displayName}",
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (state?.installed == true) {
                     IconButton(
                         onClick = onDelete,
                         modifier = Modifier.testTag("smart_lyric_delete_${info.language.name.lowercase()}_${info.tier.name.lowercase()}"),
                     ) {
                         Icon(
-                            imageVector = if (state?.installed == true) Icons.Rounded.DeleteOutline else Icons.Rounded.Download,
-                            contentDescription = if (state?.installed == true) "Delete ${info.displayName}" else "Download ${info.displayName}",
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete ${info.displayName}",
                             modifier = Modifier.size(20.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    IconButton(
+                        onClick = onDownload,
+                        enabled = state?.downloading != true,
+                        modifier = Modifier.testTag("smart_lyric_download_${info.language.name.lowercase()}_${info.tier.name.lowercase()}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = "Download ${info.displayName}",
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.primary,
                         )
                     }
                 }

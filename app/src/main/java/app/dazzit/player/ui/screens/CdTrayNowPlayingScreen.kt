@@ -435,7 +435,7 @@ fun CdTrayNowPlayingScreen(
         }
     }
 
-    fun swapTrayDisc(dir: Int, fromSwipe: Boolean = false) {
+    fun swapTrayDisc(dir: Int, fromSwipe: Boolean = false, callSkipCallback: Boolean = true) {
         if (isSwapping || isTrayMoving) return
         cancelEngagingPlay()
         isSwapping = true
@@ -455,7 +455,9 @@ fun CdTrayNowPlayingScreen(
                     isTrayOpen = true
                 }
                 emitPlayerSfx(PlayerUiSfx.CD_DISC_SLIDE)
-                if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                if (callSkipCallback) {
+                    if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                }
                 emitPlayerSfx(PlayerUiSfx.CD_DISC_SEAT)
                 if (!(fromSwipe && !wasPlaying)) {
                     emitPlayerSfx(PlayerUiSfx.CD_TRAY_IN)
@@ -508,7 +510,9 @@ fun CdTrayNowPlayingScreen(
                 exitAlpha.join()
                 exitTilt.join()
 
-                if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                if (callSkipCallback) {
+                    if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                }
                 trayOpenedLaserPct = 0.65f
                 swapSlideRatio.snapTo(if (dir > 0) 1.25f else -1.25f)
                 swapTiltDeg.snapTo(if (dir > 0) 5f else -5f)
@@ -564,6 +568,17 @@ fun CdTrayNowPlayingScreen(
                 laserSeekDurationMs = 180
                 isSeatingResist = false
                 isSwapping = false
+            }
+        }
+    }
+
+    var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
+    LaunchedEffect(uiState.trackTransitionEvent.eventId) {
+        val ev = uiState.trackTransitionEvent
+        if (ev.eventId != lastObservedTransitionId) {
+            lastObservedTransitionId = ev.eventId
+            if (ev.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE) {
+                swapTrayDisc(1, fromSwipe = false, callSkipCallback = false)
             }
         }
     }

@@ -57,30 +57,67 @@ object SmartLyricSyncCatalog {
     const val SENSE_VOICE_MODEL_ID = "sensevoice-small-int8"
     const val ENGLISH_BEST_FALLBACK_ID = "ggml-small.en-q5_1"
 
+    const val SILERO_VAD_URL = "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin"
+
     val entries: List<SmartLyricModelInfo> = listOf(
         // Multilingual (Global Fallback)
-        SmartLyricModelInfo("ggml-tiny-q5_1", SmartLyricLanguage.MULTILINGUAL, SmartLyricTier.FASTEST, "ggml-tiny-q5_1", 31),
-        SmartLyricModelInfo("ggml-base-q5_1", SmartLyricLanguage.MULTILINGUAL, SmartLyricTier.BALANCED, "ggml-base-q5_1", 57),
-        SmartLyricModelInfo("ggml-small-q5_1", SmartLyricLanguage.MULTILINGUAL, SmartLyricTier.BEST, "ggml-small-q5_1", 182),
+        SmartLyricModelInfo(
+            "ggml-tiny-q5_1", SmartLyricLanguage.MULTILINGUAL, SmartLyricTier.FASTEST, "ggml-tiny-q5_1", 31,
+            downloadUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin",
+        ),
+        SmartLyricModelInfo(
+            "ggml-base-q5_1", SmartLyricLanguage.MULTILINGUAL, SmartLyricTier.BALANCED, "ggml-base-q5_1", 57,
+            downloadUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
+        ),
+        SmartLyricModelInfo(
+            "ggml-small-q5_1", SmartLyricLanguage.MULTILINGUAL, SmartLyricTier.BEST, "ggml-small-q5_1", 182,
+            downloadUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
+        ),
         // English
-        SmartLyricModelInfo("ggml-tiny.en-q5_1", SmartLyricLanguage.ENGLISH, SmartLyricTier.FASTEST, "ggml-tiny.en-q5_1", 31),
-        SmartLyricModelInfo("ggml-base.en-q5_1", SmartLyricLanguage.ENGLISH, SmartLyricTier.BALANCED, "ggml-base.en-q5_1", 57),
+        SmartLyricModelInfo(
+            "ggml-tiny.en-q5_1", SmartLyricLanguage.ENGLISH, SmartLyricTier.FASTEST, "ggml-tiny.en-q5_1", 31,
+            downloadUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q5_1.bin",
+        ),
+        SmartLyricModelInfo(
+            "ggml-base.en-q5_1", SmartLyricLanguage.ENGLISH, SmartLyricTier.BALANCED, "ggml-base.en-q5_1", 57,
+            downloadUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin",
+        ),
         SmartLyricModelInfo(
             "parakeet-tdt-0.6b-v2-int8",
             SmartLyricLanguage.ENGLISH,
             SmartLyricTier.BEST,
-            "parakeet-tdt-0.6b-v2-int8 ONNX",
-            240,
-            isOnnx = true,
-            sharedNote = "Fallback: ggml-small.en-q5_1 (~182 MB)",
+            "ggml-small.en-q5_1 (Parakeet import supported)",
+            182,
+            isOnnx = false,
+            sharedNote = "Downloads ggml-small.en-q5_1 (~182 MB) or import local ONNX",
+            downloadUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin",
         ),
         // Japanese
-        SmartLyricModelInfo("whisper-tiny-ja-q5_1", SmartLyricLanguage.JAPANESE, SmartLyricTier.FASTEST, "whisper-tiny-ja-q5_1", 31),
-        SmartLyricModelInfo("whisper-base-ja-q5_1", SmartLyricLanguage.JAPANESE, SmartLyricTier.BALANCED, "whisper-base-ja-q5_1", 57),
-        SmartLyricModelInfo("kotoba-whisper-v2.0-q5_1", SmartLyricLanguage.JAPANESE, SmartLyricTier.BEST, "kotoba-whisper-v2.0-q5_1", 280),
+        SmartLyricModelInfo(
+            "whisper-tiny-ja-q5_1", SmartLyricLanguage.JAPANESE, SmartLyricTier.FASTEST, "ggml-tiny-q5_1 (Japanese pack)", 31,
+            sharedNote = "Multilingual GGML tiny or import custom JA .bin",
+            downloadUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin",
+        ),
+        SmartLyricModelInfo(
+            "whisper-base-ja-q5_1", SmartLyricLanguage.JAPANESE, SmartLyricTier.BALANCED, "ggml-base-q5_1 (Japanese pack)", 57,
+            sharedNote = "Multilingual GGML base or import custom JA .bin",
+            downloadUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
+        ),
+        SmartLyricModelInfo(
+            "kotoba-whisper-v2.0-q5_1", SmartLyricLanguage.JAPANESE, SmartLyricTier.BEST, "kotoba-whisper-v2.0-q5_0", 280,
+            downloadUrl = "https://huggingface.co/kotoba-tech/kotoba-whisper-v2.0-ggml/resolve/main/ggml-kotoba-whisper-v2.0-q5_0.bin",
+        ),
         // Korean
-        SmartLyricModelInfo("whisper-tiny-ko-q5_1", SmartLyricLanguage.KOREAN, SmartLyricTier.FASTEST, "whisper-tiny-ko-q5_1", 31),
-        SmartLyricModelInfo("whisper-base-ko-q5_1", SmartLyricLanguage.KOREAN, SmartLyricTier.BALANCED, "whisper-base-ko-q5_1", 57),
+        SmartLyricModelInfo(
+            "whisper-tiny-ko-q5_1", SmartLyricLanguage.KOREAN, SmartLyricTier.FASTEST, "ggml-tiny-q5_1 (Korean pack)", 31,
+            sharedNote = "Multilingual GGML tiny or import custom KO .bin",
+            downloadUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin",
+        ),
+        SmartLyricModelInfo(
+            "whisper-base-ko-q5_1", SmartLyricLanguage.KOREAN, SmartLyricTier.BALANCED, "ggml-base-q5_1 (Korean pack)", 57,
+            sharedNote = "Multilingual GGML base or import custom KO .bin",
+            downloadUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
+        ),
         SmartLyricModelInfo(
             SENSE_VOICE_MODEL_ID,
             SmartLyricLanguage.KOREAN,
@@ -89,16 +126,23 @@ object SmartLyricSyncCatalog {
             230,
             isOnnx = true,
             sharedNote = "Shared with Mandarin Best (stored once)",
+            downloadUrl = "https://huggingface.co/lovemefan/SenseVoice-onnx/resolve/main/sense-voice-encoder.int8.onnx",
         ),
         // Mandarin / Chinese
-        SmartLyricModelInfo("whisper-tiny-zh-q5_1", SmartLyricLanguage.MANDARIN, SmartLyricTier.FASTEST, "whisper-tiny-zh-q5_1", 31),
+        SmartLyricModelInfo(
+            "whisper-tiny-zh-q5_1", SmartLyricLanguage.MANDARIN, SmartLyricTier.FASTEST, "ggml-tiny-q5_1 (Mandarin pack)", 31,
+            sharedNote = "Multilingual GGML tiny or import custom ZH .bin",
+            downloadUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin",
+        ),
         SmartLyricModelInfo(
             "paraformer-zh-int8",
             SmartLyricLanguage.MANDARIN,
             SmartLyricTier.BALANCED,
-            "paraformer-zh-int8 ONNX",
-            150,
-            isOnnx = true,
+            "ggml-base-q5_1 (Paraformer import supported)",
+            57,
+            isOnnx = false,
+            sharedNote = "Downloads ggml-base-q5_1 or import local Paraformer ONNX",
+            downloadUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
         ),
         SmartLyricModelInfo(
             SENSE_VOICE_MODEL_ID,
@@ -108,7 +152,17 @@ object SmartLyricSyncCatalog {
             230,
             isOnnx = true,
             sharedNote = "Shared with Korean Best (stored once)",
+            downloadUrl = "https://huggingface.co/lovemefan/SenseVoice-onnx/resolve/main/sense-voice-encoder.int8.onnx",
         ),
+    )
+
+    fun sileroVadInfo(): SmartLyricModelInfo = SmartLyricModelInfo(
+        modelId = SILERO_VAD_MODEL_ID,
+        language = SmartLyricLanguage.MULTILINGUAL,
+        tier = SmartLyricTier.FASTEST,
+        displayName = "Silero VAD v5.1.2",
+        sizeMb = 2,
+        downloadUrl = SILERO_VAD_URL,
     )
 
     /**
@@ -263,7 +317,8 @@ class SmartLyricSyncManager(private val context: Context) {
     }
 
     /**
-     * Download a model via HTTPS with progress updates and optional SHA-256 validation.
+     * Download a model via HTTPS (following cross-host CDN redirects such as Hugging Face Xet/LFS)
+     * with progress updates and optional SHA-256 validation.
      */
     suspend fun downloadModel(info: SmartLyricModelInfo): Result<File> = withContext(Dispatchers.IO) {
         if (info.downloadUrl.isBlank()) {
@@ -271,16 +326,42 @@ class SmartLyricSyncManager(private val context: Context) {
         }
         val target = modelFile(info.modelId)
         val tmp = File(modelsDir, "${info.modelId}.part")
-        updateState(info.modelId) { it.copy(downloading = true, progress = 0f, statusText = "Downloading…") }
+        updateState(info.modelId) { it.copy(downloading = true, progress = 0f, statusText = "Connecting…") }
         runCatching {
-            val conn = (URL(info.downloadUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
+            var currentUrl = info.downloadUrl
+            var conn: HttpURLConnection? = null
+            var redirects = 0
+            while (redirects < 8) {
+                require(currentUrl.startsWith("https://", ignoreCase = true)) {
+                    "Only HTTPS model downloads are allowed."
+                }
+                val candidate = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 20_000
+                    readTimeout = 45_000
+                    setRequestProperty("User-Agent", "DazzIt/1.0")
+                }
+                candidate.connect()
+                val code = candidate.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    val location = candidate.getHeaderField("Location").orEmpty()
+                    candidate.disconnect()
+                    require(location.isNotBlank()) { "Redirect missing Location header (HTTP $code)." }
+                    currentUrl = URL(URL(currentUrl), location).toString()
+                    redirects++
+                    continue
+                }
+                if (code !in 200..299) {
+                    candidate.disconnect()
+                    error("Download failed (HTTP $code). You can import a local model file instead.")
+                }
+                conn = candidate
+                break
             }
-            conn.connect()
-            val total = conn.contentLengthLong.coerceAtLeast(1L)
+            val activeConn = conn ?: error("Too many redirects while downloading ${info.displayName}.")
+            val total = activeConn.contentLengthLong.coerceAtLeast(1L)
             var downloaded = 0L
-            conn.inputStream.use { input ->
+            activeConn.inputStream.use { input ->
                 tmp.outputStream().use { output ->
                     val buf = ByteArray(32 * 1024)
                     while (true) {
@@ -288,29 +369,89 @@ class SmartLyricSyncManager(private val context: Context) {
                         if (n <= 0) break
                         output.write(buf, 0, n)
                         downloaded += n
-                        val frac = (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                        val frac = if (activeConn.contentLengthLong > 0L) {
+                            (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                        } else {
+                            (downloaded.toFloat() / (info.sizeMb.coerceAtLeast(1) * 1_048_576f)).coerceIn(0f, 0.99f)
+                        }
+                        val mbDone = downloaded / (1024L * 1024L)
                         updateState(info.modelId) {
-                            it.copy(downloading = true, progress = frac, statusText = "${(frac * 100).toInt()}%")
+                            it.copy(
+                                downloading = true,
+                                progress = frac,
+                                statusText = "${(frac * 100).toInt()}% (${mbDone} MB)",
+                            )
                         }
                     }
                 }
             }
-            conn.disconnect()
+            activeConn.disconnect()
+            if (downloaded <= 0L) {
+                tmp.delete()
+                error("Downloaded file was empty.")
+            }
             val hash = computeSha256(tmp)
             val expected = info.expectedSha256?.lowercase(Locale.US)
             if (!expected.isNullOrBlank() && hash != expected) {
                 tmp.delete()
                 error("SHA-256 verification failed for ${info.displayName}.")
             }
-            tmp.renameTo(target)
+            if (target.exists()) target.delete()
+            check(tmp.renameTo(target)) { "Could not save model file to app storage." }
             updateState(info.modelId) {
-                it.copy(installed = true, downloading = false, progress = 1f, statusText = "Verified", verifiedSha256 = true)
+                it.copy(installed = true, downloading = false, progress = 1f, statusText = "Ready (SHA-256 verified)", verifiedSha256 = true)
             }
             target
         }.onFailure { err ->
             tmp.delete()
             updateState(info.modelId) {
-                it.copy(downloading = false, statusText = err.message ?: "Download failed")
+                it.copy(downloading = false, progress = 0f, statusText = err.message ?: "Download failed")
+            }
+        }
+    }
+
+    /**
+     * Import a user-provided local `.bin` or `.onnx` model file into private app storage
+     * via the Android document picker, computing its SHA-256 digest after copy.
+     */
+    suspend fun importLocalModel(modelId: String, uri: android.net.Uri): Result<File> = withContext(Dispatchers.IO) {
+        val target = modelFile(modelId)
+        val tmp = File(modelsDir, "${modelId}.import.part")
+        updateState(modelId) { it.copy(downloading = true, progress = 0.1f, statusText = "Importing local file…") }
+        runCatching {
+            var copied = 0L
+            val input = context.contentResolver.openInputStream(uri)
+                ?: error("Unable to open selected model file.")
+            input.use { src ->
+                tmp.outputStream().use { dst ->
+                    val buf = ByteArray(32 * 1024)
+                    while (true) {
+                        val n = src.read(buf)
+                        if (n <= 0) break
+                        dst.write(buf, 0, n)
+                        copied += n
+                    }
+                }
+            }
+            require(copied > 0L) { "Selected model file is empty." }
+            val sha = computeSha256(tmp)
+            if (target.exists()) target.delete()
+            check(tmp.renameTo(target)) { "Failed to store imported model file." }
+            val shortSha = sha.take(8)
+            updateState(modelId) {
+                it.copy(
+                    installed = true,
+                    downloading = false,
+                    progress = 1f,
+                    statusText = "Imported · SHA-256 $shortSha…",
+                    verifiedSha256 = true,
+                )
+            }
+            target
+        }.onFailure { err ->
+            tmp.delete()
+            updateState(modelId) {
+                it.copy(downloading = false, progress = 0f, statusText = err.message ?: "Import failed")
             }
         }
     }

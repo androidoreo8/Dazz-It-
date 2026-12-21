@@ -64,6 +64,7 @@ fun GraphicEqDeckCard(
     onToggle: (Boolean) -> Unit,
     onUpdateBand: (Int, Float) -> Unit,
     onApplyPreset: (List<Float>) -> Unit,
+    otherDspActiveSummary: String = "",
 ) {
     val motion = LocalDazzitMotion.current
     Column(
@@ -82,9 +83,17 @@ fun GraphicEqDeckCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text("${bandsDb.size}-Band Graphic EQ", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = if (enabled) "${bandsDb.size}-band active" else "Bypassed",
+                    text = when {
+                        enabled -> "${bandsDb.size}-band active"
+                        otherDspActiveSummary.isNotBlank() -> "GEQ off · Other DSP active: $otherDspActiveSummary"
+                        else -> "Bypassed"
+                    },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (enabled || otherDspActiveSummary.isNotBlank()) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
             TextButton(
@@ -256,6 +265,7 @@ fun ToneAndDitherCard(
     onUpdateTuning432: (Tuning432Settings) -> Unit = {},
     onUpdateTubeAmp: (TubeAmpSettings) -> Unit = {},
     onUpdateR2rDac: (R2rDacSettings) -> Unit = {},
+    eqActiveInChain: Boolean? = null,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -348,18 +358,21 @@ fun ToneAndDitherCard(
         Tuning432Card(
             settings = tuning432,
             onUpdate = onUpdateTuning432,
+            eqActiveInChain = eqActiveInChain,
         )
 
         // Vacuum Tube Amplifier Simulator
         TubeAmpSimulatorCard(
             settings = tubeAmp,
             onUpdate = onUpdateTubeAmp,
+            eqActiveInChain = eqActiveInChain,
         )
 
         // R2R DAC Sound Effect Simulator (directly underneath Tube Amplifier Simulator)
         R2rDacSimulatorCard(
             settings = r2rDac,
             onUpdate = onUpdateR2rDac,
+            eqActiveInChain = eqActiveInChain,
         )
 
         // Customizable Output Dither (default OFF)
@@ -489,6 +502,7 @@ fun DitherCustomizableCard(
 fun Tuning432Card(
     settings: Tuning432Settings,
     onUpdate: (Tuning432Settings) -> Unit,
+    eqActiveInChain: Boolean? = null,
 ) {
     Column(
         modifier = Modifier
@@ -525,6 +539,17 @@ fun Tuning432Card(
             )
         }
 
+        val eqRelation432 = when (eqActiveInChain) {
+            true -> "Does not use EQ bands · Runs alongside active EQ in DSP chain"
+            false -> "Does not use EQ bands · Running standalone (EQ is off)"
+            null -> "Independent of EQ · Works with or without PEQ/GEQ"
+        }
+        Text(
+            text = eqRelation432,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (settings.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -533,7 +558,7 @@ fun Tuning432Card(
             Column(modifier = Modifier.weight(1f)) {
                 Text("Speed Change", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    text = "Lower tempo alongside pitch (pure analog varispeed, default On)",
+                    text = "Lower tempo alongside pitch (pure analog varispeed, default Off)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -551,6 +576,7 @@ fun Tuning432Card(
 fun TubeAmpSimulatorCard(
     settings: TubeAmpSettings,
     onUpdate: (TubeAmpSettings) -> Unit,
+    eqActiveInChain: Boolean? = null,
 ) {
     val motion = LocalDazzitMotion.current
     Column(
@@ -585,6 +611,16 @@ fun TubeAmpSimulatorCard(
                 modifier = Modifier.testTag("tube_amp_enable_switch"),
             )
         }
+        val eqRelationTube = when (eqActiveInChain) {
+            true -> "Does not use EQ bands · Applied after active EQ in DSP chain"
+            false -> "Does not use EQ bands · Running standalone (EQ is off)"
+            null -> "Independent of EQ · Works with or without PEQ/GEQ"
+        }
+        Text(
+            text = eqRelationTube,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (settings.isAudiblyChanging()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         TextButton(onClick = { onUpdate(TubeAmpSettings()) }) { Text("Reset to defaults") }
 
         Row(
@@ -667,6 +703,7 @@ fun TubeAmpSimulatorCard(
 fun R2rDacSimulatorCard(
     settings: R2rDacSettings,
     onUpdate: (R2rDacSettings) -> Unit,
+    eqActiveInChain: Boolean? = null,
 ) {
     val motion = LocalDazzitMotion.current
     Column(
@@ -701,6 +738,16 @@ fun R2rDacSimulatorCard(
                 modifier = Modifier.testTag("r2r_dac_enable_switch"),
             )
         }
+        val eqRelationR2r = when (eqActiveInChain) {
+            true -> "Does not use EQ bands · Applied after active EQ in DSP chain"
+            false -> "Does not use EQ bands · Running standalone (EQ is off)"
+            null -> "Independent of EQ · Works with or without PEQ/GEQ"
+        }
+        Text(
+            text = eqRelationR2r,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (settings.isAudiblyChanging()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         TextButton(onClick = { onUpdate(R2rDacSettings()) }) { Text("Reset to defaults") }
 
         Row(

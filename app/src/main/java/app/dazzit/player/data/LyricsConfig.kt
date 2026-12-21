@@ -16,6 +16,11 @@ enum class LyricsWindowStyle(
         badge = "Default",
         subtitle = "Blurred ambient mesh, bold left-aligned active lift & depth focus",
     ),
+    APPLE_MUSIC_SIDE_BY_SIDE(
+        title = "Apple Side-by-Side",
+        badge = "New",
+        subtitle = "Full-height Apple lyrics side-by-side with artwork, expanding top to bottom when controls fade",
+    ),
     SPOTIFY(
         title = "Spotify",
         badge = "Contrast",

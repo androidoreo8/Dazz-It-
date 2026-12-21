@@ -13,15 +13,15 @@ import kotlin.math.tanh
 /**
  * A=432 Hz concert-pitch tuning configuration.
  *
- * - [speedChangeEnabled] = `true` (default): Pure analog varispeed (`432 / 440 ≈ 0.981818×`),
- *   lowering both pitch and playback tempo together with zero granular artifacts.
- * - [speedChangeEnabled] = `false`: Real-time dual-window pitch shifter (`-31.77 cents`)
+ * - [speedChangeEnabled] = `false` (default): Real-time dual-window pitch shifter (`-31.77 cents`)
  *   preserving original playback tempo.
+ * - [speedChangeEnabled] = `true`: Pure analog varispeed (`432 / 440 ≈ 0.981818×`),
+ *   lowering both pitch and playback tempo together with zero granular artifacts.
  */
 @Serializable
 data class Tuning432Settings(
     val enabled: Boolean = false,
-    val speedChangeEnabled: Boolean = true,
+    val speedChangeEnabled: Boolean = false,
 ) {
     companion object {
         const val RATIO_432_OVER_440: Double = 432.0 / 440.0

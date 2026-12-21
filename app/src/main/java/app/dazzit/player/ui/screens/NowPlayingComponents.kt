@@ -159,6 +159,8 @@ data class PlayerExtraActions(
     val onSetSleepTimerMinutes: (Int?) -> Unit = {},
     val onToggleQueueAutoContinue: (Boolean) -> Unit = {},
     val onOpenOutputHub: () -> Unit = {},
+    val onOpenExplore: () -> Unit = {},
+    val onOpenStats: () -> Unit = {},
 )
 
 val LocalPlayerExtraActions = androidx.compose.runtime.compositionLocalOf { PlayerExtraActions() }

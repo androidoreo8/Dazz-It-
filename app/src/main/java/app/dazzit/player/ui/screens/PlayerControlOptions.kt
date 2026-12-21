@@ -1,20 +1,75 @@
 package app.dazzit.player.ui.screens
 
 import android.content.Context
-import androidx.compose.foundation.gestures.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import android.content.SharedPreferences
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SpeakerGroup
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import app.dazzit.player.data.PlayerDockAction
+import app.dazzit.player.data.PlayerNavButtonTarget
+import app.dazzit.player.ui.components.PrimaryNavTab
+import app.dazzit.player.ui.components.StitchPrimaryNavIcon
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
+import app.dazzit.player.ui.theme.applePressScale
 import kotlinx.coroutines.flow.MutableStateFlow
 
 internal object PlayerControls {
-    fun prefs(context: Context) = context.getSharedPreferences("player_controls", Context.MODE_PRIVATE)
+    fun prefs(context: Context): SharedPreferences =
+        context.getSharedPreferences("player_controls", Context.MODE_PRIVATE)
+
     private var fast: MutableState<Boolean>? = null
     fun performance(context: Context): MutableState<Boolean> =
         fast ?: mutableStateOf(prefs(context).getBoolean("performance", false)).also { fast = it }
@@ -23,6 +78,257 @@ internal object PlayerControls {
     fun actions(context: Context) = (0..1).mapNotNull {
         PlayerDockAction.byId(prefs(context).getString("slot$it", "").orEmpty())
     }.distinct()
+}
+
+/**
+ * Live-updating snapshot of bottom player control layout preferences so changes in Settings
+ * immediately reposition swipe buttons and the bottom-left minimize button.
+ */
+internal data class PlayerControlLayoutPrefs(
+    val swipeAnchor: Int = 2,      // 0 = Left, 1 = Middle, 2 = Right
+    val swipeBottomDp: Int = 0,
+    val swipeEdgeDp: Int = 0,
+    val minAnchor: Int = 0,        // 0 = Left (default), 1 = Middle, 2 = Right
+    val minBottomDp: Int = 0,
+    val minEdgeDp: Int = 0,
+)
+
+@Composable
+internal fun rememberPlayerControlLayoutPrefs(): PlayerControlLayoutPrefs {
+    val prefs = PlayerControls.prefs(LocalContext.current)
+    fun read() = PlayerControlLayoutPrefs(
+        swipeAnchor = prefs.getInt("anchor", 2),
+        swipeBottomDp = prefs.getInt("bottom", 0),
+        swipeEdgeDp = prefs.getInt("edge", 0),
+        minAnchor = prefs.getInt("min_anchor", 0),
+        minBottomDp = prefs.getInt("min_bottom", 0),
+        minEdgeDp = prefs.getInt("min_edge", 0),
+    )
+    var snapshot by remember { mutableStateOf(read()) }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            snapshot = read()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return snapshot
+}
+
+/**
+ * Optional composition local allowing mechanical decks (such as Open Reel) to gate horizontal
+ * track-skip swiping until prerequisite gestures (unthread & unmount) are completed.
+ */
+internal val LocalStageHorizontalSwipeGate = compositionLocalOf { true }
+
+internal fun Modifier.horizontalTrackSkipSwipe(
+    enabled: Boolean,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
+): Modifier = composed {
+    val latestEnabled by rememberUpdatedState(enabled)
+    val latestPrev by rememberUpdatedState(onSkipPrevious)
+    val latestNext by rememberUpdatedState(onSkipNext)
+    pointerInput(Unit) {
+        var dragX = 0f
+        var consumed = false
+        detectHorizontalDragGestures(
+            onDragStart = {
+                dragX = 0f
+                consumed = false
+            },
+            onDragCancel = {
+                dragX = 0f
+                consumed = false
+            },
+            onDragEnd = {
+                if (latestEnabled && !consumed) {
+                    // Updated direction: swipe left = next/forward skip, swipe right = previous/reverse skip.
+                    when {
+                        dragX <= -72f -> latestNext()
+                        dragX >= 72f -> latestPrev()
+                    }
+                }
+                dragX = 0f
+                consumed = false
+            },
+            onHorizontalDrag = { _, dragAmount ->
+                if (!latestEnabled) return@detectHorizontalDragGestures
+                dragX += dragAmount
+            },
+        )
+    }
+}
+
+/**
+ * Shared bottom-left minimize/close button for all Player UIs.
+ * Respects user position customization and automatically lifts above conflicting bottom buttons
+ * in landscape mode.
+ */
+@Composable
+internal fun BoxScope.PlayerMinimizeButton(
+    onMinimize: () -> Unit,
+    modifier: Modifier = Modifier,
+    isLandscape: Boolean = false,
+    avoidBottomConflictDp: Dp = 64.dp,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    testTag: String = "analog_player_minimize",
+) {
+    val layout = rememberPlayerControlLayoutPrefs()
+    val horizontalAlign = when (layout.minAnchor) {
+        1 -> Alignment.BottomCenter
+        2 -> Alignment.BottomEnd
+        else -> Alignment.BottomStart
+    }
+    // In landscape mode, if the minimize button shares the same horizontal zone as the swipe buttons,
+    // lift it cleanly above the conflicting row so neither obscures the other.
+    val conflictsWithSwipe = isLandscape && layout.minAnchor == layout.swipeAnchor
+    val extraLandscapeLift = if (conflictsWithSwipe) avoidBottomConflictDp else 0.dp
+    val bottomPadding = (layout.minBottomDp.dp + extraLandscapeLift).coerceAtLeast(0.dp)
+    val startPad = if (layout.minAnchor == 0) (12 + layout.minEdgeDp).dp else 0.dp
+    val endPad = if (layout.minAnchor == 2) (12 + layout.minEdgeDp).dp else 0.dp
+
+    Box(
+        modifier = modifier
+            .align(horizontalAlign)
+            .padding(start = startPad, end = endPad, bottom = bottomPadding)
+            .zIndex(8f)
+            .size(48.dp)
+            .applePressScale(0.90f)
+            .clip(CircleShape)
+            .background(containerColor)
+            .clickable(onClick = onMinimize)
+            .semantics { contentDescription = "Minimize player" }
+            .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.KeyboardArrowDown,
+            contentDescription = "Minimize player",
+            tint = tint,
+        )
+    }
+}
+
+/**
+ * Renders the customizable Home/navigation button for any Player UI, supporting every destination
+ * or hiding completely when [target] is [PlayerNavButtonTarget.OFF].
+ */
+@Composable
+internal fun PlayerNavTargetIcon(
+    target: PlayerNavButtonTarget,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    strokeWidthDp: Float = 1.8f,
+) {
+    when (target) {
+        PlayerNavButtonTarget.HOME -> StitchPrimaryNavIcon(
+            tab = PrimaryNavTab.HOME,
+            tint = tint,
+            strokeWidthDp = strokeWidthDp,
+            modifier = modifier,
+        )
+        PlayerNavButtonTarget.LIBRARY -> StitchPrimaryNavIcon(
+            tab = PrimaryNavTab.LIBRARY,
+            tint = tint,
+            strokeWidthDp = strokeWidthDp,
+            modifier = modifier,
+        )
+        PlayerNavButtonTarget.EXPLORE -> Icon(
+            imageVector = Icons.Outlined.Explore,
+            contentDescription = null,
+            tint = tint,
+            modifier = modifier,
+        )
+        PlayerNavButtonTarget.EQ -> Icon(
+            imageVector = Icons.Outlined.Tune,
+            contentDescription = null,
+            tint = tint,
+            modifier = modifier,
+        )
+        PlayerNavButtonTarget.OUTPUT -> Icon(
+            imageVector = Icons.Outlined.SpeakerGroup,
+            contentDescription = null,
+            tint = tint,
+            modifier = modifier,
+        )
+        PlayerNavButtonTarget.PROBE -> Icon(
+            imageVector = Icons.Outlined.Memory,
+            contentDescription = null,
+            tint = tint,
+            modifier = modifier,
+        )
+        PlayerNavButtonTarget.STATS -> Icon(
+            imageVector = Icons.Outlined.BarChart,
+            contentDescription = null,
+            tint = tint,
+            modifier = modifier,
+        )
+        PlayerNavButtonTarget.SETTINGS -> Icon(
+            imageVector = Icons.Outlined.Settings,
+            contentDescription = null,
+            tint = tint,
+            modifier = modifier,
+        )
+        PlayerNavButtonTarget.OFF -> Unit
+    }
+}
+
+internal fun executePlayerNavTarget(
+    target: PlayerNavButtonTarget,
+    onNavigateHome: () -> Unit,
+    onNavigateLibrary: () -> Unit,
+    onNavigateEq: () -> Unit,
+    onNavigateProbe: () -> Unit,
+    onNavigateSettings: () -> Unit,
+    extraActions: PlayerExtraActions,
+) {
+    when (target) {
+        PlayerNavButtonTarget.HOME -> onNavigateHome()
+        PlayerNavButtonTarget.LIBRARY -> onNavigateLibrary()
+        PlayerNavButtonTarget.EXPLORE -> extraActions.onOpenExplore()
+        PlayerNavButtonTarget.EQ -> onNavigateEq()
+        PlayerNavButtonTarget.OUTPUT -> extraActions.onOpenOutputHub()
+        PlayerNavButtonTarget.PROBE -> onNavigateProbe()
+        PlayerNavButtonTarget.STATS -> extraActions.onOpenStats()
+        PlayerNavButtonTarget.SETTINGS -> onNavigateSettings()
+        PlayerNavButtonTarget.OFF -> Unit
+    }
+}
+
+internal fun PlayerNavButtonTarget.accessibleLabel(): String = when (this) {
+    PlayerNavButtonTarget.OFF -> ""
+    else -> "Open $title"
+}
+
+@Composable
+internal fun PlayerNavTargetButton(
+    target: PlayerNavButtonTarget,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    strokeWidthDp: Float = 1.8f,
+) {
+    if (target == PlayerNavButtonTarget.OFF) return
+    val adaptive = LocalDazzitAdaptive.current
+    Box(
+        modifier = modifier
+            .size(adaptive.transportButtonSize)
+            .applePressScale(0.92f)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = target.accessibleLabel() }
+            .testTag("home_nav_button"),
+        contentAlignment = Alignment.Center,
+    ) {
+        PlayerNavTargetIcon(
+            target = target,
+            tint = tint,
+            strokeWidthDp = strokeWidthDp,
+            modifier = Modifier.size(if (adaptive.isTinyScreen) 24.dp else 30.dp),
+        )
+    }
 }
 
 internal fun Modifier.wakeOnly(faded: Boolean) = composed {
@@ -41,7 +347,8 @@ internal fun Modifier.wakeOnly(faded: Boolean) = composed {
     }
 }
 
-@Composable internal fun HandleDockCommand(action: (String) -> Unit) {
+@Composable
+internal fun HandleDockCommand(action: (String) -> Unit) {
     val current by rememberUpdatedState(action)
     LaunchedEffect(Unit) {
         PlayerControls.pending.collect { id ->
@@ -50,14 +357,20 @@ internal fun Modifier.wakeOnly(faded: Boolean) = composed {
     }
 }
 
-@Composable internal fun PlayerControlOptions() {
+@Composable
+internal fun PlayerControlOptions() {
     val prefs = PlayerControls.prefs(LocalContext.current)
     var side by remember { mutableIntStateOf(prefs.getInt("anchor", 2)) }
+    var minAnchor by remember { mutableIntStateOf(prefs.getInt("min_anchor", 0)) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Swipe buttons", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Left", "Middle", "Right").forEachIndexed { i, name ->
-                FilterChip(side == i, { side = i; prefs.edit().putInt("anchor", i).apply() }, { Text(name) })
+                FilterChip(
+                    selected = side == i,
+                    onClick = { side = i; prefs.edit().putInt("anchor", i).apply() },
+                    label = { Text(name) },
+                )
             }
         }
         for (key in listOf("bottom", "edge")) {
@@ -66,12 +379,35 @@ internal fun Modifier.wakeOnly(faded: Boolean) = composed {
             Text("${if (key == "edge") "Side" else "Bottom"} · $margin dp")
             Slider(margin.toFloat(), { margin = it.toInt(); prefs.edit().putInt(key, margin).apply() }, valueRange = 0f..80f)
         }
-        Text("Notification shortcuts", style = MaterialTheme.typography.titleMedium)
+
+        Text("Minimize button", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+        Text(
+            "Anchored bottom-left by default. Automatically lifts above conflicting controls in landscape.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Left", "Middle", "Right").forEachIndexed { i, name ->
+                FilterChip(
+                    selected = minAnchor == i,
+                    onClick = { minAnchor = i; prefs.edit().putInt("min_anchor", i).apply() },
+                    label = { Text(name) },
+                )
+            }
+        }
+        for ((key, label) in listOf("min_bottom" to "Bottom", "min_edge" to "Side")) {
+            if (key == "min_edge" && minAnchor == 1) continue
+            var margin by remember(key) { mutableIntStateOf(prefs.getInt(key, 0)) }
+            Text("$label · $margin dp")
+            Slider(margin.toFloat(), { margin = it.toInt(); prefs.edit().putInt(key, margin).apply() }, valueRange = 0f..80f)
+        }
+
+        Text("Notification shortcuts", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
         repeat(2) { i ->
             var expanded by remember { mutableStateOf(false) }
             var id by remember { mutableStateOf(prefs.getString("slot$i", "").orEmpty()) }
             Box {
-                OutlinedButton({ expanded = true }) { Text("${i+1} · ${PlayerDockAction.byId(id)?.label ?: "None"}") }
+                OutlinedButton({ expanded = true }) { Text("${i + 1} · ${PlayerDockAction.byId(id)?.label ?: "None"}") }
                 DropdownMenu(expanded, { expanded = false }) {
                     (listOf(null) + PlayerDockAction.entries).forEach { item ->
                         DropdownMenuItem(text = { Text(item?.label ?: "None") }, onClick = {

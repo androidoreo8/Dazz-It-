@@ -698,7 +698,7 @@ fun CassetteNowPlayingScreen(
         }
     }
 
-    fun swapCassette(dir: Int, fromSwipe: Boolean = false) {
+    fun swapCassette(dir: Int, fromSwipe: Boolean = false, callSkipCallback: Boolean = true) {
         if (isSwapping || isClosingDoor) return
         cancelEngagingOrDoorClose()
         isSwapping = true
@@ -717,7 +717,9 @@ fun CassetteNowPlayingScreen(
                     isDoorOpen = true
                 }
                 emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_SLIDE)
-                if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                if (callSkipCallback) {
+                    if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                }
                 emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_SEAT)
                 if (!(fromSwipe && !wasPlaying)) {
                     emitPlayerSfx(PlayerUiSfx.CASSETTE_DOOR_LATCH)
@@ -776,7 +778,9 @@ fun CassetteNowPlayingScreen(
                 alphaOutJob.join()
                 tiltOutJob.join()
 
-                if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                if (callSkipCallback) {
+                    if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                }
                 swapSlideRatio.snapTo(if (dir > 0) 1.22f else -1.22f)
                 swapTiltDeg.snapTo(if (dir > 0) 2.4f else -2.4f)
                 swapAlpha.snapTo(0f)
@@ -870,20 +874,26 @@ fun CassetteNowPlayingScreen(
         }
     }
 
-    val adaptiveLayout = LocalDazzitAdaptive.current
-    if (cassetteCfg.deckLayout == CassetteDeckLayout.OPEN_REEL && !uiState.showLyrics) {
-        OpenReelNowPlayingScreen(
-            uiState = uiState,
-            onBack = onMinimize,
-            onTogglePlay = onTogglePlayPause,
-            onPrevious = onSkipPrevious,
-            onNext = onSkipNext,
-            onSeekTo = onSeekTo,
-            onOpenLyrics = onToggleLyrics,
-            onOpenQueue = onNavigateLibrary,
-        )
-        return
+    val isOpenReel = cassetteCfg.deckLayout == CassetteDeckLayout.OPEN_REEL
+    var openReelSwapToken by remember { mutableStateOf(0L) }
+    var openReelSwapDir by remember { mutableStateOf(1) }
+    var openReelSwipeReady by remember { mutableStateOf(false) }
+
+    var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
+    LaunchedEffect(uiState.trackTransitionEvent.eventId, cassetteCfg.deckLayout) {
+        val ev = uiState.trackTransitionEvent
+        if (ev.eventId != lastObservedTransitionId) {
+            lastObservedTransitionId = ev.eventId
+            if (ev.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE &&
+                cassetteCfg.deckLayout != CassetteDeckLayout.OPEN_REEL &&
+                cassetteCfg.deckLayout != CassetteDeckLayout.PORTABLE_WALKMAN
+            ) {
+                swapCassette(1, fromSwipe = false, callSkipCallback = false)
+            }
+        }
     }
+
+    val adaptiveLayout = LocalDazzitAdaptive.current
     if (cassetteCfg.deckLayout == CassetteDeckLayout.PORTABLE_WALKMAN &&
         adaptiveLayout.isLandscape &&
         !uiState.showLyrics
@@ -913,6 +923,9 @@ fun CassetteNowPlayingScreen(
         return
     }
 
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalStageHorizontalSwipeGate provides (!isOpenReel || openReelSwipeReady),
+    ) {
     AnalogNowPlayingShell(
         uiState = uiState,
         onOpenAudioFile = onOpenAudioFile,
@@ -923,8 +936,24 @@ fun CassetteNowPlayingScreen(
         onNavigateProbe = onNavigateProbe,
         onNavigateSettings = onNavigateSettings,
         onTogglePlayPause = { togglePlaybackWithDeck() },
-        onSkipNext = { swapCassette(1, fromSwipe = false) },
-        onSkipPrevious = { swapCassette(-1, fromSwipe = false) },
+        onSkipNext = {
+            if (isOpenReel) {
+                openReelSwapDir = 1
+                openReelSwapToken += 1L
+                onSkipNext()
+            } else {
+                swapCassette(1, fromSwipe = false)
+            }
+        },
+        onSkipPrevious = {
+            if (isOpenReel) {
+                openReelSwapDir = -1
+                openReelSwapToken += 1L
+                onSkipPrevious()
+            } else {
+                swapCassette(-1, fromSwipe = false)
+            }
+        },
         onStopAndReset = onStopAndReset,
         onRestartTrack = onRestartTrack,
         onCyclePlaybackMode = onCyclePlaybackMode,
@@ -1022,6 +1051,33 @@ fun CassetteNowPlayingScreen(
             2 -> -0.17f
             3 -> 0.14f
             else -> 0f
+        }
+
+        if (isOpenReel) {
+            OpenReelDeckStage(
+                uiState = uiState,
+                progress = progress,
+                seekSpinDir = seekSpinDir,
+                strainOffsetX = with(density) { strainJitterXDp.toPx() },
+                strainOffsetY = with(density) { strainJitterYDp.toPx() },
+                strainRotDeg = strainJitterRotDeg,
+                onSkipPrevious = {
+                    openReelSwapDir = -1
+                    openReelSwapToken += 1L
+                    onSkipPrevious()
+                },
+                onSkipNext = {
+                    openReelSwapDir = 1
+                    openReelSwapToken += 1L
+                    onSkipNext()
+                },
+                onSwapTriggerToken = openReelSwapToken,
+                onSwapDirection = openReelSwapDir,
+                onTapStageForInfo = onTapStage,
+                onSwipeReadyChanged = { ready -> openReelSwipeReady = ready },
+                modifier = Modifier.fillMaxSize(),
+            )
+            return@AnalogNowPlayingShell
         }
 
         if (cassetteCfg.deckLayout == CassetteDeckLayout.PORTABLE_WALKMAN) {
@@ -2189,6 +2245,7 @@ fun CassetteNowPlayingScreen(
                 }
             }
         }
+    }
     }
 }
 

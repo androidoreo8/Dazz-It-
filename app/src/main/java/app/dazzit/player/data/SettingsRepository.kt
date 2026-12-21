@@ -418,6 +418,13 @@ enum class ModeSwipeAction(
 enum class PlayerNavButtonTarget(val title: String) {
     HOME("Home"),
     LIBRARY("Library"),
+    EXPLORE("Explore"),
+    EQ("EQ"),
+    OUTPUT("Output"),
+    PROBE("DAC Probe"),
+    STATS("Stats"),
+    SETTINGS("Settings"),
+    OFF("Off"),
     ;
 
     companion object {

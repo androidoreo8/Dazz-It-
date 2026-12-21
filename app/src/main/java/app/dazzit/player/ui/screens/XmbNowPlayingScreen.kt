@@ -297,7 +297,7 @@ fun XmbNowPlayingScreen(
     }
 
     HandleDockCommand { executeDockActionId(it) }
-    val dockPrefs = PlayerControls.prefs(androidx.compose.ui.platform.LocalContext.current)
+    val layoutPrefs = rememberPlayerControlLayoutPrefs()
     fun executeDockAction(action: XmbDockAction) = executeDockActionId(action.id)
 
     val latestShowLyrics by rememberUpdatedState(uiState.showLyrics)
@@ -373,6 +373,11 @@ fun XmbNowPlayingScreen(
         val stageContent: @Composable (Modifier) -> Unit = { stageMod ->
             Box(
                 modifier = stageMod
+                    .horizontalTrackSkipSwipe(
+                        enabled = !uiState.showLyrics,
+                        onSkipPrevious = onSkipPrevious,
+                        onSkipNext = onSkipNext,
+                    )
                     .pointerInput(Unit) {
                         var stageDragY = 0f
                         var draggingDownSheet = false
@@ -761,59 +766,40 @@ fun XmbNowPlayingScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .wakeOnly(!controlsVisible && settings.fadeBottomButtons).graphicsLayer { alpha = bottomButtonsAlpha }
-                    .padding(top = 4.dp, bottom = 4.dp + dockPrefs.getInt("bottom", 0).dp, end = 4.dp),
+                        .padding(top = 4.dp, bottom = 4.dp + layoutPrefs.swipeBottomDp.dp, end = 4.dp),
                 ) {
-                    val anchor = dockPrefs.getInt("anchor", 2)
-                val space = maxWidth - adaptive.transportButtonSize - adaptive.playButtonSize - 16.dp
-                val gap = dockPrefs.getInt("edge", 0).dp.coerceAtMost((space - adaptive.transportButtonSize).coerceAtLeast(0.dp))
-                val navAlign = when {
-                    anchor == 0 -> Alignment.CenterEnd
-                    anchor == 2 && maxWidth >= 316.dp + gap * 2 -> Alignment.Center
-                    else -> Alignment.CenterStart
-                }
-                val buttonsAlign = when {
-                    anchor == 0 -> Alignment.CenterStart
-                    anchor == 1 && space >= adaptive.transportButtonSize * 2 -> Alignment.Center
-                    else -> Alignment.CenterEnd
-                }
+                    val anchor = layoutPrefs.swipeAnchor
+                    val space = maxWidth - adaptive.transportButtonSize - adaptive.playButtonSize - 16.dp
+                    val gap = layoutPrefs.swipeEdgeDp.dp.coerceAtMost((space - adaptive.transportButtonSize).coerceAtLeast(0.dp))
+                    val navAlign = when {
+                        anchor == 0 -> Alignment.CenterEnd
+                        anchor == 2 && maxWidth >= 316.dp + gap * 2 -> Alignment.Center
+                        else -> Alignment.CenterStart
+                    }
+                    val buttonsAlign = when {
+                        anchor == 0 -> Alignment.CenterStart
+                        anchor == 1 && space >= adaptive.transportButtonSize * 2 -> Alignment.Center
+                        else -> Alignment.CenterEnd
+                    }
 
                     val navBtnSize = adaptive.transportButtonSize
-                    // Center (or Start on narrow widths): Home or Library Nav Button
-                    Box(
+                    PlayerNavTargetButton(
+                        target = navTarget,
+                        onClick = {
+                            executePlayerNavTarget(
+                                target = navTarget,
+                                onNavigateHome = onNavigateHome,
+                                onNavigateLibrary = onNavigateLibrary,
+                                onNavigateEq = onNavigateEq,
+                                onNavigateProbe = onNavigateProbe,
+                                onNavigateSettings = onNavigateSettings,
+                                extraActions = extraActions,
+                            )
+                        },
                         modifier = Modifier
                             .align(navAlign)
-                            .zIndex(2f)
-                            .size(navBtnSize)
-                            .applePressScale(0.92f)
-                            .clip(CircleShape)
-                            .clickable {
-                                if (navTarget == PlayerNavButtonTarget.HOME) {
-                                    onNavigateHome()
-                                } else {
-                                    onNavigateLibrary()
-                                }
-                            }
-                            .semantics {
-                                contentDescription = if (navTarget == PlayerNavButtonTarget.HOME) {
-                                    "Open Home"
-                                } else {
-                                    "Open Library"
-                                }
-                            }
-                            .testTag("home_nav_button"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        StitchPrimaryNavIcon(
-                            tab = if (navTarget == PlayerNavButtonTarget.HOME) {
-                                PrimaryNavTab.HOME
-                            } else {
-                                PrimaryNavTab.LIBRARY
-                            },
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            strokeWidthDp = 1.8f,
-                            modifier = Modifier.size(if (adaptive.isTinyScreen) 24.dp else 30.dp),
-                        )
-                    }
+                            .zIndex(2f),
+                    )
 
                     // Right: Mode Flick & Play/Pause Flick
                     Row(
@@ -987,31 +973,36 @@ fun XmbNowPlayingScreen(
         }
 
         if (isSplitLandscape) {
-            Row(
+            val stageWidthFraction by animateFloatAsState(
+                targetValue = if (!isImmersiveLyricsFullscreen) 0.50f else 1.0f,
+                animationSpec = motion.tweenSpec(320),
+                label = "xmbLandscapeStageFrac",
+            )
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = adaptive.stageMaxWidth)
                     .align(Alignment.Center)
-                    .navigationBarsPadding(),
-                verticalAlignment = Alignment.CenterVertically,
+                    .then(if (isImmersiveLyricsFullscreen) Modifier else Modifier.navigationBarsPadding()),
             ) {
+                val stageW = maxWidth * stageWidthFraction
+                val ctrlW = (maxWidth - stageW).coerceAtLeast(0.dp)
                 stageContent(
                     Modifier
-                        .weight(1f)
+                        .align(Alignment.CenterStart)
+                        .width(stageW)
                         .fillMaxHeight(),
                 )
-                AnimatedVisibility(
-                    visible = !isImmersiveLyricsFullscreen,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    enter = fadeIn(motion.tweenSpec(280)),
-                    exit = fadeOut(motion.tweenSpec(240)),
-                ) {
+                if (ctrlW > 4.dp) {
                     controlsColumnBlock(
                         Modifier
-                            .fillMaxSize()
-                            .statusBarsPadding(),
+                            .align(Alignment.CenterEnd)
+                            .width(ctrlW)
+                            .fillMaxHeight()
+                            .statusBarsPadding()
+                            .graphicsLayer {
+                                alpha = (1f - (stageWidthFraction - 0.50f) * 2f).coerceIn(0f, 1f)
+                            },
                     )
                 }
             }
@@ -1037,6 +1028,19 @@ fun XmbNowPlayingScreen(
                     controlsColumnBlock(Modifier.fillMaxWidth())
                 }
             }
+        }
+
+        if (!isImmersiveLyricsFullscreen) {
+            PlayerMinimizeButton(
+                onMinimize = onMinimize,
+                isLandscape = isSplitLandscape,
+                avoidBottomConflictDp = 76.dp,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = if (isCompactVertical) 8.dp else 18.dp)
+                    .graphicsLayer { alpha = bottomButtonsAlpha },
+                testTag = "xmb_player_minimize",
+            )
         }
     }
 

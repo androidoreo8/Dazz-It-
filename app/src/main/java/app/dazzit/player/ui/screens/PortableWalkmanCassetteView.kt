@@ -1,6 +1,9 @@
 package app.dazzit.player.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -30,6 +33,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Eject
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
@@ -44,14 +48,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -61,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -140,8 +150,52 @@ internal fun PortableWalkmanCassetteDeck(
     val effectiveProgress = scrubbingProgress ?: clampedProgress
     val packState = remember(effectiveProgress) { computeRealisticTapePackState(effectiveProgress) }
 
-    val elapsedText = remember(uiState.positionMs) {
-        val totalSec = (uiState.positionMs / 1000L).coerceAtLeast(0L)
+    val scope = rememberCoroutineScope()
+    val shakeOffsetPx = remember { Animatable(0f) }
+    val ejectProgress = remember { Animatable(0f) } // 0 = seated, 1 = ejected out
+    val tapeSwapDir = remember { mutableFloatStateOf(1f) }
+    var lastObservedTransitionId by remember { mutableLongStateOf(uiState.trackTransitionEvent.eventId) }
+    var lastBoundarySfxMs by remember { mutableLongStateOf(0L) }
+
+    fun triggerBoundaryShake() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastBoundarySfxMs >= 260L) {
+            lastBoundarySfxMs = now
+            emitSfx(PlayerUiSfx.CASSETTE_SEEK_RESIST)
+        }
+        scope.launch {
+            shakeOffsetPx.stop()
+            val pulses = listOf(-12f, 11f, -8f, 6f, -3f, 0f)
+            pulses.forEach { target ->
+                shakeOffsetPx.animateTo(target, tween(34, easing = FastOutSlowInEasing))
+            }
+        }
+    }
+
+    suspend fun runEjectSwapAnimation(direction: Float) {
+        tapeSwapDir.floatValue = direction
+        emitSfx(PlayerUiSfx.CASSETTE_KEY_EJECT)
+        emitSfx(PlayerUiSfx.CASSETTE_DOOR_UNLATCH)
+        ejectProgress.animateTo(1f, tween(210, easing = FastOutSlowInEasing))
+        emitSfx(PlayerUiSfx.CASSETTE_TAPE_SLIDE)
+        kotlinx.coroutines.delay(95L)
+        emitSfx(PlayerUiSfx.CASSETTE_TAPE_SEAT)
+        ejectProgress.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 360f))
+        emitSfx(PlayerUiSfx.CASSETTE_DOOR_LATCH)
+    }
+
+    // Play eject/swap animation identically for manual skips, bottom UI switches, AND natural auto-advance.
+    LaunchedEffect(uiState.trackTransitionEvent.eventId) {
+        val nextId = uiState.trackTransitionEvent.eventId
+        if (nextId > lastObservedTransitionId) {
+            lastObservedTransitionId = nextId
+            runEjectSwapAnimation(uiState.trackTransitionEvent.direction.toFloat().coerceIn(-1f, 1f))
+        }
+    }
+
+    val elapsedText = remember(scrubbingProgress, uiState.positionMs, durationMs) {
+        val shownMs = scrubbingProgress?.let { (it * durationMs).toLong() } ?: uiState.positionMs
+        val totalSec = (shownMs / 1000L).coerceAtLeast(0L)
         String.format(Locale.US, "%d:%02d", totalSec / 60L, totalSec % 60L)
     }
 
@@ -163,14 +217,15 @@ internal fun PortableWalkmanCassetteDeck(
         modifier = containerModifier,
         contentAlignment = Alignment.Center,
     ) {
-        // Outer dark rubberized handheld Walkman shell
+        // Outer dark rubberized handheld Walkman shell with boundary shake physics
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .shadow(14.dp, RoundedCornerShape(26.dp)),
+                .graphicsLayer { translationX = shakeOffsetPx.value }
+                .shadow(16.dp, RoundedCornerShape(26.dp)),
             shape = RoundedCornerShape(26.dp),
-            color = Color(0xFF171A1F),
-            border = BorderStroke(2.dp, Color(0xFF2E343D)),
+            color = Color(0xFF16191E),
+            border = BorderStroke(2.dp, Color(0xFF343B45)),
         ) {
             Column(
                 modifier = Modifier
@@ -190,7 +245,55 @@ internal fun PortableWalkmanCassetteDeck(
                         )
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
-                    // Subtle top header row: Dazzit engraved wordmark + minimize button in fullscreen
+                    // Subtle brushed metal micro-grain & corner Phillips screws for skeuomorphic depth
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val grainCount = 26
+                        for (i in 0 until grainCount) {
+                            val y = size.height * (i.toFloat() / grainCount)
+                            drawLine(
+                                color = if (i % 2 == 0) Color.White.copy(alpha = 0.025f) else Color.Black.copy(alpha = 0.03f),
+                                start = Offset(0f, y),
+                                end = Offset(size.width, y),
+                                strokeWidth = 1f,
+                            )
+                        }
+                        if (cassetteCfg.showMicroScrews) {
+                            val inset = 9.dp.toPx()
+                            val r = 3.2.dp.toPx()
+                            val pts = listOf(
+                                Offset(inset, inset),
+                                Offset(size.width - inset, inset),
+                                Offset(inset, size.height - inset),
+                                Offset(size.width - inset, size.height - inset),
+                            )
+                            pts.forEach { p ->
+                                drawCircle(Color(0xFF0E1418).copy(alpha = 0.58f), radius = r + 1f, center = p)
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        listOf(Color(0xFFCAD4DC), Color(0xFF4F5A63)),
+                                        center = p - Offset(r * 0.3f, r * 0.3f),
+                                        radius = r * 1.4f,
+                                    ),
+                                    radius = r,
+                                    center = p,
+                                )
+                                drawLine(
+                                    color = Color(0xFF1B2228),
+                                    start = Offset(p.x - r * 0.6f, p.y),
+                                    end = Offset(p.x + r * 0.6f, p.y),
+                                    strokeWidth = 1.1f,
+                                )
+                                drawLine(
+                                    color = Color(0xFF1B2228),
+                                    start = Offset(p.x, p.y - r * 0.6f),
+                                    end = Offset(p.x, p.y + r * 0.6f),
+                                    strokeWidth = 1.1f,
+                                )
+                            }
+                        }
+                    }
+
+                    // Top bezel row: power LED jewel & interactive eject trigger (Dazzit wordmark removed)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -198,36 +301,52 @@ internal fun PortableWalkmanCassetteDeck(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (isFullscreenLandscape) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(start = 10.dp),
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.Black.copy(alpha = 0.22f))
-                                    .clickable(onClick = onMinimize)
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                                    .testTag("walkman_minimize_btn"),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.KeyboardArrowDown,
-                                    contentDescription = "Minimize player",
-                                    tint = Color.White.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        } else {
-                            Spacer(modifier = Modifier.width(8.dp))
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (uiState.isPlaying) Color(0xFFFF7A26) else Color(0xFF3A444D)),
+                            )
                         }
 
-                        Text(
-                            text = "Dazzit",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.4.sp,
-                            ),
-                            color = Color.White.copy(alpha = 0.84f),
-                        )
+                        Surface(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 32.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    scope.launch {
+                                        runEjectSwapAnimation(1f)
+                                        onSkipNext()
+                                    }
+                                }
+                                .testTag("walkman_eject_btn"),
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color.Black.copy(alpha = 0.28f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Eject,
+                                    contentDescription = "Eject tape and skip to next track",
+                                    tint = Color.White.copy(alpha = 0.88f),
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = "EJECT",
+                                    style = MonoSmStyle.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
+                                    color = Color.White.copy(alpha = 0.84f),
+                                )
+                            }
+                        }
                     }
 
                     // Main horizontal cassette viewport + right side EQ button
@@ -238,20 +357,21 @@ internal fun PortableWalkmanCassetteDeck(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Large recessed glass cassette viewport
+                        // Large recessed glass cassette viewport (clipToBounds keeps ejected tape cleanly cut off)
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(14.dp))
+                                .clipToBounds()
                                 .background(Color(0xFF14181D))
                                 .border(
-                                    width = 1.6.dp,
+                                    width = 2.dp,
                                     brush = Brush.verticalGradient(
                                         listOf(
-                                            Color.Black.copy(alpha = 0.65f),
-                                            Color.White.copy(alpha = 0.35f),
-                                        )
+                                            Color.Black.copy(alpha = 0.78f),
+                                            Color.White.copy(alpha = 0.36f),
+                                        ),
                                     ),
                                     shape = RoundedCornerShape(14.dp),
                                 )
@@ -261,8 +381,9 @@ internal fun PortableWalkmanCassetteDeck(
                                         onDragStart = { dragAccum = 0f },
                                         onHorizontalDrag = { _, dx -> dragAccum += dx },
                                         onDragEnd = {
-                                            if (dragAccum < -64f) onSkipNext()
-                                            else if (dragAccum > 64f) onSkipPrevious()
+                                            // Reversed swipe: left = next/forward skip, right = previous/reverse skip.
+                                            if (dragAccum <= -64f) onSkipNext()
+                                            else if (dragAccum >= 64f) onSkipPrevious()
                                         },
                                     )
                                 }
@@ -287,7 +408,17 @@ internal fun PortableWalkmanCassetteDeck(
                                 )
                             }
 
-                            Column(modifier = Modifier.fillMaxSize()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        val ej = ejectProgress.value
+                                        translationY = -ej * size.height * 0.96f
+                                        translationX = ej * tapeSwapDir.floatValue * size.width * 0.24f
+                                        rotationZ = ej * tapeSwapDir.floatValue * 4.5f
+                                        alpha = (1f - ej * 0.45f).coerceIn(0f, 1f)
+                                    },
+                            ) {
                                 // Top cream paper cassette label strip (handwritten marker aesthetic)
                                 Row(
                                     modifier = Modifier
@@ -438,24 +569,7 @@ internal fun PortableWalkmanCassetteDeck(
                                         )
                                     }
 
-                                    // Cassette tape type markings on right glass edge ("I · NORMAL")
-                                    Column(
-                                        modifier = Modifier
-                                            .align(Alignment.CenterEnd)
-                                            .padding(end = 8.dp),
-                                        horizontalAlignment = Alignment.End,
-                                    ) {
-                                        Text(
-                                            text = "I",
-                                            style = MonoSmStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                                            color = Color.White.copy(alpha = 0.60f),
-                                        )
-                                        Text(
-                                            text = "NORMAL",
-                                            style = MonoSmStyle.copy(fontSize = 7.sp),
-                                            color = Color.White.copy(alpha = 0.48f),
-                                        )
-                                    }
+                                    // Clean glass edge (removed stray "I" and "NORMAL" markings)
                                 }
                             }
                         }
@@ -593,7 +707,13 @@ internal fun PortableWalkmanCassetteDeck(
                                             },
                                             onHorizontalDrag = { change, _ ->
                                                 change.consume()
-                                                scrubbingProgress = (change.position.x / railWidthPx).coerceIn(0f, 1f)
+                                                val raw = change.position.x / railWidthPx
+                                                if (raw <= 0f || raw >= 1f) {
+                                                    triggerBoundaryShake()
+                                                } else {
+                                                    emitSfx(PlayerUiSfx.CASSETTE_SEEK_CHATTER)
+                                                }
+                                                scrubbingProgress = raw.coerceIn(0f, 1f)
                                             },
                                             onDragEnd = {
                                                 val target = scrubbingProgress
@@ -685,8 +805,10 @@ internal fun PortableWalkmanCassetteDeck(
                                 },
                                 modifier = Modifier.weight(1f),
                             )
-                            val currentPosMs by androidx.compose.runtime.rememberUpdatedState(uiState.positionMs)
-                            val currentDurMs by androidx.compose.runtime.rememberUpdatedState(durationMs)
+                            val currentPosMs by rememberUpdatedState(uiState.positionMs)
+                            val currentDurMs by rememberUpdatedState(durationMs)
+                            val latestScrub by rememberUpdatedState(scrubbingProgress)
+                            // Coalesce hold-seek locally and commit once on release to eliminate AudioTrack buffer buzzing.
                             WalkmanTactileButton(
                                 icon = Icons.Filled.FastRewind,
                                 contentDescription = "Previous track (hold to rewind)",
@@ -696,8 +818,21 @@ internal fun PortableWalkmanCassetteDeck(
                                     onSkipPrevious()
                                 },
                                 onHoldSeekStep = { stepIndex ->
+                                    val baseMs = latestScrub?.let { (it * currentDurMs).toLong() } ?: currentPosMs
                                     val delta = if (stepIndex > 6) -4500L else -2500L
-                                    onSeekTo((currentPosMs + delta).coerceIn(0L, currentDurMs))
+                                    val nextMs = baseMs + delta
+                                    if (nextMs <= 0L) {
+                                        scrubbingProgress = 0f
+                                        triggerBoundaryShake()
+                                    } else {
+                                        emitSfx(PlayerUiSfx.CASSETTE_SEEK_CHATTER)
+                                        scrubbingProgress = (nextMs.toFloat() / currentDurMs.toFloat()).coerceIn(0f, 1f)
+                                    }
+                                },
+                                onHoldSeekEnd = {
+                                    val target = latestScrub
+                                    scrubbingProgress = null
+                                    if (target != null) onSeekTo((target * currentDurMs).toLong())
                                 },
                                 modifier = Modifier.weight(1f),
                             )
@@ -710,8 +845,21 @@ internal fun PortableWalkmanCassetteDeck(
                                     onSkipNext()
                                 },
                                 onHoldSeekStep = { stepIndex ->
+                                    val baseMs = latestScrub?.let { (it * currentDurMs).toLong() } ?: currentPosMs
                                     val delta = if (stepIndex > 6) 4500L else 2500L
-                                    onSeekTo((currentPosMs + delta).coerceIn(0L, currentDurMs))
+                                    val nextMs = baseMs + delta
+                                    if (nextMs >= currentDurMs) {
+                                        scrubbingProgress = 1f
+                                        triggerBoundaryShake()
+                                    } else {
+                                        emitSfx(PlayerUiSfx.CASSETTE_SEEK_CHATTER)
+                                        scrubbingProgress = (nextMs.toFloat() / currentDurMs.toFloat()).coerceIn(0f, 1f)
+                                    }
+                                },
+                                onHoldSeekEnd = {
+                                    val target = latestScrub
+                                    scrubbingProgress = null
+                                    if (target != null) onSeekTo((target * currentDurMs).toLong())
                                 },
                                 modifier = Modifier.weight(1f),
                             )
@@ -805,6 +953,7 @@ private fun WalkmanTactileButton(
     isAmberPlayKey: Boolean = false,
     amberGlowAlpha: Float = 0.5f,
     onHoldSeekStep: ((Int) -> Unit)? = null,
+    onHoldSeekEnd: (() -> Unit)? = null,
 ) {
     val bgBrush = if (isAmberPlayKey) {
         Brush.verticalGradient(
@@ -815,22 +964,22 @@ private fun WalkmanTactileButton(
         )
     } else {
         Brush.verticalGradient(
-            listOf(Color(0xFF32363E), Color(0xFF1A1D22))
+            listOf(Color(0xFF3A3F49), Color(0xFF1A1D22))
         )
     }
     val borderColor = if (isAmberPlayKey) {
         Color(0xFFFF9838).copy(alpha = 0.55f + amberGlowAlpha * 0.35f)
     } else {
-        Color.White.copy(alpha = 0.16f)
+        Color.White.copy(alpha = 0.18f)
     }
     val iconTint = if (isAmberPlayKey) {
         Color(0xFFFFBE5C).copy(alpha = 0.72f + amberGlowAlpha * 0.28f)
     } else {
         Color(0xFFE7ECF2)
     }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val currentOnClick by androidx.compose.runtime.rememberUpdatedState(onClick)
-    val currentOnHold by androidx.compose.runtime.rememberUpdatedState(onHoldSeekStep)
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnHold by rememberUpdatedState(onHoldSeekStep)
+    val currentOnHoldEnd by rememberUpdatedState(onHoldSeekEnd)
 
     val interactionMod = if (onHoldSeekStep != null) {
         Modifier.pointerInput(testTag) {
@@ -844,12 +993,14 @@ private fun WalkmanTactileButton(
                             var step = 0
                             while (true) {
                                 currentOnHold?.invoke(step++)
-                                kotlinx.coroutines.delay(110L)
+                                kotlinx.coroutines.delay(140L)
                             }
                         }
                         val released = tryAwaitRelease()
                         holdJob.cancel()
-                        if (released && !holding) {
+                        if (holding) {
+                            currentOnHoldEnd?.invoke()
+                        } else if (released) {
                             currentOnClick()
                         }
                     },

@@ -28,7 +28,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -169,6 +171,7 @@ fun BottomLyricsCaptionStrip(
                     ?: lyrics.lines.drop(activeIdx).firstOrNull { it.text.isNotBlank() }?.text
                     ?: lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
             }
+            lyrics.isSynced -> null
             else -> lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
         }
     } ?: return
@@ -410,7 +413,8 @@ fun CanvasLyricsStage(
         if (activeLineIdx >= 0 && lyrics != null && activeLineIdx < lyrics.lines.size) {
             val anchorOffset = when {
                 lyricsBehavior.lineDisappearPast -> 0
-                lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC -> 1
+                lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC ||
+                    lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 1
                 lyricsWindowStyle == LyricsWindowStyle.SPOTIFY -> 2
                 else -> 2
             }
@@ -457,6 +461,7 @@ fun CanvasLyricsStage(
     }
 
     val isStartAlignedStyle = lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC ||
+        lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE ||
         lyricsWindowStyle == LyricsWindowStyle.SPOTIFY ||
         lyricsWindowStyle == LyricsWindowStyle.YOUTUBE_MUSIC
     val immersiveScale by animateFloatAsState(
@@ -660,25 +665,100 @@ fun CanvasLyricsStage(
                                 }
 
                                 else -> {
-                                    MultiLineLyricsListViewport(
-                                        lyrics = lyrics,
-                                        listState = lyricsListState,
-                                        activeLineIdx = activeLineIdx,
-                                        effectivePosMs = effectivePosMs,
-                                        controlsVisible = controlsVisible,
-                                        windowStyle = lyricsWindowStyle,
-                                        behavior = lyricsBehavior,
-                                        animationStyle = animationStyle,
-                                        fontScale = fontScale,
-                                        centerAligned = centerAligned,
-                                        autoRomanize = autoRomanize,
-                                        swapRomanizationAsMain = swapRomanizationAsMain,
-                                        romanizedLinesMap = romanizedLinesMap,
-                                        songLanguageContext = songLanguageContext,
-                                        onSeekTo = { targetMs ->
-                                            onSeekTo((targetMs - lyricsOffsetMs).coerceAtLeast(0L))
-                                        },
-                                    )
+                                    if (lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE) {
+                                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                            val sideBySide = maxWidth >= 560.dp
+                                            val listComposable: @Composable (Modifier) -> Unit = { listMod ->
+                                                Box(modifier = listMod) {
+                                                    MultiLineLyricsListViewport(
+                                                        lyrics = lyrics,
+                                                        listState = lyricsListState,
+                                                        activeLineIdx = activeLineIdx,
+                                                        effectivePosMs = effectivePosMs,
+                                                        controlsVisible = controlsVisible,
+                                                        windowStyle = lyricsWindowStyle,
+                                                        behavior = lyricsBehavior,
+                                                        animationStyle = animationStyle,
+                                                        fontScale = (fontScale * if (!controlsVisible) 1.08f else 1.0f),
+                                                        centerAligned = false,
+                                                        autoRomanize = autoRomanize,
+                                                        swapRomanizationAsMain = swapRomanizationAsMain,
+                                                        romanizedLinesMap = romanizedLinesMap,
+                                                        songLanguageContext = songLanguageContext,
+                                                        onSeekTo = { targetMs ->
+                                                            onSeekTo((targetMs - lyricsOffsetMs).coerceAtLeast(0L))
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                            if (sideBySide) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .padding(horizontal = 20.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .weight(0.38f)
+                                                            .padding(vertical = 12.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                                    ) {
+                                                        StitchTrackArtwork(
+                                                            uri = track?.uri,
+                                                            contentDescription = track?.title ?: "Track artwork",
+                                                            maxDimPx = 640,
+                                                            modifier = Modifier
+                                                                .fillMaxWidth(0.86f)
+                                                                .aspectRatio(1f)
+                                                                .clip(RoundedCornerShape(20.dp)),
+                                                        )
+                                                        Text(
+                                                            text = track?.title.orEmpty(),
+                                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                                            color = Color.White,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            textAlign = TextAlign.Center,
+                                                        )
+                                                        Text(
+                                                            text = track?.artist.orEmpty(),
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            color = Color.White.copy(alpha = 0.72f),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            textAlign = TextAlign.Center,
+                                                        )
+                                                    }
+                                                    listComposable(Modifier.weight(0.62f).fillMaxHeight())
+                                                }
+                                            } else {
+                                                listComposable(Modifier.fillMaxSize())
+                                            }
+                                        }
+                                    } else {
+                                        MultiLineLyricsListViewport(
+                                            lyrics = lyrics,
+                                            listState = lyricsListState,
+                                            activeLineIdx = activeLineIdx,
+                                            effectivePosMs = effectivePosMs,
+                                            controlsVisible = controlsVisible,
+                                            windowStyle = lyricsWindowStyle,
+                                            behavior = lyricsBehavior,
+                                            animationStyle = animationStyle,
+                                            fontScale = fontScale,
+                                            centerAligned = centerAligned,
+                                            autoRomanize = autoRomanize,
+                                            swapRomanizationAsMain = swapRomanizationAsMain,
+                                            romanizedLinesMap = romanizedLinesMap,
+                                            songLanguageContext = songLanguageContext,
+                                            onSeekTo = { targetMs ->
+                                                onSeekTo((targetMs - lyricsOffsetMs).coerceAtLeast(0L))
+                                            },
+                                        )
+                                    }
                                 }
                             }
 
@@ -944,6 +1024,7 @@ private fun LyricsStyleBackdrop(
         }
 
         LyricsWindowStyle.APPLE_MUSIC,
+        LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE,
         LyricsWindowStyle.MINIMAL_SINGLE_LINE -> {
             if (canvasBackdropEnabled) {
                 StitchTrackArtwork(
@@ -1001,6 +1082,7 @@ private fun MultiLineLyricsListViewport(
 ) {
     // Apple Music & Spotify default strongly left-aligned unless user overrides explicitly via centered mode
     val stylePrefersStart = windowStyle == LyricsWindowStyle.APPLE_MUSIC ||
+        windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE ||
         windowStyle == LyricsWindowStyle.SPOTIFY ||
         windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC
     val effectiveCenter = if (stylePrefersStart) false else centerAligned
@@ -1008,6 +1090,7 @@ private fun MultiLineLyricsListViewport(
 
     val verticalSpacing = when (windowStyle) {
         LyricsWindowStyle.APPLE_MUSIC -> 22.dp
+        LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 26.dp
         LyricsWindowStyle.SPOTIFY -> 16.dp
         LyricsWindowStyle.YOUTUBE_MUSIC -> 12.dp
         else -> 14.dp
@@ -1022,19 +1105,29 @@ private fun MultiLineLyricsListViewport(
             .testTag("lyrics_list"),
         contentPadding = PaddingValues(
             start = when (windowStyle) {
-                LyricsWindowStyle.APPLE_MUSIC -> 24.dp
+                LyricsWindowStyle.APPLE_MUSIC,
+                LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 24.dp
                 LyricsWindowStyle.SPOTIFY -> 22.dp
                 LyricsWindowStyle.YOUTUBE_MUSIC -> 16.dp
                 else -> 18.dp
             },
             end = when (windowStyle) {
-                LyricsWindowStyle.APPLE_MUSIC -> 28.dp
+                LyricsWindowStyle.APPLE_MUSIC,
+                LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 28.dp
                 LyricsWindowStyle.SPOTIFY -> 26.dp
                 LyricsWindowStyle.YOUTUBE_MUSIC -> 20.dp
                 else -> 18.dp
             },
-            top = if (controlsVisible) 28.dp else 52.dp,
-            bottom = if (controlsVisible) 28.dp else 52.dp,
+            top = when {
+                windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE && !controlsVisible -> 18.dp
+                controlsVisible -> 28.dp
+                else -> 52.dp
+            },
+            bottom = when {
+                windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE && !controlsVisible -> 24.dp
+                controlsVisible -> 28.dp
+                else -> 52.dp
+            },
         ),
         verticalArrangement = Arrangement.spacedBy(verticalSpacing),
         horizontalAlignment = if (effectiveCenter) Alignment.CenterHorizontally else Alignment.Start,
@@ -1180,7 +1273,8 @@ private fun StyledLyricRow(
         } else {
             Color(0xFFD5D9E2).copy(alpha = 0.72f)
         }
-        windowStyle == LyricsWindowStyle.APPLE_MUSIC -> MaterialTheme.colorScheme.onSurface.copy(
+        windowStyle == LyricsWindowStyle.APPLE_MUSIC ||
+            windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> MaterialTheme.colorScheme.onSurface.copy(
             alpha = if (isPast) 0.42f else 0.58f,
         )
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
@@ -1196,7 +1290,8 @@ private fun StyledLyricRow(
         targetValue = when {
             !isActive -> Color.Transparent
             windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC -> Color(0xFF20232C).copy(alpha = 0.88f)
-            windowStyle == LyricsWindowStyle.APPLE_MUSIC -> Color.Transparent
+            windowStyle == LyricsWindowStyle.APPLE_MUSIC ||
+                windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> Color.Transparent
             windowStyle == LyricsWindowStyle.SPOTIFY -> Color.Transparent
             else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
         },
@@ -1206,12 +1301,14 @@ private fun StyledLyricRow(
 
     val activeFontSp = when (windowStyle) {
         LyricsWindowStyle.APPLE_MUSIC -> 31f
+        LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 33f
         LyricsWindowStyle.SPOTIFY -> 26f
         LyricsWindowStyle.YOUTUBE_MUSIC -> 21f
         else -> 24f
     }
     val inactiveFontSp = when (windowStyle) {
         LyricsWindowStyle.APPLE_MUSIC -> 23f
+        LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 24f
         LyricsWindowStyle.SPOTIFY -> 21f
         LyricsWindowStyle.YOUTUBE_MUSIC -> 17f
         else -> 18f
@@ -1221,7 +1318,8 @@ private fun StyledLyricRow(
 
     val highlightAccent = when (windowStyle) {
         LyricsWindowStyle.SPOTIFY -> Color.White
-        LyricsWindowStyle.APPLE_MUSIC -> MaterialTheme.colorScheme.onSurface
+        LyricsWindowStyle.APPLE_MUSIC,
+        LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> MaterialTheme.colorScheme.onSurface
         LyricsWindowStyle.YOUTUBE_MUSIC -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.primary
     }
@@ -1312,7 +1410,7 @@ private fun StyledLyricRow(
         !isActive &&
         distanceFromActive > 0 &&
         behavior.blurInactiveLines &&
-        windowStyle == LyricsWindowStyle.APPLE_MUSIC &&
+        (windowStyle == LyricsWindowStyle.APPLE_MUSIC || windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE) &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     ) {
         (distanceFromActive.coerceIn(1, 3) * 0.9f).dp
@@ -1367,7 +1465,9 @@ private fun StyledLyricRow(
             horizontalAlignment = if (textAlign == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            if (line.text == "♪" && isActive && windowStyle == LyricsWindowStyle.APPLE_MUSIC) {
+            val isApple = windowStyle == LyricsWindowStyle.APPLE_MUSIC ||
+                windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE
+            if (line.text == "♪" && isActive && isApple) {
                 AppleInterludeDots()
             } else if (styledText != null) {
                 Text(
@@ -1376,7 +1476,7 @@ private fun StyledLyricRow(
                         fontSize = baseFontSize,
                         lineHeight = baseLineHeight,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = if (windowStyle == LyricsWindowStyle.APPLE_MUSIC) (-0.3).sp else 0.sp,
+                        letterSpacing = if (isApple) (-0.3).sp else 0.sp,
                         shadow = activeShadow,
                     ),
                     textAlign = textAlign,
@@ -1389,11 +1489,11 @@ private fun StyledLyricRow(
                         fontSize = baseFontSize,
                         lineHeight = baseLineHeight,
                         fontWeight = when {
-                            isActive && (windowStyle == LyricsWindowStyle.APPLE_MUSIC || windowStyle == LyricsWindowStyle.SPOTIFY) -> FontWeight.ExtraBold
+                            isActive && (isApple || windowStyle == LyricsWindowStyle.SPOTIFY) -> FontWeight.ExtraBold
                             isActive -> FontWeight.Bold
                             else -> FontWeight.SemiBold
                         },
-                        letterSpacing = if (windowStyle == LyricsWindowStyle.APPLE_MUSIC) (-0.3).sp else 0.sp,
+                        letterSpacing = if (isApple) (-0.3).sp else 0.sp,
                         shadow = activeShadow,
                     ),
                     color = baseColor,

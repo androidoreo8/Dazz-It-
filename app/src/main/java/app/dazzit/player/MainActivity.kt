@@ -790,6 +790,14 @@ class MainActivity : ComponentActivity() {
                             onPlayNext = { track -> vm.playNext(track) },
                             onSetSleepTimerMinutes = { minutes -> vm.setSleepTimerMinutes(minutes) },
                             onToggleQueueAutoContinue = { enabled -> vm.setQueueAutoContinueEnabled(enabled) },
+                            onOpenExplore = {
+                                isPlayerExpanded = false
+                                navController.navigate(ExploreSearchRoute(initialQuery = ""))
+                            },
+                            onOpenStats = {
+                                isPlayerExpanded = false
+                                navController.navigate(DazzWazzItRoute)
+                            },
                         )
                     }
 
@@ -922,10 +930,6 @@ class MainActivity : ComponentActivity() {
                             popEnterTransition = { motion.tabEnter() },
                             popExitTransition = { motion.sheetDownExit() },
                         ) {
-                            app.dazzit.player.ui.components.LandscapeLeftShiftContainer(
-                                modifier = Modifier.fillMaxSize(),
-                                enabled = uiState.settings.playerUiStyle != PlayerUiStyle.CASSETTE,
-                            ) {
                             when (uiState.settings.playerUiStyle) {
                                 PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(
                                     uiState = uiState,
@@ -1310,7 +1314,6 @@ class MainActivity : ComponentActivity() {
                                     onCreatePlaylist = vm::createPlaylist,
                                 )
                             }
-                            }
                         }
 
                         composable<LibraryRoute> {
@@ -1526,6 +1529,8 @@ class MainActivity : ComponentActivity() {
                                 onSetDirectSourceStream = vm::setDirectSourceStreamEnabled,
                                 onSetSmartLyricSyncEnabled = vm::setSmartLyricSyncEnabled,
                                 onToggleSmartLyricModel = vm::toggleSmartLyricModel,
+                                onDownloadSmartLyricModel = vm::downloadSmartLyricModel,
+                                onImportSmartLyricModel = vm::importSmartLyricModel,
                                 onDeleteSmartLyricModel = vm::deleteSmartLyricModel,
                                 onSetGithubUpdaterRepoSlug = vm::setGithubUpdaterRepoSlug,
                                 onNeverRemindUpdate = vm::neverRemindUpdateVersion,
@@ -1987,10 +1992,6 @@ class MainActivity : ComponentActivity() {
                                     sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
                                 }
                             }
-                            app.dazzit.player.ui.components.LandscapeLeftShiftContainer(
-                                modifier = Modifier.fillMaxSize(),
-                                enabled = uiState.settings.playerUiStyle != PlayerUiStyle.CASSETTE,
-                            ) {
                             when (uiState.settings.playerUiStyle) {
                                 PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(
                                     uiState = uiState,
@@ -2499,7 +2500,6 @@ class MainActivity : ComponentActivity() {
                                     onSheetDragEnd = handleSheetDragEnd,
                                     onSheetDragCancel = handleSheetDragCancel,
                                 )
-                            }
                             }
                         }
                     }

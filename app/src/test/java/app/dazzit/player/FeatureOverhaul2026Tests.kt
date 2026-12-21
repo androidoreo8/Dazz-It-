@@ -174,7 +174,7 @@ class FeatureOverhaul2026Tests {
         assertEquals(DitherMode.OFF, defaults.ditherMode)
         assertFalse(defaults.ditherSettings.enabled)
         assertFalse(defaults.tuning432.enabled)
-        assertTrue(defaults.tuning432.speedChangeEnabled)
+        assertFalse(defaults.tuning432.speedChangeEnabled)
         assertFalse(defaults.tubeAmp.enabled)
 
         // Varispeed 44,100 Hz -> 43,298 Hz (~432/440)

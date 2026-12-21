@@ -457,7 +457,7 @@ fun CdPlayerNowPlayingScreen(
         }
     }
 
-    fun swapCdDisc(dir: Int, fromSwipe: Boolean = false) {
+    fun swapCdDisc(dir: Int, fromSwipe: Boolean = false, callSkipCallback: Boolean = true) {
         if (isSwapping || isClosingLid) return
         cancelEngagingPlay()
         isSwapping = true
@@ -477,7 +477,9 @@ fun CdPlayerNowPlayingScreen(
                     isLidOpen = true
                 }
                 emitPlayerSfx(PlayerUiSfx.CD_DISC_SLIDE)
-                if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                if (callSkipCallback) {
+                    if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                }
                 emitPlayerSfx(PlayerUiSfx.CD_DISC_SEAT)
                 if (!(fromSwipe && !wasPlaying)) {
                     emitPlayerSfx(PlayerUiSfx.CD_LID_CLOSE)
@@ -528,7 +530,9 @@ fun CdPlayerNowPlayingScreen(
                 exitAlpha.join()
                 exitTilt.join()
 
-                if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                if (callSkipCallback) {
+                    if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                }
                 swapSlideRatio.snapTo(if (dir > 0) 1.25f else -1.25f)
                 swapTiltDeg.snapTo(if (dir > 0) 5f else -5f)
                 swapAlpha.snapTo(0f)
@@ -581,6 +585,17 @@ fun CdPlayerNowPlayingScreen(
                 isSeatingResist = false
                 isLidLatchHighlight = false
                 isSwapping = false
+            }
+        }
+    }
+
+    var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
+    LaunchedEffect(uiState.trackTransitionEvent.eventId) {
+        val ev = uiState.trackTransitionEvent
+        if (ev.eventId != lastObservedTransitionId) {
+            lastObservedTransitionId = ev.eventId
+            if (ev.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE) {
+                swapCdDisc(1, fromSwipe = false, callSkipCallback = false)
             }
         }
     }

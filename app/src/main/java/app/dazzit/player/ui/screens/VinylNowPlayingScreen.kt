@@ -490,6 +490,7 @@ fun VinylNowPlayingScreen(
         fromSwipe: Boolean = false,
         startTxRatio: Float = 0f,
         needsSpindleTug: Boolean = !fromSwipe,
+        callSkipCallback: Boolean = true,
     ) {
         if (isSwapping) return
         cancelEngagingPlay()
@@ -506,7 +507,9 @@ fun VinylNowPlayingScreen(
                     latestOnTogglePlayPause()
                 }
                 emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SLIDE)
-                if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                if (callSkipCallback) {
+                    if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                }
                 emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SEAT)
                 if (wasPlaying) {
                     emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
@@ -561,7 +564,9 @@ fun VinylNowPlayingScreen(
                 exitAlpha.join()
                 exitTilt.join()
 
-                if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                if (callSkipCallback) {
+                    if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
+                }
                 swapSlideRatio.snapTo(if (dir > 0) 1.18f else -1.18f)
                 swapTiltDeg.snapTo(if (dir > 0) 1.8f else -1.8f)
                 swapAlpha.snapTo(0f)
@@ -612,6 +617,17 @@ fun VinylNowPlayingScreen(
                 isEngagingSwingingOverGroove = false
                 isSpindleSeatingResist = false
                 isSwapping = false
+            }
+        }
+    }
+
+    var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
+    LaunchedEffect(uiState.trackTransitionEvent.eventId) {
+        val ev = uiState.trackTransitionEvent
+        if (ev.eventId != lastObservedTransitionId) {
+            lastObservedTransitionId = ev.eventId
+            if (ev.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE) {
+                swapVinyl(1, fromSwipe = false, callSkipCallback = false)
             }
         }
     }

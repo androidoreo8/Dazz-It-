@@ -81,22 +81,11 @@ fun LandscapeLeftShiftContainer(
     enabled: Boolean = true,
     content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
 ) {
-    androidx.compose.foundation.layout.BoxWithConstraints(modifier = modifier) {
-        val isWideLandscape = enabled && maxWidth > maxHeight && maxWidth >= 600.dp
-        if (isWideLandscape) {
-            androidx.compose.foundation.layout.Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.52f)
-                    .align(Alignment.CenterStart),
-                content = content,
-            )
-        } else {
-            androidx.compose.foundation.layout.Box(
-                modifier = Modifier.align(Alignment.Center),
-                content = content,
-            )
-        }
-    }
+    androidx.compose.foundation.layout.Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
 }
 
 /**

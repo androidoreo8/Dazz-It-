@@ -21,6 +21,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -376,6 +377,7 @@ fun CoverFlowNowPlayingScreen(
                     ),
                 ),
         )
+        val layoutPrefs = rememberPlayerControlLayoutPrefs()
         val useSplit = adaptive.useSplitLandscapeLayout
 
         Column(
@@ -388,75 +390,63 @@ fun CoverFlowNowPlayingScreen(
                     else Modifier.statusBarsPadding().navigationBarsPadding(),
                 ),
         ) {
-            // Minimal dark top action bar modeled after the Cover Flow reference
+            // Minimal dark top action bar (minimize moved to customizable bottom-left)
             AnimatedVisibility(
                 visible = !isImmersiveLyricsFullscreen,
                 enter = fadeIn(motion.tweenSpec(260)) + expandVertically(motion.tweenSpec(280)),
                 exit = fadeOut(motion.tweenSpec(220)) + shrinkVertically(motion.tweenSpec(260)),
             ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = adaptive.horizontalPadding, vertical = if (adaptive.isTinyScreen) 4.dp else 8.dp)
-                    .graphicsLayer { alpha = topButtonsAlpha },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
-                        .applePressScale(0.92f)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f))
-                        .clickable(onClick = onMinimize)
-                        .testTag("cf_minimize_button"),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .padding(horizontal = adaptive.horizontalPadding, vertical = if (adaptive.isTinyScreen) 4.dp else 8.dp)
+                        .graphicsLayer { alpha = topButtonsAlpha },
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.KeyboardArrowDown,
-                        contentDescription = "Minimize",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                    FidelityStatusWithCodecBadge(
-                        status = uiState.outputStatus,
-                        track = activeTrack,
-                        showCodecBadge = settings.showAudioCodecBadge,
-                        onClick = { showInfoSheet = true },
-                    )
-                    if (!adaptive.isTinyScreen) {
-                        IconButton(
-                            onClick = onNavigateSettings,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .testTag("cf_settings_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = "Settings",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                        FidelityStatusWithCodecBadge(
+                            status = uiState.outputStatus,
+                            track = activeTrack,
+                            showCodecBadge = settings.showAudioCodecBadge,
+                            onClick = { showInfoSheet = true },
+                        )
+                        if (!adaptive.isTinyScreen) {
+                            IconButton(
+                                onClick = onNavigateSettings,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .testTag("cf_settings_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = "Settings",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
             }
-            }
 
             if (useSplit) {
-                Row(
+                val stageWidthFraction by animateFloatAsState(
+                    targetValue = if (!isImmersiveLyricsFullscreen) 0.50f else 1.0f,
+                    animationSpec = motion.tweenSpec(320),
+                    label = "cfLandscapeStageFrac",
+                )
+                BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = adaptive.horizontalPadding),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .fillMaxWidth(),
                 ) {
+                    val stageW = maxWidth * stageWidthFraction
+                    val ctrlW = (maxWidth - stageW).coerceAtLeast(0.dp)
                     Box(
                         modifier = Modifier
-                            .weight(1f)
+                            .align(Alignment.CenterStart)
+                            .width(stageW)
                             .fillMaxHeight()
                             .pointerInput(Unit) {
                                 var dragY = 0f
@@ -514,16 +504,16 @@ fun CoverFlowNowPlayingScreen(
                         )
                     }
 
-                    AnimatedVisibility(
-                        visible = !isImmersiveLyricsFullscreen,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        enter = fadeIn(motion.tweenSpec(260)),
-                        exit = fadeOut(motion.tweenSpec(220)),
-                    ) {
+                    if (ctrlW > 4.dp) {
                     Column(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(ctrlW)
+                            .fillMaxHeight()
+                            .padding(horizontal = adaptive.horizontalPadding)
+                            .graphicsLayer {
+                                alpha = (1f - (stageWidthFraction - 0.50f) * 2f).coerceIn(0f, 1f)
+                            },
                         verticalArrangement = Arrangement.SpaceEvenly,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -594,6 +584,7 @@ fun CoverFlowNowPlayingScreen(
                             onNavigateLibrary = onNavigateLibrary,
                             onNavigateEq = onNavigateEq,
                             onNavigateProbe = onNavigateProbe,
+                            onNavigateSettings = onNavigateSettings,
                             onToggleLyrics = onToggleLyrics,
                             onStopAndReset = onStopAndReset,
                             onRestartTrack = onRestartTrack,
@@ -601,6 +592,7 @@ fun CoverFlowNowPlayingScreen(
                             onSkipPrevious = onSkipPrevious,
                             onSkipNext = onSkipNext,
                             onCyclePlaybackMode = onCyclePlaybackMode,
+                            onOpenDixxit = { showDixxitSheet = true },
                         )
                     }
                     }
@@ -766,6 +758,7 @@ fun CoverFlowNowPlayingScreen(
                             onNavigateLibrary = onNavigateLibrary,
                             onNavigateEq = onNavigateEq,
                             onNavigateProbe = onNavigateProbe,
+                            onNavigateSettings = onNavigateSettings,
                             onToggleLyrics = onToggleLyrics,
                             onStopAndReset = onStopAndReset,
                             onRestartTrack = onRestartTrack,
@@ -779,6 +772,18 @@ fun CoverFlowNowPlayingScreen(
                     }
                 }
             }
+        }
+        if (!isImmersiveLyricsFullscreen) {
+            PlayerMinimizeButton(
+                onMinimize = onMinimize,
+                isLandscape = useSplit,
+                avoidBottomConflictDp = 76.dp,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = if (adaptive.isTinyScreen) 8.dp else 18.dp)
+                    .graphicsLayer { alpha = bottomButtonsAlpha },
+                testTag = "cf_minimize_button",
+            )
         }
     }
 
@@ -963,16 +968,12 @@ private fun CoverFlowStageBody(
                 ) {
                     val reflectionFactor = if (cfPlayerCfg.showReflection) 1.24f else 1.04f
                     val maxSafeCoverDp = minOf(
-                        (maxWidth - 16.dp).value,
-                        (maxHeight - 12.dp).value / reflectionFactor,
-                    ).coerceIn(136f, 380f)
-                    val baseCoverDp = if (cfPlayerCfg.coverSizeDp >= 300f) {
-                        maxSafeCoverDp
-                    } else {
-                        minOf(cfPlayerCfg.coverSizeDp, maxSafeCoverDp)
-                    }
-                    val effectiveCoverDp = (baseCoverDp * cfPlayerCfg.uiSize.coerceIn(0.50f, 1.0f))
-                        .coerceIn(110f, maxSafeCoverDp)
+                        maxWidth.value,
+                        (maxHeight - 8.dp).value / reflectionFactor,
+                    ).coerceIn(148f, 440f)
+                    val baseCoverDp = maxSafeCoverDp
+                    val effectiveCoverDp = (baseCoverDp * cfPlayerCfg.uiSize.coerceIn(0.65f, 1.0f))
+                        .coerceIn(120f, maxSafeCoverDp)
 
                     // Invisible target-bounds anchor centered on the hero Cover Flow disc/sleeve so
                     // Paint Droplet Morph lands directly on the active album cover.
@@ -1155,6 +1156,7 @@ private fun CoverFlowTransportBar(
     onNavigateLibrary: () -> Unit,
     onNavigateEq: () -> Unit,
     onNavigateProbe: () -> Unit,
+    onNavigateSettings: () -> Unit,
     onToggleLyrics: () -> Unit,
     onStopAndReset: () -> Unit,
     onRestartTrack: () -> Unit,
@@ -1168,118 +1170,152 @@ private fun CoverFlowTransportBar(
     val motion = LocalDazzitMotion.current
     val settings = uiState.settings
     val navTarget = settings.playerNavButtonTarget
-    val btnSize = adaptive.transportButtonSize
-    val playSize = adaptive.playButtonSize
-
+    val extraActions = LocalPlayerExtraActions.current
+    val layoutPrefs = rememberPlayerControlLayoutPrefs()
     val emitPlayerSfx = LocalPlayerUiSfx.current
+
     val latestSwipeUp by rememberUpdatedState(settings.playSwipeUpAction)
     val latestSwipeDown by rememberUpdatedState(settings.playSwipeDownAction)
-    val latestModeLeft by rememberUpdatedState(settings.modeSwipeLeftAction)
-    val latestModeRight by rememberUpdatedState(settings.modeSwipeRightAction)
-    val latestTogglePlay by rememberUpdatedState(onTogglePlayPause)
-    val latestPrev by rememberUpdatedState(onSkipPrevious)
-    val latestNext by rememberUpdatedState(onSkipNext)
-    val latestLyrics by rememberUpdatedState(onToggleLyrics)
-    val latestStop by rememberUpdatedState(onStopAndReset)
-    val latestRestart by rememberUpdatedState(onRestartTrack)
-    val latestLib by rememberUpdatedState(onNavigateLibrary)
-    val latestEq by rememberUpdatedState(onNavigateEq)
-    val latestProbe by rememberUpdatedState(onNavigateProbe)
-    val latestCycleMode by rememberUpdatedState(onCyclePlaybackMode)
+    val latestModeSwipeLeft by rememberUpdatedState(settings.modeSwipeLeftAction)
+    val latestModeSwipeRight by rememberUpdatedState(settings.modeSwipeRightAction)
+    val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
+    val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
+    val latestOnSkipNext by rememberUpdatedState(onSkipNext)
+    val latestOnToggleLyrics by rememberUpdatedState(onToggleLyrics)
+    val latestOnStopAndReset by rememberUpdatedState(onStopAndReset)
+    val latestOnRestartTrack by rememberUpdatedState(onRestartTrack)
+    val latestOnNavigateLibrary by rememberUpdatedState(onNavigateLibrary)
+    val latestOnNavigateEq by rememberUpdatedState(onNavigateEq)
+    val latestOnNavigateProbe by rememberUpdatedState(onNavigateProbe)
+    val latestOnCycleMode by rememberUpdatedState(onCyclePlaybackMode)
     val latestDixxit by rememberUpdatedState(onOpenDixxit)
     val latestPidazzIt by rememberUpdatedState(app.dazzit.player.ui.components.LocalPidazzItTrigger.current)
 
-    fun runPlayAction(action: PlaySwipeAction) {
-        when (action) {
-            PlaySwipeAction.UNASSIGNED -> Unit
-            PlaySwipeAction.TOGGLE_LYRICS -> latestLyrics()
-            PlaySwipeAction.STOP_AND_RESET -> latestStop()
-            PlaySwipeAction.RESTART_TRACK -> latestRestart()
-            PlaySwipeAction.OPEN_LIBRARY -> latestLib()
-            PlaySwipeAction.OPEN_EQ -> latestEq()
-            PlaySwipeAction.CYCLE_MODE -> latestCycleMode(1)
-            PlaySwipeAction.OPEN_DIXXIT -> latestDixxit()
-            PlaySwipeAction.PIDAZZ_IT -> latestPidazzIt()
-        }
-    }
-
-    fun runModeAction(action: ModeSwipeAction) {
-        when (action) {
-            ModeSwipeAction.UNASSIGNED -> Unit
-            ModeSwipeAction.PREVIOUS_TRACK -> latestPrev()
-            ModeSwipeAction.NEXT_TRACK -> latestNext()
-            ModeSwipeAction.TOGGLE_PLAY_PAUSE -> latestTogglePlay()
-            ModeSwipeAction.TOGGLE_LYRICS -> latestLyrics()
-            ModeSwipeAction.STOP_AND_RESET -> latestStop()
-            ModeSwipeAction.RESTART_TRACK -> latestRestart()
-            ModeSwipeAction.OPEN_LIBRARY -> latestLib()
-            ModeSwipeAction.OPEN_EQ -> latestEq()
-            ModeSwipeAction.OPEN_PROBE -> latestProbe()
-            ModeSwipeAction.OPEN_DIXXIT -> latestDixxit()
-            ModeSwipeAction.PIDAZZ_IT -> latestPidazzIt()
-        }
-    }
-
-    val prefs = PlayerControls.prefs(androidx.compose.ui.platform.LocalContext.current)
-    val anchor = prefs.getInt("anchor", 2)
-    BoxWithConstraints(Modifier.fillMaxWidth().wakeOnly(faded).padding(bottom = prefs.getInt("bottom", 0).dp)) {
-    val space = (maxWidth - btnSize * 4 - playSize - 36.dp).coerceAtLeast(0.dp)
-    val gap = prefs.getInt("edge", 0).dp.coerceAtMost(space)
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = if (anchor == 0) gap else 0.dp, end = if (anchor == 2) gap else 0.dp)
-            .graphicsLayer { this.alpha = alpha },
-        horizontalArrangement = Arrangement.spacedBy(4.dp, when(anchor) {
-            0 -> Alignment.Start
-            1 -> Alignment.CenterHorizontally
-            else -> Alignment.End
-        }),
-        verticalAlignment = Alignment.CenterVertically,
+    // Matches Default (XmbNowPlayingScreen) bottom UI identically: Nav target + Mode/Play flick buttons
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .wakeOnly(faded)
+            .graphicsLayer { this.alpha = alpha }
+            .padding(top = 4.dp, bottom = 4.dp + layoutPrefs.swipeBottomDp.dp, end = 4.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(btnSize)
-                .applePressScale(0.90f)
-                .clip(CircleShape)
-                .clickable {
-                    if (navTarget == PlayerNavButtonTarget.HOME) onNavigateHome() else onNavigateLibrary()
-                }
-                .semantics {
-                    contentDescription = if (navTarget == PlayerNavButtonTarget.HOME) "Open Home" else "Open Library"
-                }
-                .testTag("cf_nav_button"),
-            contentAlignment = Alignment.Center,
-        ) {
-            StitchPrimaryNavIcon(
-                tab = if (navTarget == PlayerNavButtonTarget.HOME) PrimaryNavTab.HOME else PrimaryNavTab.LIBRARY,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                strokeWidthDp = 1.8f,
-                modifier = Modifier.size(if (adaptive.isTinyScreen) 24.dp else 28.dp),
-            )
+        val anchor = layoutPrefs.swipeAnchor
+        val space = maxWidth - adaptive.transportButtonSize - adaptive.playButtonSize - 16.dp
+        val gap = layoutPrefs.swipeEdgeDp.dp.coerceAtMost((space - adaptive.transportButtonSize).coerceAtLeast(0.dp))
+        val navAlign = when {
+            anchor == 0 -> Alignment.CenterEnd
+            anchor == 2 && maxWidth >= 316.dp + gap * 2 -> Alignment.Center
+            else -> Alignment.CenterStart
         }
+        val buttonsAlign = when {
+            anchor == 0 -> Alignment.CenterStart
+            anchor == 1 && space >= adaptive.transportButtonSize * 2 -> Alignment.Center
+            else -> Alignment.CenterEnd
+        }
+        val navBtnSize = adaptive.transportButtonSize
+
+        PlayerNavTargetButton(
+            target = navTarget,
+            onClick = {
+                executePlayerNavTarget(
+                    target = navTarget,
+                    onNavigateHome = onNavigateHome,
+                    onNavigateLibrary = onNavigateLibrary,
+                    onNavigateEq = onNavigateEq,
+                    onNavigateProbe = onNavigateProbe,
+                    onNavigateSettings = onNavigateSettings,
+                    extraActions = extraActions,
+                )
+            },
+            modifier = Modifier
+                .align(navAlign)
+                .zIndex(2f),
+        )
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(if (adaptive.isTinyScreen) 6.dp else 12.dp),
+            modifier = Modifier
+                .align(buttonsAlign)
+                .padding(start = if (anchor == 0) gap else 0.dp, end = if (anchor == 2) gap else 0.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (adaptive.isTinyScreen) 8.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
-                onClick = onSkipPrevious,
+            var modeDragX by remember { mutableFloatStateOf(0f) }
+            var modeDragY by remember { mutableFloatStateOf(0f) }
+            val modeIcon = when (uiState.playbackMode) {
+                PlaybackMode.SMART_SHUFFLE -> Icons.Outlined.ShuffleOn
+                PlaybackMode.SMART_DJ -> Icons.Outlined.AutoAwesome
+                PlaybackMode.SHUFFLE -> Icons.Outlined.Shuffle
+                PlaybackMode.REPEAT_ALL -> Icons.Outlined.Repeat
+                PlaybackMode.REPEAT_ONE -> Icons.Outlined.RepeatOne
+                PlaybackMode.SEQUENTIAL -> Icons.AutoMirrored.Outlined.QueueMusic
+            }
+            Box(
                 modifier = Modifier
-                    .size(btnSize)
+                    .size(navBtnSize)
                     .applePressScale(0.92f)
-                    .testTag("cf_prev_button"),
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = {
+                            emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                            latestOnCycleMode(1)
+                        })
+                    }
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragStart = { modeDragX = 0f; modeDragY = 0f },
+                            onDragCancel = { modeDragX = 0f; modeDragY = 0f },
+                            onDrag = { change, drag ->
+                                change.consume()
+                                modeDragX += drag.x
+                                modeDragY += drag.y
+                            },
+                            onDragEnd = {
+                                if (abs(modeDragY) >= abs(modeDragX) && abs(modeDragY) > 28f) {
+                                    emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                                    latestOnCycleMode(if (modeDragY < 0f) 1 else -1)
+                                } else if (abs(modeDragX) > abs(modeDragY) && abs(modeDragX) > 36f) {
+                                    val action = if (modeDragX < 0f) latestModeSwipeLeft else latestModeSwipeRight
+                                    when (action) {
+                                        ModeSwipeAction.UNASSIGNED -> Unit
+                                        ModeSwipeAction.PREVIOUS_TRACK -> latestOnSkipPrevious()
+                                        ModeSwipeAction.NEXT_TRACK -> latestOnSkipNext()
+                                        ModeSwipeAction.TOGGLE_PLAY_PAUSE -> latestOnTogglePlayPause()
+                                        ModeSwipeAction.TOGGLE_LYRICS -> latestOnToggleLyrics()
+                                        ModeSwipeAction.STOP_AND_RESET -> latestOnStopAndReset()
+                                        ModeSwipeAction.RESTART_TRACK -> latestOnRestartTrack()
+                                        ModeSwipeAction.OPEN_LIBRARY -> latestOnNavigateLibrary()
+                                        ModeSwipeAction.OPEN_EQ -> latestOnNavigateEq()
+                                        ModeSwipeAction.OPEN_PROBE -> latestOnNavigateProbe()
+                                        ModeSwipeAction.OPEN_DIXXIT -> latestDixxit()
+                                        ModeSwipeAction.PIDAZZ_IT -> latestPidazzIt()
+                                    }
+                                }
+                                modeDragX = 0f
+                                modeDragY = 0f
+                            },
+                        )
+                    }
+                    .testTag("mode_flick_button"),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous track", tint = MaterialTheme.colorScheme.onSurface)
+                Icon(
+                    imageVector = modeIcon,
+                    contentDescription = "Playback mode: ${uiState.playbackMode.label}",
+                    tint = MaterialTheme.colorScheme.secondary,
+                )
             }
 
             var playDragX by remember { mutableFloatStateOf(0f) }
             var playDragY by remember { mutableFloatStateOf(0f) }
             Box(
                 modifier = Modifier
-                    .size(playSize)
+                    .size(adaptive.playButtonSize)
                     .applePressScale(0.92f)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)
-                    .pointerInput(Unit) { detectTapGestures(onTap = { latestTogglePlay() }) }
+                    .pointerInput(Unit) { detectTapGestures(onTap = { latestOnTogglePlayPause() }) }
                     .pointerInput(Unit) {
                         detectDragGestures(
                             onDragStart = { playDragX = 0f; playDragY = 0f },
@@ -1290,17 +1326,29 @@ private fun CoverFlowTransportBar(
                                 playDragY += drag.y
                             },
                             onDragEnd = {
-                                if (abs(playDragX) > abs(playDragY) && abs(playDragX) > 26f) {
-                                    if (playDragX > 0f) latestNext() else latestPrev()
-                                } else if (abs(playDragY) > 26f) {
-                                    if (playDragY < 0f) runPlayAction(latestSwipeUp) else runPlayAction(latestSwipeDown)
+                                // Left swipe = forward skip (next), right swipe = reverse skip (previous)
+                                if (abs(playDragX) >= abs(playDragY) && abs(playDragX) > 36f) {
+                                    if (playDragX < 0f) latestOnSkipNext() else latestOnSkipPrevious()
+                                } else if (abs(playDragY) > abs(playDragX) && abs(playDragY) > 36f) {
+                                    val action = if (playDragY < 0f) latestSwipeUp else latestSwipeDown
+                                    when (action) {
+                                        PlaySwipeAction.UNASSIGNED -> Unit
+                                        PlaySwipeAction.TOGGLE_LYRICS -> latestOnToggleLyrics()
+                                        PlaySwipeAction.STOP_AND_RESET -> latestOnStopAndReset()
+                                        PlaySwipeAction.RESTART_TRACK -> latestOnRestartTrack()
+                                        PlaySwipeAction.OPEN_LIBRARY -> latestOnNavigateLibrary()
+                                        PlaySwipeAction.OPEN_EQ -> latestOnNavigateEq()
+                                        PlaySwipeAction.CYCLE_MODE -> latestOnCycleMode(1)
+                                        PlaySwipeAction.OPEN_DIXXIT -> latestDixxit()
+                                        PlaySwipeAction.PIDAZZ_IT -> latestPidazzIt()
+                                    }
                                 }
                                 playDragX = 0f
                                 playDragY = 0f
                             },
                         )
                     }
-                    .testTag("cf_play_button"),
+                    .testTag("play_flick_button"),
                 contentAlignment = Alignment.Center,
             ) {
                 AnimatedContent(
@@ -1321,72 +1369,10 @@ private fun CoverFlowTransportBar(
                         imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (playing) "Pause" else "Play",
                         tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(if (adaptive.isTinyScreen) 28.dp else 32.dp),
+                        modifier = Modifier.size(if (adaptive.isTinyScreen) 24.dp else 28.dp),
                     )
                 }
             }
-
-            IconButton(
-                onClick = onSkipNext,
-                modifier = Modifier
-                    .size(btnSize)
-                    .applePressScale(0.92f)
-                    .testTag("cf_next_button"),
-            ) {
-                Icon(Icons.Outlined.SkipNext, contentDescription = "Next track", tint = MaterialTheme.colorScheme.onSurface)
-            }
-        }
-
-        var modeDragX by remember { mutableFloatStateOf(0f) }
-        var modeDragY by remember { mutableFloatStateOf(0f) }
-        val modeIcon = when (uiState.playbackMode) {
-            PlaybackMode.SMART_SHUFFLE -> Icons.Outlined.ShuffleOn
-            PlaybackMode.SMART_DJ -> Icons.Outlined.AutoAwesome
-            PlaybackMode.SHUFFLE -> Icons.Outlined.Shuffle
-            PlaybackMode.REPEAT_ALL -> Icons.Outlined.Repeat
-            PlaybackMode.REPEAT_ONE -> Icons.Outlined.RepeatOne
-            PlaybackMode.SEQUENTIAL -> Icons.AutoMirrored.Outlined.QueueMusic
-        }
-        Box(
-            modifier = Modifier
-                .size(btnSize)
-                .applePressScale(0.92f)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                .pointerInput(Unit) {
-                    detectTapGestures(onTap = {
-                        emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                        latestCycleMode(1)
-                    })
-                }
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragStart = { modeDragX = 0f; modeDragY = 0f },
-                        onDragCancel = { modeDragX = 0f; modeDragY = 0f },
-                        onDrag = { change, drag ->
-                            change.consume()
-                            modeDragX += drag.x
-                            modeDragY += drag.y
-                        },
-                        onDragEnd = {
-                            if (abs(modeDragX) > abs(modeDragY) && abs(modeDragX) > 26f) {
-                                emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                                if (modeDragX < 0f) runModeAction(latestModeLeft) else runModeAction(latestModeRight)
-                            } else if (abs(modeDragY) > 26f) {
-                                emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                                if (modeDragY < 0f) latestCycleMode(1) else latestCycleMode(-1)
-                            }
-                            modeDragX = 0f
-                            modeDragY = 0f
-                        },
-                    )
-                }
-                .testTag("cf_mode_button"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(modeIcon, contentDescription = uiState.playbackMode.label, tint = MaterialTheme.colorScheme.primary)
         }
     }
-}
 }

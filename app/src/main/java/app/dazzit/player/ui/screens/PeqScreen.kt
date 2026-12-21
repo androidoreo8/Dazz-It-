@@ -166,6 +166,29 @@ fun PeqScreen(
         )
     }
 
+    val peqActive = uiState.eqEnabled && PeqEngine.changesAudio(uiState.eqPreset)
+    val geqActive = uiState.settings.graphicEqEnabled && uiState.settings.graphicEqBandsDb.any { kotlin.math.abs(it) > 0.01f }
+    val toneActive = uiState.settings.toneEnabled && (kotlin.math.abs(uiState.settings.bassDb) > 0.01f || kotlin.math.abs(uiState.settings.trebleDb) > 0.01f)
+    val eqActiveInChain = peqActive || geqActive || toneActive
+    val otherDspModules = buildList {
+        if (uiState.settings.tuning432.enabled) add(if (uiState.settings.tuning432.speedChangeEnabled) "432 Hz Varispeed" else "432 Hz Pitch")
+        if (uiState.settings.tubeAmp.isAudiblyChanging()) add("Tube Amp")
+        if (uiState.settings.r2rDac.isAudiblyChanging()) add("R2R DAC")
+        if (uiState.settings.ditherSettings.enabled) add("Dither")
+    }
+    val allActiveDspModules = buildList {
+        if (peqActive) add("PEQ")
+        if (geqActive) add("GEQ")
+        if (toneActive) add("Tone")
+        addAll(otherDspModules)
+    }
+    val otherDspSummary = otherDspModules.joinToString(" · ")
+    val topBarSubtitle = if (allActiveDspModules.isNotEmpty()) {
+        "Active · ${allActiveDspModules.joinToString(" + ")}"
+    } else {
+        "${uiState.eqPreset.name} · Bypassed"
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
@@ -181,7 +204,12 @@ fun PeqScreen(
                 title = {
                     Column {
                         Text("DSP & Equalizer", style = MaterialTheme.typography.headlineSmall)
-                        Text(uiState.eqPreset.name, style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = topBarSubtitle,
+                            style = MonoSmStyle,
+                            color = if (allActiveDspModules.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
                     }
                 },
                 actions = {
@@ -332,13 +360,13 @@ fun PeqScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Enable PEQ", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    text = if (uiState.eqEnabled && PeqEngine.changesAudio(uiState.eqPreset)) {
-                                        "Active · ${uiState.eqPreset.bands.size}/${PeqEngine.MAX_BANDS} bands · 1Hz–28kHz"
-                                    } else {
-                                        "Bypassed · ${uiState.eqPreset.bands.size}/${PeqEngine.MAX_BANDS} bands"
+                                    text = when {
+                                        peqActive -> "Active · ${uiState.eqPreset.bands.size}/${PeqEngine.MAX_BANDS} bands · 1Hz–28kHz"
+                                        otherDspSummary.isNotBlank() -> "PEQ off · Active DSP: $otherDspSummary"
+                                        else -> "Bypassed · ${uiState.eqPreset.bands.size}/${PeqEngine.MAX_BANDS} bands"
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (peqActive || otherDspSummary.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             Switch(
@@ -445,6 +473,11 @@ fun PeqScreen(
                             onToggle = onToggleGraphicEq,
                             onUpdateBand = onUpdateGraphicEqBand,
                             onApplyPreset = onApplyGraphicEqPreset,
+                            otherDspActiveSummary = buildList {
+                                if (peqActive) add("PEQ")
+                                if (toneActive) add("Tone")
+                                addAll(otherDspModules)
+                            }.joinToString(" · "),
                         )
                     }
                 }
@@ -468,6 +501,7 @@ fun PeqScreen(
                             onUpdateTuning432 = onUpdateTuning432,
                             onUpdateTubeAmp = onUpdateTubeAmp,
                             onUpdateR2rDac = onUpdateR2rDac,
+                            eqActiveInChain = eqActiveInChain,
                         )
                     }
                 }

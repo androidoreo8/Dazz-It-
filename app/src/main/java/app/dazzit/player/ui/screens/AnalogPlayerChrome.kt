@@ -110,8 +110,12 @@ import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalPlayerUiSfx
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import kotlinx.coroutines.delay
 import kotlin.math.abs
+
+internal val LocalPlayerControlsVisible = compositionLocalOf { true }
 
 @Composable
 internal fun rememberContinuousSpinAngle(
@@ -181,6 +185,7 @@ internal fun AnalogNowPlayingShell(
     onSheetDragCancel: (() -> Unit)?,
     onSeekScrubStep: ((targetMs: Long, deltaX: Float) -> Unit)? = null,
     onSeekScrubEnd: (() -> Unit)? = null,
+    fullScreenWhenControlsFade: Boolean = false,
     stageVisual: @Composable (
         track: LibraryTrack?,
         progress: Float,
@@ -306,7 +311,7 @@ internal fun AnalogNowPlayingShell(
     }
 
     HandleDockCommand { executeDockActionId(it) }
-    val dockPrefs = PlayerControls.prefs(androidx.compose.ui.platform.LocalContext.current)
+    val layoutPrefs = rememberPlayerControlLayoutPrefs()
     fun executeDockAction(action: XmbDockAction) = executeDockActionId(action.id)
 
     val latestShowLyrics by rememberUpdatedState(uiState.showLyrics)
@@ -350,9 +355,15 @@ internal fun AnalogNowPlayingShell(
             modifier = Modifier.fillMaxSize(),
         )
 
+        val stageSwipeGate = LocalStageHorizontalSwipeGate.current
         val stageContent: @Composable (Modifier) -> Unit = { stageMod ->
             Box(
                 modifier = stageMod
+                    .horizontalTrackSkipSwipe(
+                        enabled = stageSwipeGate && !uiState.showLyrics,
+                        onSkipPrevious = onSkipPrevious,
+                        onSkipNext = onSkipNext,
+                    )
                     .pointerInput(Unit) {
                         var stageDragY = 0f
                         var draggingDownSheet = false
@@ -410,32 +421,16 @@ internal fun AnalogNowPlayingShell(
                                 .fillMaxSize()
                                 .statusBarsPadding(),
                         ) {
-                            // Top minimal Fidelity status & minimize trigger
+                            // Top minimal Fidelity status badge (minimize moved to customizable bottom-left)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .align(Alignment.TopCenter)
                                     .padding(horizontal = hPad, vertical = 6.dp)
                                     .zIndex(2f),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.End,
                                 verticalAlignment = Alignment.Top,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .applePressScale(0.90f)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
-                                        .clickable(onClick = onMinimize)
-                                        .testTag("analog_player_minimize"),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.KeyboardArrowDown,
-                                        contentDescription = "Minimize",
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
                                 FidelityStatusWithCodecBadge(
                                     status = uiState.outputStatus,
                                     track = activeTrack,
@@ -444,14 +439,24 @@ internal fun AnalogNowPlayingShell(
                                 )
                             }
 
+                            val stageTopPad = if (fullScreenWhenControlsFade && !controlsVisible) 0.dp else 48.dp
+                            val stageBottomPad = if (fullScreenWhenControlsFade && !controlsVisible) {
+                                0.dp
+                            } else if (settings.showBottomLyricsCaption) {
+                                44.dp
+                            } else {
+                                10.dp
+                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(top = 48.dp, bottom = if (settings.showBottomLyricsCaption) 44.dp else 10.dp)
+                                    .padding(top = stageTopPad, bottom = stageBottomPad)
                                     .clipToBounds(),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                stageVisual(activeTrack, progress) { showInfoSheet = true }
+                                CompositionLocalProvider(LocalPlayerControlsVisible provides controlsVisible) {
+                                    stageVisual(activeTrack, progress) { showInfoSheet = true }
+                                }
                             }
 
                             BottomLyricsCaptionStrip(
@@ -659,46 +664,40 @@ internal fun AnalogNowPlayingShell(
                         modifier = Modifier
                             .fillMaxWidth()
                             .wakeOnly(!controlsVisible && settings.fadeBottomButtons).graphicsLayer { alpha = bottomButtonsAlpha }
-                    .padding(top = 4.dp, bottom = 4.dp + dockPrefs.getInt("bottom", 0).dp, end = 4.dp),
+                            .padding(top = 4.dp, bottom = 4.dp + layoutPrefs.swipeBottomDp.dp, end = 4.dp),
                     ) {
-                        val anchor = dockPrefs.getInt("anchor", 2)
-                val space = maxWidth - adaptive.transportButtonSize - adaptive.playButtonSize - 16.dp
-                val gap = dockPrefs.getInt("edge", 0).dp.coerceAtMost((space - adaptive.transportButtonSize).coerceAtLeast(0.dp))
-                val navAlign = when {
-                    anchor == 0 -> Alignment.CenterEnd
-                    anchor == 2 && maxWidth >= 316.dp + gap * 2 -> Alignment.Center
-                    else -> Alignment.CenterStart
-                }
-                val buttonsAlign = when {
-                    anchor == 0 -> Alignment.CenterStart
-                    anchor == 1 && space >= adaptive.transportButtonSize * 2 -> Alignment.Center
-                    else -> Alignment.CenterEnd
-                }
+                        val anchor = layoutPrefs.swipeAnchor
+                        val space = maxWidth - adaptive.transportButtonSize - adaptive.playButtonSize - 16.dp
+                        val gap = layoutPrefs.swipeEdgeDp.dp.coerceAtMost((space - adaptive.transportButtonSize).coerceAtLeast(0.dp))
+                        val navAlign = when {
+                            anchor == 0 -> Alignment.CenterEnd
+                            anchor == 2 && maxWidth >= 316.dp + gap * 2 -> Alignment.Center
+                            else -> Alignment.CenterStart
+                        }
+                        val buttonsAlign = when {
+                            anchor == 0 -> Alignment.CenterStart
+                            anchor == 1 && space >= adaptive.transportButtonSize * 2 -> Alignment.Center
+                            else -> Alignment.CenterEnd
+                        }
                         val navBtnSize = adaptive.transportButtonSize
 
-                        Box(
+                        PlayerNavTargetButton(
+                            target = navTarget,
+                            onClick = {
+                                executePlayerNavTarget(
+                                    target = navTarget,
+                                    onNavigateHome = onNavigateHome,
+                                    onNavigateLibrary = onNavigateLibrary,
+                                    onNavigateEq = onNavigateEq,
+                                    onNavigateProbe = onNavigateProbe,
+                                    onNavigateSettings = onNavigateSettings,
+                                    extraActions = extraActions,
+                                )
+                            },
                             modifier = Modifier
                                 .align(navAlign)
-                                .zIndex(2f)
-                                .size(navBtnSize)
-                                .applePressScale(0.92f)
-                                .clip(CircleShape)
-                                .clickable {
-                                    if (navTarget == PlayerNavButtonTarget.HOME) onNavigateHome() else onNavigateLibrary()
-                                }
-                                .semantics {
-                                    contentDescription = if (navTarget == PlayerNavButtonTarget.HOME) "Open Home" else "Open Library"
-                                }
-                                .testTag("home_nav_button"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            StitchPrimaryNavIcon(
-                                tab = if (navTarget == PlayerNavButtonTarget.HOME) PrimaryNavTab.HOME else PrimaryNavTab.LIBRARY,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                strokeWidthDp = 1.8f,
-                                modifier = Modifier.size(if (adaptive.isTinyScreen) 24.dp else 30.dp),
-                            )
-                        }
+                                .zIndex(2f),
+                        )
 
                         Row(
                             modifier = Modifier.align(buttonsAlign).padding(start = if (anchor == 0) gap else 0.dp, end = if (anchor == 2) gap else 0.dp),
@@ -829,28 +828,59 @@ internal fun AnalogNowPlayingShell(
             }
         }
 
-        if (isSplitLandscape) {
-            Row(
+        val visualizerFullBleed = fullScreenWhenControlsFade && !uiState.showLyrics
+        val expandOverlayAlpha by animateFloatAsState(
+            targetValue = if (controlsVisible || !visualizerFullBleed) 1f else 0f,
+            animationSpec = motion.tweenSpec(320),
+            label = "analogOverlayFade",
+        )
+        val stageWidthFraction by animateFloatAsState(
+            targetValue = if (isSplitLandscape && !isImmersiveLyricsFullscreen) 0.50f else 1.0f,
+            animationSpec = motion.tweenSpec(320),
+            label = "analogLandscapeStageFrac",
+        )
+
+        if (visualizerFullBleed) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                stageContent(Modifier.fillMaxSize())
+                if (expandOverlayAlpha > 0.01f) {
+                    controlsColumnBlock(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .widthIn(max = adaptive.contentMaxWidth)
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .wakeOnly(!controlsVisible)
+                            .graphicsLayer { alpha = expandOverlayAlpha },
+                    )
+                }
+            }
+        } else if (isSplitLandscape) {
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = adaptive.stageMaxWidth)
                     .align(Alignment.Center)
-                    .navigationBarsPadding(),
-                verticalAlignment = Alignment.CenterVertically,
+                    .then(if (isImmersiveLyricsFullscreen) Modifier else Modifier.navigationBarsPadding()),
             ) {
-                stageContent(Modifier.weight(1f).fillMaxHeight())
-                AnimatedVisibility(
-                    visible = !isImmersiveLyricsFullscreen,
-                    modifier = Modifier
-                        .weight(1f)
+                val stageW = maxWidth * stageWidthFraction
+                val ctrlW = (maxWidth - stageW).coerceAtLeast(0.dp)
+                stageContent(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .width(stageW)
                         .fillMaxHeight(),
-                    enter = fadeIn(motion.tweenSpec(280)),
-                    exit = fadeOut(motion.tweenSpec(240)),
-                ) {
+                )
+                if (ctrlW > 4.dp) {
                     controlsColumnBlock(
                         Modifier
-                            .fillMaxSize()
-                            .statusBarsPadding(),
+                            .align(Alignment.CenterEnd)
+                            .width(ctrlW)
+                            .fillMaxHeight()
+                            .statusBarsPadding()
+                            .graphicsLayer {
+                                alpha = (1f - (stageWidthFraction - 0.50f) * 2f).coerceIn(0f, 1f)
+                            },
                     )
                 }
             }
@@ -872,6 +902,19 @@ internal fun AnalogNowPlayingShell(
                     controlsColumnBlock(Modifier.fillMaxWidth())
                 }
             }
+        }
+
+        if (!isImmersiveLyricsFullscreen) {
+            PlayerMinimizeButton(
+                onMinimize = onMinimize,
+                isLandscape = isSplitLandscape,
+                avoidBottomConflictDp = 76.dp,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = if (isCompactVertical) 8.dp else 18.dp)
+                    .graphicsLayer { alpha = bottomButtonsAlpha },
+                testTag = "analog_player_minimize",
+            )
         }
     }
 
