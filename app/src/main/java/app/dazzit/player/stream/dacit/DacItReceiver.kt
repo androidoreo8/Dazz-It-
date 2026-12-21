@@ -18,13 +18,34 @@ internal class DacItReceiver(
     var context: android.content.Context? = null
     var options: DacItOptions? = null
     private var lease: PlaybackLease? = null
-    private var lead = AdaptiveLead(BufferMode.AUTO)
+    @Volatile private var lead = AdaptiveLead(BufferMode.AUTO)
     private fun caps() = context?.let { runCatching { ControlEnvelope.encodeCapabilities(receiverCaps(it)) }.getOrNull() }
     private val links = CopyOnWriteArrayList<Closeable>()
     @Volatile private var closed = false
     @Volatile private var commandOut: OutputStream? = null
     @Volatile private var audioReply: OutputStream? = null
+    @Volatile var coverUri: android.net.Uri? = null
+        private set
+
+    private fun storeCover(payload: ByteArray): android.net.Uri? {
+        val ctx = context ?: return null
+        val data = ControlEnvelope.decodeArt(payload)?.second ?: return null
+        if (data.size !in 1..49152) return null
+        return runCatching {
+            val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size, opts)
+            if (opts.outWidth !in 1..512 || opts.outHeight !in 1..512 || opts.outMimeType != "image/webp") return null
+            val dir = java.io.File(ctx.cacheDir, "peer_art").apply { mkdirs() }
+            val file = java.io.File.createTempFile("cover", ".webp", dir)
+            file.writeBytes(data)
+            dir.listFiles()?.filter { it != file }?.sortedByDescending { it.lastModified() }?.drop(3)?.forEach { it.delete() }
+            android.net.Uri.fromFile(file)
+        }.getOrNull()
+    }
+
     @Volatile private var meta: ParsedMetaPayload? = null
+    @Volatile var wasConnected = false
+        private set
     @Volatile private var active = false
     @Volatile private var paused = false
     @Volatile private var finish = false
@@ -67,7 +88,10 @@ internal class DacItReceiver(
     private fun parser(extension: (Int, ByteArray) -> Unit = { _, _ -> }) = ControlStreamParser({ code ->
         if (!closed) when (code) {
             CMD_STATE_PLAYING, CMD_RESUME_STREAM -> {
-                if (active && paused) listener.onResume()
+                if (paused) {
+                    lead.resume()
+                    if (active) listener.onResume()
+                }
                 paused = false
             }
             CMD_STATE_PAUSED, CMD_PAUSE_STREAM -> {
@@ -79,6 +103,7 @@ internal class DacItReceiver(
         }
     }, { type, payload ->
         when (type) {
+            EXT_ART -> if (!active) coverUri = storeCover(payload)
             EXT_META -> ControlEnvelope.decodeMeta(payload)?.let { meta = it; if (active) metadata(it) }
             EXT_PING -> ControlEnvelope.decodePing(payload)?.let {
                 send(ControlEnvelope.encodePong(it, System.nanoTime()))
@@ -97,6 +122,7 @@ internal class DacItReceiver(
         listener.onTrackStart(Bpa1IncomingTrack(m?.title?.takeIf { it.isNotBlank() } ?: "DACIt",
             m?.artist.orEmpty(), m?.album.orEmpty(), format, m?.durationMs?.coerceAtLeast(0) ?: 0, 0u), label, mode)
         active = true
+        wasConnected = true
         lease = PlaybackLease(context, options?.network == true && options?.preferences?.wifi == true)
         if (meta !== m) meta?.let(metadata)
         if (paused) listener.onPause()
@@ -107,10 +133,12 @@ internal class DacItReceiver(
         var deadline = System.nanoTime() + 8_000_000_000L
         var limit = -1
         while (!closed) {
-            val report = listener.queryBufferReport() ?: throw IOException("Output unavailable")
-            if (limit < 0) limit = if (paced) lead.observe(System.nanoTime(), report.underruns) else report.targetMs
-            if (report.freeBytes >= length && report.bufferedMs <= limit) break
+            // Ordered sessions carry the resume command in this same stream.
+            // Reject out-of-order audio before adjusting lead or accepting a packet.
             if (paused && enhanced) throw IOException("Unexpected audio while paused")
+            val report = listener.queryBufferReport() ?: throw IOException("Output unavailable")
+            if (limit < 0) limit = if (paced) lead.observe(System.nanoTime(), report.underruns, report.bufferedMs) else report.targetMs
+            if (report.freeBytes >= length && report.bufferedMs <= limit) break
             if (paused) deadline = System.nanoTime() + 8_000_000_000L
             if (System.nanoTime() > deadline) throw IOException("Audio output stalled")
             Thread.sleep(5)
@@ -224,6 +252,7 @@ internal class DacItReceiver(
                     runCatching { parseCommands(socket.getInputStream(), parser()) }
                     commandOut = null
                 if (paused && !closed) {
+                    lead.resume()
                     paused = false
                     if (active) listener.onResume()
                 }
@@ -352,6 +381,7 @@ internal class DacItReceiver(
                     require(sourceKind in 0..2)
                 }
                 TRACK_EXT -> {
+                    coverUri = null
                     require(format == null && payload.size == 16)
                     val header = java.nio.ByteBuffer.wrap(payload)
                     require(header.int == MAGIC)
@@ -390,7 +420,7 @@ internal class DacItReceiver(
                     PKT_AUDIO -> {
                         val fmt = requireNotNull(format)
                         val pcm = opus?.decode(frame) ?: if (lossy) uniffi.dazzit_core.btUnpack(frame) else frame
-                        require(pcm.size % (fmt.channels * fmt.bitDepth / 8) == 0)
+                        require(pcm.size % (fmt.channels * fmt.bitDepth / 8) == 0) { "Partial PCM frame: ${pcm.size} bytes at ${fmt.bitDepth} bit, ${fmt.channels} ch" }
                         if (!active) begin(fmt, label, mode)
                         push(fmt, pcm, pcm.size)
                     }

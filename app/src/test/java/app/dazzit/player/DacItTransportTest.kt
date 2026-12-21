@@ -14,6 +14,24 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DacItTransportTest {
+    @Test fun targetsDoNotReplaceMeasurements() {
+        val state = app.dazzit.player.ui.screens.SquigComparison()
+        val iem = app.dazzit.player.core.dsp.SquigFrCurve("a", "IEM", "reviewer", emptyList(), false)
+        val target = iem.copy(id = "b", isTarget = true)
+        val local = target.copy(id = "c")
+        state.add(iem)
+        state.add(target)
+        state.add(local)
+        state.activate(local)
+        assertEquals(iem, state.measurement)
+        assertEquals(3, state.curves.size)
+        state.remove(local)
+        assertEquals(target, state.target)
+        state.remove(iem)
+        assertNull(state.measurement)
+        assertEquals(listOf(target), state.curves)
+    }
+
     @Test fun foregroundRouteDoesNotRequireTrackOrPlayback() {
         val idle = app.dazzit.player.hardware.MediaSessionSnapshot(null, false, false, 0L, 0L,
             app.dazzit.player.core.OutputStatus.IDLE)
@@ -209,6 +227,42 @@ class DacItTransportTest {
         assertEquals(listOf("start", "pause", "resume", "pcm", "end", "stop"), events)
     }
 
+    @Test fun orderedSessionRejectsAudioDuringPauseEvenWithFreeSpace() {
+        val bytes = ByteArrayOutputStream()
+        val stream = DataOutputStream(bytes)
+        fun frame(type: Int, payload: ByteArray) {
+            stream.writeByte(type)
+            stream.writeInt(payload.size)
+            stream.write(payload)
+        }
+        stream.writeInt(SESSION)
+        val fmt = ByteBuffer.allocate(16).putInt(MAGIC).putInt(48000).putInt(2).putInt(ENC_PCM_16).array()
+        frame(PKT_CMD, ControlEnvelope.buildFrame(TRACK_EXT, fmt))
+        frame(PKT_AUDIO, ByteArray(960))
+        frame(PKT_CMD, byteArrayOf(CMD_STATE_PAUSED.toByte()))
+        frame(PKT_AUDIO, ByteArray(960))
+        val events = mutableListOf<String>()
+        val listener = object : Bpa1ReceiverServer.Listener {
+            override fun onTrackStart(track: Bpa1IncomingTrack, peerName: String, transport: Bpa1TransportMode) { events.add("start") }
+            override fun onPacket(bytes: ByteArray, header: Bpa1Protocol.Bpa1Header) { events.add("pcm") }
+            override fun onPause() { events.add("pause") }
+            override fun onResume() { events.add("resume") }
+            override fun onTrackEnd() { events.add("end") }
+            override fun onStop() { events.add("stop") }
+            override fun onFlush() = Unit
+            override fun onPeerDisconnected(reason: String?) = Unit
+            override fun queryBufferReport() = Bpa1Protocol.ControlMessage.BufferReport(0, 480, 0, 64000L)
+        }
+        val error = runCatching {
+            DacItReceiver(listener, {}, {}).use {
+                it.framed(bytes.toByteArray().inputStream(), ByteArrayOutputStream(), "USB")
+            }
+        }.exceptionOrNull()
+        assertTrue(error is IOException)
+        assertEquals("Unexpected audio while paused", error?.message)
+        assertEquals(listOf("start", "pcm", "pause", "stop"), events)
+    }
+
     @Test fun rateNegotiationAndAdaptiveBuffer() {
         val rates = listOf(listOf(44100, 48000, 96000), listOf(48000, 96000))
         assertEquals(96000, chooseRate(192000, 0, rates))
@@ -219,6 +273,78 @@ class DacItTransportTest {
         val first = lead.observe(1L, 0)
         assertTrue(lead.observe(150000000L, 0) > first)
         assertEquals(100, AdaptiveLead(BufferMode.LOW).observe(300000000L, 4))
+    }
+
+    @Test fun autoLeadDistinguishesPausesBackpressureAndStarvation() {
+        val auto = AdaptiveLead(BufferMode.AUTO)
+        val base = auto.observe(0, 0)
+        assertEquals(base, auto.observe(200_000_000, 0, 600))
+        auto.resume()
+        assertEquals(base, auto.observe(40_000_000_000, 0, 0))
+        val raised = auto.observe(40_200_000_000, 0, 32)
+        assertTrue(raised > base)
+        val afterError = auto.observe(40_210_000_000, 1, 650)
+        assertTrue(afterError > raised)
+        assertTrue(auto.observe(56_210_000_000, 1, 700) < afterError)
+        repeat(40) { assertTrue(auto.observe(57_000_000_000L + it, it + 2) < BufferMode.AUTO.capacity) }
+        assertEquals(960, AdaptiveLead(BufferMode.STABLE).observe(0, 10))
+    }
+
+    @Test fun pausePreservesLearnedLeadAndRestartsCleanInterval() {
+        val lead = AdaptiveLead(BufferMode.AUTO)
+        val base = lead.observe(0L, 0, 480)
+        val raised = lead.observe(110_000_000L, 0, 32)
+        assertEquals(base + 160, raised)
+        lead.resume()
+        lead.resume()
+        val resumeAt = 90_000_000_000L
+        assertEquals(raised, lead.observe(resumeAt, 0, 0))
+        for (i in 1..150) {
+            assertEquals(raised, lead.observe(resumeAt + i * 100_000_000L, 0, 480))
+        }
+        assertEquals(raised - 40, lead.observe(resumeAt + 15_020_000_000L, 0, 520))
+        lead.resume()
+        assertEquals(raised + 120, lead.observe(120_000_000_000L, 1, 540))
+    }
+
+    @Test fun jitterRequiresBothLateArrivalAndLowQueue() {
+        val lead = AdaptiveLead(BufferMode.AUTO)
+        val target = BufferMode.AUTO.target
+        val base = lead.observe(0L, 0, target)
+        assertEquals(base, lead.observe(100_000_000L, 0, 0))
+        assertEquals(base, lead.observe(201_000_000L, 0, target))
+        assertEquals(base, lead.observe(402_000_000L, 0, target + 1))
+        assertEquals(base + 160, lead.observe(502_000_001L, 0, target - 1))
+        // A single late packet reporting an underrun should add one step, not two.
+        assertEquals(base + 320, lead.observe(703_000_000L, 1, 0))
+        assertEquals(base + 320, lead.observe(723_000_000L, 1, 0))
+    }
+
+    @Test fun prolongedStarvationIsBoundedAndStableTrafficRecoversToFloor() {
+        val lead = AdaptiveLead(BufferMode.AUTO)
+        val floor = lead.observe(0L, 0, 480)
+        var time = 0L
+        var margin = floor
+        for (i in 1..80) {
+            time += 200_000_000L
+            val next = lead.observe(time, i, 0)
+            assertTrue(next >= margin && next < BufferMode.AUTO.capacity)
+            margin = next
+        }
+        assertEquals(1240, margin)
+        repeat(14_000) {
+            time += 20_000_000L
+            val next = lead.observe(time, 80, 500)
+            assertTrue(next in floor..margin)
+            margin = next
+        }
+        assertEquals(floor, margin)
+        for (mode in listOf(BufferMode.LOW, BufferMode.STABLE)) {
+            val fixed = AdaptiveLead(mode)
+            assertEquals(mode.target, fixed.observe(0L, 0, 0))
+            fixed.resume()
+            assertEquals(mode.target, fixed.observe(time, 80, 0))
+        }
     }
 
     @Test fun roomsAreSeparateFromStandardDiscovery() {

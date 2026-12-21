@@ -323,6 +323,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private val sessionTransport = object : PlaybackSessionTransport {
         override fun onPlayFromSession() {
             mainHandler.post {
+                if (dacItRx.get() != null) return@post controlDacIt(CMD_PLAY)
                 val st = _uiState.value
                 if (st.isMechanicalGatePending) {
                     commitMechanicalPlayback(st.mechanicalGateToken)
@@ -334,6 +335,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
         override fun onPauseFromSession() {
             mainHandler.post {
+                if (dacItRx.get() != null) return@post controlDacIt(CMD_PAUSE)
                 val st = _uiState.value
                 if (st.isPlaying || st.isMechanicalGatePending) {
                     togglePlayPause(bypassMechanicalGate = true)
@@ -499,7 +501,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             songReader = null
             localEngine.stop()
 
+            val rx = dacItRx.get()
             val peerTrack = LibraryTrack(
+                uri = rx?.coverUri,
                 id = "peer:${peerName}:${track.startingSequence}",
                 title = track.title,
                 artist = track.artist,
@@ -509,7 +513,6 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 durationMs = track.durationMs,
                 bitrateKbps = ((track.format.sampleRate * track.format.bitDepth * track.format.channels) / 1000),
             )
-            val rx = dacItRx.get()
             val offset = rx?.offsetMs ?: 0L
             val sourceId = when {
                 rx?.lossy == true || rx?.sourceKind == 2 -> "adpcm:$peerName"
@@ -606,6 +609,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                             } else {
                                 cur
                             }
+                        mainHandler.post { syncMediaSession(force = false) }
                         }
                     }
 
@@ -626,7 +630,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                                 cur
                             }
                         }
-                        val activePeer = _uiState.value.activeTrack
+                        mainHandler.post { syncMediaSession(force = true) }
+                    val activePeer = _uiState.value.activeTrack
                         if (activePeer != null && activePeer.id.startsWith("peer:")) {
                             if (primed) {
                                 scrobbleManager.onTrackSelected(activePeer, track.durationMs)
@@ -666,6 +671,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             val paused = PlaybackState.Paused(_uiState.value.positionMs)
             corePlayer.updatePlaybackState(paused)
             _uiState.update { it.copy(isPlaying = false, playbackState = paused) }
+            mainHandler.post { syncMediaSession(force = true) }
             discordClient.onPlaybackChanged(
                 track = _uiState.value.activeTrack,
                 playing = false,
@@ -679,6 +685,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             val resumed = PlaybackState.Playing(_uiState.value.positionMs, _uiState.value.durationMs)
             corePlayer.updatePlaybackState(resumed)
             _uiState.update { it.copy(isPlaying = true, playbackState = resumed) }
+            mainHandler.post { syncMediaSession(force = true) }
             discordClient.onPlaybackChanged(
                 track = _uiState.value.activeTrack,
                 playing = true,
@@ -724,6 +731,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
 
         override fun onPeerDisconnected(reason: String?) {
+            if (dacItRx.get() == null && _uiState.value.activeTrack?.id?.startsWith("peer:") == true) receiverExits.trySend("Sender disconnected")
             pcmReceiverOutput.stop()
             val wasPeerTrack = _uiState.value.activeTrack?.id?.startsWith("peer:") == true
             if (wasPeerTrack) {
@@ -4591,6 +4599,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 }
             })
             tx.context = getApplication<Application>()
+        tx.artworkUri = { outgoing.get()?.selection?.track?.uri }
             tx.options = options
             if (options.room != null) {
                 tx.allowCommands = { _uiState.value.guestControl }
@@ -4629,12 +4638,15 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             mainHandler.post {
                 if (dacItRx.get() === rx) {
                     stopDacIt()
-                    error?.let { setTransientStatus(it.message ?: "DACIt disconnected") }
+                    if (rx.wasConnected) receiverExits.trySend("Sender disconnected")
+                    else error?.let { setTransientStatus(it.message ?: "DAC It! disconnected") }
                 }
             }
         }
         return true
     }
+
+    internal val receiverExits = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.CONFLATED)
 
     private fun stopDacIt() {
         val rx = dacItRx.getAndSet(null) ?: return
@@ -4732,6 +4744,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                             if (outgoing.get() !== session || session.selection !== request || !cur.isPlaying) cur
                             else cur.copy(positionMs = ms, playbackState = PlaybackState.Playing(ms, cur.durationMs))
                         }
+                        mainHandler.post { syncMediaSession(force = false) }
                     },
                     onFinished = { request ->
                         mainHandler.post {

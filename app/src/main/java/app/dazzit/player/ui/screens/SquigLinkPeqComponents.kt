@@ -415,24 +415,13 @@ fun SquigLinkStudioCard(
     var isCrawling by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf("Ready to crawl squig.link & community databases.") }
 
-    var curves by remember { mutableStateOf(listOf<SquigFrCurve>()) }
-    var activeGraph by remember { mutableStateOf<String?>(null) }
-    var activeTarget by remember { mutableStateOf<String?>(null) }
-    val selectedMeasurement = curves.firstOrNull { !it.isTarget && it.id == activeGraph }
-    val selectedTarget = curves.firstOrNull { it.isTarget && it.id == activeTarget }
-    fun activate(c: SquigFrCurve) {
-        if (c.isTarget) activeTarget = c.id else activeGraph = c.id
-    }
-    fun add(c: SquigFrCurve) {
-        if (curves.none { it.id == c.id && it.isTarget == c.isTarget }) curves = curves + c
-        if ((if (c.isTarget) activeTarget else activeGraph) == null) activate(c)
-    }
-    fun remove(c: SquigFrCurve) {
-        curves = curves - c
-        val next = curves.firstOrNull { it.isTarget == c.isTarget }?.id
-        if (c.isTarget && activeTarget == c.id) activeTarget = next
-        if (!c.isTarget && activeGraph == c.id) activeGraph = next
-    }
+    val comparison: SquigComparison = androidx.lifecycle.viewmodel.compose.viewModel()
+    val curves = comparison.curves
+    val selectedMeasurement = comparison.measurement
+    val selectedTarget = comparison.target
+    fun activate(c: SquigFrCurve) = comparison.activate(c)
+    fun add(c: SquigFrCurve) = comparison.add(c)
+    fun remove(c: SquigFrCurve) = comparison.remove(c)
     var targetQuery by remember { mutableStateOf("") }
     var targetHits by remember { mutableStateOf<List<SquigPhoneEntry>>(emptyList()) }
     var targetStatus by remember { mutableStateOf("") }
@@ -531,6 +520,26 @@ fun SquigLinkStudioCard(
             onActivate = ::activate,
             onRemove = ::remove,
         )
+        if (curves.isNotEmpty()) {
+            for (isTarget in listOf(false, true)) {
+                val group = curves.filter { it.isTarget == isTarget }
+                if (group.isEmpty()) continue
+                Text(if (isTarget) "Added targets" else "Added graphs", style = MaterialTheme.typography.labelLarge)
+                group.forEach { curve ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(
+                            selected = curve == selectedMeasurement || curve == selectedTarget,
+                            onClick = { activate(curve) },
+                            modifier = Modifier.weight(1f),
+                            label = { Text("${curve.name} · ${curve.sourceLabel}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        )
+                        IconButton(onClick = { remove(curve) }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Remove " + curve.name)
+                        }
+                    }
+                }
+            }
+        }
         LocalCurves(onSelect = ::add, onRemove = { id -> curves.firstOrNull { it.id == id }?.let(::remove) })
 
         // 2) Squig.link Drawer Panel (Models / Targets / AutoEQ)
@@ -1119,5 +1128,29 @@ private fun SquigParamSliderRow(
             valueRange = range,
             modifier = Modifier.testTag(tag),
         )
+    }
+}
+
+/** Keep the active pair alive when LazyColumn disposes the editor or SAF takes focus. */
+class SquigComparison : androidx.lifecycle.ViewModel() {
+    var curves by mutableStateOf(listOf<SquigFrCurve>())
+        private set
+    var measurement by mutableStateOf<SquigFrCurve?>(null)
+        private set
+    var target by mutableStateOf<SquigFrCurve?>(null)
+        private set
+
+    fun activate(c: SquigFrCurve) {
+        if (c.isTarget) target = c else measurement = c
+    }
+    fun add(c: SquigFrCurve) {
+        if (curves.any { it.id == c.id && it.isTarget == c.isTarget }) return
+        curves = curves + c
+        if ((if (c.isTarget) target else measurement) == null) activate(c)
+    }
+    fun remove(c: SquigFrCurve) {
+        curves = curves - c
+        if (c == target) target = curves.firstOrNull { it.isTarget }
+        if (c == measurement) measurement = curves.firstOrNull { !it.isTarget }
     }
 }

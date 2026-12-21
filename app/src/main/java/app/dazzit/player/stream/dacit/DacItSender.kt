@@ -21,6 +21,22 @@ internal class DacItSender(
     var context: android.content.Context? = null
     var options: DacItOptions? = null
     var formatLabel: (String) -> Unit = {}
+    var artworkUri: () -> android.net.Uri? = { null }
+
+    private fun coverFrame(): ByteArray? {
+        val ctx = context ?: return null
+        val uri = artworkUri() ?: return null
+        return runCatching {
+            val bitmap = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                app.dazzit.player.hardware.ArtworkLoader.loadNotificationBitmap(ctx, uri, 192)
+            } ?: return null
+            val bytes = ByteArrayOutputStream()
+            if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.WEBP, 65, bytes) || bytes.size() !in 1..15000) return null
+            val data = bytes.toByteArray()
+            ControlEnvelope.encodeArt(data.contentHashCode().toString(), data)
+        }.getOrNull()
+    }
+
     var monitor: OfflineMonitor? = null
     var allowCommands: () -> Boolean = { true }
 
@@ -187,11 +203,13 @@ internal class DacItSender(
     private fun transfer(peers: List<Sink>, header: ByteArray, item: Bpa1Sender.Item,
         session: Boolean, divisor: Int, paced: Boolean, plan: WirePlan, adapter: RateAdapter): Long {
         val info = item.start
+        val art = if (session) coverFrame() else null
         val meta = ControlEnvelope.encodeMeta(info.title, info.artist, info.album, "Dazz It",
             info.durationMs + sender.positionBase, sender.positionBase, true, "")
         peers.forEach {
             if (!session) it.audio.write(header)
             it.signal(meta)
+            if (art != null) it.signal(art)
             it.signal(ControlEnvelope.encodePing(System.nanoTime()))
             it.signal(byteArrayOf(CMD_STATE_PLAYING.toByte()))
         }
@@ -209,6 +227,9 @@ internal class DacItSender(
             peers.first().audio is UdpAudioOutputStream -> minOf(rate / 200, 65535)
             java.nio.ByteBuffer.wrap(header).int == MAGIC_FRAMED -> 16384 - 5
             else -> 65535
+        }.let { limit ->
+            val stride = info.format.channels * (info.format.bitDepth / 8)
+            limit - limit % stride
         }.toUInt()
         var due = System.nanoTime()
         var nextReport = 0L

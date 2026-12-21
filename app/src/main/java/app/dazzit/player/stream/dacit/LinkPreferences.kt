@@ -70,13 +70,22 @@ internal fun receiverCaps(context: Context): CapabilitiesPayload {
 }
 
 internal class AdaptiveLead(private val mode: BufferMode) {
-    private var previous = 0L
+    private var previous = Long.MIN_VALUE
     private var previousErrors = 0
     private var cleanSince = 0L
     private var extra = 140
-    fun observe(now: Long, errors: Int): Int {
+    // Preserve the learned margin across an intentional pause. Wall time spent paused
+    // is neither a network stall nor evidence of a stable connection.
+    @Synchronized fun resume() {
+        previous = Long.MIN_VALUE
+    }
+
+    @Synchronized fun observe(now: Long, errors: Int, queuedMs: Int = 0): Int {
         if (mode != BufferMode.AUTO) return mode.target
-        if (errors > previousErrors || (previous != 0L && now - previous > 100_000_000L)) {
+        if (previous == Long.MIN_VALUE) cleanSince = now
+        val lateAndLow = previous != Long.MIN_VALUE && now - previous > 100_000_000L &&
+            queuedMs < mode.target
+        if (errors > previousErrors || lateAndLow) {
             extra = (extra + 160).coerceAtMost(760)
             cleanSince = now
         } else if (now - cleanSince > 15_000_000_000L) {

@@ -647,7 +647,7 @@ fun SettingsScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SettingsNavRow(Icons.Outlined.ManageSearch, "Add & Scan", if (uiState.isScanningLibrary) "Scanning..." else "$realCount tracks", { showIndexingScanSheet = true }, "settings_search_open_files")
                                     SettingsNavRow(Icons.Outlined.Usb, "USB DAC Probe", uiState.usbDacName ?: uiState.outputFacts?.deviceType?.name ?: "Scan", onOpenProbe, "settings_search_open_probe")
-                                    SettingsNavRow(Icons.Outlined.WifiTethering, "Stream Receiver · BPA1", if (uiState.receiverSnapshot.listening) ":${uiState.receiverSnapshot.controlPort}" else "Off", onOpenStreamReceiver, "settings_search_open_stream_receiver")
+                                    SettingsNavRow(Icons.Outlined.WifiTethering, "DAC It!", if (uiState.receiverSnapshot.listening) ":${uiState.receiverSnapshot.controlPort}" else "Off", onOpenStreamReceiver, "settings_search_open_stream_receiver")
                                     SettingsSwitchRow(Icons.Outlined.Verified, "Bit-Perfect Mode", settings.tierABitPerfectEnabled, "settings_search_tier_a", onSetTierABitPerfectEnabled)
                                     SettingsSwitchRow(Icons.Outlined.Usb, "Direct USB", settings.tierBUsbExclusiveEnabled, "settings_search_tier_b", onSetTierBUsbExclusiveEnabled)
                                     if (matches("dsd", "dop")) {
@@ -1297,7 +1297,7 @@ fun SettingsScreen(
                             item {
                                 SettingsNavRow(
                                     icon = Icons.Outlined.WifiTethering,
-                                    title = "Stream Receiver · BPA1",
+                                    title = "DAC It!",
                                     value = if (uiState.receiverSnapshot.listening) {
                                         uiState.receiverSnapshot.connectedPeerName ?: ":${uiState.receiverSnapshot.controlPort}"
                                     } else {

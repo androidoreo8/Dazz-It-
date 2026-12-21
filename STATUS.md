@@ -1,8 +1,26 @@
 # Status
 
+## Receiver and controls branch
+
+Compact only. Includes the recovery handoff below, separate receiver underrun diagnostics, aligned sender packets, single USB setup, optional session cover frames and disconnect routing. Player UI Studio adds swipe margins, placement and two notification shortcuts. Faded controls should consume the wake gesture. Squig comparisons survive search and list recycling. Tube and R2R have reset actions.
+
+Device checks outstanding on this branch, especially strict USB errors, Android media controls, A04 gestures and peer timing. Prior listening confirmed receiver EQ and ordinary USB playback. No multi-device clock synchronization claim.
+
+## Receiver recovery checkpoint
+
+PRs 28–30 merged. The next pass on codex/receiver-recovery keeps the .bridge test identity and Compact default. Auto buffering ignores intentional pauses and packet gaps while the queue still has its target lead. Actual underruns still increase margin. Fixed modes are unchanged.
+
+Local tests: a Java 21 translation of the timing logic and packet gate passed pause, jitter, starvation, bounded recovery and fixed-mode checks. The gate initially accepted unexpected audio during an ordered pause when space was available. It now rejects that packet before measuring lead or writing PCM. Kotlin and Android integration checks remain pending. Device checks include TCP pause/resume and 192 kHz playback under competing network traffic.
+
 ## Default APK and rollback
 
-Use :app:assemblePlayer for Compact. The usual CI artifact names now contain Compact. The matching -full artifacts retain the original unshrunk debug build, published before R8. Use CI → Run workflow → Build only the full APK to skip shrinking, or :app:assemblePlayer -Pdazzit.fullBuild=true locally. Keep the same application ID, ABI and signing certificate for an in-place update. Patch isolated shrinker issues with scoped keep rules. Retain the offline dictionary and native parity check.
+Use :app:assemblePlayer for Compact. The usual CI artifact names now contain Compact. CI publishes only Compact. Keep the same application ID, ABI and signing certificate for an in-place update. Patch isolated shrinker issues with scoped keep rules. Retain the offline dictionary and native parity check.
+
+## Receiver diagnostics
+
+DazzItReceiver logcat lines distinguish cumulative ring starvation, AudioTrack and USB underruns. The existing stream underrun field now reports the ring only. Sequence gaps, maximum packet interval and the most recent non-EOF empty drain to first available data interval are separate. A pause or flush cancels an unfinished interval. These counters cannot prove a network cause or the number of audible glitches.
+
+Local Java 21 synthetic checks passed. Kotlin, Android, Rust ring integration and device playback are unverified for this change.
 
 ## Player overhead
 

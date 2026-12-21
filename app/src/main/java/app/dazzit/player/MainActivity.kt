@@ -277,6 +277,16 @@ class MainActivity : ComponentActivity() {
             val navController = rememberNavController()
             val coroutineScope = rememberCoroutineScope()
             var isPlayerExpanded by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(vm) {
+        for (message in vm.receiverExits) {
+            isPlayerExpanded = false
+            navController.navigate(StreamReceiverRoute) { launchSingleTop = true }
+            vm.setTransientStatus(message)
+        }
+    }
+    LaunchedEffect(Unit) {
+        app.dazzit.player.ui.screens.PlayerControls.pending.collect { if (it != null) isPlayerExpanded = true }
+    }
             var returnToPlayerAfterEq by rememberSaveable { mutableStateOf(false) }
             var pendingLibraryJump by remember { mutableStateOf<Pair<LibraryCategory, String>?>(null) }
             var splashContentRevealed by rememberSaveable { mutableStateOf(savedInstanceState != null) }
@@ -584,7 +594,7 @@ class MainActivity : ComponentActivity() {
                         dest?.hasRoute<SettingsRoute>() == true -> "Screen: Settings"
                         dest?.hasRoute<EqRoute>() == true -> "Screen: Equalizer"
                         dest?.hasRoute<ProbeRoute>() == true -> "Screen: USB Probe"
-                        dest?.hasRoute<StreamReceiverRoute>() == true -> "Screen: Stream Receiver"
+                        dest?.hasRoute<StreamReceiverRoute>() == true -> "Screen: DAC It!"
                         dest?.hasRoute<PlayerUiStudioRoute>() == true -> "Screen: Player UI Studio"
                         dest?.hasRoute<LibraryUiStudioRoute>() == true -> "Screen: Library UI Studio"
                         dest?.hasRoute<DazzWazzItRoute>() == true -> "Screen: Dazz Wazz It!"

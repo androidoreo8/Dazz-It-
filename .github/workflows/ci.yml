@@ -5,11 +5,6 @@ on:
     branches: [main, master]
   pull_request:
   workflow_dispatch:
-    inputs:
-      full_build:
-        description: Build only the full APK (skip R8)
-        type: boolean
-        default: false
 
 jobs:
   rust:
@@ -124,21 +119,23 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Assemble Debug APK
+      - name: Assemble Compact APK
         id: assemble_apk
         env:
           DAZZIT_AUTH_ORIGIN: ${{ vars.DAZZIT_AUTH_ORIGIN }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assemblePlayer -Pdazzit.fullBuild=true
+          ./gradlew :app:assemblePlayer --max-workers=2 -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8"
 
       - name: Verify APK native libraries
         run: |
           python3 - <<'PY'
           import os, zipfile
-          with zipfile.ZipFile("app/build/outputs/apk/debug/app-debug.apk") as apk:
+          with zipfile.ZipFile("app/build/outputs/apk/compact/app-compact.apk") as apk:
               abi = os.environ["DAZZIT_ABI"]
               libs = {p for p in apk.namelist() if p.startswith("lib/") and p.endswith(".so")}
+              assert apk.testzip() is None
+              assert len([n for n in apk.namelist() if n.startswith("com/atilika/kuromoji/ipadic/") and n.endswith(".bin")]) == 8
               assert {p.split("/")[1] for p in libs} == {abi}
               for library in ("libdazzit_core.so", "libjnidispatch.so"):
                   header = apk.read(f"lib/{abi}/{library}")[:20]
@@ -152,34 +149,6 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest
 
       - uses: actions/upload-artifact@v4
-        if: steps.assemble_apk.outcome == 'success'
-        with:
-          name: ${{ matrix.artifact }}-full
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-
-      - name: Build and check compact APK
-        if: ${{ !inputs.full_build }}
-        env:
-          DAZZIT_AUTH_ORIGIN: ${{ vars.DAZZIT_AUTH_ORIGIN }}
-        run: |
-          ./gradlew :app:assemblePlayer --max-workers=2 -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8"
-          python3 - <<'PY'
-          import hashlib, os, zipfile
-          def inspect(variant):
-              path = f"app/build/outputs/apk/{variant}/app-{variant}.apk"
-              print(variant, os.stat(path).st_size)
-              with zipfile.ZipFile(path) as apk:
-                  assert apk.testzip() is None
-                  files = {n: hashlib.sha256(apk.read(n)).digest() for n in apk.namelist()
-                           if n.endswith(".so") or n.startswith("com/atilika/kuromoji/ipadic/") and n.endswith(".bin")}
-                  assert len([n for n in files if n.endswith(".bin")]) == 8
-                  return files
-          assert inspect("compact") == inspect("debug")
-          PY
-
-      - uses: actions/upload-artifact@v4
-        if: ${{ !inputs.full_build }}
         with:
           name: ${{ matrix.artifact }}
           path: app/build/outputs/apk/compact/*.apk

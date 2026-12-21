@@ -585,6 +585,7 @@ fun TubeAmpSimulatorCard(
                 modifier = Modifier.testTag("tube_amp_enable_switch"),
             )
         }
+        TextButton(onClick = { onUpdate(TubeAmpSettings()) }) { Text("Reset to defaults") }
 
         Row(
             modifier = Modifier
@@ -700,6 +701,7 @@ fun R2rDacSimulatorCard(
                 modifier = Modifier.testTag("r2r_dac_enable_switch"),
             )
         }
+        TextButton(onClick = { onUpdate(R2rDacSettings()) }) { Text("Reset to defaults") }
 
         Row(
             modifier = Modifier

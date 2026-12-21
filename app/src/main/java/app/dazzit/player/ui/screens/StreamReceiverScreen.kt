@@ -166,7 +166,7 @@ fun StreamReceiverScreen(
                 if (snap.listening) {
                     item {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Receiving · BPA1", Modifier.weight(1f))
+                            Text("DAC It!", Modifier.weight(1f))
                             OutlinedButton(onClick = onStopReceiver) { Text("Stop") }
                         }
                     }
@@ -216,8 +216,8 @@ fun StreamReceiverScreen(
                                     FilledTonalButton(
                                         onClick = {
                                             val text = snap.pairingUri.ifBlank { snap.pairingToken }
-                                            clipboard.setPrimaryClip(ClipData.newPlainText("BPA1 pairing", text))
-                                            onShowTransientStatus("Copied BPA1 pairing endpoint")
+                                            clipboard.setPrimaryClip(ClipData.newPlainText("DAC It! pairing", text))
+                                            onShowTransientStatus("Copied DAC It! pairing endpoint")
                                         },
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
@@ -334,9 +334,9 @@ fun StreamReceiverScreen(
                                     )
                                     Text(
                                         text = if (snap.listening) {
-                                            "Waiting for a BPA1 sender on LAN or USB AOA"
+                                            "Waiting for a sender"
                                         } else {
-                                            "Turn on BPA1 Receiver to accept peer PCM streams"
+                                            "Turn on DAC It! to receive audio"
                                         },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,

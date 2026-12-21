@@ -294,6 +294,8 @@ fun XmbNowPlayingScreen(
         }
     }
 
+    HandleDockCommand { executeDockActionId(it) }
+    val dockPrefs = PlayerControls.prefs(androidx.compose.ui.platform.LocalContext.current)
     fun executeDockAction(action: XmbDockAction) = executeDockActionId(action.id)
 
     val latestShowLyrics by rememberUpdatedState(uiState.showLyrics)
@@ -525,7 +527,7 @@ fun XmbNowPlayingScreen(
                                     .align(Alignment.TopEnd)
                                     .statusBarsPadding()
                                     .padding(horizontal = hPad, vertical = 10.dp)
-                                    .graphicsLayer { alpha = actionDockAlpha },
+                                    .wakeOnly(!controlsVisible && settings.fadeActionDock).graphicsLayer { alpha = actionDockAlpha },
                             )
 
                             // Subtle 2-line synced lyric preview anchored cleanly in the gradient fade
@@ -694,7 +696,7 @@ fun XmbNowPlayingScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer { alpha = actionDockAlpha },
+                        .wakeOnly(!controlsVisible && settings.fadeActionDock).graphicsLayer { alpha = actionDockAlpha },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -715,7 +717,7 @@ fun XmbNowPlayingScreen(
                 }
 
                 // Seekbar Zone
-                Box(modifier = Modifier.graphicsLayer { alpha = seekbarAlpha }) {
+                Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                     SeekbarWithVolumeHud(
                         positionMs = uiState.positionMs,
                         durationMs = uiState.durationMs,
@@ -751,11 +753,22 @@ fun XmbNowPlayingScreen(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer { alpha = bottomButtonsAlpha }
-                        .padding(top = 4.dp, bottom = 4.dp, end = 4.dp),
+                        .wakeOnly(!controlsVisible && settings.fadeBottomButtons).graphicsLayer { alpha = bottomButtonsAlpha }
+                    .padding(top = 4.dp, bottom = 4.dp + dockPrefs.getInt("bottom", 0).dp, end = 4.dp),
                 ) {
-                    val hasRoomForCenter = maxWidth >= 316.dp
-                    val navAlign = if (hasRoomForCenter) Alignment.Center else Alignment.CenterStart
+                    val anchor = dockPrefs.getInt("anchor", 2)
+                val space = maxWidth - adaptive.transportButtonSize - adaptive.playButtonSize - 16.dp
+                val gap = dockPrefs.getInt("edge", 0).dp.coerceAtMost((space - adaptive.transportButtonSize).coerceAtLeast(0.dp))
+                val navAlign = when {
+                    anchor == 0 -> Alignment.CenterEnd
+                    anchor == 2 && maxWidth >= 316.dp + gap * 2 -> Alignment.Center
+                    else -> Alignment.CenterStart
+                }
+                val buttonsAlign = when {
+                    anchor == 0 -> Alignment.CenterStart
+                    anchor == 1 && space >= adaptive.transportButtonSize * 2 -> Alignment.Center
+                    else -> Alignment.CenterEnd
+                }
 
                     val navBtnSize = adaptive.transportButtonSize
                     // Center (or Start on narrow widths): Home or Library Nav Button
@@ -797,7 +810,7 @@ fun XmbNowPlayingScreen(
 
                     // Right: Mode Flick & Play/Pause Flick
                     Row(
-                        modifier = Modifier.align(Alignment.CenterEnd),
+                        modifier = Modifier.align(buttonsAlign).padding(start = if (anchor == 0) gap else 0.dp, end = if (anchor == 2) gap else 0.dp),
                         horizontalArrangement = Arrangement.spacedBy(if (adaptive.isTinyScreen) 8.dp else 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

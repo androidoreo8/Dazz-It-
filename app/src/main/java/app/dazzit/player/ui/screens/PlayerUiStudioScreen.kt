@@ -1128,7 +1128,8 @@ fun PlayerUiStudioScreen(
                 }
 
                 // Global Player UI Sounds & Channel Section
-                item(key = "player_sounds_section") {
+                item(key = "player_controls") { PlayerControlOptions() }
+        item(key = "player_sounds_section") {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(top = 6.dp),

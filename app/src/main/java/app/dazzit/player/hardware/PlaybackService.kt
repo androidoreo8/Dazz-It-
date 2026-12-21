@@ -1,5 +1,6 @@
 package app.dazzit.player.hardware
 
+import app.dazzit.player.ui.screens.PlayerControls
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -182,14 +183,53 @@ class PlaybackService : Service() {
         }
     }
 
+    private val shortcutsChanged = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key?.startsWith("slot") == true) {
+            publication.reset()
+            applySnapshot(PlaybackSessionBridge.currentSnapshot())
+        }
+    }
+
+    private fun shortcut(action: String) {
+        val choice = PlayerControls.actions(this).firstOrNull { action == "dock." + it.id } ?: return
+        when (choice.id) {
+            "like" -> PlaybackOwner.player(application).toggleLikeTrack()
+            "playback_mode" -> PlaybackOwner.player(application).cyclePlaybackMode()
+            else -> {
+                PlayerControls.pending.value = choice.id
+                runCatching { startActivity(Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        PlayerControls.prefs(this).registerOnSharedPreferenceChangeListener(shortcutsChanged)
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureNotificationChannel()
 
         mediaSession = MediaSession(this, "DazzItMediaSession").apply {
+            setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
             setCallback(object : MediaSession.Callback() {
+                override fun onCustomAction(action: String, extras: android.os.Bundle?) = shortcut(action)
+                override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                    val key = mediaButtonIntent.getParcelableExtra<android.view.KeyEvent>(Intent.EXTRA_KEY_EVENT)
+                        ?: return super.onMediaButtonEvent(mediaButtonIntent)
+                    if (key.action != android.view.KeyEvent.ACTION_DOWN || key.repeatCount != 0) return true
+                    when (key.keyCode) {
+                        android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> onPlay()
+                        android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> onPause()
+                        android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_HEADSETHOOK ->
+                            if (PlaybackSessionBridge.currentSnapshot().isPlaying) onPause() else onPlay()
+                        android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> onSkipToNext()
+                        android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> onSkipToPrevious()
+                        android.view.KeyEvent.KEYCODE_MEDIA_STOP -> onStop()
+                        else -> return super.onMediaButtonEvent(mediaButtonIntent)
+                    }
+                    return true
+                }
                 override fun onPlay() {
                     requestAudioFocusIfNeeded()
                     PlaybackSessionBridge.currentTransport()?.onPlayFromSession()
@@ -218,7 +258,7 @@ class PlaybackService : Service() {
                     PlaybackSessionBridge.currentTransport()?.onStopFromSession()
                     stopPlaybackForeground()
                 }
-            })
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
             isActive = true
         }
 
@@ -258,7 +298,7 @@ class PlaybackService : Service() {
                 stopPlaybackForeground()
                 return START_NOT_STICKY
             }
-            else -> applySnapshot(PlaybackSessionBridge.currentSnapshot())
+            else -> if (intent?.action?.startsWith("dock.") == true) shortcut(intent.action.orEmpty()) else applySnapshot(PlaybackSessionBridge.currentSnapshot())
         }
         val snap = PlaybackSessionBridge.currentSnapshot()
         return if (snap.needsForeground || (snap.track != null && snap.isPaused)) {
@@ -286,6 +326,7 @@ class PlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        PlayerControls.prefs(this).unregisterOnSharedPreferenceChangeListener(shortcutsChanged)
         PlaybackSessionBridge.attachService(null)
         PlaybackOwner.serviceDestroyed()
         artworkJob?.cancel()
@@ -308,7 +349,7 @@ class PlaybackService : Service() {
             return
         }
         val track = snapshot.track
-        if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused) {
+        if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused && !snapshot.buffering) {
             clearArtwork()
             publishSessionAndNotification(snapshot)
             return
@@ -382,6 +423,11 @@ class PlaybackService : Service() {
         mediaSession.setPlaybackState(
             AndroidPlaybackState.Builder()
                 .setActions(actions)
+                .apply {
+                    PlayerControls.actions(this@PlaybackService).forEach {
+                        addCustomAction("dock." + it.id, it.label, android.R.drawable.ic_menu_manage)
+                    }
+                }
                 .setState(
                     stateCode,
                     snapshot.positionMs.coerceAtLeast(0L),
@@ -505,6 +551,10 @@ class PlaybackService : Service() {
                     .setShowActionsInCompactView(0, 1, 2)
             )
 
+        PlayerControls.actions(this).forEachIndexed { i, item ->
+            builder.addAction(Notification.Action.Builder(android.R.drawable.ic_menu_manage, item.label,
+                servicePendingIntent(20+i, "dock." + item.id)).build())
+        }
         cachedArtBitmap?.let { builder.setLargeIcon(it) }
         return builder.build()
     }

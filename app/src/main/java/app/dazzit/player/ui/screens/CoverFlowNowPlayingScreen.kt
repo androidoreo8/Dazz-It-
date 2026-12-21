@@ -292,6 +292,7 @@ fun CoverFlowNowPlayingScreen(
         }
     }
 
+    HandleDockCommand { executeDockActionId(it) }
     fun executeDockAction(action: XmbDockAction) = executeDockActionId(action.id)
 
     val carouselItems = remember(uiState.queue, activeTrack?.id) {
@@ -550,7 +551,7 @@ fun CoverFlowNowPlayingScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .graphicsLayer { alpha = actionDockAlpha },
+                                .wakeOnly(!controlsVisible && settings.fadeActionDock).graphicsLayer { alpha = actionDockAlpha },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
@@ -568,7 +569,7 @@ fun CoverFlowNowPlayingScreen(
                                     .background(MaterialTheme.colorScheme.primary),
                             )
                         }
-                        Box(modifier = Modifier.graphicsLayer { alpha = seekbarAlpha }) {
+                        Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                             SeekbarWithVolumeHud(
                                 positionMs = uiState.positionMs,
                                 durationMs = uiState.durationMs,
@@ -585,6 +586,7 @@ fun CoverFlowNowPlayingScreen(
                         CoverFlowTransportBar(
                             uiState = uiState,
                             alpha = bottomButtonsAlpha,
+                            faded = !controlsVisible && settings.fadeBottomButtons,
                             onNavigateHome = onNavigateHome,
                             onNavigateLibrary = onNavigateLibrary,
                             onNavigateEq = onNavigateEq,
@@ -720,7 +722,7 @@ fun CoverFlowNowPlayingScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .graphicsLayer { alpha = actionDockAlpha },
+                                .wakeOnly(!controlsVisible && settings.fadeActionDock).graphicsLayer { alpha = actionDockAlpha },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
@@ -738,7 +740,7 @@ fun CoverFlowNowPlayingScreen(
                                     .background(MaterialTheme.colorScheme.primary),
                             )
                         }
-                        Box(modifier = Modifier.graphicsLayer { alpha = seekbarAlpha }) {
+                        Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                             SeekbarWithVolumeHud(
                                 positionMs = uiState.positionMs,
                                 durationMs = uiState.durationMs,
@@ -755,6 +757,7 @@ fun CoverFlowNowPlayingScreen(
                         CoverFlowTransportBar(
                             uiState = uiState,
                             alpha = bottomButtonsAlpha,
+                            faded = !controlsVisible && settings.fadeBottomButtons,
                             onNavigateHome = onNavigateHome,
                             onNavigateLibrary = onNavigateLibrary,
                             onNavigateEq = onNavigateEq,
@@ -1133,6 +1136,7 @@ private fun CoverFlowTrackHeader(
 private fun CoverFlowTransportBar(
     uiState: DazzitUiState,
     alpha: Float,
+    faded: Boolean,
     onNavigateHome: () -> Unit,
     onNavigateLibrary: () -> Unit,
     onNavigateEq: () -> Unit,
@@ -1195,11 +1199,19 @@ private fun CoverFlowTransportBar(
         }
     }
 
+    val prefs = PlayerControls.prefs(androidx.compose.ui.platform.LocalContext.current)
+    val anchor = prefs.getInt("anchor", 2)
+    BoxWithConstraints(Modifier.fillMaxWidth().wakeOnly(faded).padding(bottom = prefs.getInt("bottom", 0).dp)) {
+    val space = (maxWidth - btnSize * 4 - playSize - 36.dp).coerceAtLeast(0.dp)
+    val gap = prefs.getInt("edge", 0).dp.coerceAtMost(space)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().padding(start = if (anchor == 0) gap else 0.dp, end = if (anchor == 2) gap else 0.dp)
             .graphicsLayer { this.alpha = alpha },
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(4.dp, when(anchor) {
+            0 -> Alignment.Start
+            1 -> Alignment.CenterHorizontally
+            else -> Alignment.End
+        }),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -1355,4 +1367,5 @@ private fun CoverFlowTransportBar(
             Icon(modeIcon, contentDescription = uiState.playbackMode.label, tint = MaterialTheme.colorScheme.primary)
         }
     }
+}
 }
