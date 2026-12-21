@@ -10,9 +10,6 @@ import androidx.compose.ui.unit.dp
 import app.dazzit.player.stream.dacit.*
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun OfflinePanel(state: DazzitUiState, vm: DazzitViewModel) {
@@ -20,69 +17,79 @@ internal fun OfflinePanel(state: DazzitUiState, vm: DazzitViewModel) {
     var hosting by rememberSaveable { mutableStateOf(true) }
     val code = rememberSaveable { (100000 + java.security.SecureRandom().nextInt(900000)).toString() }
     var entry by rememberSaveable { mutableStateOf("") }
-    var selected by remember { mutableStateOf(emptySet<String>()) }
-    var guests by remember { mutableStateOf(emptyMap<String, String>()) }
+    val roomPrefs = remember { context.getSharedPreferences("widdit_room", 0) }
+    var light by remember { mutableStateOf(roomPrefs.getBoolean("light", false)) }
+    var password by remember { mutableStateOf("") }
     var muted by remember { mutableStateOf(false) }
     var allow by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf(false) }
+    var approve by remember { mutableStateOf(false) }
+    val members by vm.roster.members.collectAsState()
     val active = state.offlineRoom != null
     val busy = state.dacItStatus != null || state.sendingTrack != null || state.receiverSnapshot.listening
-    LaunchedEffect(hosting, busy, active) {
-        if (hosting && !busy && !active) while (true) {
-            guests = withContext(Dispatchers.IO) {
-                runCatching { QuickLan.search(room = code).entries.associate {
-                    it.key.hostAddress.orEmpty() to it.value.first
-                } }.getOrDefault(emptyMap())
-            }
-            delay(2500)
-        }
-    }
+    val host = if (active) state.dacItSending else hosting
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (busy && !active) {
-            Text("Disconnect Stream first.")
+        if (!active && !busy) state.transientStatus?.takeIf {
+            it.contains("room", true) || it.contains("request", true) || it.contains("password", true)
+        }?.let { message ->
+            Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Text(message, Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        if (!active && busy) {
+            Text(state.dacItStatus ?: "Disconnect Stream first.")
+            if (!hosting && state.dacItStatus != null) TextButton({ vm.controlDacIt(0) }) { Text("Cancel") }
             return@Column
         }
         if (!active) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(hosting, { hosting = true }, { Text("Host") })
             FilterChip(!hosting, { hosting = false }, { Text("Join") })
         }
+        if (active || host) Text("Room ${state.offlineRoom ?: code}", style = MaterialTheme.typography.titleLarge)
         if (active) {
             Text(state.dacItStatus ?: state.wireFormat ?: state.sendingTrack.orEmpty())
-        } else if (hosting) {
-            Text("Room $code", style = MaterialTheme.typography.titleLarge)
-            if (guests.isEmpty()) Text("Enter this code on guests using the same Wi-Fi.")
-            guests.forEach { (ip, name) ->
-                FilterChip(ip in selected, {
-                    selected = if (ip in selected) selected - ip else (selected.intersect(guests.keys) + ip)
-                }, { Text("$name · $ip") }, enabled = ip in selected || selected.intersect(guests.keys).size < 4)
+            if (host) members.forEach { person ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(person.name, Modifier.weight(1f))
+                    TextButton({ vm.kickGuest(person.id) }) { Text("Remove") }
+                }
             }
         } else {
-            OutlinedTextField(entry, { entry = it.filter { c -> c in '0'..'9' }.take(6) },
+            if (!host) OutlinedTextField(entry, { entry = it.filter { c -> c in '0'..'9' }.take(6) },
                 singleLine = true, label = { Text("Room code") })
-        }
-        if (if (active) state.dacItSending else hosting) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Mute host")
-                Switch(if (active) state.muteHost else muted, {
-                    if (active) vm.setOfflineControls(it, state.guestControl) else muted = it
-                })
+            OutlinedTextField(password, { password = it.take(64) }, singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                label = { Text("Password (optional)") })
+            if (!host) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Low-bandwidth audio")
+                    Switch(light, { light = it; roomPrefs.edit().putBoolean("light", it).apply() })
+                }
+                if (light) Text("Host audio uses 96 kbps Opus to reduce network delays.", style = MaterialTheme.typography.bodySmall)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Allow guest control")
-                Switch(if (active) state.guestControl else allow, {
-                    if (active) vm.setOfflineControls(state.muteHost, it) else allow = it
-                })
+            if (host) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Approve requests")
+                Switch(approve, { approve = it })
             }
         }
-        val members = selected.intersect(guests.keys)
-        if (active) {
-            OutlinedButton({ vm.controlDacIt(0) }) { Text(if (state.dacItSending) "End room" else "Leave") }
-        } else Button(enabled = if (hosting) members.isNotEmpty() else entry.length == 6, onClick = {
-            val prefs = LinkPreferences.load(context).copy(codec = StreamCodec.PCM, buffer = BufferMode.AUTO)
-            error = if (hosting) !vm.sendDacIt(state.activeTrack, DacItOptions(DacLink.TCP,
-                members.joinToString(","), room = code, muteHost = muted, guestControl = allow, preferences = prefs))
-            else !vm.receiveDacIt(DacItOptions(DacLink.TCP, "", room = entry, preferences = prefs))
-        }) { Text(if (hosting) "Start room" else "Join") }
-        if (error && !active) Text("Room unavailable.")
+        if (host || (active && state.guestControl)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Mute host")
+            Switch(if (active) state.muteHost else muted, {
+                if (!active) muted = it else if (host) vm.setOfflineControls(it, state.guestControl) else vm.guestMute(it)
+            })
+        }
+        if (host) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Allow guest control")
+            Switch(if (active) state.guestControl else allow, {
+                if (active) vm.setOfflineControls(state.muteHost, it) else allow = it
+            })
+        }
+        if (active) OutlinedButton({ vm.controlDacIt(0) }) { Text(if (host) "End room" else "Leave") }
+        else Button(enabled = host || entry.length == 6, onClick = {
+            val prefs = LinkPreferences.load(context).copy(codec = StreamCodec.PCM, buffer = BufferMode.LOW)
+            val options = DacItOptions(DacLink.TCP, "", room = if (host) code else entry, password = password,
+                lightGuest = !host && light, approve = approve, muteHost = muted, guestControl = allow, preferences = prefs)
+            val ok = if (host) vm.sendDacIt(state.activeTrack, options) else vm.receiveDacIt(options)
+            if (!ok) vm.setTransientStatus("Room unavailable")
+        }) { Text(if (host) "Start room" else "Join") }
     }
 }

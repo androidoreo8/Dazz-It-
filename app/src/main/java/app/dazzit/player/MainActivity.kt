@@ -52,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -273,10 +274,26 @@ class MainActivity : ComponentActivity() {
         player.muzoConnect.handle(intent?.data)
         setContent {
             val vm = player
-            val uiState by vm.uiState.collectAsStateWithLifecycle()
+            val originalState by vm.uiState.collectAsStateWithLifecycle()
+            val performance = app.dazzit.player.ui.screens.PlayerControls.performance(this@MainActivity)
+            val uiState = if (!performance.value) originalState else originalState.copy(
+                settings = originalState.settings.copy(animationsEnabled = false,
+                    showArtworkWaveOverlay = false, lyricsCanvasBackdrop = false))
             val navController = rememberNavController()
             val coroutineScope = rememberCoroutineScope()
             var isPlayerExpanded by rememberSaveable { mutableStateOf(false) }
+    var showOutputHubSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(vm) {
+        for (message in vm.receiverExits) {
+            showOutputHubSheet = false
+            isPlayerExpanded = false
+            navController.navigate(StreamReceiverRoute) { launchSingleTop = true }
+            vm.setTransientStatus(message)
+        }
+    }
+    LaunchedEffect(Unit) {
+        app.dazzit.player.ui.screens.PlayerControls.pending.collect { if (it != null) isPlayerExpanded = true }
+    }
             var returnToPlayerAfterEq by rememberSaveable { mutableStateOf(false) }
             var pendingLibraryJump by remember { mutableStateOf<Pair<LibraryCategory, String>?>(null) }
             var splashContentRevealed by rememberSaveable { mutableStateOf(savedInstanceState != null) }
@@ -584,7 +601,7 @@ class MainActivity : ComponentActivity() {
                         dest?.hasRoute<SettingsRoute>() == true -> "Screen: Settings"
                         dest?.hasRoute<EqRoute>() == true -> "Screen: Equalizer"
                         dest?.hasRoute<ProbeRoute>() == true -> "Screen: USB Probe"
-                        dest?.hasRoute<StreamReceiverRoute>() == true -> "Screen: Stream Receiver"
+                        dest?.hasRoute<StreamReceiverRoute>() == true -> "Screen: DAC It!"
                         dest?.hasRoute<PlayerUiStudioRoute>() == true -> "Screen: Player UI Studio"
                         dest?.hasRoute<LibraryUiStudioRoute>() == true -> "Screen: Library UI Studio"
                         dest?.hasRoute<DazzWazzItRoute>() == true -> "Screen: Dazz Wazz It!"
@@ -620,7 +637,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val widditState by vm.widditController.state.collectAsStateWithLifecycle()
-                var showOutputHubSheet by remember { mutableStateOf(false) }
+                
 
                 ProvideDazzitAdaptive {
                 AppUiShellHost(activeShell = uiState.settings.appUiShell) {
@@ -2513,9 +2530,24 @@ class MainActivity : ComponentActivity() {
                                 )
                         },
                     )
+                    val requests = vm.roster.requests.collectAsState()
+                    requests.value.firstOrNull()?.let { guest ->
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { vm.roster.decide(guest.id, false) },
+                            title = { androidx.compose.material3.Text("Join Widdit?") },
+                            text = { androidx.compose.material3.Text(guest.name) },
+                            confirmButton = { androidx.compose.material3.TextButton({ vm.roster.decide(guest.id, true) }) {
+                                androidx.compose.material3.Text("Allow") } },
+                            dismissButton = { androidx.compose.material3.TextButton({ vm.roster.decide(guest.id, false) }) {
+                                androidx.compose.material3.Text("Decline") } },
+                        )
+                    }
                     if (showOutputHubSheet) {
                         OutputCastWidditSheet(
                     offlineActive = uiState.offlineRoom != null,
+                    streamBusy = uiState.offlineRoom == null && (uiState.dacItStatus != null ||
+                        uiState.sendingTrack != null || uiState.receiverSnapshot.listening || uiState.reconnectStatus != null),
+                    stopStream = vm::leaveStreamForWiddit,
                     offlineContent = { app.dazzit.player.ui.components.OfflinePanel(uiState, vm) },
                             outputStatus = uiState.outputStatus,
                             currentTrack = uiState.activeTrack,

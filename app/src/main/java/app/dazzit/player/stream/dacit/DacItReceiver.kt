@@ -18,13 +18,34 @@ internal class DacItReceiver(
     var context: android.content.Context? = null
     var options: DacItOptions? = null
     private var lease: PlaybackLease? = null
-    private var lead = AdaptiveLead(BufferMode.AUTO)
+    @Volatile private var lead = AdaptiveLead(BufferMode.AUTO)
     private fun caps() = context?.let { runCatching { ControlEnvelope.encodeCapabilities(receiverCaps(it)) }.getOrNull() }
     private val links = CopyOnWriteArrayList<Closeable>()
     @Volatile private var closed = false
     @Volatile private var commandOut: OutputStream? = null
     @Volatile private var audioReply: OutputStream? = null
+    @Volatile var coverUri: android.net.Uri? = null
+        private set
+
+    private fun storeCover(payload: ByteArray): android.net.Uri? {
+        val ctx = context ?: return null
+        val data = ControlEnvelope.decodeArt(payload)?.second ?: return null
+        if (data.size !in 1..49152) return null
+        return runCatching {
+            val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size, opts)
+            if (opts.outWidth !in 1..512 || opts.outHeight !in 1..512 || opts.outMimeType != "image/webp") return null
+            val dir = java.io.File(ctx.cacheDir, "peer_art").apply { mkdirs() }
+            val file = java.io.File.createTempFile("cover", ".webp", dir)
+            file.writeBytes(data)
+            dir.listFiles()?.filter { it != file }?.sortedByDescending { it.lastModified() }?.drop(3)?.forEach { it.delete() }
+            android.net.Uri.fromFile(file)
+        }.getOrNull()
+    }
+
     @Volatile private var meta: ParsedMetaPayload? = null
+    @Volatile var wasConnected = false
+        private set
     @Volatile private var active = false
     @Volatile private var paused = false
     @Volatile private var finish = false
@@ -41,6 +62,39 @@ internal class DacItReceiver(
         private set
     var exclusive = false
     var volume: (Int) -> Unit = {}
+    var roomState: (Boolean, Boolean) -> Unit = { _, _ -> }
+    var replica: (Long, ParsedMetaPayload, String) -> app.dazzit.player.ui.WidditReplica? = { _, _, _ -> null }
+    @Volatile var removed = false
+
+    fun joinRoom(config: DacItOptions) {
+        status("Looking for room…")
+        val hosts = QuickLan.search(room = config.room, findHost = true)
+        check(hosts.size == 1) { if (hosts.isEmpty()) "Room not found" else "Room code in use twice" }
+        val (address, reply) = hosts.entries.single()
+        val socket = own(Socket())
+        socket.connect(InetSocketAddress(address, PORT), 3500)
+        socket.tcpNoDelay = true
+        socket.soTimeout = 45000
+        val output = DataOutputStream(socket.getOutputStream())
+        output.writeInt(if (config.lightGuest) ROOM_LIGHT else ROOM_MAGIC)
+        output.write(reply.second)
+        output.write(roomProof(config.password, reply.second))
+        output.writeUTF(android.os.Build.MODEL.take(40))
+        output.flush()
+        status("Waiting for host…")
+        val data = DataInputStream(socket.getInputStream().buffered(65536))
+        when (data.readInt()) {
+            0 -> Unit
+            1 -> error("Incorrect room password")
+            2 -> error("Request declined")
+            else -> error("Room full")
+        }
+        check(data.readInt() == SESSION) { "Room unavailable" }
+        socket.soTimeout = 0
+        audioReply = output
+        wasConnected = true
+        session(data, "Widdit", Bpa1TransportMode.DACIT_TCP)
+    }
 
     fun <T : Closeable> own(link: T): T {
         links.add(link)
@@ -67,7 +121,10 @@ internal class DacItReceiver(
     private fun parser(extension: (Int, ByteArray) -> Unit = { _, _ -> }) = ControlStreamParser({ code ->
         if (!closed) when (code) {
             CMD_STATE_PLAYING, CMD_RESUME_STREAM -> {
-                if (active && paused) listener.onResume()
+                if (paused) {
+                    lead.resume()
+                    if (active) listener.onResume()
+                }
                 paused = false
             }
             CMD_STATE_PAUSED, CMD_PAUSE_STREAM -> {
@@ -79,6 +136,7 @@ internal class DacItReceiver(
         }
     }, { type, payload ->
         when (type) {
+            EXT_ART -> if (!active) coverUri = storeCover(payload)
             EXT_META -> ControlEnvelope.decodeMeta(payload)?.let { meta = it; if (active) metadata(it) }
             EXT_PING -> ControlEnvelope.decodePing(payload)?.let {
                 send(ControlEnvelope.encodePong(it, System.nanoTime()))
@@ -97,6 +155,7 @@ internal class DacItReceiver(
         listener.onTrackStart(Bpa1IncomingTrack(m?.title?.takeIf { it.isNotBlank() } ?: "DACIt",
             m?.artist.orEmpty(), m?.album.orEmpty(), format, m?.durationMs?.coerceAtLeast(0) ?: 0, 0u), label, mode)
         active = true
+        wasConnected = true
         lease = PlaybackLease(context, options?.network == true && options?.preferences?.wifi == true)
         if (meta !== m) meta?.let(metadata)
         if (paused) listener.onPause()
@@ -107,10 +166,12 @@ internal class DacItReceiver(
         var deadline = System.nanoTime() + 8_000_000_000L
         var limit = -1
         while (!closed) {
-            val report = listener.queryBufferReport() ?: throw IOException("Output unavailable")
-            if (limit < 0) limit = if (paced) lead.observe(System.nanoTime(), report.underruns) else report.targetMs
-            if (report.freeBytes >= length && report.bufferedMs <= limit) break
+            // Ordered sessions carry the resume command in this same stream.
+            // Reject out-of-order audio before adjusting lead or accepting a packet.
             if (paused && enhanced) throw IOException("Unexpected audio while paused")
+            val report = listener.queryBufferReport() ?: throw IOException("Output unavailable")
+            if (limit < 0) limit = if (paced) lead.observe(System.nanoTime(), report.underruns, report.bufferedMs) else report.targetMs
+            if (report.freeBytes >= length && report.bufferedMs <= limit) break
             if (paused) deadline = System.nanoTime() + 8_000_000_000L
             if (System.nanoTime() > deadline) throw IOException("Audio output stalled")
             Thread.sleep(5)
@@ -203,6 +264,7 @@ internal class DacItReceiver(
                 server.close()
                 socket.soTimeout = 0
                 audioReply = output
+                wasConnected = true
                 paced = true
                 session(input, host.hostAddress ?: "Wi-Fi", Bpa1TransportMode.DACIT_TCP)
                 return
@@ -224,6 +286,7 @@ internal class DacItReceiver(
                     runCatching { parseCommands(socket.getInputStream(), parser()) }
                     commandOut = null
                 if (paused && !closed) {
+                    lead.resume()
                     paused = false
                     if (active) listener.onResume()
                 }
@@ -286,7 +349,7 @@ internal class DacItReceiver(
             } finally {
                 audioReply = null
                 end()
-                if (!closed) status(if (pc) "Ready for PC" else "Waiting for $address")
+                if (!closed && wasConnected) throw IOException("Sender disconnected")
             }
         }
     }
@@ -317,7 +380,10 @@ internal class DacItReceiver(
             } catch (_: SocketTimeoutException) {
                 val now = System.nanoTime()
                 window?.flush(now)
-                if (active && (finish || (!paused && now - last > 2_000_000_000L))) complete()
+                if (active && (finish || (!paused && now - last > 2_000_000_000L))) {
+                    complete()
+                    if (!closed) throw IOException("Sender disconnected")
+                }
                 continue
             }
             if (packet.address != trusted) continue
@@ -340,19 +406,70 @@ internal class DacItReceiver(
     // The reverse direction remains available when the queue is idle.
     private fun session(data: DataInputStream, label: String, mode: Bpa1TransportMode) {
         enhanced = true
+        wasConnected = true
         caps()?.let { send(it) }
         var opus: uniffi.dazzit_core.LinkDecoder? = null
         status("$label · Connected")
         var format: AudioFormat? = null
+        var guest: app.dazzit.player.ui.WidditReplica? = null
+        var local = false
+        fun useLocal(epoch: Long, yes: Boolean) {
+            send(ControlEnvelope.buildFrame(ROOM_LOCAL, java.nio.ByteBuffer.allocate(9)
+                .putLong(epoch).put(if (yes) 1.toByte() else 0.toByte()).array()))
+        }
         val parser = parser { type, payload ->
             when (type) {
+                ROOM_STATE -> if (options?.room != null && payload.size == 2) {
+                    roomState(payload[0].toInt() == 1, payload[1].toInt() == 1)
+                }
+                ROOM_BOOT -> if (options?.room != null) { removed = true; finish = true }
+                ROOM_SONG -> if (options?.room != null && payload.size in 8..40 && format != null) {
+                    val epoch = java.nio.ByteBuffer.wrap(payload).long
+                    val video = String(payload, 8, payload.size - 8, Charsets.UTF_8)
+                    guest?.close()
+                    guest = meta?.let { replica(epoch, it, video) }
+                }
+                ROOM_CLOCK -> if (options?.room != null && payload.size == 16) {
+                    val clock = java.nio.ByteBuffer.wrap(payload)
+                    val epoch = clock.long
+                    val at = clock.long
+                    val copy = guest
+                    if (copy != null && copy.epoch == epoch && at >= copy.position && at - copy.position <= 2000) {
+                        val source = copy.source()
+                        if (source == null) copy.position = at
+                        else if (!paused) {
+                            val current = meta
+                            try {
+                                if (!local) {
+                                    end(true)
+                                    meta = current?.copy(positionMs = copy.position)
+                                    sourceKind = 1
+                                    begin(source.item.start.format, label, mode)
+                                    useLocal(epoch, true)
+                                    local = true
+                                    status(source.label)
+                                }
+                                copy.render(at) { push(source.item.start.format, it, it.size) }
+                            } catch (e: Exception) {
+                                copy.close()
+                                guest = null
+                                end(true)
+                                meta = current?.copy(positionMs = at)
+                                local = false
+                                useLocal(epoch, false)
+                                status("Using host audio")
+                            }
+                        }
+                    }
+                }
                 SOURCE_EXT -> {
-                    require(format == null && payload.size == 1)
+                    require(format == null && payload.size == 1) { "Unexpected source type during playback" }
                     sourceKind = payload[0].toInt()
                     require(sourceKind in 0..2)
                 }
                 TRACK_EXT -> {
-                    require(format == null && payload.size == 16)
+                    coverUri = null
+                    require(format == null && payload.size == 16) { "Invalid track header or missing track end" }
                     val header = java.nio.ByteBuffer.wrap(payload)
                     require(header.int == MAGIC)
                     val rate = header.int
@@ -367,6 +484,9 @@ internal class DacItReceiver(
                     format = pcmFormat(rate, channels, if (lossy) ENC_PCM_16 else encoding)
                 }
                 END_EXT -> {
+                    guest?.close()
+                    guest = null
+                    local = false
                     require(payload.size == 1)
                     end(payload[0].toInt() != 0)
                     opus?.close()
@@ -382,15 +502,16 @@ internal class DacItReceiver(
                 val kind = data.read()
                 if (kind == -1) break
                 val size = data.readInt()
-                require(size in 1..(if (kind == PKT_AUDIO) 16384 else 262150))
+                require(size in 1..(if (kind == PKT_AUDIO) 16384 else 262150)) { "Invalid session packet length: $size" }
                 val frame = ByteArray(size)
                 data.readFully(frame)
                 when (kind) {
                     PKT_CMD -> parser.feedBytes(frame)
                     PKT_AUDIO -> {
+                        if (local) continue
                         val fmt = requireNotNull(format)
                         val pcm = opus?.decode(frame) ?: if (lossy) uniffi.dazzit_core.btUnpack(frame) else frame
-                        require(pcm.size % (fmt.channels * fmt.bitDepth / 8) == 0)
+                        require(pcm.size % (fmt.channels * fmt.bitDepth / 8) == 0) { "Partial PCM frame: ${pcm.size} bytes at ${fmt.bitDepth} bit, ${fmt.channels} ch" }
                         if (!active) begin(fmt, label, mode)
                         push(fmt, pcm, pcm.size)
                     }
@@ -398,6 +519,7 @@ internal class DacItReceiver(
                 }
             }
         } finally {
+            guest?.close()
             opus?.close()
             end(true)
             enhanced = false

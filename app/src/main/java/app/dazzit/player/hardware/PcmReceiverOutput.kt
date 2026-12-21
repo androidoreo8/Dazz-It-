@@ -163,6 +163,7 @@ class PcmReceiverOutput(
         consumerThread = thread
     }
 
+    private val timingEpoch = java.util.concurrent.atomic.AtomicLong()
     @Volatile private var lastPacketNs = 0L
     @Volatile private var longestGapMs = 0L
 
@@ -182,6 +183,7 @@ class PcmReceiverOutput(
     fun pause() {
         lastPacketNs = 0L
         paused.set(true)
+        timingEpoch.incrementAndGet()
         LiveAudioTelemetryBus.markIdle()
     }
 
@@ -192,6 +194,8 @@ class PcmReceiverOutput(
 
     fun flush() {
         val session = synchronized(lock) { ringSession } ?: return
+        timingEpoch.incrementAndGet()
+        lastPacketNs = 0L
         session.reset(null)
         LiveAudioTelemetryBus.markIdle()
         synchronized(lock) { callbacks }?.onPrimedStateChanged(false)
@@ -250,12 +254,7 @@ class PcmReceiverOutput(
         try {
             check(!requireDirectUsb || allowDirectPaths) { "Disable EQ, dither and effects for USB direct." }
             if (allowDirectPaths && (requireDirectUsb || (tierBUsbExclusiveEnabled && prefs.path == ReceiverPath.AUTO))) {
-                usbProbe.prepareConnectedDacForFormat(
-                    wantFormat = format,
-                    lockClockWithTakeover = usbTakeoverEnabled,
-                    isDsd = false,
-                    dsdMode = app.dazzit.player.core.DsdOutputMode.AUTO_DOP,
-                )
+                // The direct sink claims the interfaces and sets the clock once.
                 when (
                     val res = UsbDirectPcmSink.open(
                         context = context,
@@ -282,6 +281,7 @@ class PcmReceiverOutput(
                         cb.onOutputFactsObserved(facts, format.sampleRate, altText)
                     }
                     is UsbDirectPcmSink.OpenResult.Unavailable -> {
+                        check(!requireDirectUsb) { res.reason }
                         usbSink = null
                     }
                 }
@@ -320,7 +320,26 @@ class PcmReceiverOutput(
             val blockFrames = (format.sampleRate / 50).coerceIn(256, 4096)
             val blockSamples = blockFrames * ch
             var lastPrimed = false
-            var lastTelemetryMs = 0L
+            var lastTelemetryMs = -400L
+            val diagnostics = ReceiverDiagnostics()
+            fun reportHealth() {
+                val report = session.bufferReport()
+                if (diagnostics.sample(
+                        report.underruns, audioTrack?.underrunCount ?: 0,
+                        usbSink?.health()?.underruns ?: 0, session.sequenceGaps(), longestGapMs,
+                    )) {
+                    android.util.Log.i("DazzItReceiver", diagnostics.toString())
+                }
+                // The core receives ring starvation only. Output counters are independent.
+                cb.onStreamTelemetry(
+                    bufferedMs = report.bufferedMs,
+                    targetMs = report.targetMs,
+                    underruns = diagnostics.bufferStarvations,
+                    sequenceGaps = diagnostics.sequenceGaps,
+                    outputUnderruns = diagnostics.outputUnderruns(),
+                    longestPacketGapMs = diagnostics.longestPacketGapMs,
+                )
+            }
             var framesPlayed = 0L
             val effects = PcmEffects()
             var appliedLevel = 20
@@ -356,10 +375,15 @@ class PcmReceiverOutput(
                     continue
                 }
 
+                val epoch = timingEpoch.get()
                 val samples = session.drainSamples(blockSamples)
                 if (samples.isEmpty()) {
                     if (eofSignaled.get()) {
                         break
+                    }
+                    if (running.get() && !paused.get() && epoch == timingEpoch.get()) {
+                        diagnostics.empty(System.nanoTime(), epoch)
+                        reportHealth()
                     }
                     cb.onPrimedStateChanged(false)
                     lastPrimed = false
@@ -367,6 +391,8 @@ class PcmReceiverOutput(
                     continue
                 }
 
+                val resumed = diagnostics.waitingForData()
+                if (resumed) diagnostics.data(System.nanoTime(), timingEpoch.get())
                 val curTuning = tuning432Ref.get()
                 val curDither = ditherSettingsRef.get()
                 val dspNowActive = effects.update(format.sampleRate, ch, eqPresetRef.get(),
@@ -380,6 +406,7 @@ class PcmReceiverOutput(
                 check(!requireDirectUsb || (activeUsb != null && !dspNowActive)) { "USB direct path changed." }
                 if (activeUsb != null) {
                     if (dspNowActive) {
+                        diagnostics.rememberUsb(activeUsb.health().underruns)
                         usbSink?.closeQuietly()
                         usbSink = null
                         audioTrackEncoding = resolveAudioTrackEncoding(format)
@@ -396,6 +423,7 @@ class PcmReceiverOutput(
                         wroteViaUsb = true
                     } else if (running.get()) {
                         check(!requireDirectUsb && !prefs.stopOnUnplug) { "USB direct write failed." }
+                        diagnostics.rememberUsb(activeUsb.health().underruns)
                         usbSink?.closeQuietly()
                         usbSink = null
                         audioTrackEncoding = resolveAudioTrackEncoding(format)
@@ -506,29 +534,19 @@ class PcmReceiverOutput(
                 }
 
                 framesPlayed += (samples.size / ch).toLong()
-                val nowMs = System.currentTimeMillis()
-                if (nowMs - lastTelemetryMs >= 400L) {
+                val nowMs = android.os.SystemClock.elapsedRealtime()
+                if (resumed || nowMs - lastTelemetryMs >= 400L) {
                     lastTelemetryMs = nowMs
-                    val usbUnderruns = usbSink?.health()?.underruns ?: 0
-                    val trackUnderruns = audioTrack?.underrunCount ?: 0
-                    val report = session.bufferReport()
                     val posMs = (framesPlayed * 1000L) / format.sampleRate.coerceAtLeast(1)
                     cb.onPlaybackPosition(posMs, track.durationMs)
-                    cb.onStreamTelemetry(
-                        bufferedMs = report.bufferedMs,
-                        targetMs = report.targetMs,
-                        underruns = report.underruns + usbUnderruns + trackUnderruns,
-                        sequenceGaps = session.sequenceGaps(),
-                        outputUnderruns = usbUnderruns + trackUnderruns,
-                        longestPacketGapMs = longestGapMs,
-                    )
+                    reportHealth()
                 }
             }
             usbSink?.markEndOfStream()
             drained.set(eofSignaled.get() && running.get())
         } catch (e: Exception) {
             if (running.get()) {
-                cb.onError(e.message ?: "Receiver playback failure")
+                cb.onError(if (requireDirectUsb) "USB ${format.sampleRate} Hz/${format.bitDepth} bit: ${e.message ?: e.javaClass.simpleName}" else e.message ?: "Receiver playback failure")
             }
         } finally {
             managed = false

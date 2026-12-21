@@ -21,6 +21,28 @@ internal class DacItSender(
     var context: android.content.Context? = null
     var options: DacItOptions? = null
     var formatLabel: (String) -> Unit = {}
+    var artworkUri: () -> android.net.Uri? = { null }
+
+    private fun coverFrame(): ByteArray? {
+        val ctx = context ?: return null
+        val uri = artworkUri() ?: return null
+        return runCatching {
+            val bitmap = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                app.dazzit.player.hardware.ArtworkLoader.loadNotificationBitmap(ctx, uri, 192)
+            } ?: return null
+            val bytes = ByteArrayOutputStream()
+            if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.WEBP, 65, bytes) || bytes.size() !in 1..15000) return null
+            val data = bytes.toByteArray()
+            ControlEnvelope.encodeArt(data.contentHashCode().toString(), data)
+        }.getOrNull()
+    }
+
+    var roster = RoomRoster()
+    var videoId: () -> String? = { null }
+    var changeMute: (Boolean) -> Unit = {}
+    @Volatile var hub: WidditHub? = null
+        private set
+    private var currentKind = 0
     var monitor: OfflineMonitor? = null
     var allowCommands: () -> Boolean = { true }
 
@@ -146,6 +168,11 @@ internal class DacItSender(
             Sink(mux.audioOut, mux.cmdOut).also { listen(input, it, persistent = first == null) }
         }
         sessionPeers = peers
+        options?.takeIf { it.room != null }?.let {
+            val room = sender.trackLink(WidditHub(it, roster, command, seek, changeMute))
+            hub = room
+            room.start()
+        }
         ready()
         var item = first ?: sender.advance() ?: return 0L
         var total = 0L
@@ -160,6 +187,7 @@ internal class DacItSender(
                 plan.rate != format.sampleRate -> maxOf(1, sender.sourceKind)
                 else -> sender.sourceKind
             }
+            currentKind = kind
             peers.forEach {
                 it.signal(ControlEnvelope.buildFrame(SOURCE_EXT, byteArrayOf(kind.toByte())))
                 it.signal(ControlEnvelope.buildFrame(TRACK_EXT, header))
@@ -187,11 +215,14 @@ internal class DacItSender(
     private fun transfer(peers: List<Sink>, header: ByteArray, item: Bpa1Sender.Item,
         session: Boolean, divisor: Int, paced: Boolean, plan: WirePlan, adapter: RateAdapter): Long {
         val info = item.start
+        val art = if (session) coverFrame() else null
+        hub?.begin(header, currentKind, info, sender.positionBase, art, videoId())
         val meta = ControlEnvelope.encodeMeta(info.title, info.artist, info.album, "Dazz It",
             info.durationMs + sender.positionBase, sender.positionBase, true, "")
         peers.forEach {
             if (!session) it.audio.write(header)
             it.signal(meta)
+            if (art != null) it.signal(art)
             it.signal(ControlEnvelope.encodePing(System.nanoTime()))
             it.signal(byteArrayOf(CMD_STATE_PLAYING.toByte()))
         }
@@ -209,6 +240,9 @@ internal class DacItSender(
             peers.first().audio is UdpAudioOutputStream -> minOf(rate / 200, 65535)
             java.nio.ByteBuffer.wrap(header).int == MAGIC_FRAMED -> 16384 - 5
             else -> 65535
+        }.let { limit ->
+            val stride = info.format.channels * (info.format.bitDepth / 8)
+            limit - limit % stride
         }.toUInt()
         var due = System.nanoTime()
         var nextReport = 0L
@@ -216,10 +250,12 @@ internal class DacItSender(
         while (!sender.cancelled) {
             if (sender.paused) {
                 monitor?.pause()
+                hub?.pause(true)
                 peers.forEach { it.signal(byteArrayOf(CMD_STATE_PAUSED.toByte())) }
                 sender.awaitResume()
                 if (sender.cancelled) break
                 monitor?.resume()
+                hub?.pause(false)
                 peers.forEach { it.signal(byteArrayOf(CMD_STATE_PLAYING.toByte())) }
                 due = System.nanoTime()
             }
@@ -237,18 +273,20 @@ internal class DacItSender(
             monitor?.write(packet, offset) { sender.cancelled || sender.switching() }
             sent += decodedBytes
             val position = sent * 1000 / rate
+            hub?.emit(packet, offset, position + sender.positionBase)
             sender.progress(position)
             if (position >= nextReport) {
                 val report = ControlEnvelope.encodeSeekPos(position + sender.positionBase)
                 peers.forEach { it.signal(report) }
                 nextReport = position + 1000
             }
-            if (paced) continue
+            if (paced && hub == null) continue
             due += decodedBytes * 1_000_000_000L / rate
             val delay = due - System.nanoTime()
             if (delay > 0) TimeUnit.NANOSECONDS.sleep(delay)
             if (delay < -100_000_000L) due = System.nanoTime()
         }
+        hub?.end(switched)
         if (session && !sender.cancelled) {
             peers.forEach { it.signal(ControlEnvelope.buildFrame(END_EXT, byteArrayOf(if (switched) 1 else 0))) }
         } else if (java.nio.ByteBuffer.wrap(header).int == MAGIC_FRAMED || peers.first().audio is UdpAudioOutputStream) {

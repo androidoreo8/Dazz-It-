@@ -14,7 +14,7 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * Lightweight optional WebSocket party relay client for self-hosted Widdit (Listen Together) servers.
+ * Lightweight optional WebSocket party relay client for self-hosted Widdit servers.
  * Mirrors the same room/playback/shared-queue contract as Firestore cloud rooms.
  */
 class WidditWebSocketRelay(

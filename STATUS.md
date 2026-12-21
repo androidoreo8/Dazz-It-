@@ -1,8 +1,40 @@
 # Status
 
+## DAC It! reconnect and system controls
+
+Use the shared playback owner for system and legacy transport actions. Test both the lock screen and notification shade on Y700 and A04. Auto-reconnect, startup restore and USB attach are separate opt-ins. Retry is cancellable and excludes Widdit rooms. USB needs Android permission and the correct accessory role. Unidentified USB devices still require setup. The last confirmed route and panel selection are separate. Widdit guests can opt into 48 kHz, 96 kbps Opus on host fallback. Local and independent online playback are unaffected. Performance mode suppresses motion, animated artwork waves, ambient player mesh and lyric backdrops without changing audio settings.
+
+Device verification outstanding for media controls, reconnect and timing. No measured latency claim.
+
+## Widdit room and media session follow-up
+
+Host discovery now precedes admission. Up to four guests can join mid-track, with optional password and approval, host removal and synced mute. The LAN password checks admission only. Use trusted Wi-Fi. Guest decoding tries matching local files, known catalog entries or the same video ID before switching away from host PCM. Clock messages drive guest-source frame deadlines. No pitch shifting or claim of sample-locked hardware clocks. Low buffer is the room default.
+
+Also checks MediaSession state changes, foreground playback, per-track lyrics and AOA control polling and 16 KiB accessory reads (owner's DACIt v6 UsbLink and AccStream). CI #125 passed both ABIs before the accessory adapter, notification regression test and final source selection changes. Verify on Y700 and A04, including idle USB play, track switch, lock screen, wrong room, late join, mute, kick and source fallback.
+
+## Receiver and controls branch
+
+Compact only. Includes the recovery handoff below, separate receiver underrun diagnostics, aligned sender packets, single USB setup, optional session cover frames and disconnect routing. Player UI Studio adds swipe margins, placement and two notification shortcuts. Faded controls should consume the wake gesture. Squig comparisons survive search and list recycling. Tube and R2R have reset actions.
+
+Wi-Fi Send → Multiple receivers selects up to four discovered devices. Widdit Offline already supports up to four guests. All members join before playback. Auto targets 480 ms and Low targets 100 ms. Neither setting locks device clocks.
+
+Device checks outstanding on this branch, especially strict USB errors, Android media controls, A04 gestures and peer timing. Prior listening confirmed receiver EQ and ordinary USB playback. No multi-device clock synchronization claim.
+
+## Receiver recovery checkpoint
+
+PRs 28–30 merged. The next pass on codex/receiver-recovery keeps the .bridge test identity and Compact default. Auto buffering ignores intentional pauses and packet gaps while the queue still has its target lead. Actual underruns still increase margin. Fixed modes are unchanged.
+
+Local tests: a Java 21 translation of the timing logic and packet gate passed pause, jitter, starvation, bounded recovery and fixed-mode checks. The gate initially accepted unexpected audio during an ordered pause when space was available. It now rejects that packet before measuring lead or writing PCM. Kotlin and Android integration checks remain pending. Device checks include TCP pause/resume and 192 kHz playback under competing network traffic.
+
 ## Default APK and rollback
 
-Use :app:assemblePlayer for Compact. The usual CI artifact names now contain Compact. The matching -full artifacts retain the original unshrunk debug build, published before R8. Use CI → Run workflow → Build only the full APK to skip shrinking, or :app:assemblePlayer -Pdazzit.fullBuild=true locally. Keep the same application ID, ABI and signing certificate for an in-place update. Patch isolated shrinker issues with scoped keep rules. Retain the offline dictionary and native parity check.
+Use :app:assemblePlayer for Compact. The usual CI artifact names now contain Compact. CI publishes only Compact. Keep the same application ID, ABI and signing certificate for an in-place update. Patch isolated shrinker issues with scoped keep rules. Retain the offline dictionary and native parity check.
+
+## Receiver diagnostics
+
+DazzItReceiver logcat lines distinguish cumulative ring starvation, AudioTrack and USB underruns. The existing stream underrun field now reports the ring only. Sequence gaps, maximum packet interval and the most recent non-EOF empty drain to first available data interval are separate. A pause or flush cancels an unfinished interval. These counters cannot prove a network cause or the number of audible glitches.
+
+Local Java 21 synthetic checks passed. Kotlin, Android, Rust ring integration and device playback are unverified for this change.
 
 ## Player overhead
 

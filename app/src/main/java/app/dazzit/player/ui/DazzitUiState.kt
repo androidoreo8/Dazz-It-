@@ -147,6 +147,7 @@ data class DazzitUiState(
     val muteHost: Boolean = false,
     val guestControl: Boolean = false,
     val dacItStatus: String? = null,
+    val reconnectStatus: String? = null,
     val dacItSending: Boolean = false,
     val wireFormat: String? = null,
     val dacItRtt: Long? = null,

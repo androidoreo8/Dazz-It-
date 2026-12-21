@@ -29,3 +29,7 @@
 -dontwarn java.beans.Introspector
 -dontwarn java.beans.PropertyDescriptor
 -dontwarn javax.script.ScriptEngineFactory
+
+# The platform invokes these methods through framework media callbacks.
+-keep class * extends android.media.session.MediaSession$Callback { *; }
+-keep class * implements app.dazzit.player.hardware.PlaybackSessionTransport { *; }

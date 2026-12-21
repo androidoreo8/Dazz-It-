@@ -27,7 +27,7 @@ internal class JoinTickets {
     @Synchronized fun consume(host: InetAddress, token: ByteArray, now: Long): Boolean {
         val (issued, key) = tickets[host] ?: return false
         if (now - issued !in 0L..15_000_000_000L || !key.contentEquals(token)) return false
-        tickets.clear()
+        tickets.remove(host)
         return true
     }
 }
@@ -39,7 +39,7 @@ internal fun roomProbe(room: String?): ByteArray {
 }
 
 internal object QuickLan {
-    fun search(host: InetAddress? = null, room: String? = null): Map<InetAddress, Pair<String, ByteArray>> =
+    fun search(host: InetAddress? = null, room: String? = null, findHost: Boolean = false): Map<InetAddress, Pair<String, ByteArray>> =
         DatagramSocket().use { socket ->
             val result = linkedMapOf<InetAddress, Pair<String, ByteArray>>()
             socket.broadcast = true
@@ -52,7 +52,7 @@ internal object QuickLan {
                         .mapNotNullTo(this) { it.broadcast }
                 }
             }
-            val request = roomProbe(room)
+            val request = if (findHost) hostProbe(requireNotNull(room)) else roomProbe(room)
             repeat(2) {
                 targets.forEach { target ->
                     runCatching { socket.send(DatagramPacket(request, request.size, target, DISCO_PORT)) }

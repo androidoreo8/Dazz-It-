@@ -546,14 +546,15 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                        if (matches("animation", "speed", "status bar", "battery", "startup", "remaining", "wave overlay", "center player", "chrome")) {
+                        if (matches("performance", "animation", "speed", "status bar", "battery", "startup", "remaining", "wave overlay", "center player", "chrome")) {
                             matchCount++
                             item(key = "srch_display_chrome") {
                                 SectionHeader("Display & Chrome")
                                 Spacer(Modifier.height(6.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (matches("animation", "speed")) {
-                                        SettingsSwitchRow(Icons.Outlined.SlowMotionVideo, "Animations", settings.animationsEnabled, "settings_search_animations", onSetAnimationsEnabled)
+                                    if (matches("performance", "animation", "speed")) {
+                                        PerformanceSwitch()
+                                    SettingsSwitchRow(Icons.Outlined.SlowMotionVideo, "Animations", settings.animationsEnabled, "settings_search_animations", onSetAnimationsEnabled)
                                         AnimationSpeedSliderCard(settings.animationsEnabled, settings.animationSpeed, onSetAnimationSpeed)
                                     }
                                     if (matches("status bar", "battery", "hide")) {
@@ -647,7 +648,7 @@ fun SettingsScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SettingsNavRow(Icons.Outlined.ManageSearch, "Add & Scan", if (uiState.isScanningLibrary) "Scanning..." else "$realCount tracks", { showIndexingScanSheet = true }, "settings_search_open_files")
                                     SettingsNavRow(Icons.Outlined.Usb, "USB DAC Probe", uiState.usbDacName ?: uiState.outputFacts?.deviceType?.name ?: "Scan", onOpenProbe, "settings_search_open_probe")
-                                    SettingsNavRow(Icons.Outlined.WifiTethering, "Stream Receiver · BPA1", if (uiState.receiverSnapshot.listening) ":${uiState.receiverSnapshot.controlPort}" else "Off", onOpenStreamReceiver, "settings_search_open_stream_receiver")
+                                    SettingsNavRow(Icons.Outlined.WifiTethering, "DAC It!", if (uiState.receiverSnapshot.listening) ":${uiState.receiverSnapshot.controlPort}" else "Off", onOpenStreamReceiver, "settings_search_open_stream_receiver")
                                     SettingsSwitchRow(Icons.Outlined.Verified, "Bit-Perfect Mode", settings.tierABitPerfectEnabled, "settings_search_tier_a", onSetTierABitPerfectEnabled)
                                     SettingsSwitchRow(Icons.Outlined.Usb, "Direct USB", settings.tierBUsbExclusiveEnabled, "settings_search_tier_b", onSetTierBUsbExclusiveEnabled)
                                     if (matches("dsd", "dop")) {
@@ -1044,6 +1045,7 @@ fun SettingsScreen(
                                     tag = "settings_group_display_chrome",
                                     onClick = { handleSubmenuTap("display_chrome") },
                                 ) {
+                                    PerformanceSwitch()
                                     SettingsSwitchRow(
                                         icon = Icons.Outlined.SlowMotionVideo,
                                         title = "Animations",
@@ -1297,7 +1299,7 @@ fun SettingsScreen(
                             item {
                                 SettingsNavRow(
                                     icon = Icons.Outlined.WifiTethering,
-                                    title = "Stream Receiver · BPA1",
+                                    title = "DAC It!",
                                     value = if (uiState.receiverSnapshot.listening) {
                                         uiState.receiverSnapshot.connectedPeerName ?: ":${uiState.receiverSnapshot.controlPort}"
                                     } else {
@@ -4141,4 +4143,14 @@ private fun DapSettingsRow() {
     val open = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     SettingsNavRow(Icons.Outlined.Tune, "DAP controls", "Buttons & Home", { open.value = true }, "settings_dap")
     if (open.value) app.dazzit.player.dap.DapSettings { open.value = false }
+}
+
+@Composable
+private fun PerformanceSwitch() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val state = PlayerControls.performance(context)
+    SettingsSwitchRow(Icons.Outlined.SlowMotionVideo, "Performance mode", state.value, "settings_performance") {
+        state.value = it
+        PlayerControls.prefs(context).edit().putBoolean("performance", it).apply()
+    }
 }

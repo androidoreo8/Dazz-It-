@@ -94,6 +94,10 @@ object ArtworkLoader {
         uri: Uri,
         maxDimPx: Int = 0,
     ): DecodedArtwork? = withContext(decodeDispatcher) {
+        if (uri.scheme == "file") {
+            val cover = File(uri.path.orEmpty())
+            if (cover.parentFile == File(context.cacheDir, "peer_art")) return@withContext fileArtwork(cover, maxDimPx)
+        }
         val startNs = System.nanoTime()
         if (uri.scheme == "file" && uri.lastPathSegment == "audio" && uri.path?.startsWith(context.cacheDir.path + "/songs/") == true) {
             val cover = resolveSongCacheCoverFile(context.cacheDir, uri.path) ?: return@withContext null

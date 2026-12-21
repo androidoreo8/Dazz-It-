@@ -116,6 +116,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -262,7 +264,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                             usbSupportedRatesHz = emptyList(),
                             usbLockedRateHz = null,
                             usbSelectedAltSummary = null,
-                            transientStatus = "USB DAC detached",
+                            transientStatus = "USB DAC disconnected",
                         )
                     }
                     refreshActiveOutputDevice(autoApplyEq = true)
@@ -298,9 +300,55 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         maybePromptForUsb()
     }
 
+    private var senderRoute: RouteChoice? = null
+    private var senderReady = false
+    private val reconnect: DacItReconnect by lazy {
+        DacItReconnect(getApplication<Application>(), viewModelScope,
+            idle = {
+                val st = _uiState.value
+                outgoing.get() == null && dacItRx.get() == null && !st.receiverSnapshot.listening &&
+                    !st.isPlaying && !st.isMechanicalGatePending && st.playbackState !is PlaybackState.Buffering
+            },
+            connect = { route ->
+                if (route.send) sendDacIt(_uiState.value.activeTrack, route.options)
+                else receiveDacIt(route.options)
+            },
+            status = { label -> _uiState.update { it.copy(reconnectStatus = label) } },
+            notice = ::setTransientStatus,
+            usbLost = {
+                val rx = dacItRx.get()
+                if (rx?.options?.link == DacLink.USB) receiverLost(rx, "USB sender disconnected")
+                else if (senderRoute?.options?.link == DacLink.USB) senderLost("USB receiver disconnected")
+            })
+    }
+
+    private fun senderLost(message: String) {
+        val prior = senderRoute
+        val confirmed = senderReady
+        stopStreamSender(lost = true)
+        setTransientStatus(message)
+        if (prior != null) reconnect.lost(prior, confirmed)
+    }
+
+    private fun receiverLost(rx: DacItReceiver, message: String) {
+        if (dacItRx.get() !== rx) return
+        val options = rx.options
+        stopDacIt(lost = true)
+        if (rx.wasConnected) receiverExits.trySend(message) else setTransientStatus(message)
+        if (options != null) reconnect.lost(RouteChoice(options, false), rx.wasConnected)
+    }
+
+    fun leaveStreamForWiddit() {
+        reconnect.cancel()
+        stopStreamSender()
+        stopDacIt()
+        if (_uiState.value.receiverSnapshot.listening) stopStreamReceiver()
+    }
+
     private fun checkDacConnection() {
         val id = usbProbe.playbackDeviceId()
         if (id != connectedDac) {
+            if (id == null) setTransientStatus("USB DAC disconnected")
             connectedDac = id
             pendingConnect = id != null
             askedOnOpen = false
@@ -320,9 +368,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
-    private val sessionTransport = object : PlaybackSessionTransport {
+    internal val sessionTransport: PlaybackSessionTransport = object : PlaybackSessionTransport {
         override fun onPlayFromSession() {
             mainHandler.post {
+                if (dacItRx.get() != null) return@post controlDacIt(CMD_PLAY)
                 val st = _uiState.value
                 if (st.isMechanicalGatePending) {
                     commitMechanicalPlayback(st.mechanicalGateToken)
@@ -334,6 +383,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
         override fun onPauseFromSession() {
             mainHandler.post {
+                if (dacItRx.get() != null) return@post controlDacIt(CMD_PAUSE)
                 val st = _uiState.value
                 if (st.isPlaying || st.isMechanicalGatePending) {
                     togglePlayPause(bypassMechanicalGate = true)
@@ -487,6 +537,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private val playbackDsp by lazy { PlaybackDsp(corePlayer, localEngine, pcmReceiverOutput) }
 
     private val receiverListener = object : Bpa1ReceiverServer.Listener {
+        private var lastStutter = -10000L
         override fun onTrackStart(
             track: Bpa1IncomingTrack,
             peerName: String,
@@ -499,8 +550,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             songReader = null
             localEngine.stop()
 
+            val rx = dacItRx.get()
             val peerTrack = LibraryTrack(
-                id = "peer:${peerName}:${track.startingSequence}",
+                uri = rx?.coverUri,
+                id = "peer:${peerName}:${track.startingSequence}:${android.os.SystemClock.elapsedRealtimeNanos()}",
                 title = track.title,
                 artist = track.artist,
                 album = "${track.album} · ${transport.label}",
@@ -509,7 +562,6 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 durationMs = track.durationMs,
                 bitrateKbps = ((track.format.sampleRate * track.format.bitDepth * track.format.channels) / 1000),
             )
-            val rx = dacItRx.get()
             val offset = rx?.offsetMs ?: 0L
             val sourceId = when {
                 rx?.lossy == true || rx?.sourceKind == 2 -> "adpcm:$peerName"
@@ -574,6 +626,25 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                         longestPacketGapMs: Long,
                     ) {
                         corePlayer.reportStreamStats(bufferedMs, underruns)
+                        val before = _uiState.value
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (before.offlineRoom != null && rx != null && dacItRx.get() === rx &&
+                            now - lastStutter >= 5000 && !before.dacItSending) {
+                            val reason = when {
+                                underruns > before.streamUnderruns && outputUnderruns > before.outputUnderruns ->
+                                    "Widdit · Input and output buffers ran dry"
+                                underruns > before.streamUnderruns ->
+                                    if (before.dacItStatus == "Widdit · Local") "Widdit · Local audio ran dry"
+                                    else "Widdit · Audio arrived late"
+                                outputUnderruns > before.outputUnderruns -> "Widdit · Audio output underrun"
+                                sequenceGaps > before.streamSequenceGaps -> "Widdit · Missing audio packets"
+                                else -> null
+                            }
+                            if (reason != null) {
+                                lastStutter = now
+                                setTransientStatus(reason)
+                            }
+                        }
                         _uiState.update { cur ->
                             cur.copy(
                                 streamBufferMs = bufferedMs,
@@ -607,9 +678,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                                 cur
                             }
                         }
-                    }
+                    mainHandler.post { syncMediaSession(force = false) }
+                }
 
-                    override fun onPrimedStateChanged(primed: Boolean) {
+                override fun onPrimedStateChanged(primed: Boolean) {
                         val nextState = if (primed) {
                             PlaybackState.Playing(_uiState.value.positionMs, track.durationMs)
                         } else {
@@ -626,7 +698,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                                 cur
                             }
                         }
-                        val activePeer = _uiState.value.activeTrack
+                        mainHandler.post { syncMediaSession(force = true) }
+                    val activePeer = _uiState.value.activeTrack
                         if (activePeer != null && activePeer.id.startsWith("peer:")) {
                             if (primed) {
                                 scrobbleManager.onTrackSelected(activePeer, track.durationMs)
@@ -642,7 +715,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
                     override fun onError(message: String) {
                         if (rx != null) mainHandler.post {
-                            if (dacItRx.get() === rx) stopDacIt()
+                            if (dacItRx.get() === rx) {
+                                if (rx.options?.room != null) stopDacIt() else receiverLost(rx, message)
+                            }
                         }
                         appendProbeLog("Receiver error: $message")
                         _uiState.update { it.copy(transientStatus = message) }
@@ -666,6 +741,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             val paused = PlaybackState.Paused(_uiState.value.positionMs)
             corePlayer.updatePlaybackState(paused)
             _uiState.update { it.copy(isPlaying = false, playbackState = paused) }
+            mainHandler.post { syncMediaSession(force = true) }
             discordClient.onPlaybackChanged(
                 track = _uiState.value.activeTrack,
                 playing = false,
@@ -679,6 +755,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             val resumed = PlaybackState.Playing(_uiState.value.positionMs, _uiState.value.durationMs)
             corePlayer.updatePlaybackState(resumed)
             _uiState.update { it.copy(isPlaying = true, playbackState = resumed) }
+            mainHandler.post { syncMediaSession(force = true) }
             discordClient.onPlaybackChanged(
                 track = _uiState.value.activeTrack,
                 playing = true,
@@ -724,6 +801,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
 
         override fun onPeerDisconnected(reason: String?) {
+            if (dacItRx.get() == null && _uiState.value.activeTrack?.id?.startsWith("peer:") == true) receiverExits.trySend("Sender disconnected")
             pcmReceiverOutput.stop()
             val wasPeerTrack = _uiState.value.activeTrack?.id?.startsWith("peer:") == true
             if (wasPeerTrack) {
@@ -770,7 +848,18 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     init {
         runCatching { corePlayer.setObserver(observer) }
         runCatching { UiSoundEngine.init(application) }
-        runCatching { PlaybackSessionBridge.registerTransport(sessionTransport) }
+        PlaybackSessionBridge.registerTransport(sessionTransport)
+        viewModelScope.launch {
+            _uiState.map { it.activeTrack }.distinctUntilChanged { a, b -> sameSong(a, b) }.collect { song ->
+                lyricsJob?.cancel()
+                _uiState.update { it.copy(activeLyrics = null, isLoadingLyrics = false) }
+                if (song != null && !song.isReferenceTone) resolveLyricsForTrack(song)
+            }
+        }
+        viewModelScope.launch {
+            _uiState.map { Triple(it.activeTrack?.id, it.isPlaying, it.playbackState::class) }
+                .distinctUntilChanged().collect { syncMediaSession(force = true) }
+        }
         runCatching { audioManager.registerAudioDeviceCallback(audioDeviceCallback, mainHandler) }
         runCatching { refreshActiveOutputDevice(autoApplyEq = false) }
         runCatching { usbProbe.startHotPlugMonitor() }
@@ -898,12 +987,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     override fun onCleared() {
+        reconnect.close()
         stopDacIt()
         stopStreamSender()
         persistPlaybackCheckpoint(force = true)
         listening.flush()
         discordClient.disconnect()
-        PlaybackSessionBridge.registerTransport(null)
+        PlaybackSessionBridge.unregisterTransport(sessionTransport)
         PlaybackSessionBridge.stopService(getApplication())
         runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
         smartDjVoice.release()
@@ -1007,12 +1097,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             posMs = 0L,
             durMs = effectiveDur,
         )
-        resolveLyricsForTrack(nextTrack)
+
         resolveSpotifyCanvasForTrack(nextTrack)
         syncMediaSession(force = true)
     }
 
     fun setAppVisible(active: Boolean) {
+        if (active) reconnect.start()
         if (active && !visible && !awaitingPermission) askedOnOpen = false
         visible = active
         localEngine.backgroundSince = if (active) null else android.os.SystemClock.elapsedRealtime()
@@ -1512,7 +1603,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     isMiniplayerVisible = true,
                 )
             }
-            resolveLyricsForTrack(track)
+
             resolveSpotifyCanvasForTrack(track)
             syncMediaSession(force = true)
 
@@ -1601,7 +1692,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         } else null
         val observedFacts = tierA?.facts ?: audioProbe.observeActiveOutputFacts(hardwareTargetFormat)
         corePlayer.reportOutputFacts(observedFacts)
-        resolveLyricsForTrack(track)
+
         resolveSpotifyCanvasForTrack(track)
         startPreparedTrack(
             track = track,
@@ -2458,6 +2549,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             settingsRepo.saveCustomLrcUri(track.id, lrcUri.toString())
         }
         resolveLyricsForTrack(track)
+
     }
 
     fun refreshLyricsForActiveTrack() {
@@ -2483,8 +2575,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 albumOverride = album,
                 providers = providers,
             )
-            if (_uiState.value.activeTrack?.id == track.id) {
+            if (sameSong(_uiState.value.activeTrack, track)) {
                 _uiState.update { st ->
+                    if (!sameSong(st.activeTrack, track)) return@update st
                     st.copy(
                         activeLyrics = resolved ?: st.activeLyrics,
                         isLoadingLyrics = false,
@@ -2507,6 +2600,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
+    private fun sameSong(a: LibraryTrack?, b: LibraryTrack?): Boolean =
+        a?.id == b?.id && a?.title == b?.title && a?.artist == b?.artist && a?.uri == b?.uri
+
     private fun resolveLyricsForTrack(
         track: LibraryTrack,
         forceOnlineOnly: Boolean = false,
@@ -2520,6 +2616,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val providers = settings.lyricsProviders
         lyricsJob = viewModelScope.launch {
             _uiState.update { st ->
+                    if (!sameSong(st.activeTrack, track)) return@update st
                 st.copy(
                     isLoadingLyrics = true,
                     activeLyrics = if (forceOnlineOnly) st.activeLyrics else null,
@@ -2533,9 +2630,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 providers = providers,
                 forceOnlineOnly = forceOnlineOnly,
             )
-            if (_uiState.value.activeTrack?.id == track.id) {
+            if (sameSong(_uiState.value.activeTrack, track)) {
                 val activeResolved = resolved ?: stLyricsFallback(forceOnlineOnly)
                 _uiState.update { st ->
+                    if (!sameSong(st.activeTrack, track)) return@update st
                     val failedRefresh = promptOnFailure && resolved == null
                     st.copy(
                         activeLyrics = activeResolved,
@@ -4488,8 +4586,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     // Player-owned local file only. No system capture or change to the local output route.
 
-    fun stopStreamSender() {
+    fun stopStreamSender() = stopStreamSender(lost = false)
+
+    private fun stopStreamSender(lost: Boolean) {
         val session = outgoing.getAndSet(null) ?: return
+        if (!lost) reconnect.cancel()
+        senderRoute = null
+        senderReady = false
         streamJob?.cancel()
         dacItTx = null
         session.close()
@@ -4552,7 +4655,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun sendDacIt(track: LibraryTrack?, options: DacItOptions): Boolean =
-        sendFiles(track, options.queue, persistent = options.network || options.session, playerRoute = options.session || options.pc) { sender, item ->
+        sendFiles(track, options.queue, persistent = options.network || options.session, playerRoute = options.session || options.pc, route = RouteChoice(options, true)) { sender, item ->
             _uiState.update { if (outgoing.get()?.sender === sender) it.copy(dacItSending = true, offlineRoom = options.room, muteHost = options.muteHost, guestControl = options.guestControl) else it }
             val tx = DacItSender(sender, { code ->
                 mainHandler.post {
@@ -4562,7 +4665,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                             CMD_PAUSE, CMD_PAUSE_STREAM -> if (!sender.paused && outgoing.get()?.idle != true) toggleSenderPause()
                             CMD_NEXT -> if (options.network || options.session) skipNext()
                             CMD_PREV -> if (options.network || options.session) skipPrevious()
-                            CMD_SHUTDOWN -> stopStreamSender()
+                            CMD_SHUTDOWN -> senderLost("Receiver disconnected")
                             else -> if (options.network || options.session) {
                                 val step = when (code) {
                                     CMD_SEEK_FWD -> true to 5
@@ -4584,20 +4687,37 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 }
             }, {
                 mainHandler.post {
-                    if (outgoing.get()?.sender === sender && outgoing.get()?.selection == null) {
+                    if (outgoing.get()?.sender === sender) {
+                    senderReady = true
+                    reconnect.confirmed(RouteChoice(options, true))
+                }
+                if (outgoing.get()?.sender === sender && outgoing.get()?.selection == null) {
                         _uiState.update { it.copy(sendingTrack = "Connected") }
                         syncMediaSession(force = true)
                     }
                 }
             })
             tx.context = getApplication<Application>()
+        tx.artworkUri = { outgoing.get()?.selection?.track?.uri }
             tx.options = options
             if (options.room != null) {
-                tx.allowCommands = { _uiState.value.guestControl }
+                tx.roster = roster
+            tx.videoId = { outgoing.get()?.selection?.track?.videoId }
+            tx.changeMute = { value -> mainHandler.post {
+                if (dacItTx === tx && _uiState.value.guestControl) setOfflineControls(value, true)
+            } }
+            tx.allowCommands = { _uiState.value.guestControl }
                 tx.monitor = OfflineMonitor(PcmReceiverOutput(getApplication(), audioManager, audioProbe, usbProbe))
                     .also { it.mute(options.muteHost) }
             }
-            tx.formatLabel = { label -> _uiState.update { if (outgoing.get()?.sender === sender) it.copy(wireFormat = label) else it } }
+            tx.formatLabel = { label ->
+            if (!options.session) mainHandler.post {
+                if (outgoing.get()?.sender === sender) {
+                    senderReady = true
+                    reconnect.confirmed(RouteChoice(options, true))
+                }
+            }
+            _uiState.update { if (outgoing.get()?.sender === sender) it.copy(wireFormat = label) else it } }
             if (options.session && outgoing.get()?.sender === sender) dacItTx = tx
             DacItPlatform.send(getApplication<Application>(), options, sender, tx, item)
         }
@@ -4607,6 +4727,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         stopAndReset()
         lateinit var rx: DacItReceiver
         rx = DacItReceiver(receiverListener, { label ->
+            if (rx.wasConnected) mainHandler.post {
+                if (dacItRx.get() === rx) reconnect.confirmed(RouteChoice(options, false))
+            }
             _uiState.update { if (dacItRx.get() === rx) it.copy(dacItStatus = label) else it }
         }, { meta ->
             _uiState.update { state ->
@@ -4619,29 +4742,105 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         })
         rx.context = getApplication<Application>()
         rx.options = options
+        if (options.room != null) {
+            rx.roomState = { mute, allow -> _uiState.update {
+                if (dacItRx.get() === rx) it.copy(offlineRoom = options.room, muteHost = mute, guestControl = allow) else it
+            } }
+            rx.replica = { epoch, meta, video ->
+                WidditReplica(epoch, meta.positionMs) { at, current -> openGuestSong(meta, video, at, current) }
+            }
+        }
         rx.volume = { code -> if (dacItRx.get() === rx) receiverVolume(code) }
         rx.exclusive = options.exclusive && options.link in listOf(DacLink.TCP, DacLink.USB)
         dacItRx.set(rx)
-        _uiState.update { it.copy(offlineRoom = options.room, dacItStatus = "Listening · ${options.link}") }
+        reconnect.begin(RouteChoice(options, false))
+        _uiState.update { it.copy(offlineRoom = null, guestControl = false, muteHost = false, dacItStatus = if (options.room != null) "Looking for room…" else "Listening · ${options.link}") }
         syncMediaSession(force = true)
         viewModelScope.launch(Dispatchers.IO) {
             val error = runCatching { DacItPlatform.receive(getApplication<Application>(), options, rx) }.exceptionOrNull()
             mainHandler.post {
                 if (dacItRx.get() === rx) {
-                    stopDacIt()
-                    error?.let { setTransientStatus(it.message ?: "DACIt disconnected") }
+                    if (options.room != null) {
+                        stopDacIt()
+                        setTransientStatus(when { rx.removed -> "Removed from room"; rx.wasConnected -> "Room ended"; else -> error?.message ?: "Room not found" })
+                    } else if (rx.wasConnected) {
+                        if (error != null) appendProbeLog("DAC It! disconnected: ${error.message}")
+                        receiverLost(rx, "Sender disconnected")
+                    }
+                    else receiverLost(rx, error?.message ?: "DAC It! disconnected")
                 }
             }
         }
         return true
     }
 
-    private fun stopDacIt() {
+    internal val receiverExits = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    internal val roster = RoomRoster()
+
+    internal fun kickGuest(id: Long) { dacItTx?.hub?.kick(id) }
+
+    internal fun guestMute(muted: Boolean) {
+        val rx = dacItRx.get() ?: return
+        if (_uiState.value.guestControl && rx.options?.room != null)
+            transmit(rx, ControlEnvelope.buildFrame(ROOM_MUTE, byteArrayOf(if (muted) 1 else 0)))
+    }
+
+    private suspend fun openGuestSong(meta: ParsedMetaPayload, video: String, start: Long,
+                                      current: () -> Boolean): WidditReplica.Source? {
+        if (meta.title.isBlank() || meta.artist.isBlank() || meta.durationMs <= 0) return null
+        val state = _uiState.value
+        val target = Recording(meta.title, meta.artist, meta.album, meta.durationMs)
+        val candidates = (state.queue + state.savedTracks + state.youtubeLikedTracks).filter {
+            !it.id.startsWith("peer:") && !it.isReferenceTone && it.durationMs > 0 &&
+                kotlin.math.abs(it.durationMs - meta.durationMs) <= 1500 && target.matches(it.recording())
+        }
+        val local = candidates.filter { it.videoId == null && !it.id.startsWith("byos:") &&
+            it.uri?.scheme in listOf("content", "file") }.maxByOrNull { it.bitrateKbps }
+        val addon = state.queue.firstOrNull { it.id.startsWith("byos:") &&
+            it.title.trim().equals(meta.title.trim(), true) && it.artist.trim().equals(meta.artist.trim(), true) }
+        var reader: ReadAhead? = null
+        var producer: PlayerPcmFeed? = null
+        var success = false
+        try {
+            val preparedAddon = if (local == null && addon != null) runCatching { catalogs.prepare(addon) }.getOrNull() else null
+            val chosen = when {
+                local != null -> local
+                preparedAddon != null && preparedAddon.first.durationMs > 0 &&
+                    kotlin.math.abs(preparedAddon.first.durationMs - meta.durationMs) <= 1500 -> {
+                    reader = preparedAddon.second
+                    preparedAddon.first
+                }
+                else -> {
+                    preparedAddon?.second?.close()
+                    if (!video.matches(Regex("[A-Za-z0-9_-]{11}"))) return null
+                    val track = candidates.firstOrNull { it.videoId == video } ?:
+                        LibraryTrack("yt:$video", meta.title, meta.artist, meta.album, LocalCodec.MP3,
+                            app.dazzit.player.core.AudioFormat(0, 0, 0), meta.durationMs, 0, videoId = video)
+                    songs.prepare(track, state.streaming, kotlin.coroutines.coroutineContext, musicLogin.session) { reader = it }
+                }
+            }
+            if (!current() || chosen.uri == null || (chosen.durationMs > 0 && kotlin.math.abs(chosen.durationMs - meta.durationMs) > 1500)) return null
+            val feed = PlayerPcmFeed(LocalAudioEngine(getApplication(), audioManager), current)
+            producer = feed
+            val item = feed.open(DacSession.Selection(chosen, start, reader)) ?: return null
+            success = true
+            return WidditReplica.Source(item, if (local != null) "Widdit · Local" else "Widdit · Online") {
+                feed.close()
+                reader?.close()
+            }
+        } finally {
+            if (!success) { producer?.close(); reader?.close() }
+        }
+    }
+
+    private fun stopDacIt(lost: Boolean = false) {
         val rx = dacItRx.getAndSet(null) ?: return
+        if (!lost) reconnect.cancel()
         rx.close()
         pcmReceiverOutput.resetVolume()
         if (_uiState.value.activeTrack?.id?.startsWith("peer:") == true) receiverListener.onStop()
-        _uiState.update { it.copy(offlineRoom = null, dacItStatus = null) }
+        _uiState.update { it.copy(offlineRoom = null, dacItStatus = null, muteHost = false, guestControl = false) }
         syncMediaSession(force = true)
     }
 
@@ -4656,10 +4855,12 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val tx = dacItTx ?: return
         val monitor = tx.monitor ?: return
         monitor.mute(muted)
+        tx.hub?.controls(muted, allow)
         _uiState.update { if (dacItTx === tx) it.copy(muteHost = muted, guestControl = allow) else it }
     }
 
     fun controlDacIt(code: Int) {
+        if (code == 0) reconnect.cancel()
         if (code == CMD_VOL_UP || code == CMD_VOL_DOWN) {
             val tx = dacItTx
             if (tx != null) viewModelScope.launch(remoteWriter) { tx.adjustVolume(code) }
@@ -4702,6 +4903,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         includeQueue: Boolean,
         persistent: Boolean = true,
         playerRoute: Boolean = false,
+        route: RouteChoice? = null,
         transfer: (Bpa1Sender, Bpa1Sender.Item?) -> Long,
     ): Boolean {
         val state = _uiState.value
@@ -4712,6 +4914,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         stopAndReset()
         val session = DacSession(persistent, includeQueue, playerRoute)
         outgoing.set(session)
+        senderRoute = route
+        senderReady = false
+        if (route != null) reconnect.begin(route) else reconnect.cancel()
         if (playerRoute) {
             _uiState.update { it.copy(sendingTrack = "Connecting…", senderIdle = true, dacItSending = true,
                 senderHasNext = true, positionMs = position, outputStatus = OutputStatus.IDLE, outputFacts = null) }
@@ -4732,6 +4937,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                             if (outgoing.get() !== session || session.selection !== request || !cur.isPlaying) cur
                             else cur.copy(positionMs = ms, playbackState = PlaybackState.Playing(ms, cur.durationMs))
                         }
+                        mainHandler.post { syncMediaSession(force = false) }
                     },
                     onFinished = { request ->
                         mainHandler.post {
@@ -4753,11 +4959,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 session.close()
                 mainHandler.post {
                     if (outgoing.get() === session) {
-                        // Stay silent until an explicit disconnect, including after link loss.
-                        _uiState.update { it.copy(sendingTrack = "Disconnected", senderIdle = true,
-                            isPlaying = false, playbackState = PlaybackState.Stopped,
-                            transientStatus = e.message ?: "Transfer failed") }
-                        PlaybackSessionBridge.stopService(getApplication())
+                        appendProbeLog("DAC It! send: ${e.message}")
+                        senderLost(if (senderReady) "Receiver disconnected" else e.message ?: "Connection failed")
                     }
                 }
             }
@@ -5041,7 +5244,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 isMiniplayerVisible = true,
             )
         }
-        resolveLyricsForTrack(restoredTrack)
+
     }
 
     private fun prefetchUpcomingStreamTrack() {

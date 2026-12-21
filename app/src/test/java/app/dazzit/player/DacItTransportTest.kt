@@ -14,6 +14,163 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DacItTransportTest {
+    @Test fun retryIsOptInCancellableAndExcludesRooms() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val prefs = ctx.getSharedPreferences("dacit_peers", 0)
+        prefs.edit().clear().commit()
+        val route = RouteChoice(DacItOptions(DacLink.TCP, "192.168.1.20"), true)
+        var attempts = 0
+        var label: String? = null
+        kotlinx.coroutines.runBlocking {
+            val policy = DacItReconnect(ctx, this, { true }, { attempts++; true }, { label = it }, {}, {})
+            policy.confirmed(route)
+            assertEquals("TCP", prefs.getString("lastLink", null))
+            assertTrue(prefs.getBoolean("lastSend", false))
+            policy.lost(route, true)
+            kotlinx.coroutines.yield()
+            assertNull(label)
+            prefs.edit().putBoolean("retry", true).commit()
+            policy.lost(route.copy(options = route.options.copy(room = "123456")), true)
+            kotlinx.coroutines.yield()
+            assertNull(label)
+            policy.lost(route, true)
+            kotlinx.coroutines.yield()
+            assertNotNull(label)
+            policy.cancel()
+            assertNull(label)
+            policy.close()
+        }
+        assertEquals(0, attempts)
+        assertEquals(30000L, retryDelay(50))
+        assertEquals("USB DAC", usbType(false, true, false))
+        assertEquals("Android · USB accessory", usbType(true, true, false))
+        assertEquals("USB device", usbType(false, false, false))
+    }
+
+    @Test fun accessoryPreservesBulkTransfersAcrossParserReads() {
+        val source = ByteArray(33000) { it.toByte() }
+        val wire = object : ByteArrayInputStream(source) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                assertEquals(16384, len)
+                return super.read(b, off, len)
+            }
+        }
+        val input = AccessoryInput(wire)
+        assertEquals(0, input.read())
+        assertEquals(16383, input.available())
+        val rest = ByteArray(source.size - 1)
+        DataInputStream(input).readFully(rest)
+        assertArrayEquals(source.copyOfRange(1, source.size), rest)
+        assertEquals(-1, input.read())
+    }
+
+    @Test fun guestClockDoesNotAccumulateFractionalFrameLoss() {
+        val fmt = app.dazzit.player.core.AudioFormat(44100, 24, 2)
+        val info = Bpa1Protocol.ControlMessage.TrackStart(fmt, 240000, 0u, "Title", "Artist", "")
+        val ready = java.util.concurrent.CountDownLatch(1)
+        val item = Bpa1Sender.Item(info) { limit -> ByteArray(16 + limit.toInt()) }
+        val copy = app.dazzit.player.ui.WidditReplica(1, 1000) { _, _ ->
+            ready.countDown()
+            app.dazzit.player.ui.WidditReplica.Source(item, "Local") {}
+        }
+        copy.use {
+            assertTrue(ready.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            val end = System.nanoTime() + 2_000_000_000L
+            while (copy.source() == null && System.nanoTime() < end) Thread.sleep(1)
+            assertNotNull(copy.source())
+            var frames = 0L
+            for (i in 1..100) copy.render(1000L + 41L * i) { frames += it.size / 6 }
+            assertEquals(180810L, frames)
+        }
+    }
+
+    @Test fun foregroundNotificationUsesAnActiveMediaSession() {
+        val controller = org.robolectric.Robolectric.buildService(app.dazzit.player.hardware.PlaybackService::class.java).create()
+        val service = controller.get()
+        val calls = mutableListOf<String>()
+        service.commandTarget = {
+            object : app.dazzit.player.hardware.PlaybackSessionTransport {
+                override fun onPlayFromSession() { calls.add("play") }
+                override fun onPauseFromSession() { calls.add("pause") }
+                override fun onSkipNextFromSession() { calls.add("next") }
+                override fun onSkipPreviousFromSession() { calls.add("previous") }
+                override fun onSeekToFromSession(positionMs: Long) { calls.add("seek $positionMs") }
+                override fun onStopFromSession() { calls.add("stop") }
+                override fun onAudioFocusDuck(duck: Boolean) {}
+                override fun onBecomingNoisy() {}
+            }
+        }
+        try {
+            val song = app.dazzit.player.ui.LibraryTrack("test", "One", "Artist", "Album",
+                app.dazzit.player.core.LocalCodec.FLAC, app.dazzit.player.core.AudioFormat(44100, 16, 2), 12345, 0)
+            service.applySnapshot(app.dazzit.player.hardware.MediaSessionSnapshot(song, true, false, 1000, 12345,
+                app.dazzit.player.core.OutputStatus.PROCESSING))
+            val notification = requireNotNull(org.robolectric.Shadows.shadowOf(service as android.app.Service).lastForegroundNotification)
+            assertTrue(notification.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0)
+            assertEquals(android.app.Notification.CATEGORY_TRANSPORT, notification.category)
+            assertTrue(notification.extras.containsKey(android.app.Notification.EXTRA_MEDIA_SESSION))
+            assertEquals(3, notification.actions.take(3).size)
+            val callback = service.systemControls
+            callback.onPause()
+            callback.onPlay()
+            callback.onSkipToNext()
+            callback.onSkipToPrevious()
+            callback.onSeekTo(1234)
+            val event = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
+            callback.onMediaButtonEvent(android.content.Intent(android.content.Intent.ACTION_MEDIA_BUTTON)
+                .putExtra(android.content.Intent.EXTRA_KEY_EVENT, event))
+            service.onStartCommand(android.content.Intent(app.dazzit.player.hardware.PlaybackService.ACTION_NEXT), 0, 2)
+            assertEquals(listOf("pause", "play", "next", "previous", "seek 1234", "pause", "next"), calls)
+        } finally { controller.destroy() }
+    }
+
+    @Test fun roomAdmissionsAreIndependent() {
+        val tickets = JoinTickets()
+        val a = trustedPeer("192.168.2.4")
+        val b = trustedPeer("192.168.2.5")
+        val first = tickets.issue(a, 0)
+        val second = tickets.issue(b, 1)
+        assertTrue(tickets.consume(a, first, 2))
+        assertTrue(tickets.consume(b, second, 3))
+        assertFalse(tickets.consume(a, first, 4))
+        assertFalse(hostProbe("123456").contentEquals(roomProbe("123456")))
+        assertFalse(roomProof("one", first).contentEquals(roomProof("two", first)))
+        assertArrayEquals(roomProof("", second), ByteArray(32))
+        val roster = RoomRoster()
+        val left = roster.ask(RoomPerson(1, "Guest"))
+        val right = roster.ask(RoomPerson(2, "Guest"))
+        roster.decide(2, true)
+        assertTrue(right.get())
+        assertFalse(left.isDone)
+        roster.clear()
+        assertFalse(left.get())
+    }
+
+    @Test fun lyricsWaitForTheirTimestamp() {
+        val resolver = app.dazzit.player.hardware.LyricsResolver
+        val lyrics = requireNotNull(resolver.parseLyricsText("[00:01.00]One\n[00:02.00]Two\n[00:03.00]Three", "Test"))
+        assertEquals(0, resolver.activeLineIndex(lyrics, 1999))
+        assertEquals(1, resolver.activeLineIndex(lyrics, 2000))
+    }
+
+    @Test fun targetsDoNotReplaceMeasurements() {
+        val state = app.dazzit.player.ui.screens.SquigComparison()
+        val iem = app.dazzit.player.core.dsp.SquigFrCurve("a", "IEM", "reviewer", emptyList(), false)
+        val target = iem.copy(id = "b", isTarget = true)
+        val local = target.copy(id = "c")
+        state.add(iem)
+        state.add(target)
+        state.add(local)
+        state.activate(local)
+        assertEquals(iem, state.measurement)
+        assertEquals(3, state.curves.size)
+        state.remove(local)
+        assertEquals(target, state.target)
+        state.remove(iem)
+        assertNull(state.measurement)
+        assertEquals(listOf(target), state.curves)
+    }
+
     @Test fun foregroundRouteDoesNotRequireTrackOrPlayback() {
         val idle = app.dazzit.player.hardware.MediaSessionSnapshot(null, false, false, 0L, 0L,
             app.dazzit.player.core.OutputStatus.IDLE)
@@ -147,12 +304,16 @@ class DacItTransportTest {
             val start = Bpa1Protocol.ControlMessage.TrackStart(format, 100, 0u, "Test $bits", "", "")
             val packet = Bpa1Protocol.Bpa1Header(rate, bits, 2, 960, 0u).encode().copyOf(976)
             var emitted = false
-            return Bpa1Sender.Item(start) { if (emitted) null else packet.also { emitted = true } }
+            return Bpa1Sender.Item(start) { limit ->
+                assertEquals(0, limit.toInt() % (bits / 4))
+                assertTrue(limit.toInt() <= 16384 - 5)
+                if (emitted) null else packet.also { emitted = true }
+            }
         }
         val commands = java.util.concurrent.LinkedBlockingQueue<Long>()
         val reverse = byteArrayOf(CMD_PAUSE.toByte(), CMD_PLAY.toByte(), CMD_NEXT.toByte(), CMD_PREV.toByte()) + absoluteSeek(154321L)
         Bpa1Sender().use { sender ->
-            var next: Bpa1Sender.Item? = item(96000, 24)
+            var next: Bpa1Sender.Item? = item(192000, 24)
             sender.advance = { next.also { next = null } }
             val tx = DacItSender(sender, { commands.add(it.toLong()) }, {}, { commands.add(it) })
             assertEquals(1920L, tx.session(listOf(reverse.inputStream() to bytes), item(44100, 16), false))
@@ -178,7 +339,7 @@ class DacItTransportTest {
             override fun queryBufferReport() = Bpa1Protocol.ControlMessage.BufferReport(0, 480, 0, 64000L)
         }
         DacItReceiver(listener, {}, {}).use { it.framed(bytes.toByteArray().inputStream(), ByteArrayOutputStream(), "USB") }
-        assertEquals(listOf("Test 16", "44100", "end", "Test 24", "96000", "end"), events)
+        assertEquals(listOf("Test 16", "44100", "end", "Test 24", "192000", "end"), events)
     }
 
     @Test fun framedSilentPcmAndStop() {
@@ -209,6 +370,42 @@ class DacItTransportTest {
         assertEquals(listOf("start", "pause", "resume", "pcm", "end", "stop"), events)
     }
 
+    @Test fun orderedSessionRejectsAudioDuringPauseEvenWithFreeSpace() {
+        val bytes = ByteArrayOutputStream()
+        val stream = DataOutputStream(bytes)
+        fun frame(type: Int, payload: ByteArray) {
+            stream.writeByte(type)
+            stream.writeInt(payload.size)
+            stream.write(payload)
+        }
+        stream.writeInt(SESSION)
+        val fmt = ByteBuffer.allocate(16).putInt(MAGIC).putInt(48000).putInt(2).putInt(ENC_PCM_16).array()
+        frame(PKT_CMD, ControlEnvelope.buildFrame(TRACK_EXT, fmt))
+        frame(PKT_AUDIO, ByteArray(960))
+        frame(PKT_CMD, byteArrayOf(CMD_STATE_PAUSED.toByte()))
+        frame(PKT_AUDIO, ByteArray(960))
+        val events = mutableListOf<String>()
+        val listener = object : Bpa1ReceiverServer.Listener {
+            override fun onTrackStart(track: Bpa1IncomingTrack, peerName: String, transport: Bpa1TransportMode) { events.add("start") }
+            override fun onPacket(bytes: ByteArray, header: Bpa1Protocol.Bpa1Header) { events.add("pcm") }
+            override fun onPause() { events.add("pause") }
+            override fun onResume() { events.add("resume") }
+            override fun onTrackEnd() { events.add("end") }
+            override fun onStop() { events.add("stop") }
+            override fun onFlush() = Unit
+            override fun onPeerDisconnected(reason: String?) = Unit
+            override fun queryBufferReport() = Bpa1Protocol.ControlMessage.BufferReport(0, 480, 0, 64000L)
+        }
+        val error = runCatching {
+            DacItReceiver(listener, {}, {}).use {
+                it.framed(bytes.toByteArray().inputStream(), ByteArrayOutputStream(), "USB")
+            }
+        }.exceptionOrNull()
+        assertTrue(error is IOException)
+        assertEquals("Unexpected audio while paused", error?.message)
+        assertEquals(listOf("start", "pcm", "pause", "stop"), events)
+    }
+
     @Test fun rateNegotiationAndAdaptiveBuffer() {
         val rates = listOf(listOf(44100, 48000, 96000), listOf(48000, 96000))
         assertEquals(96000, chooseRate(192000, 0, rates))
@@ -219,6 +416,78 @@ class DacItTransportTest {
         val first = lead.observe(1L, 0)
         assertTrue(lead.observe(150000000L, 0) > first)
         assertEquals(100, AdaptiveLead(BufferMode.LOW).observe(300000000L, 4))
+    }
+
+    @Test fun autoLeadDistinguishesPausesBackpressureAndStarvation() {
+        val auto = AdaptiveLead(BufferMode.AUTO)
+        val base = auto.observe(0, 0)
+        assertEquals(base, auto.observe(200_000_000, 0, 600))
+        auto.resume()
+        assertEquals(base, auto.observe(40_000_000_000, 0, 0))
+        val raised = auto.observe(40_200_000_000, 0, 32)
+        assertTrue(raised > base)
+        val afterError = auto.observe(40_210_000_000, 1, 650)
+        assertTrue(afterError > raised)
+        assertTrue(auto.observe(56_210_000_000, 1, 700) < afterError)
+        repeat(40) { assertTrue(auto.observe(57_000_000_000L + it, it + 2) < BufferMode.AUTO.capacity) }
+        assertEquals(960, AdaptiveLead(BufferMode.STABLE).observe(0, 10))
+    }
+
+    @Test fun pausePreservesLearnedLeadAndRestartsCleanInterval() {
+        val lead = AdaptiveLead(BufferMode.AUTO)
+        val base = lead.observe(0L, 0, 480)
+        val raised = lead.observe(110_000_000L, 0, 32)
+        assertEquals(base + 160, raised)
+        lead.resume()
+        lead.resume()
+        val resumeAt = 90_000_000_000L
+        assertEquals(raised, lead.observe(resumeAt, 0, 0))
+        for (i in 1..150) {
+            assertEquals(raised, lead.observe(resumeAt + i * 100_000_000L, 0, 480))
+        }
+        assertEquals(raised - 40, lead.observe(resumeAt + 15_020_000_000L, 0, 520))
+        lead.resume()
+        assertEquals(raised + 120, lead.observe(120_000_000_000L, 1, 540))
+    }
+
+    @Test fun jitterRequiresBothLateArrivalAndLowQueue() {
+        val lead = AdaptiveLead(BufferMode.AUTO)
+        val target = BufferMode.AUTO.target
+        val base = lead.observe(0L, 0, target)
+        assertEquals(base, lead.observe(100_000_000L, 0, 0))
+        assertEquals(base, lead.observe(201_000_000L, 0, target))
+        assertEquals(base, lead.observe(402_000_000L, 0, target + 1))
+        assertEquals(base + 160, lead.observe(502_000_001L, 0, target - 1))
+        // A single late packet reporting an underrun should add one step, not two.
+        assertEquals(base + 320, lead.observe(703_000_000L, 1, 0))
+        assertEquals(base + 320, lead.observe(723_000_000L, 1, 0))
+    }
+
+    @Test fun prolongedStarvationIsBoundedAndStableTrafficRecoversToFloor() {
+        val lead = AdaptiveLead(BufferMode.AUTO)
+        val floor = lead.observe(0L, 0, 480)
+        var time = 0L
+        var margin = floor
+        for (i in 1..80) {
+            time += 200_000_000L
+            val next = lead.observe(time, i, 0)
+            assertTrue(next >= margin && next < BufferMode.AUTO.capacity)
+            margin = next
+        }
+        assertEquals(1240, margin)
+        repeat(14_000) {
+            time += 20_000_000L
+            val next = lead.observe(time, 80, 500)
+            assertTrue(next in floor..margin)
+            margin = next
+        }
+        assertEquals(floor, margin)
+        for (mode in listOf(BufferMode.LOW, BufferMode.STABLE)) {
+            val fixed = AdaptiveLead(mode)
+            assertEquals(mode.target, fixed.observe(0L, 0, 0))
+            fixed.resume()
+            assertEquals(mode.target, fixed.observe(time, 80, 0))
+        }
     }
 
     @Test fun roomsAreSeparateFromStandardDiscovery() {
