@@ -14,6 +14,59 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DacItTransportTest {
+    @Test fun accessoryPreservesBulkTransfersAcrossParserReads() {
+        val source = ByteArray(33000) { it.toByte() }
+        val wire = object : ByteArrayInputStream(source) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                assertEquals(16384, len)
+                return super.read(b, off, len)
+            }
+        }
+        val input = AccessoryInput(wire)
+        assertEquals(0, input.read())
+        assertEquals(16383, input.available())
+        val rest = ByteArray(source.size - 1)
+        DataInputStream(input).readFully(rest)
+        assertArrayEquals(source.copyOfRange(1, source.size), rest)
+        assertEquals(-1, input.read())
+    }
+
+    @Test fun guestClockDoesNotAccumulateFractionalFrameLoss() {
+        val fmt = app.dazzit.player.core.AudioFormat(44100, 24, 2)
+        val info = Bpa1Protocol.ControlMessage.TrackStart(fmt, 240000, 0u, "Title", "Artist", "")
+        val ready = java.util.concurrent.CountDownLatch(1)
+        val item = Bpa1Sender.Item(info) { limit -> ByteArray(16 + limit.toInt()) }
+        val copy = app.dazzit.player.ui.WidditReplica(1, 1000) { _, _ ->
+            ready.countDown()
+            app.dazzit.player.ui.WidditReplica.Source(item, "Local") {}
+        }
+        copy.use {
+            assertTrue(ready.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            val end = System.nanoTime() + 2_000_000_000L
+            while (copy.source() == null && System.nanoTime() < end) Thread.sleep(1)
+            assertNotNull(copy.source())
+            var frames = 0L
+            for (i in 1..100) copy.render(1000L + 41L * i) { frames += it.size / 6 }
+            assertEquals(180810L, frames)
+        }
+    }
+
+    @Test fun foregroundNotificationUsesAnActiveMediaSession() {
+        val controller = org.robolectric.Robolectric.buildService(app.dazzit.player.hardware.PlaybackService::class.java).create()
+        val service = controller.get()
+        try {
+            val song = app.dazzit.player.ui.LibraryTrack("test", "One", "Artist", "Album",
+                app.dazzit.player.core.LocalCodec.FLAC, app.dazzit.player.core.AudioFormat(44100, 16, 2), 12345, 0)
+            service.applySnapshot(app.dazzit.player.hardware.MediaSessionSnapshot(song, true, false, 1000, 12345,
+                app.dazzit.player.core.OutputStatus.PROCESSING))
+            val notification = requireNotNull(org.robolectric.Shadows.shadowOf(service as android.app.Service).lastForegroundNotification)
+            assertTrue(notification.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0)
+            assertEquals(android.app.Notification.CATEGORY_TRANSPORT, notification.category)
+            assertTrue(notification.extras.containsKey(android.app.Notification.EXTRA_MEDIA_SESSION))
+            assertEquals(3, notification.actions.take(3).size)
+        } finally { controller.destroy() }
+    }
+
     @Test fun roomAdmissionsAreIndependent() {
         val tickets = JoinTickets()
         val a = trustedPeer("192.168.2.4")

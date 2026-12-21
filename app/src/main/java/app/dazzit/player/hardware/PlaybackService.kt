@@ -373,7 +373,7 @@ class PlaybackService : Service() {
             return
         }
         val track = snapshot.track
-        if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused && !snapshot.buffering) {
+        if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused && (!snapshot.buffering || snapshot.track == null)) {
             clearArtwork()
             publishSessionAndNotification(snapshot)
             return
@@ -406,18 +406,21 @@ class PlaybackService : Service() {
     }
 
     private fun publishSessionAndNotification(snapshot: MediaSessionSnapshot) {
-        if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused) {
+        if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused && (!snapshot.buffering || snapshot.track == null)) {
             if (!publication.changed(snapshot, null)) return
             waiting = true
             mediaSession.setMetadata(null)
             mediaSession.setPlaybackState(AndroidPlaybackState.Builder()
                 .setState(AndroidPlaybackState.STATE_STOPPED, 0L, 0f)
-                .setActions(AndroidPlaybackState.ACTION_STOP).build())
+                .setActions(AndroidPlaybackState.ACTION_PLAY or AndroidPlaybackState.ACTION_PLAY_PAUSE or AndroidPlaybackState.ACTION_STOP).build())
             val stop = servicePendingIntent(5, ACTION_STOP)
             val notification = Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentTitle("Dazz It · ${snapshot.route}")
                 .setContentText("Waiting for playback")
+                .setCategory(Notification.CATEGORY_TRANSPORT)
+                .setStyle(Notification.MediaStyle().setMediaSession(mediaSession.sessionToken).setShowActionsInCompactView(0, 1))
+                .addAction(Notification.Action.Builder(android.R.drawable.ic_media_play, "Play", servicePendingIntent(3, ACTION_PLAY_PAUSE)).build())
                 .setContentIntent(PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 .setOnlyAlertOnce(true).setOngoing(true)

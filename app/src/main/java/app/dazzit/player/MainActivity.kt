@@ -274,18 +274,6 @@ class MainActivity : ComponentActivity() {
         player.muzoConnect.handle(intent?.data)
         setContent {
             val vm = player
-    val requests = vm.roster.requests.collectAsState()
-    requests.value.firstOrNull()?.let { guest ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { vm.roster.decide(guest.id, false) },
-            title = { androidx.compose.material3.Text("Join Widdit?") },
-            text = { androidx.compose.material3.Text(guest.name) },
-            confirmButton = { androidx.compose.material3.TextButton({ vm.roster.decide(guest.id, true) }) {
-                androidx.compose.material3.Text("Allow") } },
-            dismissButton = { androidx.compose.material3.TextButton({ vm.roster.decide(guest.id, false) }) {
-                androidx.compose.material3.Text("Decline") } },
-        )
-    }
             val uiState by vm.uiState.collectAsStateWithLifecycle()
             val navController = rememberNavController()
             val coroutineScope = rememberCoroutineScope()
@@ -2536,6 +2524,18 @@ class MainActivity : ComponentActivity() {
                                 )
                         },
                     )
+                    val requests = vm.roster.requests.collectAsState()
+                    requests.value.firstOrNull()?.let { guest ->
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { vm.roster.decide(guest.id, false) },
+                            title = { androidx.compose.material3.Text("Join Widdit?") },
+                            text = { androidx.compose.material3.Text(guest.name) },
+                            confirmButton = { androidx.compose.material3.TextButton({ vm.roster.decide(guest.id, true) }) {
+                                androidx.compose.material3.Text("Allow") } },
+                            dismissButton = { androidx.compose.material3.TextButton({ vm.roster.decide(guest.id, false) }) {
+                                androidx.compose.material3.Text("Decline") } },
+                        )
+                    }
                     if (showOutputHubSheet) {
                         OutputCastWidditSheet(
                     offlineActive = uiState.offlineRoom != null,

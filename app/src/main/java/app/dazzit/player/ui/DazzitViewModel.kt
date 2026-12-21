@@ -4707,23 +4707,30 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
         val local = candidates.filter { it.videoId == null && !it.id.startsWith("byos:") &&
             it.uri?.scheme in listOf("content", "file") }.maxByOrNull { it.bitrateKbps }
-        val addon = candidates.firstOrNull { it.id.startsWith("byos:") }
+        val addon = state.queue.firstOrNull { it.id.startsWith("byos:") &&
+            it.title.trim().equals(meta.title.trim(), true) && it.artist.trim().equals(meta.artist.trim(), true) }
         var reader: ReadAhead? = null
         var producer: PlayerPcmFeed? = null
         var success = false
         try {
+            val preparedAddon = if (local == null && addon != null) runCatching { catalogs.prepare(addon) }.getOrNull() else null
             val chosen = when {
                 local != null -> local
-                addon != null -> catalogs.prepare(addon).also { reader = it.second }.first
-                video.matches(Regex("[A-Za-z0-9_-]{11}")) -> {
+                preparedAddon != null && preparedAddon.first.durationMs > 0 &&
+                    kotlin.math.abs(preparedAddon.first.durationMs - meta.durationMs) <= 1500 -> {
+                    reader = preparedAddon.second
+                    preparedAddon.first
+                }
+                else -> {
+                    preparedAddon?.second?.close()
+                    if (!video.matches(Regex("[A-Za-z0-9_-]{11}"))) return null
                     val track = candidates.firstOrNull { it.videoId == video } ?:
-                        catalogue("${meta.title} ${meta.artist}", musicLogin.session).firstOrNull { it.videoId == video }
-                        ?: return null
+                        LibraryTrack("yt:$video", meta.title, meta.artist, meta.album, LocalCodec.MP3,
+                            app.dazzit.player.core.AudioFormat(0, 0, 0), meta.durationMs, 0, videoId = video)
                     songs.prepare(track, state.streaming, kotlin.coroutines.coroutineContext, musicLogin.session) { reader = it }
                 }
-                else -> return null
             }
-            if (!current() || chosen.uri == null) return null
+            if (!current() || chosen.uri == null || (chosen.durationMs > 0 && kotlin.math.abs(chosen.durationMs - meta.durationMs) > 1500)) return null
             val feed = PlayerPcmFeed(LocalAudioEngine(getApplication(), audioManager), current)
             producer = feed
             val item = feed.open(DacSession.Selection(chosen, start, reader)) ?: return null

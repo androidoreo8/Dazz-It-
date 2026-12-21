@@ -4,7 +4,7 @@
 
 Host discovery now precedes admission. Up to four guests can join mid-track, with optional password and approval, host removal and synced mute. The LAN password checks admission only. Use trusted Wi-Fi. Guest decoding tries matching local files, known catalog entries or the same video ID before switching away from host PCM. Clock messages drive guest-source frame deadlines. No pitch shifting or claim of sample-locked hardware clocks. Low buffer is the room default.
 
-Also checks MediaSession state changes, foreground playback, per-track lyrics and AOA control polling (owner's DACIt v6 UsbLink). Verify on Y700 and A04, including idle USB play, track switch, lock screen, wrong room, late join, mute, kick and source fallback.
+Also checks MediaSession state changes, foreground playback, per-track lyrics and AOA control polling and 16 KiB accessory reads (owner's DACIt v6 UsbLink and AccStream). CI #125 passed both ABIs before the accessory adapter, notification regression test and final source selection changes. Verify on Y700 and A04, including idle USB play, track switch, lock screen, wrong room, late join, mute, kick and source fallback.
 
 ## Receiver and controls branch
 

@@ -62,7 +62,7 @@ internal object DacItPlatform {
                 val accessory = requireNotNull(usb.accessoryList?.singleOrNull()) { "Attach one sender" }
                 require(usb.hasPermission(accessory)) { "Allow USB access" }
                 val fd = rx.own(requireNotNull(usb.openAccessory(accessory)))
-                rx.framed(FileInputStream(fd.fileDescriptor), FileOutputStream(fd.fileDescriptor), "USB")
+                rx.framed(AccessoryInput(FileInputStream(fd.fileDescriptor)), FileOutputStream(fd.fileDescriptor), "USB")
             }
             DacLink.BLUETOOTH -> {
                 require(options.address in paired(context))
@@ -103,4 +103,29 @@ internal object DacItPlatform {
         }
         result
     }
+}
+
+// DACIt v6 AccStream (owner-provided). AOA can discard the unread part of
+// a transfer. Never pass the parser's single-byte or 64 KiB reads to the fd.
+internal class AccessoryInput(private val source: InputStream) : InputStream() {
+    private val packet = ByteArray(16384)
+    private var cursor = 0
+    private var end = 0
+    private fun ready(): Boolean {
+        if (cursor < end) return true
+        cursor = 0
+        end = source.read(packet, 0, packet.size)
+        return end > 0
+    }
+    override fun read() = if (ready()) packet[cursor++].toInt() and 255 else -1
+    override fun read(bytes: ByteArray, off: Int, len: Int): Int {
+        if (len == 0) return 0
+        if (!ready()) return -1
+        val n = minOf(len, end - cursor)
+        packet.copyInto(bytes, off, cursor, cursor + n)
+        cursor += n
+        return n
+    }
+    override fun available() = (end - cursor).coerceAtLeast(0)
+    override fun close() = source.close()
 }

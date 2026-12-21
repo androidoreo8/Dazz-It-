@@ -62,34 +62,34 @@ object Bpa1UsbHost {
             check(conn.claimInterface(iface, false))
             val open = java.util.concurrent.atomic.AtomicBoolean(true)
             try {
-            val input = object : InputStream() {
-                override fun read(): Int = ByteArray(1).let { read(it, 0, 1); it[0].toInt() and 255 }
-                override fun read(b: ByteArray, off: Int, len: Int): Int {
-                    if (len == 0) return 0
-                    // DACIt UsbLink polls through idle timeouts. Read a full endpoint buffer
-                    // even when a parser asks for only a byte of the next command.
-                    while (open.get()) {
-                        val n = conn.bulkTransfer(rx, b, off, minOf(len, 16384), if (commandOnly) 250 else 8000)
-                        if (n > 0) return n
-                        if (!commandOnly || !manager.deviceList.containsKey(device.deviceName))
-                            throw IOException("AOA disconnected")
-                        if (n <= 0) Thread.sleep(4)
-                    }
-                    return -1
-                }
-            }
-            val output = object : OutputStream() {
-                override fun write(b: Int) = write(byteArrayOf(b.toByte()))
-                override fun write(b: ByteArray, off: Int, len: Int) {
-                    var pos = off
-                    while (pos < off + len) {
-                        val n = conn.bulkTransfer(tx, b, pos, minOf(off + len - pos, 16384), 5000)
-                        if (n <= 0) throw IOException("AOA write failed")
-                        pos += n
+                val input = object : InputStream() {
+                    override fun read(): Int = ByteArray(1).let { read(it, 0, 1); it[0].toInt() and 255 }
+                    override fun read(b: ByteArray, off: Int, len: Int): Int {
+                        if (len == 0) return 0
+                        // DACIt UsbLink polls through idle timeouts. Read a full endpoint buffer
+                        // even when a parser asks for only a byte of the next command.
+                        while (open.get()) {
+                            val n = conn.bulkTransfer(rx, b, off, minOf(len, 16384), if (commandOnly) 250 else 8000)
+                            if (n > 0) return n
+                            if (!commandOnly || !manager.deviceList.containsKey(device.deviceName))
+                                throw IOException("AOA disconnected")
+                            Thread.sleep(4)
+                        }
+                        return -1
                     }
                 }
-            }
-            return transfer(if (commandOnly) input.buffered(16384) else input, output)
+                val output = object : OutputStream() {
+                    override fun write(b: Int) = write(byteArrayOf(b.toByte()))
+                    override fun write(b: ByteArray, off: Int, len: Int) {
+                        var pos = off
+                        while (pos < off + len) {
+                            val n = conn.bulkTransfer(tx, b, pos, minOf(off + len - pos, 16384), 5000)
+                            if (n <= 0) throw IOException("AOA write failed")
+                            pos += n
+                        }
+                    }
+                }
+                return transfer(if (commandOnly) input.buffered(16384) else input, output)
             } finally { open.set(false) }
         } finally {
             runCatching { conn.releaseInterface(iface) }

@@ -280,7 +280,7 @@ internal class DacItSender(
                 peers.forEach { it.signal(report) }
                 nextReport = position + 1000
             }
-            if (paced) continue
+            if (paced && hub == null) continue
             due += decodedBytes * 1_000_000_000L / rate
             val delay = due - System.nanoTime()
             if (delay > 0) TimeUnit.NANOSECONDS.sleep(delay)

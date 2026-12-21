@@ -10,9 +10,6 @@ import androidx.compose.ui.unit.dp
 import app.dazzit.player.stream.dacit.*
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun OfflinePanel(state: DazzitUiState, vm: DazzitViewModel) {
@@ -29,6 +26,13 @@ internal fun OfflinePanel(state: DazzitUiState, vm: DazzitViewModel) {
     val busy = state.dacItStatus != null || state.sendingTrack != null || state.receiverSnapshot.listening
     val host = if (active) state.dacItSending else hosting
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!active && !busy) state.transientStatus?.takeIf {
+            it.contains("room", true) || it.contains("request", true) || it.contains("password", true)
+        }?.let { message ->
+            Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Text(message, Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
+            }
+        }
         if (!active && busy) {
             Text(state.dacItStatus ?: "Disconnect Stream first.")
             if (!hosting && state.dacItStatus != null) TextButton({ vm.controlDacIt(0) }) { Text("Cancel") }
