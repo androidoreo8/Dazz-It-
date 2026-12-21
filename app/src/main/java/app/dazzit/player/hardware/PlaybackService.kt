@@ -138,6 +138,8 @@ class PlaybackService : Service() {
     private var resumeOnFocusGain = false
     private var noisyRegistered = false
     private var isForegroundStarted = false
+    private var foregroundRoute: String? = null
+    private var waiting = false
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var artworkJob: Job? = null
@@ -227,6 +229,11 @@ class PlaybackService : Service() {
         ensureNotificationChannel()
 
         mediaSession = MediaSession(this, "DazzItMediaSession").apply {
+            setSessionActivity(PendingIntent.getActivity(this@PlaybackService, 1,
+                Intent(this@PlaybackService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            setPlaybackToLocal(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
             setCallback(object : MediaSession.Callback() {
                 override fun onCustomAction(action: String, extras: android.os.Bundle?) = shortcut(action)
@@ -294,6 +301,7 @@ class PlaybackService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            Intent.ACTION_MEDIA_BUTTON -> intent.getParcelableExtra<android.view.KeyEvent>(Intent.EXTRA_KEY_EVENT)?.let { mediaSession.controller.dispatchMediaButtonEvent(it) }
             ACTION_PLAY_PAUSE -> {
                 val snap = PlaybackSessionBridge.currentSnapshot()
                 if (snap.isPlaying) {
@@ -400,6 +408,7 @@ class PlaybackService : Service() {
     private fun publishSessionAndNotification(snapshot: MediaSessionSnapshot) {
         if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused) {
             if (!publication.changed(snapshot, null)) return
+            waiting = true
             mediaSession.setMetadata(null)
             mediaSession.setPlaybackState(AndroidPlaybackState.Builder()
                 .setState(AndroidPlaybackState.STATE_STOPPED, 0L, 0f)
@@ -422,6 +431,7 @@ class PlaybackService : Service() {
         }
         val track = snapshot.track ?: return
 
+        if (!mediaSession.isActive) mediaSession.isActive = true
         val stateCode = when {
             snapshot.isPlaying -> AndroidPlaybackState.STATE_PLAYING
             snapshot.isPaused -> AndroidPlaybackState.STATE_PAUSED
@@ -455,6 +465,7 @@ class PlaybackService : Service() {
 
         if (!publication.changed(snapshot, cachedArtBitmap)) return
         val metaBuilder = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, track.id)
             .putString(MediaMetadata.METADATA_KEY_TITLE, track.title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, track.artist)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, track.album)
@@ -466,12 +477,14 @@ class PlaybackService : Service() {
 
         val notification = buildNotification(snapshot, track)
         if (snapshot.needsForeground) {
-            if (!isForegroundStarted) {
+            if (!isForegroundStarted || foregroundRoute != snapshot.route || waiting) {
+                foregroundRoute = snapshot.route
+                waiting = false
                 if (Build.VERSION.SDK_INT >= 29) {
                     startForeground(
                         NOTIFICATION_ID,
                         notification,
-                        if (snapshot.route != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                        if (snapshot.route != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
                     else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
                     )
                 } else {
@@ -536,7 +549,9 @@ class PlaybackService : Service() {
             .setContentText("${track.artist} · $fidelityTag")
             .setSubText("${track.codec.name} ${track.format.formatted()}")
             .setContentIntent(openAppIntent)
-            .setDeleteIntent(stopPending)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setDeleteIntent(if (snapshot.needsForeground) null else stopPending)
+            .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
             .setOngoing(snapshot.needsForeground)

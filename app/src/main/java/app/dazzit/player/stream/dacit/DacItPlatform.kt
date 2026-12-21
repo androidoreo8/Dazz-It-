@@ -22,6 +22,8 @@ data class DacItOptions(
     val exclusive: Boolean = false,
     val pc: Boolean = false,
     val room: String? = null,
+    val password: String = "",
+    val approve: Boolean = false,
     val muteHost: Boolean = false,
     val guestControl: Boolean = false,
     val preferences: LinkPreferences = LinkPreferences(),
@@ -50,7 +52,7 @@ internal object DacItPlatform {
                 if (options.session) tx.session(listOf(socket.inputStream to socket.outputStream), item, true)
                 else tx.framed(socket.inputStream, socket.outputStream, requireNotNull(item))
             }
-            else -> if (options.session) tx.sessionLan(options.address, item) else tx.lan(options.address, options.link == DacLink.UDP, item)
+            else -> if (options.room != null) tx.session(emptyList(), item, false, paced = true) else if (options.session) tx.sessionLan(options.address, item) else tx.lan(options.address, options.link == DacLink.UDP, item)
         }
 
     fun receive(context: Context, options: DacItOptions, rx: DacItReceiver) {
@@ -76,7 +78,7 @@ internal object DacItPlatform {
                     return
                 }
             }
-            else -> if (options.session) rx.quick(android.os.Build.MODEL) else rx.lan(options.address, options.link == DacLink.UDP, options.pc)
+            else -> if (options.room != null) rx.joinRoom(options) else if (options.session) rx.quick(android.os.Build.MODEL) else rx.lan(options.address, options.link == DacLink.UDP, options.pc)
         }
     }
 

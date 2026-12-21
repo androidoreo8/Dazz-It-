@@ -52,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -273,6 +274,18 @@ class MainActivity : ComponentActivity() {
         player.muzoConnect.handle(intent?.data)
         setContent {
             val vm = player
+    val requests = vm.roster.requests.collectAsState()
+    requests.value.firstOrNull()?.let { guest ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { vm.roster.decide(guest.id, false) },
+            title = { androidx.compose.material3.Text("Join Widdit?") },
+            text = { androidx.compose.material3.Text(guest.name) },
+            confirmButton = { androidx.compose.material3.TextButton({ vm.roster.decide(guest.id, true) }) {
+                androidx.compose.material3.Text("Allow") } },
+            dismissButton = { androidx.compose.material3.TextButton({ vm.roster.decide(guest.id, false) }) {
+                androidx.compose.material3.Text("Decline") } },
+        )
+    }
             val uiState by vm.uiState.collectAsStateWithLifecycle()
             val navController = rememberNavController()
             val coroutineScope = rememberCoroutineScope()

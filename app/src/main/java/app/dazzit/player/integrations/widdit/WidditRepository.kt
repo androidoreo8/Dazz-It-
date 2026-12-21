@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
 /**
- * Firestore repository for Widdit (Listen Together) rooms, directory lookup, and host join approval.
+ * Firestore repository for Widdit rooms, directory lookup, and host join approval.
  * Always targets the provisioned named Firestore database (`R.string.firestore_database_id`)
  * and delegates authentication exclusively to the UI Credential Manager Google Sign-In layer.
  */

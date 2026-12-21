@@ -14,6 +14,35 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DacItTransportTest {
+    @Test fun roomAdmissionsAreIndependent() {
+        val tickets = JoinTickets()
+        val a = trustedPeer("192.168.2.4")
+        val b = trustedPeer("192.168.2.5")
+        val first = tickets.issue(a, 0)
+        val second = tickets.issue(b, 1)
+        assertTrue(tickets.consume(a, first, 2))
+        assertTrue(tickets.consume(b, second, 3))
+        assertFalse(tickets.consume(a, first, 4))
+        assertFalse(hostProbe("123456").contentEquals(roomProbe("123456")))
+        assertFalse(roomProof("one", first).contentEquals(roomProof("two", first)))
+        assertArrayEquals(roomProof("", second), ByteArray(32))
+        val roster = RoomRoster()
+        val left = roster.ask(RoomPerson(1, "Guest"))
+        val right = roster.ask(RoomPerson(2, "Guest"))
+        roster.decide(2, true)
+        assertTrue(right.get())
+        assertFalse(left.isDone)
+        roster.clear()
+        assertFalse(left.get())
+    }
+
+    @Test fun lyricsWaitForTheirTimestamp() {
+        val resolver = app.dazzit.player.hardware.LyricsResolver
+        val lyrics = requireNotNull(resolver.parseLyricsText("[00:01.00]One\n[00:02.00]Two\n[00:03.00]Three", "Test"))
+        assertEquals(0, resolver.activeLineIndex(lyrics, 1999))
+        assertEquals(1, resolver.activeLineIndex(lyrics, 2000))
+    }
+
     @Test fun targetsDoNotReplaceMeasurements() {
         val state = app.dazzit.player.ui.screens.SquigComparison()
         val iem = app.dazzit.player.core.dsp.SquigFrCurve("a", "IEM", "reviewer", emptyList(), false)

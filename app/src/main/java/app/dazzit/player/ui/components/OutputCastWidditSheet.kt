@@ -176,7 +176,7 @@ fun OutputCastWidditSheet(
                         text = if (widditState.active) {
                             "Widdit Live · Room ${widditState.room?.roomCode} (${widditState.room?.memberUids?.size ?: 1}/${WidditProtocol.MAX_MEMBERS})"
                         } else {
-                            "Switch audio hardware, cast wirelessly, or listen together"
+                            "Switch outputs, cast or open Widdit"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -719,12 +719,12 @@ private fun WidditSection(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Groups,
-                        contentDescription = "Widdit Listen Together",
+                        contentDescription = "Widdit",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(36.dp),
                     )
                     Text(
-                        text = "Widdit · Listen Together",
+                        text = "Widdit",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )

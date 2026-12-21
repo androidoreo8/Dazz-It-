@@ -399,7 +399,7 @@ object LyricsResolver {
         var active = -1
         for (i in lyrics.lines.indices) {
             val ts = lyrics.lines[i].timeMs ?: continue
-            if (ts <= positionMs + 120L) {
+            if (ts <= positionMs) {
                 active = i
             } else {
                 break

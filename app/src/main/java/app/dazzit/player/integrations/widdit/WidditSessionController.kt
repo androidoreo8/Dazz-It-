@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Coordinates Widdit (Listen Together) cloud Firestore & optional custom WebSocket sessions,
+ * Coordinates Widdit cloud Firestore & optional custom WebSocket sessions,
  * preserving each listener's personal queue when entering a room and restoring it on leave.
  */
 class WidditSessionController(
