@@ -323,7 +323,8 @@ private fun DazhuRunnerStage(
             durationMs = durationMs,
         )
     }
-    val measured = visualScore(track, 1f)
+    var sourceMs by remember(track?.id) { mutableLongStateOf(positionMs) }
+    val measured = visualScore(track, 1f, isPlaying) { sourceMs }
     val elements = remember(measured, track?.id, durationMs, cfg.obstacleDensity, cfg.enableModePortals, baseVibe.category) {
         if (measured.isNotEmpty()) return@remember visualCourse(measured, cfg.enableModePortals, cfg.obstacleDensity)
         DazhuLevelGenerator.generate(
@@ -336,7 +337,6 @@ private fun DazhuRunnerStage(
     }
 
     val grid = remember(track?.id) { RhythmGrid(positionMs, initialBpm = baseVibe.bpmEstimate) }
-    var sourceMs by remember(track?.id) { mutableLongStateOf(positionMs) }
     var smoothPosMs by remember(track?.id) { mutableLongStateOf(positionMs) }
     var audioEnergy by remember { mutableFloatStateOf(0f) }
     var liveBpm by remember(track?.id) { mutableFloatStateOf(baseVibe.bpmEstimate) }
@@ -352,7 +352,7 @@ private fun DazhuRunnerStage(
     var hitFlash by remember { mutableFloatStateOf(0f) }
     val trailPoints = remember(track?.id) { mutableStateListOf<Float>() }
 
-    LaunchedEffect(positionMs, isPlaying, track?.id, measured) {
+    LaunchedEffect(positionMs, isPlaying, track?.id, measured.isNotEmpty()) {
         if (!isPlaying || measured.isNotEmpty() && abs(positionMs - sourceMs) > 100L || abs(positionMs - sourceMs) > 350L) {
             sourceMs = positionMs
             grid.setPriorBpm(baseVibe.bpmEstimate)

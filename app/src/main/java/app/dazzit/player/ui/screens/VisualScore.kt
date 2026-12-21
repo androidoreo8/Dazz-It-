@@ -1,13 +1,9 @@
 package app.dazzit.player.ui.screens
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import app.dazzit.player.core.LiveAudioTelemetryBus
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import uniffi.dazzit_core.liveVisualScore
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.*
 import uniffi.dazzit_core.VisualNote
@@ -20,7 +16,7 @@ private object LastScore {
 }
 
 @Composable
-internal fun visualScore(track: LibraryTrack?, density: Float): List<VisualNote> {
+private fun localScore(track: LibraryTrack?, density: Float): List<VisualNote> {
     val resolver = LocalContext.current.contentResolver
     val uri = track?.uri ?: return emptyList()
     if (track.id.startsWith("peer:") || track.videoId != null || track.cueStartMs != 0L ||
@@ -92,4 +88,80 @@ internal fun visualCourse(notes: List<VisualNote>, portals: Boolean, density: Fl
             (note.periodMs * (1.5f - note.energy * .6f) / density.coerceIn(.5f, 2f)).toLong())
     }
     return result
+}
+
+@Composable
+internal fun visualScore(track: LibraryTrack?, density: Float, playing: Boolean, clock: () -> Long): List<VisualNote> {
+    val local = localScore(track, density)
+    if (local.isNotEmpty()) return local
+    val currentClock by rememberUpdatedState(clock)
+    var projected by remember(track?.id, density) { mutableStateOf(emptyList<VisualNote>()) }
+    LaunchedEffect(track?.id, density, playing) {
+        if (!playing) {
+            projected = emptyList()
+            return@LaunchedEffect
+        }
+        val frames = ArrayDeque<Float>(3600)
+        val prior = FloatArray(48)
+        var last = currentClock()
+        var refresh = last + 4000
+        while (isActive) {
+            delay(30)
+            val now = currentClock()
+            if (now == last) continue
+            if (now - last !in 1..350) {
+                frames.clear()
+                prior.fill(0f)
+                projected = emptyList()
+                refresh = now + 4000
+                last = now
+                continue
+            }
+            val ticks = (now / 10 - last / 10).toInt()
+            if (ticks == 0) continue
+            last = now
+            val snapshot = withContext(Dispatchers.Default) {
+                LiveAudioTelemetryBus.computeSnapshot(binCount = 48)
+            }
+            var attack = 0f
+            var weight = 0f
+            var total = 0f
+            for (i in prior.indices) {
+                val db = snapshot.spectrumBinsDb.getOrNull(i) ?: -90f
+                val level = if (snapshot.isActive) ((db + 90f) / 90f).coerceIn(0f, 1f) else 0f
+                attack += (level - prior[i]).coerceAtLeast(0f)
+                prior[i] = level
+                weight += i * level
+                total += level
+            }
+            val rms = LiveAudioTelemetryBus.currentRmsLevel()
+            repeat(ticks) {
+                if (frames.size >= 3600) repeat(3) { frames.removeFirst() }
+                frames.addLast(if (it == ticks - 1) attack else 0f)
+                frames.addLast(rms)
+                frames.addLast(weight * 330f / total.coerceAtLeast(.001f))
+            }
+            if (now < refresh) continue
+            refresh = now + 1500
+            val data = frames.toList()
+            val recent = withContext(Dispatchers.Default) { liveVisualScore(data, density) }
+            val keep = projected.filter { it.endMs >= now - 2000 && it.timeMs <= now + 1600 }
+            val next = ArrayList(keep)
+            if (recent.size >= 3) {
+                val bar = recent.last().periodMs * 4
+                val origin = now - data.size / 3 * 10L
+                val motif = recent.filter { origin + it.timeMs >= now - bar }
+                for (cycle in 1..5) {
+                    val shift = origin + cycle * bar
+                    for (note in motif) {
+                        val at = shift + note.timeMs
+                        if (at < now + 1600 || at > now + 5400 || at < (next.lastOrNull()?.endMs ?: 0L) + 80) continue
+                        next.add(note.copy(timeMs = at, endMs = shift + note.endMs, phrase = (at / (4 * bar)).toUInt()))
+                    }
+                }
+            }
+            projected = next
+        }
+    }
+    return projected
 }

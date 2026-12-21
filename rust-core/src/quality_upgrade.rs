@@ -106,7 +106,7 @@ pub fn verify_and_align_waveforms(
     let max_lag = max_lag_samples.min((cand_len / 2) as u32) as i64;
     // Choose a stride for fast coarse search on large buffers, then refine +/- stride.
     let stride = if max_lag > 2048 {
-        ((max_lag / 512).max(1)) as i64
+        (max_lag / 512).max(1)
     } else {
         1
     };

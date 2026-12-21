@@ -2,7 +2,7 @@
 
 ## Draft · Local rhythm analysis
 
-Dazu! and Dazhu share a cancellable Rust scan for supported local tracks up to 15 minutes. The existing live generator covers startup and unsupported sources. Verify sync after seeking, frame pacing and battery use on both tablets before release. Playback and fidelity are unchanged.
+Dazu! and Dazhu share a cancellable Rust scan for supported local tracks up to 15 minutes. Online, Widdit and other live sources project recurring patterns from recent playback telemetry. The existing generator covers startup and missing telemetry. Verify sync after seeking, frame pacing and battery use on both tablets before release. Playback and fidelity are unchanged.
 
 ## Smart Lyric Sync, Seamless Quality Upgrade (Pidazz It!), PS3 XMB single-sine ribbon, PEQ fullscreen, FPS/Performance, Updater, Backup & Settings overhaul
 

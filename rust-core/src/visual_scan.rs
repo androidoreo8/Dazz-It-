@@ -134,98 +134,124 @@ impl Scanner {
         self.window.truncate(N - hop);
     }
     pub(crate) fn compile(&self, density: f32) -> Vec<VisualNote> {
-        let mut rng = ChaCha8Rng::seed_from_u64(self.hash.clone().finalize().into());
-        let peaks = onsets(&self.frames);
-        let events = grid(&peaks, N as i64 * 500 / self.rate as i64);
-        let mut notes = Vec::new();
-        let mut flow = Flow::new(&mut rng);
-        let mut skip = 0;
-        let mut phrase = 0;
-        let mut boundary = 0;
-        let mut energy = 0.0;
-        let mut last_combo = 0;
-        let mean = self.frames.iter().map(|x| x.rms).sum::<f32>() / self.frames.len().max(1) as f32;
-        for (i, &(time, period, index)) in events.iter().enumerate() {
-            if time < skip || time < 300 {
-                continue;
-            }
-            let start = time >= boundary;
-            if start {
-                boundary = time + period * 16;
-                phrase += 1;
-                let slice = &self.frames
-                    [index..(index + (period * 16 / 10) as usize).min(self.frames.len())];
-                let level = slice.iter().map(|f| f.rms).sum::<f32>() / slice.len() as f32;
-                let change = (slice.last().unwrap().centroid - slice[0].centroid).abs() / 16000.0;
-                energy = ((level / mean.max(0.0001) - 0.4) * 0.7 + change).clamp(0.0, 1.0);
-            }
-            if !start && density < 0.8 && time - flow.last < period / 2 {
-                continue;
-            }
-            let gap = events.get(i + 1).map_or(period, |n| n.0 - time);
-            let beat = (period / 10) as usize;
-            let sustain = if period < 420 { beat / 2 } else { beat };
-            let slice = &self.frames[index..(index + 4 * beat).min(self.frames.len())];
-            let base = slice[0].rms.max(0.0001);
-            let held = slice.len() >= sustain
-                && slice[..sustain]
-                    .iter()
-                    .filter(|f| f.rms > base * 0.55)
-                    .count()
-                    * 5
-                    >= sustain * 4;
-            let spinner = slice.len() == 4 * beat
-                && held
-                && gap >= period * 4
-                && slice[3 * beat..].iter().map(|x| x.rms).sum::<f32>() > base * beat as f32 * 1.5
-                && slice[3 * beat..].iter().map(|x| x.flux).sum::<f32>()
-                    > slice[..beat].iter().map(|x| x.flux).sum::<f32>();
-            let (kind, duration, repeats) = if spinner {
-                (2, period * 4, 0)
-            } else if held && gap >= period / 2 {
-                let ticks = [8, 4, 3, 2, 1]
-                    .into_iter()
-                    .find(|&n| period * n / 4 + period / 8 <= gap)
-                    .unwrap_or(1);
-                let pulses = slice[..sustain]
-                    .windows(3)
-                    .filter(|w| {
-                        w[1].flux > w[0].flux
-                            && w[1].flux > w[2].flux
-                            && w[1].flux > slice[0].flux * 0.45
-                    })
-                    .count();
-                (
-                    1,
-                    ticks * period / 4,
-                    pulses.min((ticks / 2).min(3) as usize) as u8,
-                )
-            } else {
-                (0, 0, 0)
-            };
-            if start || time - last_combo >= period * 6 || flow.reset {
-                flow.combo = 0;
-                flow.color = (flow.color + 1) % 4;
-                last_combo = time;
-            }
-            let mut note = VisualNote {
-                time_ms: time,
-                end_ms: time + duration,
-                period_ms: period,
-                phrase,
-                energy,
-                kind,
-                repeats,
-                combo: flow.combo + 1,
-                color: flow.color,
-                points: Vec::new(),
-            };
-            flow.place(&mut note, &mut rng);
-            skip = time + duration + (period as f32 / (8.0 * density.clamp(0.5, 1.5))) as i64;
-            notes.push(note);
-        }
-        notes
+        score(
+            &self.frames,
+            N as i64 * 500 / self.rate as i64,
+            self.hash.clone().finalize(),
+            density,
+        )
     }
+}
+
+// Interleaved spectral flux, RMS and brightness at 10 ms per frame.
+pub(crate) fn live(samples: &[f32], density: f32) -> Vec<VisualNote> {
+    if samples.len() > 4800 || samples.iter().any(|v| !v.is_finite()) {
+        return Vec::new();
+    }
+    let frames: Vec<_> = samples
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|v| Frame {
+            flux: v[0],
+            rms: v[1],
+            centroid: v[2],
+        })
+        .collect();
+    score(&frames, 0, frames.len() as u32, density)
+}
+
+fn score(frames: &[Frame], delay: i64, seed: u32, density: f32) -> Vec<VisualNote> {
+    let mut rng = ChaCha8Rng::seed_from_u64(seed.into());
+    let peaks = onsets(frames);
+    let events = grid(&peaks, delay);
+    let mut notes = Vec::new();
+    let mut flow = Flow::new(&mut rng);
+    let mut skip = 0;
+    let mut phrase = 0;
+    let mut boundary = 0;
+    let mut energy = 0.0;
+    let mut last_combo = 0;
+    let mean = frames.iter().map(|x| x.rms).sum::<f32>() / frames.len().max(1) as f32;
+    for (i, &(time, period, index)) in events.iter().enumerate() {
+        if time < skip || time < 300 {
+            continue;
+        }
+        let start = time >= boundary;
+        if start {
+            boundary = time + period * 16;
+            phrase += 1;
+            let slice = &frames[index..(index + (period * 16 / 10) as usize).min(frames.len())];
+            let level = slice.iter().map(|f| f.rms).sum::<f32>() / slice.len() as f32;
+            let change = (slice.last().unwrap().centroid - slice[0].centroid).abs() / 16000.0;
+            energy = ((level / mean.max(0.0001) - 0.4) * 0.7 + change).clamp(0.0, 1.0);
+        }
+        if !start && density < 0.8 && time - flow.last < period / 2 {
+            continue;
+        }
+        let gap = events.get(i + 1).map_or(period, |n| n.0 - time);
+        let beat = (period / 10) as usize;
+        let sustain = if period < 420 { beat / 2 } else { beat };
+        let slice = &frames[index..(index + 4 * beat).min(frames.len())];
+        let base = slice[0].rms.max(0.0001);
+        let held = slice.len() >= sustain
+            && slice[..sustain]
+                .iter()
+                .filter(|f| f.rms > base * 0.55)
+                .count()
+                * 5
+                >= sustain * 4;
+        let spinner = slice.len() == 4 * beat
+            && held
+            && gap >= period * 4
+            && slice[3 * beat..].iter().map(|x| x.rms).sum::<f32>() > base * beat as f32 * 1.5
+            && slice[3 * beat..].iter().map(|x| x.flux).sum::<f32>()
+                > slice[..beat].iter().map(|x| x.flux).sum::<f32>();
+        let (kind, duration, repeats) = if spinner {
+            (2, period * 4, 0)
+        } else if held && gap >= period / 2 {
+            let ticks = [8, 4, 3, 2, 1]
+                .into_iter()
+                .find(|&n| period * n / 4 + period / 8 <= gap)
+                .unwrap_or(1);
+            let pulses = slice[..sustain]
+                .windows(3)
+                .filter(|w| {
+                    w[1].flux > w[0].flux
+                        && w[1].flux > w[2].flux
+                        && w[1].flux > slice[0].flux * 0.45
+                })
+                .count();
+            (
+                1,
+                ticks * period / 4,
+                pulses.min((ticks / 2).min(3) as usize) as u8,
+            )
+        } else {
+            (0, 0, 0)
+        };
+        if start || time - last_combo >= period * 6 || flow.reset {
+            flow.combo = 0;
+            flow.color = (flow.color + 1) % 4;
+            last_combo = time;
+        }
+        let mut note = VisualNote {
+            time_ms: time,
+            end_ms: time + duration,
+            period_ms: period,
+            phrase,
+            energy,
+            kind,
+            repeats,
+            combo: flow.combo + 1,
+            color: flow.color,
+            points: Vec::new(),
+        };
+        flow.place(&mut note, &mut rng);
+        skip = time + duration + (period as f32 / (8.0 * density.clamp(0.5, 1.5))) as i64;
+        notes.push(note);
+    }
+    notes
 }
 
 fn onsets(frames: &[Frame]) -> Vec<f32> {
@@ -481,6 +507,19 @@ impl Flow {
 mod tests {
     use super::*;
     #[test]
+    fn live_score_tracks_pulses_and_rejects_silence() {
+        let mut samples = vec![0.0; 2400];
+        assert!(live(&samples, 1.0).is_empty());
+        for i in (25..800).step_by(50) {
+            samples[i * 3] = 1.0;
+            samples[i * 3 + 1] = 0.6;
+        }
+        let notes = live(&samples, 1.0);
+        assert!(notes.len() >= 10);
+        assert!(notes.iter().all(|n| n.time_ms % 500 == 250));
+    }
+
+    #[test]
     fn rejects_noise_and_finds_the_offset() {
         let mut peaks = vec![0.0; 1600];
         for i in (12..1600).step_by(50) {
@@ -520,7 +559,7 @@ mod tests {
                 points: vec![],
             };
             flow.place(&mut n, &mut rng);
-            assert!(n.points.chunks_exact(2).all(|p| inside([p[0], p[1]])));
+            assert!(n.points.as_chunks::<2>().0.iter().copied().all(inside));
         }
     }
 }

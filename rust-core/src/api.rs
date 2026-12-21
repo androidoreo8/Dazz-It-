@@ -1671,3 +1671,8 @@ impl VisualScan {
         self.inner.lock().unwrap().compile(density)
     }
 }
+
+#[uniffi::export]
+pub fn live_visual_score(samples: Vec<f32>, density: f32) -> Vec<VisualNote> {
+    crate::visual_scan::live(&samples, density)
+}
