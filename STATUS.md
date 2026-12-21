@@ -1,5 +1,9 @@
 # Status
 
+## Player layout and media gestures
+
+Restore full-width landscape player constraints, add configurable navigation and minimize anchors, Pop lyrics, track-change effects and reel gestures. Pending device tests for layout, sounds and automatic transitions.
+
 ## Draft · Local rhythm analysis
 
 Dazu! and Dazhu share a cancellable Rust scan for supported local tracks up to 15 minutes. Online, Widdit and other live sources project recurring patterns from recent playback telemetry. The existing generator covers startup and missing telemetry. Verify sync after seeking, frame pacing and battery use on both tablets before release. Playback and fidelity are unchanged.

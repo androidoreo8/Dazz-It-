@@ -682,6 +682,27 @@ fun CassetteNowPlayingScreen(
     }
 
     // Complete externally staged mechanical gate (Home/Library/Miniplayer/Queue) only after door latch + sim rewind
+    // A queue transition has already selected the next track. Only animate the media.
+    var lastMediaId by remember { mutableStateOf(uiState.activeTrack?.id) }
+    LaunchedEffect(uiState.activeTrack?.id) {
+        val id = uiState.activeTrack?.id ?: return@LaunchedEffect
+        val changed = lastMediaId != null && lastMediaId != id
+        lastMediaId = id
+        if (changed && !isSwapping && motion.enabled && cassetteCfg.deckLayout == CassetteDeckLayout.CLASSIC_DECK) {
+            try {
+                emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_SLIDE)
+                swapSlideRatio.animateTo(-1.25f, tween(260))
+                swapSlideRatio.snapTo(1.25f)
+                swapSlideRatio.animateTo(0f, tween(320))
+                emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_SEAT)
+            } finally {
+                if (!isSwapping) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    swapSlideRatio.snapTo(0f)
+                }
+            }
+        }
+    }
+
     LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending) {
         if (uiState.isMechanicalGatePending &&
             !uiState.isPlaying &&
@@ -871,19 +892,6 @@ fun CassetteNowPlayingScreen(
     }
 
     val adaptiveLayout = LocalDazzitAdaptive.current
-    if (cassetteCfg.deckLayout == CassetteDeckLayout.OPEN_REEL && !uiState.showLyrics) {
-        OpenReelNowPlayingScreen(
-            uiState = uiState,
-            onBack = onMinimize,
-            onTogglePlay = onTogglePlayPause,
-            onPrevious = onSkipPrevious,
-            onNext = onSkipNext,
-            onSeekTo = onSeekTo,
-            onOpenLyrics = onToggleLyrics,
-            onOpenQueue = onNavigateLibrary,
-        )
-        return
-    }
     if (cassetteCfg.deckLayout == CassetteDeckLayout.PORTABLE_WALKMAN &&
         adaptiveLayout.isLandscape &&
         !uiState.showLyrics
@@ -1022,6 +1030,15 @@ fun CassetteNowPlayingScreen(
             2 -> -0.17f
             3 -> 0.14f
             else -> 0f
+        }
+
+        if (cassetteCfg.deckLayout == CassetteDeckLayout.OPEN_REEL) {
+            OpenReelNowPlayingScreen(
+                uiState, onMinimize, onTogglePlayPause, onSkipPrevious, onSkipNext, onSeekTo,
+                onToggleLyrics, onNavigateLibrary,
+                Modifier.fillMaxSize().offset(strainJitterXDp, strainJitterYDp),
+            )
+            return@AnalogNowPlayingShell
         }
 
         if (cassetteCfg.deckLayout == CassetteDeckLayout.PORTABLE_WALKMAN) {

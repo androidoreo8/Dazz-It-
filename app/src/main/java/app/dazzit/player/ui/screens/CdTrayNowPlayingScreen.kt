@@ -420,6 +420,27 @@ fun CdTrayNowPlayingScreen(
     }
 
     // Complete externally staged mechanical gate (Home/Library/Miniplayer/Queue) after tray retracts & laser locks
+    // A queue transition has already selected the next track. Only animate the media.
+    var lastMediaId by remember { mutableStateOf(uiState.activeTrack?.id) }
+    LaunchedEffect(uiState.activeTrack?.id) {
+        val id = uiState.activeTrack?.id ?: return@LaunchedEffect
+        val changed = lastMediaId != null && lastMediaId != id
+        lastMediaId = id
+        if (changed && !isSwapping && motion.enabled) {
+            try {
+                emitPlayerSfx(PlayerUiSfx.CD_DISC_SLIDE)
+                swapSlideRatio.animateTo(-1.25f, tween(260))
+                swapSlideRatio.snapTo(1.25f)
+                swapSlideRatio.animateTo(0f, tween(320))
+                emitPlayerSfx(PlayerUiSfx.CD_DISC_SEAT)
+            } finally {
+                if (!isSwapping) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    swapSlideRatio.snapTo(0f)
+                }
+            }
+        }
+    }
+
     LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending) {
         if (uiState.isMechanicalGatePending &&
             !uiState.isPlaying &&

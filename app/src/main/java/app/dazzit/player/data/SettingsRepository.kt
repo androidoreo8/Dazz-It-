@@ -416,6 +416,8 @@ enum class ModeSwipeAction(
 }
 
 enum class PlayerNavButtonTarget(val title: String) {
+    SETTINGS("Settings"),
+    OFF("Off"),
     HOME("Home"),
     LIBRARY("Library"),
     ;

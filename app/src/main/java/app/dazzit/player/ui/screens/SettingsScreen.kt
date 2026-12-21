@@ -3389,7 +3389,7 @@ private fun PlayerNavTargetRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         StitchPrimaryNavIcon(
-            tab = if (selected == PlayerNavButtonTarget.HOME) PrimaryNavTab.HOME else PrimaryNavTab.LIBRARY,
+            tab = PrimaryNavTab.entries.firstOrNull { it.name == selected.name } ?: PrimaryNavTab.HOME,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(22.dp),
         )

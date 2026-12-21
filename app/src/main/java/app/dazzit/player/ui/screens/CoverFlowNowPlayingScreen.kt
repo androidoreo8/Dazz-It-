@@ -402,22 +402,7 @@ fun CoverFlowNowPlayingScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .applePressScale(0.92f)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f))
-                        .clickable(onClick = onMinimize)
-                        .testTag("cf_minimize_button"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.KeyboardArrowDown,
-                        contentDescription = "Minimize",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
+                androidx.compose.foundation.layout.Spacer(Modifier.width(1.dp))
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                     FidelityStatusWithCodecBadge(
@@ -962,17 +947,8 @@ private fun CoverFlowStageBody(
                     contentAlignment = Alignment.Center,
                 ) {
                     val reflectionFactor = if (cfPlayerCfg.showReflection) 1.24f else 1.04f
-                    val maxSafeCoverDp = minOf(
-                        (maxWidth - 16.dp).value,
-                        (maxHeight - 12.dp).value / reflectionFactor,
-                    ).coerceIn(136f, 380f)
-                    val baseCoverDp = if (cfPlayerCfg.coverSizeDp >= 300f) {
-                        maxSafeCoverDp
-                    } else {
-                        minOf(cfPlayerCfg.coverSizeDp, maxSafeCoverDp)
-                    }
-                    val effectiveCoverDp = (baseCoverDp * cfPlayerCfg.uiSize.coerceIn(0.50f, 1.0f))
-                        .coerceIn(110f, maxSafeCoverDp)
+        val maxSafeCoverDp = minOf(maxWidth.value, maxHeight.value / reflectionFactor).coerceAtLeast(1f)
+        val effectiveCoverDp = maxSafeCoverDp * cfPlayerCfg.uiSize.coerceIn(.5f, 1f)
 
                     // Invisible target-bounds anchor centered on the hero Cover Flow disc/sleeve so
                     // Paint Droplet Morph lands directly on the active album cover.
@@ -1235,27 +1211,6 @@ private fun CoverFlowTransportBar(
         }),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(btnSize)
-                .applePressScale(0.90f)
-                .clip(CircleShape)
-                .clickable {
-                    if (navTarget == PlayerNavButtonTarget.HOME) onNavigateHome() else onNavigateLibrary()
-                }
-                .semantics {
-                    contentDescription = if (navTarget == PlayerNavButtonTarget.HOME) "Open Home" else "Open Library"
-                }
-                .testTag("cf_nav_button"),
-            contentAlignment = Alignment.Center,
-        ) {
-            StitchPrimaryNavIcon(
-                tab = if (navTarget == PlayerNavButtonTarget.HOME) PrimaryNavTab.HOME else PrimaryNavTab.LIBRARY,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                strokeWidthDp = 1.8f,
-                modifier = Modifier.size(if (adaptive.isTinyScreen) 24.dp else 28.dp),
-            )
-        }
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(if (adaptive.isTinyScreen) 6.dp else 12.dp),

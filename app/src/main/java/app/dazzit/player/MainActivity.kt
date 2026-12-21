@@ -922,9 +922,12 @@ class MainActivity : ComponentActivity() {
                             popEnterTransition = { motion.tabEnter() },
                             popExitTransition = { motion.sheetDownExit() },
                         ) {
-                            app.dazzit.player.ui.components.LandscapeLeftShiftContainer(
-                                modifier = Modifier.fillMaxSize(),
-                                enabled = uiState.settings.playerUiStyle != PlayerUiStyle.CASSETTE,
+                            app.dazzit.player.ui.screens.PlayerViewport(
+                                state = uiState,
+                                minimize = { vm.showMiniplayer(); if (!navController.popBackStack()) navigateTopLevel(PrimaryNavTab.HOME) },
+                                navigate = { isPlayerExpanded = false; navigateTopLevel(it) },
+                                previous = { vm.skipPrevious() },
+                                next = { vm.skipNext() },
                             ) {
                             when (uiState.settings.playerUiStyle) {
                                 PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(
@@ -1987,9 +1990,12 @@ class MainActivity : ComponentActivity() {
                                     sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
                                 }
                             }
-                            app.dazzit.player.ui.components.LandscapeLeftShiftContainer(
-                                modifier = Modifier.fillMaxSize(),
-                                enabled = uiState.settings.playerUiStyle != PlayerUiStyle.CASSETTE,
+                            app.dazzit.player.ui.screens.PlayerViewport(
+                                state = uiState,
+                                minimize = { isPlayerExpanded = false },
+                                navigate = { isPlayerExpanded = false; navigateTopLevel(it) },
+                                previous = { vm.skipPrevious() },
+                                next = { vm.skipNext() },
                             ) {
                             when (uiState.settings.playerUiStyle) {
                                 PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(

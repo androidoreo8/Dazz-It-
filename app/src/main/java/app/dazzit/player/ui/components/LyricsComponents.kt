@@ -166,10 +166,9 @@ fun BottomLyricsCaptionStrip(
             showPreIntro -> preIntroQuip.text
             activeIdx >= 0 && activeIdx < lyrics.lines.size -> {
                 lyrics.lines[activeIdx].text.takeIf { it.isNotBlank() }
-                    ?: lyrics.lines.drop(activeIdx).firstOrNull { it.text.isNotBlank() }?.text
-                    ?: lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
+
             }
-            else -> lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
+            else -> null
         }
     } ?: return
     val romanized by produceState<String?>(
@@ -605,6 +604,11 @@ fun CanvasLyricsStage(
 
                         Box(modifier = Modifier.fillMaxSize()) {
                             when {
+                                lyricsWindowStyle == LyricsWindowStyle.POP -> {
+                                    val index = if (lyrics.isSynced) activeLineIdx else
+                                        ((effectivePosMs / 3500L) % lyrics.lines.size.coerceAtLeast(1)).toInt()
+                                    PopLine(index, lyrics.lines.getOrNull(index)?.text.orEmpty(), fontScale)
+                                }
                                 animationStyle == LyricsAnimationStyle.JAPANESE_KARAOKE -> {
                                     JapaneseKaraokeBouncingBallViewport(
                                         lyrics = lyrics,
@@ -943,6 +947,7 @@ private fun LyricsStyleBackdrop(
             )
         }
 
+        LyricsWindowStyle.POP,
         LyricsWindowStyle.APPLE_MUSIC,
         LyricsWindowStyle.MINIMAL_SINGLE_LINE -> {
             if (canvasBackdropEnabled) {

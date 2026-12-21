@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
@@ -168,7 +169,7 @@ fun AppleMusicNowPlayingScreen(
         val lines = lyrics?.lines.orEmpty()
         if (lines.isEmpty()) return@remember null
         val activeIdx = when {
-            lyrics!!.isSynced -> LyricsResolver.activeLineIndex(lyrics, effectiveLyricsPosMs).coerceAtLeast(0)
+            lyrics!!.isSynced -> LyricsResolver.activeLineIndex(lyrics, effectiveLyricsPosMs)
             durationMs > 0L -> {
                 val frac = (effectiveLyricsPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 0.9999f)
                 (frac * lines.size).toInt().coerceIn(0, lines.lastIndex)
@@ -176,8 +177,6 @@ fun AppleMusicNowPlayingScreen(
             else -> ((effectiveLyricsPosMs / 3_500L) % lines.size.coerceAtLeast(1)).toInt()
         }
         val activeLine = lines.getOrNull(activeIdx)?.text?.trim()?.takeIf { it.isNotBlank() }
-            ?: lines.drop(activeIdx).firstOrNull { it.text.isNotBlank() }?.text?.trim()
-            ?: lines.firstOrNull { it.text.isNotBlank() }?.text?.trim()
             ?: return@remember null
         val nextText = lines.drop(activeIdx + 1).firstOrNull { it.text.isNotBlank() }?.text?.trim()
         val rom = if (uiState.settings.autoRomanizeLyrics) {
@@ -377,19 +376,7 @@ fun AppleMusicNowPlayingScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("apple_music_back_btn"),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = "Collapse player",
-                    tint = Color.White,
-                    modifier = Modifier.size(30.dp),
-                )
-            }
+            androidx.compose.foundation.layout.Spacer(Modifier.width(48.dp))
             Box(
                 modifier = Modifier
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)

@@ -11,6 +11,7 @@ enum class LyricsWindowStyle(
     val badge: String,
     val subtitle: String,
 ) {
+    POP("Pop", "Motion", "Each line pops into focus."),
     APPLE_MUSIC(
         title = "Apple Music",
         badge = "Default",

@@ -315,7 +315,8 @@ internal fun AnalogNowPlayingShell(
     val latestDragDelta by rememberUpdatedState(onSheetDragDelta)
     val latestDragEnd by rememberUpdatedState(onSheetDragEnd)
     val latestDragCancel by rememberUpdatedState(onSheetDragCancel)
-    val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
+    val immersiveStage = settings.playerUiStyle.name in setOf("DAZU_OSU", "DAZHU_GD")
+    val isImmersiveLyricsFullscreen = (uiState.showLyrics || immersiveStage) && !controlsVisible && uiState.isPlaying
     val isSplitLandscape = adaptive.useSplitLandscapeLayout
     val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 460.dp)
     val progress = remember(uiState.positionMs, uiState.durationMs) {
@@ -420,22 +421,7 @@ internal fun AnalogNowPlayingShell(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.Top,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .applePressScale(0.90f)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
-                                        .clickable(onClick = onMinimize)
-                                        .testTag("analog_player_minimize"),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.KeyboardArrowDown,
-                                        contentDescription = "Minimize",
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
+                        androidx.compose.foundation.layout.Spacer(Modifier.width(1.dp))
                                 FidelityStatusWithCodecBadge(
                                     status = uiState.outputStatus,
                                     track = activeTrack,
@@ -447,7 +433,7 @@ internal fun AnalogNowPlayingShell(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(top = 48.dp, bottom = if (settings.showBottomLyricsCaption) 44.dp else 10.dp)
+                            .then(if (immersiveStage && !controlsVisible) Modifier else Modifier.padding(top = 48.dp, bottom = if (settings.showBottomLyricsCaption) 44.dp else 10.dp))
                                     .clipToBounds(),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -676,29 +662,6 @@ internal fun AnalogNowPlayingShell(
                 }
                         val navBtnSize = adaptive.transportButtonSize
 
-                        Box(
-                            modifier = Modifier
-                                .align(navAlign)
-                                .zIndex(2f)
-                                .size(navBtnSize)
-                                .applePressScale(0.92f)
-                                .clip(CircleShape)
-                                .clickable {
-                                    if (navTarget == PlayerNavButtonTarget.HOME) onNavigateHome() else onNavigateLibrary()
-                                }
-                                .semantics {
-                                    contentDescription = if (navTarget == PlayerNavButtonTarget.HOME) "Open Home" else "Open Library"
-                                }
-                                .testTag("home_nav_button"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            StitchPrimaryNavIcon(
-                                tab = if (navTarget == PlayerNavButtonTarget.HOME) PrimaryNavTab.HOME else PrimaryNavTab.LIBRARY,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                strokeWidthDp = 1.8f,
-                                modifier = Modifier.size(if (adaptive.isTinyScreen) 24.dp else 30.dp),
-                            )
-                        }
 
                         Row(
                             modifier = Modifier.align(buttonsAlign).padding(start = if (anchor == 0) gap else 0.dp, end = if (anchor == 2) gap else 0.dp),

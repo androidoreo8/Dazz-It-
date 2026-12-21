@@ -779,41 +779,6 @@ fun XmbNowPlayingScreen(
 
                     val navBtnSize = adaptive.transportButtonSize
                     // Center (or Start on narrow widths): Home or Library Nav Button
-                    Box(
-                        modifier = Modifier
-                            .align(navAlign)
-                            .zIndex(2f)
-                            .size(navBtnSize)
-                            .applePressScale(0.92f)
-                            .clip(CircleShape)
-                            .clickable {
-                                if (navTarget == PlayerNavButtonTarget.HOME) {
-                                    onNavigateHome()
-                                } else {
-                                    onNavigateLibrary()
-                                }
-                            }
-                            .semantics {
-                                contentDescription = if (navTarget == PlayerNavButtonTarget.HOME) {
-                                    "Open Home"
-                                } else {
-                                    "Open Library"
-                                }
-                            }
-                            .testTag("home_nav_button"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        StitchPrimaryNavIcon(
-                            tab = if (navTarget == PlayerNavButtonTarget.HOME) {
-                                PrimaryNavTab.HOME
-                            } else {
-                                PrimaryNavTab.LIBRARY
-                            },
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            strokeWidthDp = 1.8f,
-                            modifier = Modifier.size(if (adaptive.isTinyScreen) 24.dp else 30.dp),
-                        )
-                    }
 
                     // Right: Mode Flick & Play/Pause Flick
                     Row(

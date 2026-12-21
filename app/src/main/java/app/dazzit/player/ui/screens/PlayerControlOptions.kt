@@ -66,6 +66,21 @@ internal fun Modifier.wakeOnly(faded: Boolean) = composed {
             Text("${if (key == "edge") "Side" else "Bottom"} · $margin dp")
             Slider(margin.toFloat(), { margin = it.toInt(); prefs.edit().putInt(key, margin).apply() }, valueRange = 0f..80f)
         }
+        for ((key, title) in listOf("collapse" to "Minimize", "shortcut" to "Navigation")) {
+            var sideIndex by remember(key) { mutableIntStateOf(prefs.getInt(key, if (key == "collapse") 0 else 1)) }
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Left", "Middle", "Right").forEachIndexed { i, label ->
+                    FilterChip(sideIndex == i, { sideIndex = i; prefs.edit().putInt(key, i).apply() }, { Text(label) })
+                }
+            }
+            for (axis in listOf("Bottom", "Side")) {
+                if (sideIndex == 1 && axis == "Side") continue
+                var dp by remember(key, axis) { mutableIntStateOf(prefs.getInt(key + axis, 12)) }
+                Text("$axis · $dp dp")
+                Slider(dp.toFloat(), { dp = it.toInt(); prefs.edit().putInt(key + axis, dp).apply() }, valueRange = 0f..120f)
+            }
+        }
         Text("Notification shortcuts", style = MaterialTheme.typography.titleMedium)
         repeat(2) { i ->
             var expanded by remember { mutableStateOf(false) }

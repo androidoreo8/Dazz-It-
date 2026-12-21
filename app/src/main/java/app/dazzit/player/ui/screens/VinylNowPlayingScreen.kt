@@ -479,6 +479,27 @@ fun VinylNowPlayingScreen(
     }
 
     // Complete externally staged mechanical gate (from Home/Library/Miniplayer/Queue) via tonearm drop choreography
+    // A queue transition has already selected the next track. Only animate the media.
+    var lastMediaId by remember { mutableStateOf(uiState.activeTrack?.id) }
+    LaunchedEffect(uiState.activeTrack?.id) {
+        val id = uiState.activeTrack?.id ?: return@LaunchedEffect
+        val changed = lastMediaId != null && lastMediaId != id
+        lastMediaId = id
+        if (changed && !isSwapping && motion.enabled) {
+            try {
+                emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SLIDE)
+                swapSlideRatio.animateTo(-1.25f, tween(260))
+                swapSlideRatio.snapTo(1.25f)
+                swapSlideRatio.animateTo(0f, tween(320))
+                emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SEAT)
+            } finally {
+                if (!isSwapping) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    swapSlideRatio.snapTo(0f)
+                }
+            }
+        }
+    }
+
     LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending) {
         if (uiState.isMechanicalGatePending && !uiState.isPlaying && !isSwapping && !isDraggingArm && !isEngagingPlay) {
             startPlayWithTonearmDrop(uiState.mechanicalGateToken)
@@ -769,37 +790,19 @@ fun VinylNowPlayingScreen(
             val effectiveScale = vinylCfg.uiScale.coerceIn(0.70f, (maxSafeRadiusPx / sizedRadiusPx).coerceIn(1.0f, 1.15f))
             val isEdgeZoomed = vinylCfg.deckVariation == app.dazzit.player.data.VinylDeckVariation.EDGE_ZOOMED
             val platterRadiusPx = if (isEdgeZoomed) {
-                ((stageH * 0.56f).coerceAtLeast(sizedRadiusPx * effectiveScale * 1.28f))
-                    .coerceAtMost(with(density) { 460.dp.toPx() })
-            } else {
-                (sizedRadiusPx * effectiveScale).coerceAtMost(maxSafeRadiusPx)
-            }
-            val platterDiameterDp = with(density) { (platterRadiusPx * 2f).toDp() }
-            val discDiameterDp = platterDiameterDp * (380f / 400f)
-            val labelDiameterDp = discDiameterDp * (128f / 380f)
-
-            val topMarginPx = if (isEdgeZoomed) {
-                (stageH - platterRadiusPx * 2f) * 0.42f
-            } else {
-                ((stageH - platterRadiusPx * 2.34f) * 0.42f).coerceAtLeast(with(density) { 4.dp.toPx() })
-            }
-            val platterCenter = Offset(
-                x = if (isEdgeZoomed) stageW * 0.14f else stageW * 0.5f,
-                y = topMarginPx + platterRadiusPx,
-            )
-            val pivot = Offset(
-                x = if (isEdgeZoomed) {
-                    (platterCenter.x + platterRadiusPx * 0.92f).coerceAtMost(stageW - with(density) { 28.dp.toPx() })
-                } else {
-                    platterCenter.x + (VINYL_PIVOT_REL_X_REF / 200f) * platterRadiusPx
-                },
-                y = if (isEdgeZoomed) {
-                    (platterCenter.y + platterRadiusPx * 0.65f).coerceAtMost(stageH - with(density) { 36.dp.toPx() })
-                } else {
-                    platterCenter.y + (VINYL_PIVOT_REL_Y_REF / 200f) * platterRadiusPx
-                },
-            )
-            val scale = platterRadiusPx / 200f
+            minOf(stageW, stageH) * .40f / .95f
+        } else {
+            (sizedRadiusPx * effectiveScale).coerceAtMost(maxSafeRadiusPx)
+        }
+        val platterDiameterDp = with(density) { (platterRadiusPx * 2f).toDp() }
+        val discDiameterDp = platterDiameterDp * (380f / 400f)
+        val labelDiameterDp = discDiameterDp * (128f / 380f)
+        val topMarginPx = if (isEdgeZoomed) -platterRadiusPx * .05f else
+            ((stageH - platterRadiusPx * 2.34f) * .42f).coerceAtLeast(with(density) { 4.dp.toPx() })
+        val platterCenter = Offset(stageW * .5f, topMarginPx + platterRadiusPx)
+        // Drawing and hit testing must use the same groove geometry on both decks.
+        val pivot = platterCenter + Offset(VINYL_PIVOT_REL_X_REF, VINYL_PIVOT_REL_Y_REF) * (platterRadiusPx / 200f)
+        val scale = platterRadiusPx / 200f
             val stylusTip = vinylStylusPositionOffset(
                 pivot = pivot,
                 platterRadiusPx = platterRadiusPx,
