@@ -550,4 +550,27 @@ fun generateCompiledBeatmap(
     densityScale: Float,
 ): CompiledBeatmap = missingNativeCore()
 
+data class VisualNote(
+    val timeMs: Long,
+    val endMs: Long,
+    val periodMs: Long,
+    val phrase: UInt,
+    val energy: Float,
+    val kind: UByte,
+    val repeats: UByte,
+    val combo: UInt,
+    val color: UByte,
+    val points: List<Float>,
+)
 
+class VisualScan(inputFd: Int) : AutoCloseable {
+    init {
+        missingNativeCore()
+    }
+
+    fun scanBatch(): Boolean = missingNativeCore()
+    fun compileScore(density: Float): List<VisualNote> = emptyList()
+    override fun close() = Unit
+}
+
+fun liveVisualScore(samples: List<Float>, density: Float): List<VisualNote> = emptyList()
