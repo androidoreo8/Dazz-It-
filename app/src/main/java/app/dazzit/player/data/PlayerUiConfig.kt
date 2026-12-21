@@ -237,6 +237,17 @@ enum class PlayerBackgroundStyle(val title: String, val subtitle: String) {
     }
 }
 
+enum class PlayerBackdropStyle(val title: String, val subtitle: String) {
+    CIDER("Cider", "Reactive fluid artwork mesh"),
+    DIFFUSE("Diffuse", "Calm blurred album bloom"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): PlayerBackdropStyle =
+            entries.firstOrNull { it.name == raw } ?: CIDER
+    }
+}
+
 enum class DisplayRefreshRateTarget(
     val title: String,
     val targetHz: Int,

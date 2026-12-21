@@ -342,6 +342,9 @@ fun XmbNowPlayingScreen(
         if (!PlayerControls.performance(androidx.compose.ui.platform.LocalContext.current).value) AmbientAlbumMeshBackdrop(
             trackUri = activeTrack?.uri,
             isPlaying = uiState.isPlaying,
+            backdropStyle = settings.playerBackdropStyle,
+            coverUrl = activeTrack?.coverUrl,
+            fallbackKey = activeTrack?.id,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = defaultCfg.ambientBackdropAlpha },
@@ -1076,6 +1079,7 @@ fun XmbNowPlayingScreen(
     if (showQueueSheet) {
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             QueueSheet(

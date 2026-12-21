@@ -204,7 +204,7 @@ internal class AppearanceCommands(
         _uiState.update {
             it.copy(
                 settings = it.settings.copy(appleMusicPlayerConfig = defaults),
-                transientStatus = "Apple Music player reset",
+                transientStatus = "Dazzle player reset",
             )
         }
         viewModelScope.launch { settingsRepo.resetAppleMusicPlayerConfig() }
@@ -218,6 +218,11 @@ internal class AppearanceCommands(
     fun setPlayerBackgroundStyle(style: app.dazzit.player.data.PlayerBackgroundStyle) {
         _uiState.update { it.copy(settings = it.settings.copy(playerBackgroundStyle = style)) }
         viewModelScope.launch { settingsRepo.setPlayerBackgroundStyle(style) }
+    }
+
+    fun setPlayerBackdropStyle(style: app.dazzit.player.data.PlayerBackdropStyle) {
+        _uiState.update { it.copy(settings = it.settings.copy(playerBackdropStyle = style)) }
+        viewModelScope.launch { settingsRepo.setPlayerBackdropStyle(style) }
     }
 
     fun setMiniLyricsStyle(style: app.dazzit.player.data.MiniLyricsStyle) {

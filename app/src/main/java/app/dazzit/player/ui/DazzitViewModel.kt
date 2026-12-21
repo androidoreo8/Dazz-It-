@@ -939,6 +939,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 val silentCounts = stats.tracks.mapValues { it.value.plays }
                 _uiState.update {
                     it.copy(
+                        listeningStatsData = stats,
                         dazzWazzItSummary = computeDazzWazzItSummary(stats),
                         playCountsById = silentCounts,
                     )
@@ -3335,6 +3336,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun resetAppleMusicPlayerConfig() = appearance.resetAppleMusicPlayerConfig()
     fun setPlayerElementColorStyle(style: app.dazzit.player.data.PlayerElementColorStyle) = appearance.setPlayerElementColorStyle(style)
     fun setPlayerBackgroundStyle(style: app.dazzit.player.data.PlayerBackgroundStyle) = appearance.setPlayerBackgroundStyle(style)
+    fun setPlayerBackdropStyle(style: app.dazzit.player.data.PlayerBackdropStyle) = appearance.setPlayerBackdropStyle(style)
     fun setMiniLyricsStyle(style: app.dazzit.player.data.MiniLyricsStyle) = appearance.setMiniLyricsStyle(style)
     fun setSwapRomanizationAsMain(enabled: Boolean) = appearance.setSwapRomanizationAsMain(enabled)
     fun setDisplayRefreshRateTarget(target: app.dazzit.player.data.DisplayRefreshRateTarget) = appearance.setDisplayRefreshRateTarget(target)
@@ -5349,7 +5351,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 .take(10)
             if (online.isNotEmpty()) {
                 _uiState.update { cur ->
-                    val merged = (cur.upNextQueue + online).distinctBy { it.videoId ?: it.id }.take(24)
+                    val merged = (cur.upNextQueue + online).distinctBy { it.videoId ?: it.id }
                     cur.copy(upNextQueue = merged, smartDjUpcoming = merged)
                 }
             }
@@ -5371,7 +5373,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 if (first != null) {
                     withContext(Dispatchers.Main) {
                         _uiState.update { cur ->
-                            cur.copy(upNextQueue = online.drop(1).take(16), smartDjUpcoming = online.drop(1).take(16))
+                            val next = online.drop(1)
+                            cur.copy(upNextQueue = next, smartDjUpcoming = next)
                         }
                         selectTrackAndPlay(first)
                     }

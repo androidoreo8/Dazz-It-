@@ -481,6 +481,14 @@ class MainActivity : ComponentActivity() {
             }
 
             fun shareDazzWazzItSummary() {
+                if (app.dazzit.player.ui.ShareStatCardExporter.exportAndShareCard(
+                        context = this@MainActivity,
+                        stats = uiState.listeningStatsData,
+                        range = app.dazzit.player.data.JournalRange.ALL,
+                    )
+                ) {
+                    return
+                }
                 val activeTrack = uiState.activeTrack ?: uiState.queue.firstOrNull()
                 val recap = uiState.dazzWazzItSummary
                 val summary = buildString {
@@ -1062,6 +1070,11 @@ class MainActivity : ComponentActivity() {
                                     onToggleLike = { vm.toggleLikeTrack(uiState.activeTrack) },
                                     onOpenLyrics = vm::toggleLyrics,
                                     onOpenQueue = { navigateTopLevel(PrimaryNavTab.LIBRARY) },
+                                    onPlayFromUpNext = vm::playFromUpNext,
+                                    onMoveUpNext = vm::moveUpNext,
+                                    onRemoveFromUpNext = vm::removeFromUpNext,
+                                    onClearUpNext = vm::clearUpNext,
+                                    onToggleQueueAutoContinue = vm::setQueueAutoContinueEnabled,
                                 )
                                 PlayerUiStyle.CD_PLAYER -> CdPlayerNowPlayingScreen(
                                     uiState = uiState,
@@ -1701,6 +1714,7 @@ class MainActivity : ComponentActivity() {
                                 onResetAppleMusicPlayerConfig = { vm.setAppleMusicPlayerConfig(AppleMusicPlayerConfig()) },
                                 onSetPlayerElementColorStyle = vm::setPlayerElementColorStyle,
                                 onSetPlayerBackgroundStyle = vm::setPlayerBackgroundStyle,
+                                onSetPlayerBackdropStyle = vm::setPlayerBackdropStyle,
                                 onSetMiniLyricsStyle = vm::setMiniLyricsStyle,
                                 onSetDisplayRefreshRateTarget = vm::setDisplayRefreshRateTarget,
                                 onApplyDeclarativeThemePack = vm::applyDeclarativeThemePack,
@@ -2139,6 +2153,14 @@ class MainActivity : ComponentActivity() {
                                         isPlayerExpanded = false
                                         navigateTopLevel(PrimaryNavTab.LIBRARY)
                                     },
+                                    onPlayFromUpNext = vm::playFromUpNext,
+                                    onMoveUpNext = vm::moveUpNext,
+                                    onRemoveFromUpNext = vm::removeFromUpNext,
+                                    onClearUpNext = vm::clearUpNext,
+                                    onToggleQueueAutoContinue = vm::setQueueAutoContinueEnabled,
+                                    onSheetDragDelta = handleSheetDragDelta,
+                                    onSheetDragEnd = handleSheetDragEnd,
+                                    onSheetDragCancel = handleSheetDragCancel,
                                 )
                                 PlayerUiStyle.CD_PLAYER -> CdPlayerNowPlayingScreen(
                                     uiState = uiState,

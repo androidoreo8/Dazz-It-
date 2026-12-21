@@ -131,7 +131,6 @@ object SmartAudioEngine {
         val lossless = queue.filter { it.codec.isLossless() }
         val archiveTracks = (lossless.ifEmpty { queue })
             .sortedByDescending { profiles[it.id]?.fidelityScore ?: 0f }
-            .take(24)
         if (archiveTracks.isNotEmpty()) {
             val totalMs = archiveTracks.sumOf { it.durationMs }
             val lead = archiveTracks.first()
@@ -169,7 +168,6 @@ object SmartAudioEngine {
                         p.warmth * 0.65f + (1f - abs(p.energy - 0.42f)) * 0.35f
                     }
                 )
-                .take(24)
             val totalMs = warmTracks.sumOf { it.durationMs }
             results += SmartPlaylist(
                 id = "smart_pl_warm",

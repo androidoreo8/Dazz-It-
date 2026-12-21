@@ -10,11 +10,14 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.widget.DazzWazzItWidgetProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 
 private val listeningStatsDataStores = ConcurrentHashMap<String, DataStore<Preferences>>()
@@ -32,6 +35,14 @@ private val Context.listeningStatsDataStore: DataStore<Preferences>
         }
     }
 
+const val MAX_PLAY_LOG_ENTRIES = 500
+
+enum class JournalRange(val label: String, val days: Int?) {
+    DAYS_7("7D", 7),
+    DAYS_30("30D", 30),
+    ALL("All", null),
+}
+
 @Serializable
 data class TrackStatEntry(
     val id: String,
@@ -47,6 +58,22 @@ data class TrackStatEntry(
 )
 
 @Serializable
+data class ListeningSessionEntry(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val codecName: String,
+    val isLossless: Boolean,
+    val sampleRate: Int = 0,
+    val bitDepth: Int = 0,
+    val startedAtMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val dateIso: String = "",
+    val hourOfDay: Int = 0,
+)
+
+@Serializable
 data class ListeningStatsData(
     val totalListeningMs: Long = 0L,
     val totalPlays: Int = 0,
@@ -54,6 +81,23 @@ data class ListeningStatsData(
     val tracks: Map<String, TrackStatEntry> = emptyMap(),
     val hourlyPlays: List<Int> = List(24) { 0 },
     val activeDates: Set<String> = emptySet(),
+    val dailyMs: Map<String, Long> = emptyMap(),
+    val dailyPlays: Map<String, Int> = emptyMap(),
+    val playLog: List<ListeningSessionEntry> = emptyList(),
+)
+
+data class HeatmapCell(
+    val dateIso: String,
+    val listenMs: Long,
+    val plays: Int,
+    val intensity: Int, // 0..4
+)
+
+data class TrendBar(
+    val label: String,
+    val dateIso: String,
+    val listenMs: Long,
+    val plays: Int,
 )
 
 data class ArtistStatSummary(
@@ -95,6 +139,10 @@ data class DazzWazzItSummary(
     val peakHourLabel: String = "Anytime",
     val hourlyPlays: List<Int> = List(24) { 0 },
     val listenerPersona: String = "Studio Explorer",
+    val currentStreakDays: Int = 0,
+    val longestStreakDays: Int = 0,
+    val todayListeningMs: Long = 0L,
+    val todayPlays: Int = 0,
 )
 
 fun recordPlayStartInStats(
@@ -102,6 +150,7 @@ fun recordPlayStartInStats(
     track: LibraryTrack,
     hourOfDay: Int,
     dateIso: String,
+    timestampMs: Long = System.currentTimeMillis(),
 ): ListeningStatsData {
     val existing = data.tracks[track.id]
     val updatedEntry = TrackStatEntry(
@@ -122,11 +171,30 @@ fun recordPlayStartInStats(
     val safeHour = hourOfDay.coerceIn(0, 23)
     buckets[safeHour] = buckets[safeHour] + 1
 
+    val session = ListeningSessionEntry(
+        id = track.id,
+        title = track.title,
+        artist = track.artist,
+        album = track.album,
+        codecName = track.codec.name,
+        isLossless = track.codec.isLossless(),
+        sampleRate = track.format.sampleRate,
+        bitDepth = track.format.bitDepth,
+        startedAtMs = timestampMs,
+        durationMs = 0L,
+        dateIso = dateIso,
+        hourOfDay = safeHour,
+    )
+    val nextLog = (listOf(session) + data.playLog).take(MAX_PLAY_LOG_ENTRIES)
+    val nextDailyPlays = data.dailyPlays + (dateIso to ((data.dailyPlays[dateIso] ?: 0) + 1))
+
     return data.copy(
         totalPlays = data.totalPlays + 1,
         tracks = data.tracks + (track.id to updatedEntry),
         hourlyPlays = buckets.take(24),
         activeDates = data.activeDates + dateIso,
+        dailyPlays = nextDailyPlays,
+        playLog = nextLog,
     )
 }
 
@@ -151,15 +219,204 @@ fun recordListeningDurationInStats(
         plays = existing?.plays ?: 0,
         listenMs = (existing?.listenMs ?: 0L) + deltaMs,
     )
+    val nextDailyMs = data.dailyMs + (dateIso to ((data.dailyMs[dateIso] ?: 0L) + deltaMs))
+    val nextLog = if (data.playLog.isNotEmpty()) {
+        val matchIdx = data.playLog.indexOfFirst { it.id == track.id && it.dateIso == dateIso }
+        if (matchIdx >= 0) {
+            data.playLog.toMutableList().apply {
+                val target = this[matchIdx]
+                this[matchIdx] = target.copy(durationMs = target.durationMs + deltaMs)
+            }
+        } else {
+            data.playLog
+        }
+    } else {
+        data.playLog
+    }
+
     return data.copy(
         totalListeningMs = data.totalListeningMs + deltaMs,
         losslessListeningMs = data.losslessListeningMs + if (isLossless) deltaMs else 0L,
         tracks = data.tracks + (track.id to updatedEntry),
         activeDates = data.activeDates + dateIso,
+        dailyMs = nextDailyMs,
+        playLog = nextLog,
     )
 }
 
-fun computeDazzWazzItSummary(data: ListeningStatsData): DazzWazzItSummary {
+private fun parseIsoDate(raw: String): LocalDate? =
+    runCatching { LocalDate.parse(raw.take(10)) }.getOrNull()
+
+fun computeCurrentStreak(activeDates: Set<String>, todayIso: String = LocalDate.now().toString()): Int {
+    val parsed = activeDates.mapNotNull(::parseIsoDate).toSet()
+    if (parsed.isEmpty()) return 0
+    val today = parseIsoDate(todayIso) ?: LocalDate.now()
+    var cursor = if (today in parsed) today else today.minusDays(1)
+    if (cursor !in parsed) return 0
+    var streak = 0
+    while (cursor in parsed) {
+        streak++
+        cursor = cursor.minusDays(1)
+    }
+    return streak
+}
+
+fun computeLongestStreak(activeDates: Set<String>): Int {
+    val sorted = activeDates.mapNotNull(::parseIsoDate).distinct().sorted()
+    if (sorted.isEmpty()) return 0
+    var longest = 1
+    var run = 1
+    for (i in 1 until sorted.size) {
+        if (sorted[i] == sorted[i - 1].plusDays(1)) {
+            run++
+            if (run > longest) longest = run
+        } else {
+            run = 1
+        }
+    }
+    return longest
+}
+
+fun buildCalendarHeatmap(
+    data: ListeningStatsData,
+    todayIso: String = LocalDate.now().toString(),
+    weeks: Int = 12,
+): List<HeatmapCell> {
+    val totalDays = (weeks.coerceIn(4, 24)) * 7
+    val today = parseIsoDate(todayIso) ?: LocalDate.now()
+    val start = today.minusDays((totalDays - 1).toLong())
+    val dates = (0 until totalDays).map { start.plusDays(it.toLong()).toString() }
+    val maxMs = dates.maxOfOrNull { data.dailyMs[it] ?: 0L } ?: 0L
+    val maxPlays = dates.maxOfOrNull { data.dailyPlays[it] ?: 0 } ?: 0
+
+    return dates.map { iso ->
+        val ms = data.dailyMs[iso] ?: 0L
+        val plays = data.dailyPlays[iso] ?: 0
+        val active = ms > 0L || plays > 0 || iso in data.activeDates
+        val ratio = when {
+            maxMs > 0L -> ms.toFloat() / maxMs.toFloat()
+            maxPlays > 0 -> plays.toFloat() / maxPlays.toFloat()
+            active -> 0.35f
+            else -> 0f
+        }
+        val intensity = when {
+            !active || ratio <= 0f -> 0
+            ratio < 0.25f -> 1
+            ratio < 0.50f -> 2
+            ratio < 0.78f -> 3
+            else -> 4
+        }
+        HeatmapCell(dateIso = iso, listenMs = ms, plays = plays, intensity = intensity)
+    }
+}
+
+fun buildDailyTrendBars(
+    data: ListeningStatsData,
+    range: JournalRange,
+    todayIso: String = LocalDate.now().toString(),
+): List<TrendBar> {
+    val today = parseIsoDate(todayIso) ?: LocalDate.now()
+    val days = when (range) {
+        JournalRange.DAYS_7 -> 7
+        JournalRange.DAYS_30 -> 30
+        JournalRange.ALL -> 14
+    }
+    val fmt = DateTimeFormatter.ofPattern(if (days <= 7) "EEE" else "M/d")
+    val start = today.minusDays((days - 1).toLong())
+    return (0 until days).map { offset ->
+        val d = start.plusDays(offset.toLong())
+        val iso = d.toString()
+        TrendBar(
+            label = d.format(fmt),
+            dateIso = iso,
+            listenMs = data.dailyMs[iso] ?: 0L,
+            plays = data.dailyPlays[iso] ?: 0,
+        )
+    }
+}
+
+fun groupTimelineByDate(
+    playLog: List<ListeningSessionEntry>,
+): List<Pair<String, List<ListeningSessionEntry>>> {
+    if (playLog.isEmpty()) return emptyList()
+    return playLog
+        .sortedByDescending { it.startedAtMs }
+        .groupBy { it.dateIso.ifBlank { "Recent" } }
+        .entries
+        .sortedByDescending { it.key }
+        .map { it.key to it.value }
+}
+
+fun computeRangeSummary(
+    data: ListeningStatsData,
+    range: JournalRange,
+    todayIso: String = LocalDate.now().toString(),
+): DazzWazzItSummary {
+    if (range == JournalRange.ALL || data.playLog.isEmpty()) {
+        return computeDazzWazzItSummary(data, todayIso)
+    }
+    val today = parseIsoDate(todayIso) ?: LocalDate.now()
+    val cutoff = today.minusDays(((range.days ?: 30) - 1).toLong())
+    val filteredLog = data.playLog.filter { entry ->
+        val d = parseIsoDate(entry.dateIso)
+        d != null && !d.isBefore(cutoff) && !d.isAfter(today)
+    }
+    val filteredDates = data.activeDates.filter { iso ->
+        val d = parseIsoDate(iso)
+        d != null && !d.isBefore(cutoff) && !d.isAfter(today)
+    }.toSet()
+    val hourly = IntArray(24)
+    val trackMap = linkedMapOf<String, TrackStatEntry>()
+    var totalMs = 0L
+    var losslessMs = 0L
+    for (entry in filteredLog) {
+        val h = entry.hourOfDay.coerceIn(0, 23)
+        hourly[h]++
+        totalMs += entry.durationMs
+        if (entry.isLossless) losslessMs += entry.durationMs
+        val prev = trackMap[entry.id]
+        trackMap[entry.id] = TrackStatEntry(
+            id = entry.id,
+            title = entry.title,
+            artist = entry.artist,
+            album = entry.album,
+            codecName = entry.codecName,
+            isLossless = entry.isLossless,
+            sampleRate = entry.sampleRate,
+            bitDepth = entry.bitDepth,
+            plays = (prev?.plays ?: 0) + 1,
+            listenMs = (prev?.listenMs ?: 0L) + entry.durationMs,
+        )
+    }
+    // Include daily bucket totals if playLog durations missed older segments
+    val dailyBucketMs = filteredDates.sumOf { data.dailyMs[it] ?: 0L }
+    val effectiveTotalMs = maxOf(totalMs, dailyBucketMs)
+    val synthetic = ListeningStatsData(
+        totalListeningMs = effectiveTotalMs,
+        totalPlays = filteredLog.size,
+        losslessListeningMs = if (effectiveTotalMs == totalMs) losslessMs else {
+            val ratio = if (totalMs > 0L) losslessMs.toDouble() / totalMs else 0.0
+            (effectiveTotalMs * ratio).toLong()
+        },
+        tracks = trackMap,
+        hourlyPlays = hourly.toList(),
+        activeDates = filteredDates,
+        dailyMs = data.dailyMs,
+        dailyPlays = data.dailyPlays,
+        playLog = filteredLog,
+    )
+    return computeDazzWazzItSummary(synthetic, todayIso).copy(
+        currentStreakDays = computeCurrentStreak(data.activeDates, todayIso),
+        longestStreakDays = computeLongestStreak(data.activeDates),
+        todayListeningMs = data.dailyMs[todayIso] ?: 0L,
+        todayPlays = data.dailyPlays[todayIso] ?: 0,
+    )
+}
+
+fun computeDazzWazzItSummary(
+    data: ListeningStatsData,
+    todayIso: String = LocalDate.now().toString(),
+): DazzWazzItSummary {
     val entries = data.tracks.values.filter { it.plays > 0 || it.listenMs > 0L }
     val totalMinutes = (data.totalListeningMs / 60_000L).toInt()
     val formattedDuration = formatWrappedDuration(data.totalListeningMs)
@@ -272,6 +529,10 @@ fun computeDazzWazzItSummary(data: ListeningStatsData): DazzWazzItSummary {
         peakHourLabel = peakHourLabel,
         hourlyPlays = buckets,
         listenerPersona = persona,
+        currentStreakDays = computeCurrentStreak(data.activeDates, todayIso),
+        longestStreakDays = computeLongestStreak(data.activeDates),
+        todayListeningMs = data.dailyMs[todayIso] ?: 0L,
+        todayPlays = data.dailyPlays[todayIso] ?: 0,
     )
 }
 
@@ -319,36 +580,42 @@ class ListeningStatsRepository(private val context: Context) {
     val statsFlow: Flow<ListeningStatsData> = context.listeningStatsDataStore.data
         .catch { emit(emptyPreferences()) }
         .map { prefs ->
-        val raw = prefs[Keys.STATS_JSON]
-        if (raw.isNullOrBlank()) {
-            ListeningStatsData()
-        } else {
-            runCatching { json.decodeFromString<ListeningStatsData>(raw) }
-                .getOrDefault(ListeningStatsData())
+            val raw = prefs[Keys.STATS_JSON]
+            if (raw.isNullOrBlank()) {
+                ListeningStatsData()
+            } else {
+                runCatching { json.decodeFromString<ListeningStatsData>(raw) }
+                    .getOrDefault(ListeningStatsData())
+            }
         }
-    }
 
     suspend fun recordPlayStart(track: LibraryTrack, hourOfDay: Int, dateIso: String) {
+        var latest = ListeningStatsData()
         context.listeningStatsDataStore.edit { prefs ->
             val current = decode(prefs[Keys.STATS_JSON])
-            val updated = recordPlayStartInStats(current, track, hourOfDay, dateIso)
-            prefs[Keys.STATS_JSON] = json.encodeToString(updated)
+            latest = recordPlayStartInStats(current, track, hourOfDay, dateIso)
+            prefs[Keys.STATS_JSON] = json.encodeToString(latest)
         }
+        DazzWazzItWidgetProvider.syncAndRefresh(context, latest, dateIso)
     }
 
     suspend fun recordListeningDuration(track: LibraryTrack, deltaMs: Long, dateIso: String) {
         if (deltaMs <= 0L) return
+        var latest = ListeningStatsData()
         context.listeningStatsDataStore.edit { prefs ->
             val current = decode(prefs[Keys.STATS_JSON])
-            val updated = recordListeningDurationInStats(current, track, deltaMs, dateIso)
-            prefs[Keys.STATS_JSON] = json.encodeToString(updated)
+            latest = recordListeningDurationInStats(current, track, deltaMs, dateIso)
+            prefs[Keys.STATS_JSON] = json.encodeToString(latest)
         }
+        DazzWazzItWidgetProvider.syncAndRefresh(context, latest, dateIso)
     }
 
     suspend fun clearStats() {
+        val empty = ListeningStatsData()
         context.listeningStatsDataStore.edit { prefs ->
-            prefs[Keys.STATS_JSON] = json.encodeToString(ListeningStatsData())
+            prefs[Keys.STATS_JSON] = json.encodeToString(empty)
         }
+        DazzWazzItWidgetProvider.syncAndRefresh(context, empty, LocalDate.now().toString())
     }
 
     private fun decode(raw: String?): ListeningStatsData {

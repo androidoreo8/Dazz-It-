@@ -667,6 +667,7 @@ data class UserSettings(
     val appleMusicPlayerConfig: AppleMusicPlayerConfig = AppleMusicPlayerConfig(),
     val playerElementColorStyle: PlayerElementColorStyle = PlayerElementColorStyle.DEFAULT,
     val playerBackgroundStyle: PlayerBackgroundStyle = PlayerBackgroundStyle.DEFAULT,
+    val playerBackdropStyle: PlayerBackdropStyle = PlayerBackdropStyle.CIDER,
     val miniLyricsStyle: MiniLyricsStyle = MiniLyricsStyle.SEAMLESS_BORDERLESS,
     val swapRomanizationAsMain: Boolean = false,
     val displayRefreshRateTarget: DisplayRefreshRateTarget = DisplayRefreshRateTarget.AUTO,
@@ -831,6 +832,7 @@ class SettingsRepository(private val context: Context) {
         val APPLE_MUSIC_PLAYER_CONFIG_JSON = stringPreferencesKey("apple_music_player_config_json")
         val PLAYER_ELEMENT_COLOR_STYLE = stringPreferencesKey("player_element_color_style")
         val PLAYER_BACKGROUND_STYLE = stringPreferencesKey("player_background_style")
+        val PLAYER_BACKDROP_STYLE = stringPreferencesKey("player_backdrop_style")
         val MINI_LYRICS_STYLE = stringPreferencesKey("mini_lyrics_style")
         val SWAP_ROMANIZATION_AS_MAIN = booleanPreferencesKey("swap_romanization_as_main")
         val DISPLAY_REFRESH_RATE_TARGET = stringPreferencesKey("display_refresh_rate_target")
@@ -1042,6 +1044,7 @@ class SettingsRepository(private val context: Context) {
             appleMusicPlayerConfig = decodeOrDefault(prefs[Keys.APPLE_MUSIC_PLAYER_CONFIG_JSON]) { AppleMusicPlayerConfig() }.clamped(),
             playerElementColorStyle = PlayerElementColorStyle.fromStoredName(prefs[Keys.PLAYER_ELEMENT_COLOR_STYLE]),
             playerBackgroundStyle = PlayerBackgroundStyle.fromStoredName(prefs[Keys.PLAYER_BACKGROUND_STYLE]),
+            playerBackdropStyle = PlayerBackdropStyle.fromStoredName(prefs[Keys.PLAYER_BACKDROP_STYLE]),
             miniLyricsStyle = MiniLyricsStyle.fromStoredName(prefs[Keys.MINI_LYRICS_STYLE]),
             swapRomanizationAsMain = prefs[Keys.SWAP_ROMANIZATION_AS_MAIN] ?: false,
             displayRefreshRateTarget = DisplayRefreshRateTarget.fromStoredName(prefs[Keys.DISPLAY_REFRESH_RATE_TARGET]),
@@ -1793,6 +1796,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setPlayerBackgroundStyle(style: PlayerBackgroundStyle) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAYER_BACKGROUND_STYLE] = style.name }
+    }
+
+    suspend fun setPlayerBackdropStyle(style: PlayerBackdropStyle) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAYER_BACKDROP_STYLE] = style.name }
     }
 
     suspend fun setMiniLyricsStyle(style: MiniLyricsStyle) {

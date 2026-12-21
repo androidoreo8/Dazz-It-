@@ -107,21 +107,30 @@ object DazuBeatmapGenerator {
         seed: Int,
         durationMs: Long,
         density: Float = 1.0f,
+        vibeProfile: SongVibeProfile? = null,
     ): List<DazuHitObject> {
         val safeDuration = durationMs.coerceIn(15_000L, 3_600_000L)
         val rng = Random(seed * 31 + 17)
+        val effDensity = (density * (vibeProfile?.densityScale ?: 1f)).coerceIn(0.35f, 1.85f)
+        val sliderBias = (vibeProfile?.sliderBias ?: 0.35f).coerceIn(0.12f, 0.78f)
         // One 4/4 bar has 16 sixteenth-note slots in display time.
         val strides = when {
-            density < .75f -> arrayOf(intArrayOf(4, 4, 4, 4), intArrayOf(4, 2, 2, 4, 4))
-            density > 1.2f -> arrayOf(intArrayOf(2, 1, 1, 2, 2, 1, 1, 1, 1, 4), intArrayOf(1, 1, 2, 4, 2, 2, 2, 2))
-            else -> arrayOf(intArrayOf(2, 2, 2, 2, 4, 2, 2), intArrayOf(2, 2, 4, 1, 1, 2, 4),
-                intArrayOf(2, 2, 2, 2, 2, 2, 2, 2), intArrayOf(4, 2, 2, 2, 1, 1, 4))
+            effDensity < 0.58f -> arrayOf(intArrayOf(8, 8), intArrayOf(4, 4, 8), intArrayOf(8, 4, 4))
+            effDensity < 0.80f -> arrayOf(intArrayOf(4, 4, 4, 4), intArrayOf(4, 2, 2, 4, 4))
+            effDensity > 1.2f -> arrayOf(intArrayOf(2, 1, 1, 2, 2, 1, 1, 1, 1, 4), intArrayOf(1, 1, 2, 4, 2, 2, 2, 2))
+            else -> arrayOf(
+                intArrayOf(2, 2, 2, 2, 4, 2, 2),
+                intArrayOf(2, 2, 4, 1, 1, 2, 4),
+                intArrayOf(2, 2, 2, 2, 2, 2, 2, 2),
+                intArrayOf(4, 2, 2, 2, 1, 1, 4),
+            )
         }
         var step = 0
         val rotation = rng.nextInt(strides.size)
 
         val list = ArrayList<DazuHitObject>()
-        var t = 2000L
+        val rawIntro = (vibeProfile?.introHoldMs ?: 2000L).coerceIn(1500L, 10_000L)
+        var t = (((rawIntro + 1999L) / 2000L) * 2000L).coerceAtLeast(2000L)
         var curX = 0.50f
         var curY = 0.50f
         var flowAngle = rng.nextFloat() * (2f * PI.toFloat())
@@ -141,10 +150,11 @@ object DazuBeatmapGenerator {
             }
 
             val pattern = strides[(bar / 2 + rotation) % strides.size]
+            if (step >= pattern.size) step = 0
             val dt = 125L * pattern[step++]
             val kind = when {
-                start && bar % 24 == 23 && t + 2000 < safeDuration -> DazuObjectKind.SPINNER
-                dt >= 500 && (density >= .75f || step == 2) -> DazuObjectKind.SLIDER
+                start && bar % 24 == 23 && t + 2000 < safeDuration && (vibeProfile == null || effDensity >= 0.65f) -> DazuObjectKind.SPINNER
+                dt >= 500 && (rng.nextFloat() < sliderBias || (effDensity < 0.75f && step == 2)) -> DazuObjectKind.SLIDER
                 else -> DazuObjectKind.CIRCLE
             }
 
@@ -438,17 +448,33 @@ private fun DazuPlayfieldStage(
     cfg: DazuVisualizerConfig,
     onToggleInteractive: () -> Unit,
 ) {
-    val beatmap = remember(track?.id, durationMs, cfg.beatDensity) {
+    val baseVibe = remember(track?.id, track?.title, track?.artist, track?.album, durationMs) {
+        SongVibeEngine.analyzeTrack(
+            title = track?.title.orEmpty(),
+            artist = track?.artist.orEmpty(),
+            album = track?.album.orEmpty(),
+            durationMs = durationMs,
+        )
+    }
+    val beatmap = remember(track?.id, durationMs, cfg.beatDensity, baseVibe.category) {
         val seed = (track?.id ?: "dazu").hashCode()
-        DazuBeatmapGenerator.generate(seed = seed, durationMs = durationMs.coerceIn(0L, 1_800_000L) * 2, density = cfg.beatDensity)
+        DazuBeatmapGenerator.generate(
+            seed = seed,
+            durationMs = durationMs.coerceIn(0L, 1_800_000L) * 2,
+            density = cfg.beatDensity,
+            vibeProfile = baseVibe,
+        )
     }
 
     // Smooth 60/120fps local playback clock interpolated between MediaPlayer ticks
-    val grid = remember(track?.id) { RhythmGrid(positionMs) }
+    val grid = remember(track?.id) { RhythmGrid(positionMs, initialBpm = baseVibe.bpmEstimate) }
     var sourceMs by remember(track?.id) { mutableLongStateOf(positionMs) }
     var smoothPosMs by remember(track?.id) { mutableLongStateOf(positionMs) }
     var audioEnergy by remember { mutableFloatStateOf(0f) }
+    var liveBpm by remember(track?.id) { mutableFloatStateOf(baseVibe.bpmEstimate) }
+    var liveConfidence by remember(track?.id) { mutableFloatStateOf(0f) }
     var songStarted by remember(track?.id) { mutableStateOf(false) }
+    var rhythmReady by remember(track?.id) { mutableStateOf(positionMs >= baseVibe.introHoldMs + 1000L) }
 
     // Interactive scoring state
     var combo by remember(track?.id, cfg.interactiveMode) { mutableIntStateOf(0) }
@@ -461,6 +487,7 @@ private fun DazuPlayfieldStage(
     LaunchedEffect(positionMs, isPlaying, track?.id) {
         if (abs(positionMs - sourceMs) > 350L) {
             sourceMs = positionMs
+            grid.setPriorBpm(baseVibe.bpmEstimate)
             smoothPosMs = grid.seek(positionMs)
             cursorTrail.clear()
             feedbacks.clear()
@@ -468,9 +495,15 @@ private fun DazuPlayfieldStage(
             combo = 0
             hitCount = 0
             totalJudged = 0
+            if (positionMs < 600L) {
+                rhythmReady = false
+            } else if (positionMs >= baseVibe.introHoldMs + 1000L) {
+                rhythmReady = true
+            }
         }
         if (positionMs < 600L) {
             songStarted = false
+            rhythmReady = false
         }
     }
 
@@ -484,8 +517,19 @@ private fun DazuPlayfieldStage(
                 smoothPosMs = grid.advance(sourceMs, liveRms)
 
                 audioEnergy = audioEnergy * 0.82f + liveRms * 0.18f
+                liveBpm = grid.currentBpm
+                liveConfidence = grid.onsetConfidence
                 if (!songStarted && DazuBeatmapGenerator.detectSongStarted(isPlaying, sourceMs, audioEnergy)) {
                     songStarted = true
+                }
+                if (!rhythmReady && grid.isRhythmReady(
+                        elapsedMs = sourceMs,
+                        introHoldMs = baseVibe.introHoldMs,
+                        minEnergy = if (baseVibe.isSlowSong) 0.018f else 0.012f,
+                        minConfidence = baseVibe.rhythmReadyThreshold,
+                    )
+                ) {
+                    rhythmReady = true
                 }
                 // Prune expired hit feedbacks
                 if (feedbacks.isNotEmpty()) {
@@ -495,7 +539,24 @@ private fun DazuPlayfieldStage(
         }
     }
 
-    val approachWindowMs = (710f / cfg.approachSpeed.coerceIn(0.6f, 1.6f)).toLong().coerceIn(450L, 1400L)
+    val effectiveVibe = remember(baseVibe, liveBpm, audioEnergy, liveConfidence) {
+        if (liveConfidence > 0.25f) {
+            SongVibeEngine.analyzeTrack(
+                title = track?.title.orEmpty(),
+                artist = track?.artist.orEmpty(),
+                album = track?.album.orEmpty(),
+                durationMs = durationMs,
+                liveBpm = liveBpm,
+                energyLevel = (audioEnergy * 2.2f).coerceIn(0f, 1f),
+                onsetConfidence = liveConfidence,
+            )
+        } else {
+            baseVibe
+        }
+    }
+
+    val approachSpeed = (cfg.approachSpeed * effectiveVibe.approachSpeedScale).coerceIn(0.48f, 1.85f)
+    val approachWindowMs = (710f / approachSpeed).toLong().coerceIn(420L, 1650L)
 
     Box(
         modifier = Modifier
@@ -518,8 +579,8 @@ private fun DazuPlayfieldStage(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(cfg.interactiveMode, beatmap, isPlaying, cfg.circleScale) {
-                    if (!cfg.interactiveMode || !isPlaying) return@pointerInput
+                .pointerInput(cfg.interactiveMode, beatmap, isPlaying, cfg.circleScale, rhythmReady) {
+                    if (!cfg.interactiveMode || !isPlaying || !rhythmReady) return@pointerInput
                     detectTapGestures { tap ->
                         val w = size.width.toFloat().coerceAtLeast(1f)
                         val h = size.height.toFloat().coerceAtLeast(1f)
@@ -556,6 +617,26 @@ private fun DazuPlayfieldStage(
             val now = smoothPosMs
             val baseR = (minOf(w, h) * 0.088f * cfg.circleScale).coerceIn(20.dp.toPx(), 46.dp.toPx())
             val beatPulse = 1f + audioEnergy * 0.12f
+
+            // During slow or quiet intros before rhythm lock, hold note spawning and breathe calmly
+            if (!rhythmReady) {
+                val center = Offset(w * 0.5f, h * 0.5f)
+                val pulseR = baseR * (1.25f + audioEnergy * 1.4f + sin(sourceMs * 0.0025f) * 0.12f)
+                val accent = Color(effectiveVibe.category.accentHex)
+                drawCircle(
+                    color = accent.copy(alpha = 0.20f + audioEnergy * 0.28f),
+                    radius = pulseR * 1.45f,
+                    center = center,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+                drawCircle(
+                    color = accent.copy(alpha = 0.34f + audioEnergy * 0.36f),
+                    radius = pulseR,
+                    center = center,
+                    style = Stroke(width = 3.dp.toPx()),
+                )
+                return@Canvas
+            }
 
             // Find active objects in visible time window
             val first = beatmap.firstAt(now - 220L) { it.endTimeMs }
@@ -806,6 +887,26 @@ private fun DazuPlayfieldStage(
                         )
                     }
                 }
+            }
+            // Subtle vibe & BPM descriptor pill
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .testTag("dazu_vibe_pill"),
+                shape = RoundedCornerShape(999.dp),
+                color = Color.Black.copy(alpha = 0.54f),
+            ) {
+                Text(
+                    text = if (!rhythmReady && isPlaying) {
+                        "${effectiveVibe.category.label} · Intro"
+                    } else {
+                        SongVibeEngine.compactLabel(effectiveVibe)
+                    },
+                    style = MonoSmStyle,
+                    color = Color(effectiveVibe.category.accentHex),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
             }
         }
     }
