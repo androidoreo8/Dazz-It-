@@ -319,7 +319,10 @@ pub fn route_lyric_line(line: &str, installed_model_ids: &[String]) -> RouteDeci
     let mixed_cjk_latin = script_groups > 1 && (has_kana || has_hangul || has_han);
 
     let (preferred_pack, reason) = if mixed_cjk_latin {
-        if installed_model_ids.iter().any(|m| m == SENSE_VOICE_MODEL_ID) {
+        if installed_model_ids
+            .iter()
+            .any(|m| m == SENSE_VOICE_MODEL_ID)
+        {
             return RouteDecision {
                 language_pack: LyricLanguagePack::Multilingual,
                 model_id: SENSE_VOICE_MODEL_ID.to_string(),
@@ -339,7 +342,10 @@ pub fn route_lyric_line(line: &str, installed_model_ids: &[String]) -> RouteDeci
     } else if has_latin {
         (LyricLanguagePack::English, "Pure Latin script detected.")
     } else {
-        (LyricLanguagePack::Multilingual, "Default multilingual route.")
+        (
+            LyricLanguagePack::Multilingual,
+            "Default multilingual route.",
+        )
     };
 
     if let Some(id) = best_installed_for_pack(preferred_pack, installed_model_ids) {

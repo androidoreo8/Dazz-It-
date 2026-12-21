@@ -66,7 +66,7 @@ class DacItTransportTest {
 
     @Test fun guestClockDoesNotAccumulateFractionalFrameLoss() {
         val fmt = app.dazzit.player.core.AudioFormat(44100, 24, 2)
-        val info = Bpa1Protocol.ControlMessage.TrackStart(fmt, 240000, 0u, "Title", "Artist", "")
+        val info = Bpa1Protocol.ControlMessage.TrackStart(fmt, 601000, 0u, "Title", "Artist", "")
         val ready = java.util.concurrent.CountDownLatch(1)
         val item = Bpa1Sender.Item(info) { limit -> ByteArray(16 + limit.toInt()) }
         val copy = app.dazzit.player.ui.WidditReplica(1, 1000) { _, _ ->
@@ -79,8 +79,15 @@ class DacItTransportTest {
             while (copy.source() == null && System.nanoTime() < end) Thread.sleep(1)
             assertNotNull(copy.source())
             var frames = 0L
-            for (i in 1..100) copy.render(1000L + 41L * i) { frames += it.size / 6 }
-            assertEquals(180810L, frames)
+            val jitter = longArrayOf(41, 57, 39, 43, 121, 201, 51)
+            var elapsed = 0L
+            var i = 0
+            while (elapsed < 600000L) {
+                elapsed = minOf(600000L, elapsed + jitter[i++ % jitter.size])
+                copy.render(1000L + elapsed) { frames += it.size / 6 }
+                assertEquals(elapsed * 44100L / 1000L, frames)
+            }
+            assertEquals(26460000L, frames)
         }
     }
 

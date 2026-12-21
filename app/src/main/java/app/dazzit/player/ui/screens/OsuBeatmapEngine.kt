@@ -862,6 +862,31 @@ object OsuBeatmapEngine {
         return if (leg % 2 == 1) 1f - frac else frac
     }
 
+    internal fun fromScan(notes: List<uniffi.dazzit_core.VisualNote>, duration: Long, ar: Float, cs: Float): OsuCompiledBeatmap {
+        val objects = notes.mapIndexed { id, note ->
+            val kind = OsuObjectKind.entries[note.kind.toInt()]
+            val points = note.points.chunked(2) { OsuPoint(it[0], it[1]) }
+            val start = points.first()
+            val end = points.last()
+            val pattern = when (kind) {
+                OsuObjectKind.SLIDER -> OsuPatternKind.SUSTAIN_SLIDER
+                OsuObjectKind.SPINNER -> OsuPatternKind.SPINNER
+                else -> OsuPatternKind.FLOW
+            }
+            var length = 0f
+            for (i in 1 until points.size) {
+                length += kotlin.math.hypot(points[i].x - points[i-1].x, points[i].y - points[i-1].y)
+            }
+            OsuCompiledObject(id, kind, OsuSliderKind.BEZIER, pattern, note.timeMs,
+                note.endMs, start.x, start.y, end.x, end.y, note.repeats.toInt() + 1,
+                0, note.combo.toInt(), note.color.toInt(), note.combo.toInt() == 1,
+                if (kind == OsuObjectKind.SLIDER) points else emptyList(), length)
+        }
+        return OsuCompiledBeatmap(0L, 60000f / notes.first().periodMs, ar, cs,
+            circleRadiusForCs(cs), preemptMsForAr(ar), fadeInMsForAr(ar), duration,
+            objects, buildCursorKeyframes(objects))
+    }
+
     private fun buildCursorKeyframes(objects: List<OsuCompiledObject>): List<OsuCursorKeyframe> {
         val kfs = ArrayList<OsuCursorKeyframe>(objects.size * 3 + 2)
         kfs.add(OsuCursorKeyframe(0L, OsuBeatmapConstants.PLAYFIELD_WIDTH * 0.5f, OsuBeatmapConstants.PLAYFIELD_HEIGHT * 0.5f))

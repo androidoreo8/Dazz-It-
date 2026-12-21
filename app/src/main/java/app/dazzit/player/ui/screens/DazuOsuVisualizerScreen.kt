@@ -461,10 +461,13 @@ private fun DazuPlayfieldStage(
             durationMs = durationMs,
         )
     }
-    val osuBeatmap = remember(track?.id, durationMs, cfg.beatDensity, cfg.approachSpeed, cfg.circleScale, baseVibe.category) {
+    var sourceMs by remember(track?.id) { mutableLongStateOf(positionMs) }
+    val measured = visualScore(track, cfg.beatDensity, isPlaying) { sourceMs }
+    val osuBeatmap = remember(measured, track?.id, durationMs, cfg.beatDensity, cfg.approachSpeed, cfg.circleScale, baseVibe.category) {
         val analysis = OsuBeatmapEngine.buildAnalysisFromVibe(baseVibe, durationMs)
         val ar = (6.0f + cfg.approachSpeed * 3.0f).coerceIn(5.0f, 10.0f)
         val cs = (6.5f - cfg.circleScale * 2.5f).coerceIn(2.5f, 6.5f)
+        if (measured.isNotEmpty()) return@remember OsuBeatmapEngine.fromScan(measured, durationMs, ar, cs)
         OsuBeatmapEngine.generateBeatmap(
             trackKey = track?.id ?: track?.title ?: "dazu",
             analysis = analysis,
@@ -485,7 +488,6 @@ private fun DazuPlayfieldStage(
 
     // Smooth 60/120fps local playback clock interpolated between MediaPlayer ticks
     val grid = remember(track?.id) { RhythmGrid(positionMs, initialBpm = baseVibe.bpmEstimate) }
-    var sourceMs by remember(track?.id) { mutableLongStateOf(positionMs) }
     var smoothPosMs by remember(track?.id) { mutableLongStateOf(positionMs) }
     var audioEnergy by remember { mutableFloatStateOf(0f) }
     var liveBpm by remember(track?.id) { mutableFloatStateOf(baseVibe.bpmEstimate) }
@@ -500,11 +502,11 @@ private fun DazuPlayfieldStage(
     val hitObjectIds = remember(track?.id, cfg.interactiveMode) { mutableSetOf<Int>() }
     val feedbacks = remember(track?.id) { mutableStateListOf<DazuHitFeedback>() }
 
-    LaunchedEffect(positionMs, isPlaying, track?.id) {
-        if (abs(positionMs - sourceMs) > 350L) {
+    LaunchedEffect(positionMs, isPlaying, track?.id, measured.isNotEmpty()) {
+        if (!isPlaying || measured.isNotEmpty() && abs(positionMs - sourceMs) > 100L || abs(positionMs - sourceMs) > 350L) {
             sourceMs = positionMs
             grid.setPriorBpm(baseVibe.bpmEstimate)
-            smoothPosMs = grid.seek(positionMs)
+            smoothPosMs = if (measured.isEmpty()) grid.seek(positionMs) else positionMs
             feedbacks.clear()
             hitObjectIds.clear()
             combo = 0
@@ -522,38 +524,20 @@ private fun DazuPlayfieldStage(
         }
     }
 
-    LaunchedEffect(isPlaying, track?.id) {
+    LaunchedEffect(isPlaying, track?.id, measured.isNotEmpty()) {
         if (!isPlaying) return@LaunchedEffect
         val clock = VisualizerClock()
         while (true) {
             withFrameNanos { ns ->
                 sourceMs += clock.advance(ns)
                 val liveRms = LiveAudioTelemetryBus.currentRmsLevel()
-                val specSnap = LiveAudioTelemetryBus.computeSnapshot(binCount = 48)
-                val bandDrive = if (specSnap.isActive && specSnap.spectrumBinsDb.size >= 48) {
-                    val bins = specSnap.spectrumBinsDb
-                    fun bandNorm(from: Int, to: Int): Float {
-                        var sum = 0f
-                        val count = (to - from).coerceAtLeast(1)
-                        for (i in from until to) {
-                            sum += ((bins[i] + 90f) / 90f).coerceIn(0f, 1f)
-                        }
-                        return sum / count.toFloat()
-                    }
-                    // Bass (20-150 Hz), melody (150 Hz-2 kHz), percussion (2-14 kHz)
-                    val bass = bandNorm(0, 14)
-                    val melody = bandNorm(14, 34)
-                    val perc = bandNorm(34, 48)
-                    val peakDrive = (bass * 0.44f + perc * 0.36f + melody * 0.20f)
-                    maxOf(liveRms, peakDrive * 0.68f)
-                } else {
-                    liveRms
-                }
-                smoothPosMs = grid.advance(sourceMs, bandDrive)
+                val bandDrive = liveRms
+                smoothPosMs = if (measured.isEmpty()) grid.advance(sourceMs, bandDrive) else sourceMs
 
                 audioEnergy = audioEnergy * 0.80f + bandDrive * 0.20f
-                liveBpm = grid.currentBpm
-                liveConfidence = grid.onsetConfidence
+                liveBpm = measured.firstOrNull()?.let { 60000f / it.periodMs } ?: grid.currentBpm
+                liveConfidence = if (measured.isEmpty()) grid.onsetConfidence else 1f
+                if (measured.isNotEmpty()) rhythmReady = true
                 if (!songStarted && DazuBeatmapGenerator.detectSongStarted(isPlaying, sourceMs, audioEnergy)) {
                     songStarted = true
                 }

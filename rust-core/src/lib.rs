@@ -18,6 +18,7 @@ pub mod quality_upgrade;
 mod remote;
 pub mod stream;
 pub mod usb;
+mod visual_scan;
 
 // Generates the glue code UniFFI needs. Must be in the crate root.
 uniffi::setup_scaffolding!();
