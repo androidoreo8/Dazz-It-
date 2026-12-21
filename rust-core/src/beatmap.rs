@@ -3,8 +3,8 @@
 //! Strictly read-only: accepts decoded mono PCM samples (or track metadata fallback when PCM
 //! is unavailable) and NEVER touches or modifies audio playback or `fidelity.rs`.
 
-use rand_chacha::rand_core::{RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
+use rand_chacha::rand_core::{RngCore, SeedableRng};
 use realfft::RealFftPlanner;
 use std::f32::consts::PI;
 
@@ -125,7 +125,7 @@ pub struct VisibleHitObjectState {
     pub combo_color_index: u8,
     pub approach_progress: f32, // 1.0 (far) -> 0.0 (at hit)
     pub opacity: f32,
-    pub hit_progress: f32,      // 0.0 before hit, 0..1 while active/slider
+    pub hit_progress: f32, // 0.0 before hit, 0..1 while active/slider
     pub slider_ball: Option<BeatmapPoint>,
     pub slider_active: bool,
     pub show_reverse_end: bool,
@@ -329,7 +329,8 @@ pub fn analyze_audio(
         }
         let local_lo = i.saturating_sub(16);
         let local_hi = (i + 16).min(frame_count);
-        let local_mean = combined_flux[local_lo..local_hi].iter().sum::<f32>() / (local_hi - local_lo) as f32;
+        let local_mean =
+            combined_flux[local_lo..local_hi].iter().sum::<f32>() / (local_hi - local_lo) as f32;
         let val = combined_flux[i];
         let is_peak = val > combined_flux[i - 1]
             && val >= combined_flux[i + 1]
@@ -538,7 +539,11 @@ pub fn generate_beatmap(
     let mut cur_x = anchor.0;
     let mut cur_y = anchor.1;
     let mut flow_angle = rng_f32(&mut rng) * 2.0 * PI;
-    let mut spin_sign = if rng_f32(&mut rng) < 0.5 { 1.0f32 } else { -1.0f32 };
+    let mut spin_sign = if rng_f32(&mut rng) < 0.5 {
+        1.0f32
+    } else {
+        -1.0f32
+    };
     let mut combo_num = 1u16;
     let mut combo_color = 0u8;
     let mut last_end_ms = 0u64;
@@ -639,11 +644,22 @@ pub fn generate_beatmap(
             stack_depth = 0;
             let (dist, angle_delta, pkind) = if consecutive_fast >= 6 {
                 // Smooth continuous stream curve / spiral
-                ((18.0 + onset.energy_norm * 10.0).clamp(15.0, 30.0), spin_sign * 0.28, BeatmapPatternKind::Stream)
+                (
+                    (18.0 + onset.energy_norm * 10.0).clamp(15.0, 30.0),
+                    spin_sign * 0.28,
+                    BeatmapPatternKind::Stream,
+                )
             } else if consecutive_fast >= 3 {
                 // Tight linear / gently curved burst
-                ((16.0 + onset.energy_norm * 9.0).clamp(15.0, 28.0), spin_sign * 0.14, BeatmapPatternKind::Burst)
-            } else if onset.energy_norm > 0.70 && dt_ms as f32 >= beat_ms * 0.42 && onset.sub_bass_strength > 0.48 {
+                (
+                    (16.0 + onset.energy_norm * 9.0).clamp(15.0, 28.0),
+                    spin_sign * 0.14,
+                    BeatmapPatternKind::Burst,
+                )
+            } else if onset.energy_norm > 0.70
+                && dt_ms as f32 >= beat_ms * 0.42
+                && onset.sub_bass_strength > 0.48
+            {
                 // Sharp intentional jump (110°–170° reversal)
                 let rev = (110.0 + rng_f32(&mut rng) * 60.0).to_radians() * spin_sign;
                 let d = (dt_ms as f32 * spacing_mult * 1.15).clamp(95.0, 210.0);
@@ -686,16 +702,31 @@ pub fn generate_beatmap(
             } else {
                 (onset.sustain_ms as f32).clamp(beat_ms * 0.5, beat_ms * 1.4) as u64
             };
-            let repeats: u8 = if !wants_kickslider && rng_f32(&mut rng) < 0.22 { 2 } else { 1 };
-            let target_len = ((slider_dur / repeats as u64) as f32 * sv_px_per_ms).clamp(36.0, 175.0);
+            let repeats: u8 = if !wants_kickslider && rng_f32(&mut rng) < 0.22 {
+                2
+            } else {
+                1
+            };
+            let target_len =
+                ((slider_dur / repeats as u64) as f32 * sv_px_per_ms).clamp(36.0, 175.0);
             let slider_kind = match (rng.next_u32() % 3) as u8 {
                 0 => BeatmapSliderKind::Linear,
                 1 => BeatmapSliderKind::PerfectCircle,
                 _ => BeatmapSliderKind::Bezier,
             };
-            let (points, exit_angle) =
-                build_slider_polyline(next_x, next_y, flow_angle, spin_sign, target_len, slider_kind, radius);
-            let tail = *points.last().unwrap_or(&BeatmapPoint { x: next_x, y: next_y });
+            let (points, exit_angle) = build_slider_polyline(
+                next_x,
+                next_y,
+                flow_angle,
+                spin_sign,
+                target_len,
+                slider_kind,
+                radius,
+            );
+            let tail = *points.last().unwrap_or(&BeatmapPoint {
+                x: next_x,
+                y: next_y,
+            });
             let px_len = polyline_length(&points);
             objects.push(CompiledHitObject {
                 id: id_counter,
@@ -875,7 +906,10 @@ fn build_cursor_keyframes(objects: &[CompiledHitObject]) -> Vec<CursorKeyframe> 
         });
         if obj.kind == BeatmapObjectKind::Slider && obj.end_time_ms > obj.time_ms {
             let mid = obj.time_ms + (obj.end_time_ms - obj.time_ms) / 2;
-            let p_mid = sample_polyline(&obj.slider_points, if obj.repeats % 2 == 0 { 1.0 } else { 0.5 });
+            let p_mid = sample_polyline(
+                &obj.slider_points,
+                if obj.repeats % 2 == 0 { 1.0 } else { 0.5 },
+            );
             kfs.push(CursorKeyframe {
                 time_ms: mid,
                 x: p_mid.x,
@@ -938,11 +972,17 @@ fn sample_cursor_pos(map: &CompiledBeatmap, now_ms: i64) -> BeatmapPoint {
     let kfs = &map.cursor_keyframes;
     let hi = kfs.partition_point(|k| k.time_ms < t);
     if hi == 0 {
-        return BeatmapPoint { x: kfs[0].x, y: kfs[0].y };
+        return BeatmapPoint {
+            x: kfs[0].x,
+            y: kfs[0].y,
+        };
     }
     if hi >= kfs.len() {
         let last = kfs[kfs.len() - 1];
-        return BeatmapPoint { x: last.x, y: last.y };
+        return BeatmapPoint {
+            x: last.x,
+            y: last.y,
+        };
     }
     let k1 = kfs[hi - 1];
     let k2 = kfs[hi];
@@ -1005,7 +1045,10 @@ pub fn evaluate_frame_state(
             && effective_time_ms >= obj.time_ms as i64
             && effective_time_ms <= obj.end_time_ms as i64;
         let slider_ball = if slider_active {
-            Some(sample_polyline(&obj.slider_points, slider_u(hit_progress, obj.repeats)))
+            Some(sample_polyline(
+                &obj.slider_points,
+                slider_u(hit_progress, obj.repeats),
+            ))
         } else {
             None
         };
@@ -1097,7 +1140,11 @@ mod tests {
             }
         }
         let analysis = analyze_audio(&pcm, sr, 120.0, (secs * 1000) as u64);
-        assert!((analysis.bpm - 120.0).abs() < 15.0, "got bpm {}", analysis.bpm);
+        assert!(
+            (analysis.bpm - 120.0).abs() < 15.0,
+            "got bpm {}",
+            analysis.bpm
+        );
         assert!(analysis.onsets.len() >= 6);
     }
 

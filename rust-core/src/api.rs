@@ -1478,7 +1478,8 @@ impl BeatmapEngine {
         circle_size: f32,
         density_scale: f32,
     ) -> Self {
-        let profile = crate::beatmap::analyze_audio(&samples_mono, sample_rate, fallback_bpm, duration_ms);
+        let profile =
+            crate::beatmap::analyze_audio(&samples_mono, sample_rate, fallback_bpm, duration_ms);
         let fingerprint = samples_mono
             .iter()
             .step_by((samples_mono.len() / 64).max(1))
@@ -1497,7 +1498,11 @@ impl BeatmapEngine {
         self.0.clone()
     }
 
-    pub fn frame_state(&self, playback_position_ms: u64, visual_offset_ms: i32) -> crate::beatmap::BeatmapFrameState {
+    pub fn frame_state(
+        &self,
+        playback_position_ms: u64,
+        visual_offset_ms: i32,
+    ) -> crate::beatmap::BeatmapFrameState {
         crate::beatmap::evaluate_frame_state(&self.0, playback_position_ms, visual_offset_ms)
     }
 }
@@ -1530,4 +1535,3 @@ pub fn generate_compiled_beatmap(
         density_scale,
     )
 }
-
