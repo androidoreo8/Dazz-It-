@@ -507,4 +507,20 @@ class DacItTransportTest {
         window.acknowledge(12288)
         assertEquals(8000L, window.available(48000))
     }
+
+    @Test fun windowReserveWakesOnAcknowledge() {
+        val window = PlaybackWindow()
+        val rate = 192000
+        window.reserve(32000, rate) { false }
+        val acker = kotlin.concurrent.thread {
+            Thread.sleep(20)
+            window.acknowledge(32000)
+        }
+        val startMs = System.nanoTime() / 1_000_000L
+        window.reserve(1000, rate) { false }
+        val elapsedMs = System.nanoTime() / 1_000_000L - startMs
+        acker.join(1000)
+        assertTrue("Expected reserve to wake promptly after acknowledge, took ${elapsedMs}ms", elapsedMs < 500L)
+        assertEquals(31000L, window.available(rate))
+    }
 }
