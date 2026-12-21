@@ -529,9 +529,29 @@ private fun DazuPlayfieldStage(
             withFrameNanos { ns ->
                 sourceMs += clock.advance(ns)
                 val liveRms = LiveAudioTelemetryBus.currentRmsLevel()
-                smoothPosMs = grid.advance(sourceMs, liveRms)
+                val specSnap = LiveAudioTelemetryBus.computeSnapshot(binCount = 48)
+                val bandDrive = if (specSnap.isActive && specSnap.spectrumBinsDb.size >= 48) {
+                    val bins = specSnap.spectrumBinsDb
+                    fun bandNorm(from: Int, to: Int): Float {
+                        var sum = 0f
+                        val count = (to - from).coerceAtLeast(1)
+                        for (i in from until to) {
+                            sum += ((bins[i] + 90f) / 90f).coerceIn(0f, 1f)
+                        }
+                        return sum / count.toFloat()
+                    }
+                    // Bass (20-150 Hz), melody (150 Hz-2 kHz), percussion (2-14 kHz)
+                    val bass = bandNorm(0, 14)
+                    val melody = bandNorm(14, 34)
+                    val perc = bandNorm(34, 48)
+                    val peakDrive = (bass * 0.44f + perc * 0.36f + melody * 0.20f)
+                    maxOf(liveRms, peakDrive * 0.68f)
+                } else {
+                    liveRms
+                }
+                smoothPosMs = grid.advance(sourceMs, bandDrive)
 
-                audioEnergy = audioEnergy * 0.82f + liveRms * 0.18f
+                audioEnergy = audioEnergy * 0.80f + bandDrive * 0.20f
                 liveBpm = grid.currentBpm
                 liveConfidence = grid.onsetConfidence
                 if (!songStarted && DazuBeatmapGenerator.detectSongStarted(isPlaying, sourceMs, audioEnergy)) {
@@ -855,7 +875,7 @@ private fun DazuPlayfieldStage(
             }
 
             // Human-like Catmull-Rom auto-cursor with glowing fading trail
-            if (!cfg.interactiveMode && cfg.showCursorTrail) {
+            if (cfg.showCursorTrail) {
                 val trail = frame.cursorTrail
                 trail.forEachIndexed { idx, pt ->
                     val frac = (idx + 1f) / trail.size.coerceAtLeast(1)
@@ -881,67 +901,6 @@ private fun DazuPlayfieldStage(
                     radius = baseR * (0.75f + age * 0.9f),
                     center = pt,
                     style = Stroke(2.4.dp.toPx()),
-                )
-            }
-        }
-
-        // Top-left interactive toggle & live HUD
-        if (cfg.showComboHud) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable(onClick = onToggleInteractive)
-                        .testTag("dazu_interactive_chip"),
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (cfg.interactiveMode) Color(0xFFFF66AB).copy(alpha = 0.88f) else Color.Black.copy(alpha = 0.56f),
-                ) {
-                    Text(
-                        text = if (cfg.interactiveMode) "dazu! PLAY" else "dazu! AUTO",
-                        style = MonoSmStyle.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
-                }
-                if (cfg.interactiveMode) {
-                    val acc = if (totalJudged == 0) 100 else ((hitCount * 100) / totalJudged)
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color.Black.copy(alpha = 0.56f),
-                    ) {
-                        Text(
-                            text = "${combo}x · $acc%",
-                            style = MonoSmStyle,
-                            color = Color(0xFF38BDF8),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-            }
-            // Subtle vibe & BPM descriptor pill
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .testTag("dazu_vibe_pill"),
-                shape = RoundedCornerShape(999.dp),
-                color = Color.Black.copy(alpha = 0.54f),
-            ) {
-                Text(
-                    text = if (!rhythmReady && isPlaying) {
-                        "${effectiveVibe.category.label} · Intro"
-                    } else {
-                        SongVibeEngine.compactLabel(effectiveVibe)
-                    },
-                    style = MonoSmStyle,
-                    color = Color(effectiveVibe.category.accentHex),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                 )
             }
         }

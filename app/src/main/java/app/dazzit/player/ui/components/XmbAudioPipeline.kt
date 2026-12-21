@@ -44,7 +44,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -470,6 +472,7 @@ fun XmbAudioPipelineSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val motion = LocalDazzitMotion.current
+    var showFullAnalysis by remember { mutableStateOf(false) }
     val stages = remember(
         uiState.activeTrack?.id,
         uiState.eqEnabled,
@@ -728,6 +731,37 @@ fun XmbAudioPipelineSheet(
                 }
             }
 
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = accent.copy(alpha = 0.16f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .applePressScale(0.97f)
+                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable { showFullAnalysis = true }
+                    .testTag("pipeline_open_full_analysis_btn"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.GraphicEq,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = "Full Audio Analysis",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -800,6 +834,15 @@ fun XmbAudioPipelineSheet(
                 }
             }
         }
+    }
+
+    if (showFullAnalysis) {
+        AudioAnalysisSheet(
+            track = uiState.activeTrack,
+            positionMs = uiState.positionMs,
+            durationMs = uiState.durationMs,
+            onDismiss = { showFullAnalysis = false },
+        )
     }
 }
 

@@ -2594,6 +2594,8 @@ class MainActivity : ComponentActivity() {
                                 vm.setTransientStatus("Output: ${endpoint.name}")
                                 vm.scanOutputs()
                             },
+                            widditDisplayName = uiState.settings.widditDisplayName,
+                            onSaveWidditDisplayName = vm::setWidditDisplayName,
                         )
                     }
                     if (splashOverlayActive) {

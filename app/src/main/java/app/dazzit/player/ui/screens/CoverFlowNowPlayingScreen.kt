@@ -115,6 +115,7 @@ import app.dazzit.player.ui.components.PaintDropletArtworkSplashReveal
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.SpotifyCanvasBackdrop
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
+import app.dazzit.player.ui.components.DixxitMixerSheet
 import app.dazzit.player.ui.components.XmbAudioPipelineSheet
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -182,6 +183,7 @@ fun CoverFlowNowPlayingScreen(
     var showSmartDjSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showPlaylistSheet by remember { mutableStateOf(false) }
+    var showDixxitSheet by remember { mutableStateOf(false) }
     var showVolumeHud by remember { mutableStateOf(false) }
     var interactionEpoch by remember { mutableIntStateOf(0) }
     var controlsVisible by remember { mutableStateOf(true) }
@@ -771,6 +773,7 @@ fun CoverFlowNowPlayingScreen(
                             onSkipPrevious = onSkipPrevious,
                             onSkipNext = onSkipNext,
                             onCyclePlaybackMode = onCyclePlaybackMode,
+                            onOpenDixxit = { showDixxitSheet = true },
                         )
                     }
                     }
@@ -785,6 +788,14 @@ fun CoverFlowNowPlayingScreen(
             onDismiss = { showPipelineSheet = false },
             onOpenEq = onNavigateEq,
             onOpenProbe = onNavigateProbe,
+        )
+    }
+
+    if (showDixxitSheet) {
+        DixxitMixerSheet(
+            song1 = activeTrack,
+            song2 = uiState.upNextQueue.firstOrNull { it.id != activeTrack?.id } ?: uiState.queue.getOrNull(1),
+            onDismiss = { showDixxitSheet = false },
         )
     }
 
@@ -1151,6 +1162,7 @@ private fun CoverFlowTransportBar(
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     onCyclePlaybackMode: (Int) -> Unit,
+    onOpenDixxit: () -> Unit = {},
 ) {
     val adaptive = LocalDazzitAdaptive.current
     val motion = LocalDazzitMotion.current
@@ -1174,6 +1186,7 @@ private fun CoverFlowTransportBar(
     val latestEq by rememberUpdatedState(onNavigateEq)
     val latestProbe by rememberUpdatedState(onNavigateProbe)
     val latestCycleMode by rememberUpdatedState(onCyclePlaybackMode)
+    val latestDixxit by rememberUpdatedState(onOpenDixxit)
 
     fun runPlayAction(action: PlaySwipeAction) {
         when (action) {
@@ -1184,6 +1197,7 @@ private fun CoverFlowTransportBar(
             PlaySwipeAction.OPEN_LIBRARY -> latestLib()
             PlaySwipeAction.OPEN_EQ -> latestEq()
             PlaySwipeAction.CYCLE_MODE -> latestCycleMode(1)
+            PlaySwipeAction.OPEN_DIXXIT -> latestDixxit()
         }
     }
 
@@ -1199,6 +1213,7 @@ private fun CoverFlowTransportBar(
             ModeSwipeAction.OPEN_LIBRARY -> latestLib()
             ModeSwipeAction.OPEN_EQ -> latestEq()
             ModeSwipeAction.OPEN_PROBE -> latestProbe()
+            ModeSwipeAction.OPEN_DIXXIT -> latestDixxit()
         }
     }
 

@@ -217,6 +217,7 @@ import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoMdStyle
+import app.dazzit.player.ui.components.DixxitMixerSheet
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import app.dazzit.player.ui.theme.formatAnimationSpeed
@@ -375,6 +376,7 @@ fun SettingsScreen(
     var showConflictsSheet by remember { mutableStateOf(false) }
     var showDuplicatesSheet by remember { mutableStateOf(false) }
     var showBatchEnrichSheet by remember { mutableStateOf(false) }
+    var showDixxitSheet by remember { mutableStateOf(false) }
     var editingRepairTrack by remember { mutableStateOf<LibraryTrack?>(null) }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -1238,6 +1240,13 @@ fun SettingsScreen(
                                         checked = settings.smartTransitions,
                                         tag = "settings_smart_transitions_toggle",
                                         onToggle = onSetSmartTransitions,
+                                    )
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.GraphicEq,
+                                        title = "Dixxit! Automix",
+                                        value = "Custom",
+                                        onClick = { showDixxitSheet = true },
+                                        tag = "settings_open_dixxit_button",
                                     )
                                     SettingsSwitchRow(
                                         icon = Icons.Outlined.RecordVoiceOver,
@@ -2441,6 +2450,17 @@ fun SettingsScreen(
             onStart = onStartBatchEnrich,
             onCancel = onCancelBatchEnrich,
             onDismiss = { showBatchEnrichSheet = false },
+        )
+    }
+
+    if (showDixxitSheet) {
+        val song1 = uiState.activeTrack ?: uiState.queue.firstOrNull()
+        val song2 = uiState.upNextQueue.firstOrNull { it.id != song1?.id }
+            ?: uiState.queue.firstOrNull { it.id != song1?.id }
+        DixxitMixerSheet(
+            song1 = song1,
+            song2 = song2,
+            onDismiss = { showDixxitSheet = false },
         )
     }
 

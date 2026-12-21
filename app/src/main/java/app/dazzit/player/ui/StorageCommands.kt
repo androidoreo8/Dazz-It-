@@ -112,9 +112,28 @@ internal class StorageCommands(
         val targets = tracks.asSequence().filterNot { it.isReferenceTone }.distinctBy { it.videoId ?: it.id }.toList()
         if (targets.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
+            val alreadyDownloaded = runCatching {
+                StreamDownloadManager.loadHiddenDownloadedTracks(application)
+            }.getOrDefault(emptyList())
+            val stateSnapshot = _uiState.value
+            val downloadedPool = uniqueTracks(alreadyDownloaded, stateSnapshot.savedTracks)
+            val libraryPool = stateSnapshot.queue.filter { it.uri != null }
+
             var okCount = 0
+            var duplicateCount = 0
             var lastMessage = ""
             targets.forEachIndexed { idx, track ->
+                val dup = app.dazzit.player.hardware.DuplicateDownloadGuard.findDuplicate(
+                    candidate = track,
+                    downloadedTracks = downloadedPool,
+                    libraryTracks = libraryPool,
+                )
+                if (dup != null) {
+                    duplicateCount++
+                    lastMessage = "Already Downloaded: ${track.title}"
+                    return@forEachIndexed
+                }
+
                 withContext(Dispatchers.Main) {
                     _uiState.update {
                         it.copy(
@@ -151,15 +170,17 @@ internal class StorageCommands(
                 }
             }
             refreshStorageSummary()
+            val summaryMessage = when {
+                targets.size == 1 -> lastMessage
+                duplicateCount > 0 && okCount == 0 -> "Already Downloaded ($duplicateCount skipped)"
+                duplicateCount > 0 -> "Downloaded $okCount/${targets.size} · $duplicateCount already downloaded"
+                else -> "Downloaded $okCount/${targets.size} track(s) in max quality"
+            }
             withContext(Dispatchers.Main) {
                 _uiState.update {
                     it.copy(
                         activeDownloadLabel = null,
-                        transientStatus = if (targets.size == 1) {
-                            lastMessage
-                        } else {
-                            "Downloaded $okCount/${targets.size} track(s) in max quality"
-                        },
+                        transientStatus = summaryMessage,
                     )
                 }
             }

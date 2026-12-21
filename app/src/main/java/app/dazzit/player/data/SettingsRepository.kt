@@ -346,6 +346,10 @@ enum class PlaySwipeAction(
         title = "Cycle Mode",
         subtitle = "Shuffle or repeat",
     ),
+    OPEN_DIXXIT(
+        title = "Open Dixxit!",
+        subtitle = "Custom automix designer",
+    ),
 }
 
 /**
@@ -395,6 +399,10 @@ enum class ModeSwipeAction(
     OPEN_PROBE(
         title = "Open DAC Probe",
         subtitle = "Inspect USB audio",
+    ),
+    OPEN_DIXXIT(
+        title = "Open Dixxit!",
+        subtitle = "Custom automix designer",
     ),
 }
 
@@ -498,7 +506,11 @@ enum class LibraryScanDepth(
     ),
     FULL(
         title = "Full",
-        subtitle = "Deep tag scan",
+        subtitle = "Check missing & tags",
+    ),
+    FORCE_REBUILD(
+        title = "Force Rebuild",
+        subtitle = "Bypass cache & rescan",
     ),
 }
 
@@ -677,6 +689,7 @@ data class UserSettings(
     val librarySourceFilter: LibrarySourceFilter = LibrarySourceFilter.ALL,
     val activeThemePackName: String? = null,
     val previousThemeSnapshotJson: String? = null,
+    val widditDisplayName: String = "",
 )
 
 private val ConfigJson = Json {
@@ -843,6 +856,7 @@ class SettingsRepository(private val context: Context) {
         val LIBRARY_SOURCE_FILTER = stringPreferencesKey("library_source_filter")
         val ACTIVE_THEME_PACK_NAME = stringPreferencesKey("active_theme_pack_name")
         val PREVIOUS_THEME_SNAPSHOT_JSON = stringPreferencesKey("previous_theme_snapshot_json")
+        val WIDDIT_DISPLAY_NAME = stringPreferencesKey("widdit_display_name")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data
@@ -1056,6 +1070,7 @@ class SettingsRepository(private val context: Context) {
             librarySourceFilter = LibrarySourceFilter.fromStoredName(prefs[Keys.LIBRARY_SOURCE_FILTER]),
             activeThemePackName = prefs[Keys.ACTIVE_THEME_PACK_NAME]?.takeIf { it.isNotBlank() },
             previousThemeSnapshotJson = prefs[Keys.PREVIOUS_THEME_SNAPSHOT_JSON]?.takeIf { it.isNotBlank() },
+            widditDisplayName = prefs[Keys.WIDDIT_DISPLAY_NAME]?.trim()?.take(32).orEmpty(),
         )
     }
 
@@ -1085,6 +1100,11 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setModeSwipeRightAction(action: ModeSwipeAction) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.MODE_SWIPE_RIGHT] = action.name }
+    }
+
+    suspend fun setWidditDisplayName(name: String) {
+        val clean = name.trim().take(32)
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.WIDDIT_DISPLAY_NAME] = clean }
     }
 
     suspend fun setControlsFadeSeconds(seconds: Int) {

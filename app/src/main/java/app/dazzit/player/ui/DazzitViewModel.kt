@@ -185,6 +185,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         applyRemoteSync = { room ->
             applyWidditRoomSync(room)
         },
+        getDisplayNameOverride = { _uiState.value.settings.widditDisplayName },
     )
     private val scanMutex = Mutex()
     private var scanJob: Job? = null
@@ -2139,6 +2140,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         )
     }
 
+    fun setWidditDisplayName(name: String) {
+        val clean = name.trim().take(32)
+        _uiState.update { it.copy(settings = it.settings.copy(widditDisplayName = clean)) }
+        widditController.syncDisplayName(clean)
+        viewModelScope.launch { settingsRepo.setWidditDisplayName(clean) }
+    }
+
     fun scanLibrary(depth: LibraryScanDepth) {
         val folders = indexState.folderEntries
         val includeStorage = indexState.includeAllStorage
@@ -2150,7 +2158,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 }
                 return
             }
-            if (depth == LibraryScanDepth.FULL) {
+            if (depth == LibraryScanDepth.FULL || depth == LibraryScanDepth.FORCE_REBUILD) {
                 runManualTracksRefresh(existingTracks)
             } else {
                 val now = System.currentTimeMillis()

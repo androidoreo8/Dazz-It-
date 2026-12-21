@@ -418,19 +418,38 @@ fn estimate_bpm_autocorr(flux: &[f32], hop_ms: f32, fallback_bpm: f32) -> f32 {
     }
     let mut best_lag = min_lag;
     let mut best_score = -1.0f32;
+    let mut best_raw = 0.0f32;
     for lag in min_lag..=max_lag {
         let mut sum = 0.0f32;
         let len = flux.len() - lag;
         for i in 0..len {
             sum += flux[i] * flux[i + lag];
         }
+        let raw = sum / len.max(1) as f32;
         let cand_bpm = 60_000.0 / (lag as f32 * hop_ms);
-        // Gentle prior around 120 BPM & fallback BPM to suppress octave doubling errors.
+        // Gentle prior around fallback BPM to suppress octave doubling errors.
         let prior = 1.0 - ((cand_bpm - fallback_bpm).abs() / 220.0).clamp(0.0, 0.35);
-        let score = (sum / len.max(1) as f32) * prior;
+        let score = raw * prior;
         if score > best_score {
             best_score = score;
             best_lag = lag;
+            best_raw = raw;
+        }
+    }
+    // Anti-half-time octave verification: promote 2x BPM if strongly supported by transients.
+    let half_lag = best_lag / 2;
+    if half_lag >= min_lag {
+        let double_bpm = 60_000.0 / (half_lag as f32 * hop_ms);
+        if (96.0..=188.0).contains(&double_bpm) {
+            let mut sum = 0.0f32;
+            let len = flux.len() - half_lag;
+            for i in 0..len {
+                sum += flux[i] * flux[i + half_lag];
+            }
+            let half_raw = sum / len.max(1) as f32;
+            if half_raw >= best_raw * 0.72 {
+                best_lag = half_lag;
+            }
         }
     }
     (60_000.0 / (best_lag as f32 * hop_ms)).clamp(50.0, 200.0)
@@ -574,7 +593,7 @@ fn synthesize_fallback_analysis(bpm: f32, duration_ms: u64) -> AudioAnalysisProf
     }
 }
 
-/// Generates an authentic deterministic `512 × 384` osu!-style beatmap + Catmull-Rom auto-cursor path.
+/// Generates a deterministic `512 × 384` osu!-style beatmap + Catmull-Rom auto-cursor path.
 pub fn generate_beatmap(
     track_key: &str,
     analysis: &AudioAnalysisProfile,

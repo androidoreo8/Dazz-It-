@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Brush
 import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.ui.theme.MonoSmStyle
 
@@ -543,51 +544,115 @@ fun XmbPspGoWallpaper(
 }
 
 /**
- * Sony XMB-inspired atmospheric silk-wave lines drawn behind overlay cards/artwork.
+ * Sony PlayStation 3 XMB-inspired translucent silk ribbon waves with broad, gentle curvature,
+ * soft vertical Fresnel-like gradient fills, and delicate luminous crest highlights.
  */
 @Composable
 fun XmbSilkWaveBackdrop(
     modifier: Modifier = Modifier,
-    alpha: Float = 0.24f,
+    alpha: Float = 0.28f,
     phaseOffset: Float = 0f,
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
-    val outline = MaterialTheme.colorScheme.outlineVariant
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val crestTint = Color.White
 
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val samples = 96
+        val samples = 128
 
-        fun sineWavePath(yOffset: Float, amp: Float, freq: Float, phase: Float): Path = Path().apply {
-            val startX = -w * 0.04f
-            val endX = w * 1.04f
+        fun drawSilkRibbon(
+            baseY: Float,
+            amp1: Float,
+            freq1: Float,
+            phase1: Float,
+            amp2: Float,
+            freq2: Float,
+            phase2: Float,
+            ribbonDepth: Float,
+            tint: Color,
+            fillAlpha: Float,
+            crestAlpha: Float,
+            strokeW: Float,
+        ) {
+            val startX = -w * 0.06f
+            val endX = w * 1.06f
             val spanX = endX - startX
+            val crestPath = Path()
+            val fillPath = Path()
+
+            var minY = h
             for (i in 0..samples) {
                 val u = i.toFloat() / samples.toFloat()
                 val x = startX + spanX * u
-                val theta = (u * freq * 2.0 * kotlin.math.PI + phase).toFloat()
-                val envelope = 0.78f + 0.22f * kotlin.math.sin((u * kotlin.math.PI).toFloat())
-                val y = h * (yOffset + kotlin.math.sin(theta) * amp * envelope)
-                if (i == 0) moveTo(x, y) else lineTo(x, y)
+                val theta1 = (u * freq1 * 2.0 * kotlin.math.PI + phase1).toDouble()
+                val theta2 = (u * freq2 * 2.0 * kotlin.math.PI + phase2).toDouble()
+                // Pure continuous harmonic sum: zero envelope pinching, zero kinks or shelves.
+                val wave = (kotlin.math.sin(theta1) * amp1 + kotlin.math.sin(theta2) * amp2).toFloat()
+                val y = h * (baseY + wave)
+                if (y < minY) minY = y
+                if (i == 0) {
+                    crestPath.moveTo(x, y)
+                    fillPath.moveTo(x, y)
+                } else {
+                    crestPath.lineTo(x, y)
+                    fillPath.lineTo(x, y)
+                }
             }
+            val bottomY = (minY + h * ribbonDepth).coerceAtMost(h * 1.05f)
+            fillPath.lineTo(endX, bottomY)
+            fillPath.lineTo(startX, bottomY)
+            fillPath.close()
+
+            drawPath(
+                path = fillPath,
+                brush = Brush.verticalGradient(
+                    0.0f to tint.copy(alpha = fillAlpha),
+                    0.45f to tint.copy(alpha = fillAlpha * 0.42f),
+                    1.0f to Color.Transparent,
+                    startY = minY,
+                    endY = bottomY,
+                ),
+            )
+            drawPath(
+                path = crestPath,
+                brush = Brush.horizontalGradient(
+                    0.0f to Color.Transparent,
+                    0.18f to crestTint.copy(alpha = crestAlpha * 0.85f),
+                    0.50f to crestTint.copy(alpha = crestAlpha),
+                    0.82f to crestTint.copy(alpha = crestAlpha * 0.85f),
+                    1.0f to Color.Transparent,
+                ),
+                style = Stroke(width = strokeW, cap = StrokeCap.Round),
+            )
         }
 
-        drawPath(
-            path = sineWavePath(yOffset = 0.46f, amp = 0.11f, freq = 1.25f, phase = phaseOffset),
-            color = primary.copy(alpha = alpha),
-            style = Stroke(width = 3.0f, cap = StrokeCap.Round),
+        // Back-to-front broad translucent ribbons mirroring classic PS3 XMB geometry
+        drawSilkRibbon(
+            baseY = 0.42f, amp1 = 0.085f, freq1 = 0.42f, phase1 = phaseOffset * 0.55f,
+            amp2 = 0.028f, freq2 = 0.86f, phase2 = -phaseOffset * 0.35f + 0.9f,
+            ribbonDepth = 0.46f, tint = tertiary, fillAlpha = alpha * 0.55f,
+            crestAlpha = alpha * 0.52f, strokeW = 1.6f,
         )
-        drawPath(
-            path = sineWavePath(yOffset = 0.54f, amp = 0.095f, freq = 1.15f, phase = phaseOffset + 1.1f),
-            color = secondary.copy(alpha = alpha * 0.75f),
-            style = Stroke(width = 2.0f, cap = StrokeCap.Round),
+        drawSilkRibbon(
+            baseY = 0.50f, amp1 = 0.095f, freq1 = 0.54f, phase1 = phaseOffset * 0.80f + 1.4f,
+            amp2 = 0.026f, freq2 = 1.02f, phase2 = phaseOffset * 0.42f + 2.1f,
+            ribbonDepth = 0.42f, tint = secondary, fillAlpha = alpha * 0.72f,
+            crestAlpha = alpha * 0.76f, strokeW = 2.0f,
         )
-        drawPath(
-            path = sineWavePath(yOffset = 0.62f, amp = 0.08f, freq = 1.05f, phase = phaseOffset + 2.2f),
-            color = outline.copy(alpha = alpha * 0.65f),
-            style = Stroke(width = 1.5f, cap = StrokeCap.Round),
+        drawSilkRibbon(
+            baseY = 0.58f, amp1 = 0.078f, freq1 = 0.48f, phase1 = phaseOffset + 2.6f,
+            amp2 = 0.022f, freq2 = 0.92f, phase2 = -phaseOffset * 0.50f + 0.4f,
+            ribbonDepth = 0.38f, tint = primary, fillAlpha = alpha * 0.90f,
+            crestAlpha = alpha * 0.95f, strokeW = 2.4f,
+        )
+        drawSilkRibbon(
+            baseY = 0.65f, amp1 = 0.062f, freq1 = 0.38f, phase1 = phaseOffset * 1.15f + 3.8f,
+            amp2 = 0.018f, freq2 = 0.74f, phase2 = phaseOffset * 0.60f + 1.7f,
+            ribbonDepth = 0.32f, tint = primary, fillAlpha = alpha * 0.50f,
+            crestAlpha = alpha * 0.60f, strokeW = 1.4f,
         )
     }
 }

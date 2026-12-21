@@ -208,12 +208,23 @@ object OsuBeatmapEngine {
         return h
     }
 
+    /**
+     * Prevents half-time BPM octave collapse (e.g. 64 BPM detected on a 128 BPM track)
+     * while preserving genuinely calm ambient/ballad tempos.
+     */
+    fun resolveEffectiveBpm(rawBpm: Float, energyLevel: Float, onsetDensityHz: Float = 0f): Float {
+        val clamped = rawBpm.coerceIn(50f, 200f)
+        val shouldDouble = clamped < 88f && (energyLevel >= 0.48f || onsetDensityHz >= 1.55f)
+        val promoted = if (shouldDouble) clamped * 2f else clamped
+        return promoted.coerceIn(50f, 200f)
+    }
+
     /** Synthesizes an energy-segmented, beat-locked analysis profile from vibe metadata when PCM isn't pre-scanned. */
     fun buildAnalysisFromVibe(
         vibe: SongVibeProfile,
         durationMs: Long,
     ): OsuAnalysisProfile {
-        val bpm = vibe.bpmEstimate.coerceIn(50f, 200f)
+        val bpm = resolveEffectiveBpm(vibe.bpmEstimate, vibe.energyLevel)
         val safeDur = durationMs.coerceIn(15_000L, 3_600_000L)
         val beatMs = 60_000f / bpm
         val totalBeats = (safeDur / beatMs).toInt()
@@ -226,7 +237,8 @@ object OsuBeatmapEngine {
             (energyBase * 0.72f + wave * 0.28f + chorusLift).coerceIn(0.18f, 0.98f)
         }
 
-        val introBeats = ((vibe.introHoldMs / beatMs).roundToInt()).coerceIn(4, 16)
+        val maxIntro = if (vibe.isSlowSong) 10 else 4
+        val introBeats = ((vibe.introHoldMs / beatMs).roundToInt()).coerceIn(2, maxIntro)
         val isMelodicSlow = vibe.isSlowSong || bpm < 96f
         val onsets = ArrayList<OsuOnset>(totalBeats * 2)
         for (beat in introBeats until (totalBeats - 2).coerceAtLeast(introBeats)) {
