@@ -458,7 +458,7 @@ fn synthesize_fallback_analysis(bpm: f32, duration_ms: u64) -> AudioAnalysisProf
         let bar = (beat / 4).min(energy_windows.len() - 1);
         let energy = energy_windows[bar];
         let t_ms = (beat as f32 * beat_ms).round() as u64;
-        let downbeat = beat % 4 == 0;
+        let downbeat = beat.is_multiple_of(4);
         onsets.push(AudioOnset {
             time_ms: t_ms,
             subdivision: 1,
@@ -570,7 +570,7 @@ pub fn generate_beatmap(
                 combo_num = 1;
                 combo_color = (combo_color + 1) % COMBO_COLOR_COUNT;
                 // Mirror/flip rotational flow on phrase boundaries for balanced geometry
-                if beat_bucket % 2 == 0 {
+                if beat_bucket.is_multiple_of(2) {
                     spin_sign = -spin_sign;
                 }
             }
@@ -756,7 +756,7 @@ pub fn generate_beatmap(
                 pixel_length: px_len,
             });
             // Cursor exits at tail (or back at head if even repeat count)
-            if repeats % 2 == 0 {
+            if repeats.is_multiple_of(2) {
                 cur_x = next_x;
                 cur_y = next_y;
                 flow_angle = exit_angle + PI;
@@ -912,14 +912,18 @@ fn build_cursor_keyframes(objects: &[CompiledHitObject]) -> Vec<CursorKeyframe> 
             let mid = obj.time_ms + (obj.end_time_ms - obj.time_ms) / 2;
             let p_mid = sample_polyline(
                 &obj.slider_points,
-                if obj.repeats % 2 == 0 { 1.0 } else { 0.5 },
+                if obj.repeats.is_multiple_of(2) {
+                    1.0
+                } else {
+                    0.5
+                },
             );
             kfs.push(CursorKeyframe {
                 time_ms: mid,
                 x: p_mid.x,
                 y: p_mid.y,
             });
-            let (ex, ey) = if obj.repeats % 2 == 0 {
+            let (ex, ey) = if obj.repeats.is_multiple_of(2) {
                 (obj.x, obj.y)
             } else {
                 (obj.end_x, obj.end_y)

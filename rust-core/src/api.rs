@@ -1468,6 +1468,7 @@ pub struct BeatmapEngine(crate::beatmap::CompiledBeatmap);
 #[uniffi::export]
 impl BeatmapEngine {
     #[uniffi::constructor]
+    #[allow(clippy::too_many_arguments)]
     pub fn from_pcm(
         track_key: String,
         samples_mono: Vec<f32>,
