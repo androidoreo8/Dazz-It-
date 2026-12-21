@@ -3,8 +3,8 @@
 //! Strictly read-only: accepts decoded mono PCM samples (or track metadata fallback when PCM
 //! is unavailable) and NEVER touches or modifies audio playback or `fidelity.rs`.
 
-use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{RngCore, SeedableRng};
+use rand_chacha::ChaCha8Rng;
 use realfft::RealFftPlanner;
 use std::f32::consts::PI;
 
@@ -667,7 +667,11 @@ pub fn generate_beatmap(
             } else {
                 // Distance-snapped flow
                 let d = (dt_ms as f32 * spacing_mult).clamp(32.0, 145.0);
-                (d, spin_sign * (0.35 + rng_f32(&mut rng) * 0.48), BeatmapPatternKind::Flow)
+                (
+                    d,
+                    spin_sign * (0.35 + rng_f32(&mut rng) * 0.48),
+                    BeatmapPatternKind::Flow,
+                )
             };
             pattern_kind = pkind;
             flow_angle += angle_delta;
@@ -1003,7 +1007,11 @@ fn slider_u(raw: f32, repeats: u8) -> f32 {
     let scaled = raw.clamp(0.0, 1.0) * reps;
     let leg = scaled.floor() as u32;
     let frac = scaled - leg as f32;
-    if leg % 2 == 1 { 1.0 - frac } else { frac }
+    if leg % 2 == 1 {
+        1.0 - frac
+    } else {
+        frac
+    }
 }
 
 /// Evaluates lightweight per-frame state from a compiled beatmap with hardware latency offset.

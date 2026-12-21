@@ -1483,7 +1483,9 @@ impl BeatmapEngine {
         let fingerprint = samples_mono
             .iter()
             .step_by((samples_mono.len() / 64).max(1))
-            .fold(0u64, |acc, s| acc.wrapping_mul(31).wrapping_add(s.to_bits() as u64));
+            .fold(0u64, |acc, s| {
+                acc.wrapping_mul(31).wrapping_add(s.to_bits() as u64)
+            });
         Self(crate::beatmap::generate_beatmap(
             &track_key,
             &profile,
