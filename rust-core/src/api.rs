@@ -1456,3 +1456,78 @@ impl LinkDecoder {
         crate::link::decode(&mut self.0.lock().unwrap(), &packet)
     }
 }
+
+// ---------------------------------------------------------------------
+// Authentic deterministic osu!-style beatmap generator & auto-play simulation
+// (Strictly read-only analysis; never modifies PCM/DSD output or fidelity.rs)
+// ---------------------------------------------------------------------
+
+#[derive(uniffi::Object)]
+pub struct BeatmapEngine(crate::beatmap::CompiledBeatmap);
+
+#[uniffi::export]
+impl BeatmapEngine {
+    #[uniffi::constructor]
+    pub fn from_pcm(
+        track_key: String,
+        samples_mono: Vec<f32>,
+        sample_rate: u32,
+        fallback_bpm: f32,
+        duration_ms: u64,
+        approach_rate: f32,
+        circle_size: f32,
+        density_scale: f32,
+    ) -> Self {
+        let profile = crate::beatmap::analyze_audio(&samples_mono, sample_rate, fallback_bpm, duration_ms);
+        let fingerprint = samples_mono
+            .iter()
+            .step_by((samples_mono.len() / 64).max(1))
+            .fold(0u64, |acc, s| acc.wrapping_mul(31).wrapping_add(s.to_bits() as u64));
+        Self(crate::beatmap::generate_beatmap(
+            &track_key,
+            &profile,
+            fingerprint,
+            approach_rate,
+            circle_size,
+            density_scale,
+        ))
+    }
+
+    pub fn compiled(&self) -> crate::beatmap::CompiledBeatmap {
+        self.0.clone()
+    }
+
+    pub fn frame_state(&self, playback_position_ms: u64, visual_offset_ms: i32) -> crate::beatmap::BeatmapFrameState {
+        crate::beatmap::evaluate_frame_state(&self.0, playback_position_ms, visual_offset_ms)
+    }
+}
+
+#[uniffi::export]
+pub fn analyze_beatmap_audio(
+    samples_mono: Vec<f32>,
+    sample_rate: u32,
+    fallback_bpm: f32,
+    duration_ms: u64,
+) -> crate::beatmap::AudioAnalysisProfile {
+    crate::beatmap::analyze_audio(&samples_mono, sample_rate, fallback_bpm, duration_ms)
+}
+
+#[uniffi::export]
+pub fn generate_compiled_beatmap(
+    track_key: String,
+    analysis: crate::beatmap::AudioAnalysisProfile,
+    audio_fingerprint: u64,
+    approach_rate: f32,
+    circle_size: f32,
+    density_scale: f32,
+) -> crate::beatmap::CompiledBeatmap {
+    crate::beatmap::generate_beatmap(
+        &track_key,
+        &analysis,
+        audio_fingerprint,
+        approach_rate,
+        circle_size,
+        density_scale,
+    )
+}
+

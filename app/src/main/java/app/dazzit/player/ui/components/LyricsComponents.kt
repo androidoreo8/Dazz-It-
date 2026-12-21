@@ -126,13 +126,23 @@ fun BottomLyricsCaptionStrip(
     trackTitle: String = "",
     trackArtist: String = "",
     trackAlbum: String = "",
+    durationMs: Long = 0L,
     modifier: Modifier = Modifier,
 ) {
     if (!visible) return
     val motion = LocalDazzitMotion.current
     val effectivePosMs = (positionMs + lyricsOffsetMs).coerceAtLeast(0L)
-    val activeIdx = remember(lyrics, effectivePosMs) {
-        LyricsResolver.activeLineIndex(lyrics, effectivePosMs)
+    val isUnsynced = lyrics != null && !lyrics.isSynced && lyrics.lines.isNotEmpty()
+    val activeIdx = remember(lyrics, effectivePosMs, durationMs) {
+        when {
+            lyrics == null || lyrics.lines.isEmpty() -> -1
+            lyrics.isSynced -> LyricsResolver.activeLineIndex(lyrics, effectivePosMs)
+            durationMs > 0L -> {
+                val frac = (effectivePosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 0.9999f)
+                (frac * lyrics.lines.size).toInt().coerceIn(0, lyrics.lines.lastIndex)
+            }
+            else -> ((effectivePosMs / 3_500L) % lyrics.lines.size.coerceAtLeast(1)).toInt()
+        }
     }
     val songContext = remember(lyrics, trackTitle, trackArtist, trackAlbum) {
         LyricsRomanizer.detectSongLanguageContext(
@@ -154,8 +164,11 @@ fun BottomLyricsCaptionStrip(
             isLoading -> "Searching lyrics..."
             lyrics == null || lyrics.lines.isEmpty() -> null
             showPreIntro -> preIntroQuip.text
-            activeIdx >= 0 && activeIdx < lyrics.lines.size -> lyrics.lines[activeIdx].text
-            !lyrics.isSynced -> lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
+            activeIdx >= 0 && activeIdx < lyrics.lines.size -> {
+                lyrics.lines[activeIdx].text.takeIf { it.isNotBlank() }
+                    ?: lyrics.lines.drop(activeIdx).firstOrNull { it.text.isNotBlank() }?.text
+                    ?: lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
+            }
             else -> lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
         }
     } ?: return
@@ -259,9 +272,10 @@ fun BottomLyricsCaptionStrip(
                     Text(
                         text = primaryText,
                         style = MaterialTheme.typography.titleSmall.copy(
-                            fontSize = 15.sp,
+                            fontSize = 15.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            lineHeight = 19.sp,
+                            lineHeight = 21.sp,
+                            letterSpacing = (-0.2).sp,
                         ),
                         color = colorScheme.onSurface,
                         maxLines = 2,
@@ -276,6 +290,19 @@ fun BottomLyricsCaptionStrip(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
+                        )
+                    }
+                    if (isUnsynced && !isLoading && !showPreIntro) {
+                        Text(
+                            text = "UNSYNCED · AUTO-SCROLL",
+                            style = MonoSmStyle.copy(fontSize = 9.sp, letterSpacing = 0.6.sp),
+                            color = colorScheme.tertiary,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(colorScheme.tertiary.copy(alpha = 0.14f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                .testTag("mini_lyrics_unsynced_badge"),
                         )
                     }
                 }
@@ -980,11 +1007,13 @@ private fun MultiLineLyricsListViewport(
     val effectiveAlign = if (effectiveCenter) TextAlign.Center else TextAlign.Start
 
     val verticalSpacing = when (windowStyle) {
-        LyricsWindowStyle.APPLE_MUSIC -> 18.dp
-        LyricsWindowStyle.SPOTIFY -> 14.dp
-        LyricsWindowStyle.YOUTUBE_MUSIC -> 10.dp
-        else -> 12.dp
+        LyricsWindowStyle.APPLE_MUSIC -> 22.dp
+        LyricsWindowStyle.SPOTIFY -> 16.dp
+        LyricsWindowStyle.YOUTUBE_MUSIC -> 12.dp
+        else -> 14.dp
     }
+
+    val hasActiveLock = lyrics.isSynced && activeLineIdx >= 0
 
     LazyColumn(
         state = listState,
@@ -993,7 +1022,7 @@ private fun MultiLineLyricsListViewport(
             .testTag("lyrics_list"),
         contentPadding = PaddingValues(
             start = when (windowStyle) {
-                LyricsWindowStyle.APPLE_MUSIC -> 22.dp
+                LyricsWindowStyle.APPLE_MUSIC -> 24.dp
                 LyricsWindowStyle.SPOTIFY -> 22.dp
                 LyricsWindowStyle.YOUTUBE_MUSIC -> 16.dp
                 else -> 18.dp
@@ -1011,15 +1040,15 @@ private fun MultiLineLyricsListViewport(
         horizontalAlignment = if (effectiveCenter) Alignment.CenterHorizontally else Alignment.Start,
     ) {
         itemsIndexed(lyrics.lines) { idx, line ->
-            val isActive = idx == activeLineIdx
-            val isPast = activeLineIdx >= 0 && idx < activeLineIdx
-            val distance = if (activeLineIdx >= 0) abs(idx - activeLineIdx) else 0
+            val isActive = hasActiveLock && idx == activeLineIdx
+            val isPast = hasActiveLock && idx < activeLineIdx
+            val distance = if (hasActiveLock) abs(idx - activeLineIdx) else 0
             val nextTime = lyrics.lines.getOrNull(idx + 1)?.timeMs
             val hidePast = behavior.lineDisappearPast || behavior.mode == LyricsBehaviorMode.LINE_DISAPPEAR
 
             AnimatedVisibility(
                 visible = !(hidePast && isPast),
-                enter = fadeIn(tween(240)) + expandVertically(tween(240)),
+                enter = fadeIn(tween(260)) + expandVertically(tween(260)),
                 exit = fadeOut(tween(280)) + shrinkVertically(tween(280)),
             ) {
                 StyledLyricRow(
@@ -1042,6 +1071,8 @@ private fun MultiLineLyricsListViewport(
                         null
                     },
                     swapRomanizationAsMain = swapRomanizationAsMain,
+                    isSynced = lyrics.isSynced,
+                    hasActiveLock = hasActiveLock,
                     onClick = {
                         line.timeMs?.let(onSeekTo)
                     },
@@ -1066,6 +1097,8 @@ private fun StyledLyricRow(
     textAlign: TextAlign,
     romanizedText: String?,
     swapRomanizationAsMain: Boolean = false,
+    isSynced: Boolean = true,
+    hasActiveLock: Boolean = true,
     onClick: () -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
@@ -1082,45 +1115,49 @@ private fun StyledLyricRow(
         behavior.mode == LyricsBehaviorMode.WORD_SWEEP ||
         animationStyle == LyricsAnimationStyle.KARAOKE_WIPE
 
-    val progressiveAlpha = if (behavior.progressiveLineFade || behavior.mode == LyricsBehaviorMode.PROGRESSIVE_FADE) {
+    val progressiveAlpha = if (!hasActiveLock) {
+        0.92f
+    } else if (behavior.progressiveLineFade || behavior.mode == LyricsBehaviorMode.PROGRESSIVE_FADE) {
         when (distanceFromActive) {
             0 -> 1.0f
-            1 -> 0.62f
-            2 -> 0.38f
+            1 -> 0.56f
+            2 -> 0.36f
             3 -> 0.24f
-            else -> 0.14f
+            else -> 0.16f
         }
     } else {
-        if (isActive) 1.0f else if (isPast) 0.56f else 0.78f
+        if (isActive) 1.0f else if (isPast) 0.52f else 0.72f
     }
 
     val targetAlpha by animateFloatAsState(
         targetValue = if (isActive) 1.0f else progressiveAlpha,
-        animationSpec = motion.tweenSpec(260),
+        animationSpec = motion.tweenSpec(300),
         label = "lyricRowAlpha",
     )
 
     val activeScale by animateFloatAsState(
         targetValue = when {
-            !isActive -> 0.97f
-            windowStyle == LyricsWindowStyle.APPLE_MUSIC -> 1.05f
-            windowStyle == LyricsWindowStyle.SPOTIFY -> 1.03f
-            windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC -> 1.01f
-            else -> 1.04f
+            !hasActiveLock -> 1.0f
+            !isActive -> 0.96f
+            windowStyle == LyricsWindowStyle.APPLE_MUSIC -> 1.065f
+            windowStyle == LyricsWindowStyle.SPOTIFY -> 1.035f
+            windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC -> 1.015f
+            else -> 1.045f
         },
-        animationSpec = motion.springSpec(0.76f, 360f),
+        animationSpec = motion.springSpec(0.78f, 260f),
         label = "lyricRowScale",
     )
 
     val driftOffsetY by animateFloatAsState(
         targetValue = when {
+            !hasActiveLock -> 0f
             animationStyle == LyricsAnimationStyle.PER_LINE_LIFT && isActive -> -10f
             animationStyle == LyricsAnimationStyle.GLOW_RISE && isActive -> -8f
-            windowStyle == LyricsWindowStyle.APPLE_MUSIC && isActive -> -3f
+            windowStyle == LyricsWindowStyle.APPLE_MUSIC && isActive -> -5f
             behavior.mode == LyricsBehaviorMode.SMOOTH_FADE && isActive -> -2f
             else -> 0f
         },
-        animationSpec = motion.springSpec(0.76f, 320f),
+        animationSpec = motion.springSpec(0.78f, 260f),
         label = "lyricDriftY",
     )
 
@@ -1131,26 +1168,27 @@ private fun StyledLyricRow(
         else -> MaterialTheme.colorScheme.primary
     }
 
-    val inactiveTextColor = when (windowStyle) {
-        LyricsWindowStyle.SPOTIFY -> if (isPast) {
+    val inactiveTextColor = when {
+        !hasActiveLock -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
+        windowStyle == LyricsWindowStyle.SPOTIFY -> if (isPast) {
             Color(0xFF0A0D12).copy(alpha = 0.58f)
         } else {
             Color.White.copy(alpha = 0.82f)
         }
-        LyricsWindowStyle.YOUTUBE_MUSIC -> if (isPast) {
+        windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC -> if (isPast) {
             Color(0xFFA0A5B2).copy(alpha = 0.52f)
         } else {
             Color(0xFFD5D9E2).copy(alpha = 0.72f)
         }
-        LyricsWindowStyle.APPLE_MUSIC -> MaterialTheme.colorScheme.onSurface.copy(
-            alpha = if (isPast) 0.45f else 0.62f,
+        windowStyle == LyricsWindowStyle.APPLE_MUSIC -> MaterialTheme.colorScheme.onSurface.copy(
+            alpha = if (isPast) 0.42f else 0.58f,
         )
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
     }
 
     val baseColor by animateColorAsState(
         targetValue = if (isActive) activeTextColor else inactiveTextColor,
-        animationSpec = motion.tweenSpec(240),
+        animationSpec = motion.tweenSpec(260),
         label = "lyricColor",
     )
 
@@ -1167,19 +1205,19 @@ private fun StyledLyricRow(
     )
 
     val activeFontSp = when (windowStyle) {
-        LyricsWindowStyle.APPLE_MUSIC -> 27f
-        LyricsWindowStyle.SPOTIFY -> 25f
-        LyricsWindowStyle.YOUTUBE_MUSIC -> 20f
-        else -> 23f
+        LyricsWindowStyle.APPLE_MUSIC -> 31f
+        LyricsWindowStyle.SPOTIFY -> 26f
+        LyricsWindowStyle.YOUTUBE_MUSIC -> 21f
+        else -> 24f
     }
     val inactiveFontSp = when (windowStyle) {
-        LyricsWindowStyle.APPLE_MUSIC -> 21f
+        LyricsWindowStyle.APPLE_MUSIC -> 23f
         LyricsWindowStyle.SPOTIFY -> 21f
-        LyricsWindowStyle.YOUTUBE_MUSIC -> 16.5f
-        else -> 17.5f
+        LyricsWindowStyle.YOUTUBE_MUSIC -> 17f
+        else -> 18f
     }
-    val baseFontSize = ((if (isActive) activeFontSp else inactiveFontSp) * fontScale).sp
-    val baseLineHeight = ((if (isActive) activeFontSp * 1.32f else inactiveFontSp * 1.35f) * fontScale).sp
+    val baseFontSize = ((if (isActive || !hasActiveLock) activeFontSp else inactiveFontSp) * fontScale).sp
+    val baseLineHeight = ((if (isActive || !hasActiveLock) activeFontSp * 1.28f else inactiveFontSp * 1.34f) * fontScale).sp
 
     val highlightAccent = when (windowStyle) {
         LyricsWindowStyle.SPOTIFY -> Color.White
@@ -1266,12 +1304,18 @@ private fun StyledLyricRow(
         }
     }
 
-    val applyBlurDp = if (!isActive &&
+    // Only apply inactive blur when lyrics are genuinely synced AND an active line is locked.
+    // Never coerce distance 0 -> 1 (which previously permablurred every unsynced / pre-intro line).
+    val applyBlurDp = if (
+        isSynced &&
+        hasActiveLock &&
+        !isActive &&
+        distanceFromActive > 0 &&
         behavior.blurInactiveLines &&
         windowStyle == LyricsWindowStyle.APPLE_MUSIC &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     ) {
-        (distanceFromActive.coerceIn(1, 3) * 1.15f).dp
+        (distanceFromActive.coerceIn(1, 3) * 0.9f).dp
     } else {
         0.dp
     }

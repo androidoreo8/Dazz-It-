@@ -392,3 +392,162 @@ class LinkDecoder() : AutoCloseable {
     override fun close() = Unit
 }
 
+enum class BeatmapObjectKind {
+    CIRCLE,
+    SLIDER,
+    SPINNER,
+}
+
+enum class BeatmapSliderKind {
+    LINEAR,
+    PERFECT_CIRCLE,
+    BEZIER,
+}
+
+enum class BeatmapPatternKind {
+    FLOW,
+    JUMP,
+    BURST,
+    STREAM,
+    KICKSLIDER,
+    SUSTAIN_SLIDER,
+    STACK,
+    SPINNER,
+}
+
+data class BeatmapPoint(
+    val x: Float,
+    val y: Float,
+)
+
+data class AudioOnset(
+    val timeMs: ULong,
+    val subdivision: UByte,
+    val subBassStrength: Float,
+    val midStrength: Float,
+    val highStrength: Float,
+    val sustainMs: UInt,
+    val energyNorm: Float,
+)
+
+data class AudioAnalysisProfile(
+    val bpm: Float,
+    val beatOffsetMs: ULong,
+    val durationMs: ULong,
+    val energyWindows: List<Float>,
+    val onsets: List<AudioOnset>,
+)
+
+data class CompiledHitObject(
+    val id: UInt,
+    val kind: BeatmapObjectKind,
+    val sliderKind: BeatmapSliderKind,
+    val patternKind: BeatmapPatternKind,
+    val timeMs: ULong,
+    val endTimeMs: ULong,
+    val x: Float,
+    val y: Float,
+    val endX: Float,
+    val endY: Float,
+    val repeats: UByte,
+    val stackDepth: UByte,
+    val comboNumber: UShort,
+    val comboColorIndex: UByte,
+    val newCombo: Boolean,
+    val sliderPoints: List<BeatmapPoint>,
+    val pixelLength: Float,
+)
+
+data class CursorKeyframe(
+    val timeMs: ULong,
+    val x: Float,
+    val y: Float,
+)
+
+data class CompiledBeatmap(
+    val seedHash: ULong,
+    val bpm: Float,
+    val approachRate: Float,
+    val circleSize: Float,
+    val circleRadiusPx: Float,
+    val preemptMs: ULong,
+    val fadeInMs: ULong,
+    val durationMs: ULong,
+    val objects: List<CompiledHitObject>,
+    val cursorKeyframes: List<CursorKeyframe>,
+)
+
+data class VisibleHitObjectState(
+    val id: UInt,
+    val kind: BeatmapObjectKind,
+    val patternKind: BeatmapPatternKind,
+    val x: Float,
+    val y: Float,
+    val endX: Float,
+    val endY: Float,
+    val repeats: UByte,
+    val comboNumber: UShort,
+    val comboColorIndex: UByte,
+    val approachProgress: Float,
+    val opacity: Float,
+    val hitProgress: Float,
+    val sliderBall: BeatmapPoint?,
+    val sliderActive: Boolean,
+    val showReverseEnd: Boolean,
+    val sliderPoints: List<BeatmapPoint>,
+)
+
+data class HitRippleState(
+    val x: Float,
+    val y: Float,
+    val comboColorIndex: UByte,
+    val age: Float,
+)
+
+data class BeatmapFrameState(
+    val effectiveTimeMs: Long,
+    val circleRadiusPx: Float,
+    val cursorX: Float,
+    val cursorY: Float,
+    val cursorTrail: List<BeatmapPoint>,
+    val visibleObjects: List<VisibleHitObjectState>,
+    val ripples: List<HitRippleState>,
+    val comboCount: UInt,
+)
+
+class BeatmapEngine private constructor() : AutoCloseable {
+    companion object {
+        fun fromPcm(
+            trackKey: String,
+            samplesMono: List<Float>,
+            sampleRate: UInt,
+            fallbackBpm: Float,
+            durationMs: ULong,
+            approachRate: Float,
+            circleSize: Float,
+            densityScale: Float,
+        ): BeatmapEngine = missingNativeCore()
+    }
+
+    fun compiled(): CompiledBeatmap = missingNativeCore()
+    fun frameState(playbackPositionMs: ULong, visualOffsetMs: Int): BeatmapFrameState = missingNativeCore()
+    override fun close() = Unit
+}
+
+fun analyzeBeatmapAudio(
+    samplesMono: List<Float>,
+    sampleRate: UInt,
+    fallbackBpm: Float,
+    durationMs: ULong,
+): AudioAnalysisProfile = missingNativeCore()
+
+fun generateCompiledBeatmap(
+    trackKey: String,
+    analysis: AudioAnalysisProfile,
+    audioFingerprint: ULong,
+    approachRate: Float,
+    circleSize: Float,
+    densityScale: Float,
+): CompiledBeatmap = missingNativeCore()
+
+

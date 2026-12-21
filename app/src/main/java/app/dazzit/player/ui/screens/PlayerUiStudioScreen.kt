@@ -999,6 +999,14 @@ fun PlayerUiStudioScreen(
                                     tag = "dazu_density_slider",
                                     onValueChange = { onUpdateDazuVisualizerConfig(cfg.copy(beatDensity = it)) },
                                 )
+                                StudioSliderCard(
+                                    title = "Visual Offset (DAC / BT)",
+                                    valueText = "${if (cfg.visualOffsetMs > 0) "+" else ""}${cfg.visualOffsetMs} ms",
+                                    value = cfg.visualOffsetMs.toFloat(),
+                                    range = -150f..150f,
+                                    tag = "dazu_visual_offset_slider",
+                                    onValueChange = { onUpdateDazuVisualizerConfig(cfg.copy(visualOffsetMs = it.roundToInt())) },
+                                )
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.AutoAwesome,
                                     title = "Show Auto-Cursor Trail",

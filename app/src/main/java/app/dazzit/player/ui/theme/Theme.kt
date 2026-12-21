@@ -137,17 +137,17 @@ private val DazzitLightColors: ColorScheme = lightColorScheme(
     outlineVariant = LightOutlineVariant,
 )
 
-val SuseFontFamily = FontFamily(
-    Font(R.font.suse, FontWeight.Normal),
-    Font(R.font.suse, FontWeight.SemiBold),
-    Font(R.font.suse, FontWeight.Bold),
+val InterFontFamily = FontFamily(
+    Font(R.font.inter, FontWeight.Normal),
+    Font(R.font.inter, FontWeight.Medium),
+    Font(R.font.inter, FontWeight.SemiBold),
+    Font(R.font.inter, FontWeight.Bold),
+    Font(R.font.inter, FontWeight.ExtraBold),
 )
 
-val UbuntuSansFontFamily = FontFamily(
-    Font(R.font.ubuntu_sans, FontWeight.Normal),
-    Font(R.font.ubuntu_sans, FontWeight.Medium),
-    Font(R.font.ubuntu_sans, FontWeight.Bold),
-)
+// Compatibility aliases so existing screens inherit Inter seamlessly without missing imports.
+val SuseFontFamily = InterFontFamily
+val UbuntuSansFontFamily = InterFontFamily
 
 val SourceCodeProFontFamily = FontFamily(
     Font(R.font.source_code_pro, FontWeight.Normal),
@@ -166,69 +166,113 @@ val AlbumCoverShape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)
 val MixCardShape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
 val MetaPillShape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp)
 
+// Calibrated Inter metrics inspired by Apple's SF Pro Optical sizing:
+// slightly tighter tracking on display/headings, generous lineHeight for CJK + descenders.
 val DazzitTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = SuseFontFamily,
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 38.sp,
+        lineHeight = 46.sp,
+        letterSpacing = (-0.9).sp,
+    ),
+    displayMedium = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 32.sp,
+        lineHeight = 40.sp,
+        letterSpacing = (-0.7).sp,
+    ),
+    displaySmall = TextStyle(
+        fontFamily = InterFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 40.sp,
-        lineHeight = 48.sp,
+        fontSize = 28.sp,
+        lineHeight = 36.sp,
         letterSpacing = (-0.5).sp,
     ),
     headlineLarge = TextStyle(
-        fontFamily = SuseFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
-        letterSpacing = (-0.25).sp,
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 27.sp,
+        lineHeight = 35.sp,
+        letterSpacing = (-0.55).sp,
     ),
     headlineMedium = TextStyle(
-        fontFamily = SuseFontFamily,
+        fontFamily = InterFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = (-0.2).sp,
+        lineHeight = 29.sp,
+        letterSpacing = (-0.35).sp,
     ),
     headlineSmall = TextStyle(
-        fontFamily = SuseFontFamily,
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 19.sp,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.25).sp,
+    ),
+    titleLarge = TextStyle(
+        fontFamily = InterFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.1).sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.3).sp,
     ),
     titleMedium = TextStyle(
-        fontFamily = UbuntuSansFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.5.sp,
         lineHeight = 22.sp,
-        letterSpacing = 0.sp,
+        letterSpacing = (-0.15).sp,
     ),
-    bodyLarge = TextStyle(
-        fontFamily = UbuntuSansFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.sp,
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = UbuntuSansFontFamily,
-        fontWeight = FontWeight.Normal,
+    titleSmall = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        letterSpacing = 0.1.sp,
+        letterSpacing = (-0.1).sp,
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.5.sp,
+        lineHeight = 23.sp,
+        letterSpacing = (-0.1).sp,
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.5.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.sp,
+    ),
+    bodySmall = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        letterSpacing = 0.05.sp,
     ),
     labelLarge = TextStyle(
-        fontFamily = UbuntuSansFontFamily,
-        fontWeight = FontWeight.Medium,
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        letterSpacing = 0.2.sp,
+        letterSpacing = 0.sp,
+    ),
+    labelMedium = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.05.sp,
     ),
     labelSmall = TextStyle(
-        fontFamily = UbuntuSansFontFamily,
+        fontFamily = InterFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.4.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.1.sp,
     ),
 )
 

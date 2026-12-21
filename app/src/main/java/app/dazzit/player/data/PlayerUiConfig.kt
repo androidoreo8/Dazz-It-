@@ -332,6 +332,7 @@ data class DazuVisualizerConfig(
     val showCursorTrail: Boolean = true,
     val showComboHud: Boolean = true,
     val uiSoundsEnabled: Boolean = false,
+    val visualOffsetMs: Int = 0,
 ) {
     fun clamped(): DazuVisualizerConfig = copy(
         blurStrengthDp = blurStrengthDp.coerceIn(0f, 32f),
@@ -339,6 +340,7 @@ data class DazuVisualizerConfig(
         approachSpeed = approachSpeed.coerceIn(0.6f, 1.6f),
         beatDensity = beatDensity.coerceIn(0.4f, 1.5f),
         circleScale = circleScale.coerceIn(0.70f, 1.35f),
+        visualOffsetMs = visualOffsetMs.coerceIn(-150, 150),
     )
 }
 

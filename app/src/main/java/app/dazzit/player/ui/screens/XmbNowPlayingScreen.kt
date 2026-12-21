@@ -546,6 +546,7 @@ fun XmbNowPlayingScreen(
                                 trackTitle = activeTrack?.title.orEmpty(),
                                 trackArtist = activeTrack?.artist.orEmpty(),
                                 trackAlbum = activeTrack?.album.orEmpty(),
+                                durationMs = uiState.durationMs,
                                 onOpenFullLyrics = onToggleLyrics,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
