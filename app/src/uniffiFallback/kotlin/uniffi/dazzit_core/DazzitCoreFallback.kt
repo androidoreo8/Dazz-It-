@@ -221,6 +221,24 @@ data class Bpa1DecodedFrame(
 
 fun bpa1DecodeAudioFrame(frameBytes: ByteArray): Bpa1DecodedFrame = missingNativeCore()
 
+data class ReceiverBufferStats(
+    val bufferedMs: UInt,
+    val targetMs: UInt,
+    val underruns: UInt,
+    val freeBytes: UInt,
+)
+
+class Bpa1FileSource(inputFd: Int) : AutoCloseable {
+    init {
+        missingNativeCore()
+    }
+
+    fun format(): AudioFormat = missingNativeCore()
+    fun skipFrames(frames: ULong): ULong = missingNativeCore()
+    fun nextPacket(maxBytes: UInt): ByteArray? = missingNativeCore()
+    override fun close() = Unit
+}
+
 class Bpa1StreamSession(
     format: AudioFormat,
     targetMs: UInt,
@@ -231,9 +249,12 @@ class Bpa1StreamSession(
     }
 
     fun pushFrameBytes(frameBytes: ByteArray): UInt = missingNativeCore()
+    fun finishInput() = Unit
+    fun drainPcmBytes(maxSamples: UInt): ByteArray = ByteArray(0)
     fun drainSamples(maxSamples: UInt): List<Int> = emptyList()
     fun bufferedMs(): UInt = 0u
     fun targetMs(): UInt = 0u
+    fun bufferStats(): ReceiverBufferStats = ReceiverBufferStats(0u, 0u, 0u, 0u)
     fun freeBytes(): UInt = 0u
     fun underruns(): UInt = 0u
     fun sequenceGaps(): UInt = 0u
@@ -326,4 +347,48 @@ fun evaluateModuleUrlGuard(
 
 fun evaluateModuleRedirectGuard(req: ModuleRedirectRequest): ModuleRedirectDecision =
     missingNativeCore()
+
+data class SourceTrack(
+    val title: String,
+    val artist: String,
+    val album: String,
+    val url: String,
+)
+
+data class SourceCatalog(
+    val version: UInt,
+    val name: String,
+    val tracks: List<SourceTrack>,
+)
+
+fun parseSourceCatalog(text: String): SourceCatalog = missingNativeCore()
+
+fun btPack(pcm: ByteArray, bits: UShort, divisor: UByte): ByteArray = missingNativeCore()
+
+fun btUnpack(block: ByteArray): ByteArray = missingNativeCore()
+
+fun playerStereo(pcm: ByteArray, width: UByte, channels: UByte): ByteArray = missingNativeCore()
+
+class LinkEncoder(
+    input: UInt,
+    bits: UShort,
+    output: UInt,
+    kbps: UInt,
+) : AutoCloseable {
+    init {
+        missingNativeCore()
+    }
+
+    fun push(bytes: ByteArray, end: Boolean): List<ByteArray> = missingNativeCore()
+    override fun close() = Unit
+}
+
+class LinkDecoder() : AutoCloseable {
+    init {
+        missingNativeCore()
+    }
+
+    fun decode(packet: ByteArray): ByteArray = missingNativeCore()
+    override fun close() = Unit
+}
 
