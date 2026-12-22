@@ -1,7 +1,6 @@
 package app.dazzit.player.hardware
 
 import app.dazzit.player.ui.screens.PlayerControls
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -158,7 +157,8 @@ class PlaybackService : Service() {
             commandTarget().onStopFromSession()
             stopPlaybackForeground()
         }
-        override fun onCustomAction(action: String, extras: android.os.Bundle?) = shortcut(action)
+        override fun onCustomAction(action: String, extras: android.os.Bundle?) =
+            PlaybackShortcutRouter.dispatch(this@PlaybackService, action)
         override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
             val key = mediaButtonIntent.getParcelableExtra<android.view.KeyEvent>(Intent.EXTRA_KEY_EVENT)
                 ?: return super.onMediaButtonEvent(mediaButtonIntent)
@@ -191,6 +191,7 @@ class PlaybackService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var artworkJob: Job? = null
     private val publication = SessionPublication()
+    private val notificationFactory by lazy { PlaybackNotificationFactory(this) }
     private var cachedArtUriKey: String? = null
     private var cachedArtBitmap: Bitmap? = null
 
@@ -239,35 +240,6 @@ class PlaybackService : Service() {
         }
     }
 
-    private fun shortcutIcon(id: String) = when (id) {
-        "like" -> android.R.drawable.btn_star_big_off
-        "lyrics", "info" -> android.R.drawable.ic_menu_info_details
-        "equalizer", "pipeline" -> android.R.drawable.ic_menu_preferences
-        "playback_mode" -> android.R.drawable.ic_menu_rotate
-        "queue", "play_next_queue" -> android.R.drawable.ic_menu_sort_by_size
-        "share" -> android.R.drawable.ic_menu_share
-        "open_file", "go_to_album" -> android.R.drawable.ic_menu_gallery
-        "add_to_playlist" -> android.R.drawable.ic_menu_add
-        "sleep_timer" -> android.R.drawable.ic_menu_recent_history
-        "go_to_artist" -> android.R.drawable.ic_menu_myplaces
-        "output", "dac_probe" -> android.R.drawable.ic_lock_silent_mode_off
-        "start_radio", "smart_dj" -> android.R.drawable.ic_media_play
-        else -> android.R.drawable.ic_menu_manage
-    }
-
-    private fun shortcut(action: String) {
-        val choice = PlayerControls.actions(this).firstOrNull { action == "dock." + it.id } ?: return
-        when (choice.id) {
-            "like" -> PlaybackOwner.player(application).toggleLikeTrack()
-            "playback_mode" -> PlaybackOwner.player(application).cyclePlaybackMode()
-            else -> {
-                PlayerControls.pending.value = choice.id
-                runCatching { startActivity(Intent(this, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
-            }
-        }
-    }
-
     override fun onCreate() {
         super.onCreate()
         PlayerControls.prefs(this).registerOnSharedPreferenceChangeListener(shortcutsChanged)
@@ -312,7 +284,11 @@ class PlaybackService : Service() {
                 systemControls.onStop()
                 return START_NOT_STICKY
             }
-            else -> if (intent?.action?.startsWith("dock.") == true) shortcut(intent.action.orEmpty()) else applySnapshot(PlaybackSessionBridge.currentSnapshot())
+            else -> if (intent?.action?.startsWith("dock.") == true) {
+                PlaybackShortcutRouter.dispatch(this, intent.action.orEmpty())
+            } else {
+                applySnapshot(PlaybackSessionBridge.currentSnapshot())
+            }
         }
         val snap = PlaybackSessionBridge.currentSnapshot()
         return if (snap.needsForeground || (snap.track != null && snap.isPaused)) {
@@ -403,19 +379,7 @@ class PlaybackService : Service() {
             mediaSession.setPlaybackState(AndroidPlaybackState.Builder()
                 .setState(AndroidPlaybackState.STATE_STOPPED, 0L, 0f)
                 .setActions(AndroidPlaybackState.ACTION_PLAY or AndroidPlaybackState.ACTION_PLAY_PAUSE or AndroidPlaybackState.ACTION_STOP).build())
-            val stop = servicePendingIntent(5, ACTION_STOP)
-            val notification = Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_media_play)
-                .setContentTitle("Dazz It · ${snapshot.route}")
-                .setContentText("Waiting for playback")
-                .setCategory(Notification.CATEGORY_TRANSPORT)
-                .setStyle(Notification.MediaStyle().setMediaSession(mediaSession.sessionToken).setShowActionsInCompactView(0, 1))
-                .addAction(Notification.Action.Builder(android.R.drawable.ic_media_play, "Play", servicePendingIntent(3, ACTION_PLAY_PAUSE)).build())
-                .setContentIntent(PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-                .setOnlyAlertOnce(true).setOngoing(true)
-                .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Disconnect", stop).build())
-                .build()
+            val notification = notificationFactory.buildWaitingNotification(snapshot.route, mediaSession.sessionToken)
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
             } else startForeground(NOTIFICATION_ID, notification)
@@ -444,7 +408,7 @@ class PlaybackService : Service() {
                 .setActions(actions)
                 .apply {
                     PlayerControls.actions(this@PlaybackService).forEach {
-                        addCustomAction("dock." + it.id, it.label, shortcutIcon(it.id))
+                        addCustomAction("dock." + it.id, it.label, PlaybackNotificationFactory.shortcutIcon(it.id))
                     }
                 }
                 .setState(
@@ -468,7 +432,12 @@ class PlaybackService : Service() {
         }
         mediaSession.setMetadata(metaBuilder.build())
 
-        val notification = buildNotification(snapshot, track)
+        val notification = notificationFactory.buildNotification(
+            snapshot = snapshot,
+            track = track,
+            sessionToken = mediaSession.sessionToken,
+            artBitmap = cachedArtBitmap,
+        )
         if (snapshot.needsForeground) {
             if (!isForegroundStarted || foregroundRoute != snapshot.route || waiting) {
                 foregroundRoute = snapshot.route
@@ -512,87 +481,6 @@ class PlaybackService : Service() {
             notificationManager.cancel(NOTIFICATION_ID)
         }
         stopSelf()
-    }
-
-    private fun buildNotification(snapshot: MediaSessionSnapshot, track: LibraryTrack): Notification {
-        val openAppIntent = PendingIntent.getActivity(
-            this,
-            1,
-            Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val prevPending = servicePendingIntent(2, ACTION_PREV)
-        val playPausePending = servicePendingIntent(3, ACTION_PLAY_PAUSE)
-        val nextPending = servicePendingIntent(4, ACTION_NEXT)
-        val stopPending = servicePendingIntent(5, ACTION_STOP)
-
-        val fidelityTag = when (snapshot.outputStatus) {
-            OutputStatus.BIT_PERFECT -> "Bit-Perfect"
-            OutputStatus.PROCESSING -> "Processing"
-            OutputStatus.LOSSY -> "Lossy"
-            OutputStatus.IDLE -> "Idle"
-        }
-
-        val builder = Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(track.title)
-            .setContentText("${track.artist} · $fidelityTag")
-            .setSubText("${track.codec.name} ${track.format.formatted()}")
-            .setContentIntent(openAppIntent)
-            .setCategory(Notification.CATEGORY_TRANSPORT)
-            .setDeleteIntent(if (snapshot.needsForeground) null else stopPending)
-            .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setOnlyAlertOnce(true)
-            .setOngoing(snapshot.needsForeground)
-            .addAction(
-                Notification.Action.Builder(
-                    android.R.drawable.ic_media_previous,
-                    "Previous",
-                    prevPending,
-                ).build()
-            )
-            .addAction(
-                Notification.Action.Builder(
-                    if (snapshot.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-                    if (snapshot.isPlaying) "Pause" else "Play",
-                    playPausePending,
-                ).build()
-            )
-            .addAction(
-                Notification.Action.Builder(
-                    android.R.drawable.ic_media_next,
-                    "Next",
-                    nextPending,
-                ).build()
-            )
-            .setStyle(
-                Notification.MediaStyle()
-                    .setMediaSession(mediaSession.sessionToken)
-                    .setShowActionsInCompactView(0, 1, 2)
-            )
-
-        PlayerControls.actions(this).forEachIndexed { i, item ->
-            builder.addAction(Notification.Action.Builder(shortcutIcon(item.id), item.label,
-                servicePendingIntent(20+i, "dock." + item.id)).build())
-        }
-        cachedArtBitmap?.let { builder.setLargeIcon(it) }
-        return builder.build()
-    }
-
-    private fun servicePendingIntent(reqCode: Int, action: String): PendingIntent {
-        val intent = Intent(this, PlaybackService::class.java).apply {
-            this.action = action
-        }
-        return PendingIntent.getService(
-            this,
-            reqCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
     }
 
     private fun ensureNotificationChannel() {

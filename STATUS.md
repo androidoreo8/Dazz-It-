@@ -1,5 +1,9 @@
 # Status
 
+## PlaybackService split
+
+Extracted notification building into `PlaybackNotificationFactory` (including `buildWaitingNotification` and `shortcutIcon`) and dock shortcut resolution/dispatch into `PlaybackShortcutRouter`, with no behavior changes to `onTaskRemoved`, `applySnapshot`, or foreground lifecycle (the Y700 swipe-away playback-stop bug is not fixed in this slice). Added `PlaybackServiceSplitTest` covering icon mapping, shortcut resolution, and the waiting notification structure, and added `.spannercg/` to `.gitignore`. Verified locally via diff review and symbol/import checks only; Android compilation and unit tests are assumed pending GitHub Actions CI (`gradlew.bat`, Android SDK, and `cargo` are not installed on this machine).
+
 ## Draft · Local rhythm analysis
 
 Dazu! and Dazhu share a cancellable Rust scan for supported local tracks up to 15 minutes. Online, Widdit and other live sources project recurring patterns from recent playback telemetry. The existing generator covers startup and missing telemetry. Verify sync after seeking, frame pacing and battery use on both tablets before release. Playback and fidelity are unchanged.
