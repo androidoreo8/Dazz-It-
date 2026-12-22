@@ -878,6 +878,8 @@ fun CassetteNowPlayingScreen(
     var openReelSwapToken by remember { mutableStateOf(0L) }
     var openReelSwapDir by remember { mutableStateOf(1) }
     var openReelSwipeReady by remember { mutableStateOf(false) }
+    var openReelPlayRequestToken by remember { mutableStateOf(0L) }
+    var openReelReady by remember { mutableStateOf(true) }
 
     var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
     LaunchedEffect(uiState.trackTransitionEvent.eventId, cassetteCfg.deckLayout) {
@@ -935,7 +937,13 @@ fun CassetteNowPlayingScreen(
         onNavigateEq = onNavigateEq,
         onNavigateProbe = onNavigateProbe,
         onNavigateSettings = onNavigateSettings,
-        onTogglePlayPause = { togglePlaybackWithDeck() },
+        onTogglePlayPause = {
+            if (isOpenReel && !uiState.isPlaying && !openReelReady) {
+                openReelPlayRequestToken += 1L
+            } else {
+                togglePlaybackWithDeck()
+            }
+        },
         onSkipNext = {
             if (isOpenReel) {
                 openReelSwapDir = 1
@@ -1075,6 +1083,13 @@ fun CassetteNowPlayingScreen(
                 onSwapDirection = openReelSwapDir,
                 onTapStageForInfo = onTapStage,
                 onSwipeReadyChanged = { ready -> openReelSwipeReady = ready },
+                playRequestToken = openReelPlayRequestToken,
+                onReadinessChanged = { ready -> openReelReady = ready },
+                onPlaybackReady = {
+                    if (!uiState.isPlaying) {
+                        togglePlaybackWithDeck()
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
             )
             return@AnalogNowPlayingShell

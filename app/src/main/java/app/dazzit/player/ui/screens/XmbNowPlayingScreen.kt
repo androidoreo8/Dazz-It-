@@ -360,11 +360,8 @@ fun XmbNowPlayingScreen(
         )
         if (defaultCfg.showBackgroundArcGuide && settings.showArtworkWaveOverlay && defaultCfg.showArtworkWaveOverlay) {
             XmbSilkWaveBackdrop(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(380.dp)
-                    .align(Alignment.TopCenter),
-                alpha = 0.22f,
+                modifier = Modifier.fillMaxSize(),
+                alpha = 0.28f,
             )
         }
 
@@ -506,27 +503,9 @@ fun XmbNowPlayingScreen(
                                     }
                                 }
 
-                                // Smoothly blended translucent vertical fade into surface background
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer { alpha = gradientBlend }
-                                        .background(
-                                            Brush.verticalGradient(
-                                                0.0f to Color.Transparent,
-                                                0.46f to MaterialTheme.colorScheme.surface.copy(alpha = 0.42f),
-                                                1.0f to MaterialTheme.colorScheme.surface,
-                                            ),
-                                        ),
-                                )
                             }
 
-                            if (defaultCfg.showBackgroundArcGuide && settings.showArtworkWaveOverlay && defaultCfg.showArtworkWaveOverlay) {
-                                XmbSilkWaveBackdrop(
-                                    modifier = Modifier.fillMaxSize(),
-                                    alpha = 0.28f,
-                                )
-                            }
+                            // Single background XmbSilkWaveBackdrop renders behind all UI elements at root level.
 
                             FidelityStatusWithCodecBadge(
                                 status = uiState.outputStatus,
@@ -974,7 +953,7 @@ fun XmbNowPlayingScreen(
 
         if (isSplitLandscape) {
             val stageWidthFraction by animateFloatAsState(
-                targetValue = if (!isImmersiveLyricsFullscreen) 0.50f else 1.0f,
+                targetValue = if (!isImmersiveLyricsFullscreen) 0.58f else 1.0f,
                 animationSpec = motion.tweenSpec(320),
                 label = "xmbLandscapeStageFrac",
             )
@@ -1001,7 +980,7 @@ fun XmbNowPlayingScreen(
                             .fillMaxHeight()
                             .statusBarsPadding()
                             .graphicsLayer {
-                                alpha = (1f - (stageWidthFraction - 0.50f) * 2f).coerceIn(0f, 1f)
+                                alpha = (1f - (stageWidthFraction - 0.58f) * 2.38f).coerceIn(0f, 1f)
                             },
                     )
                 }

@@ -186,6 +186,7 @@ internal fun AnalogNowPlayingShell(
     onSeekScrubStep: ((targetMs: Long, deltaX: Float) -> Unit)? = null,
     onSeekScrubEnd: (() -> Unit)? = null,
     fullScreenWhenControlsFade: Boolean = false,
+    unclippedFullScreenStage: Boolean = false,
     stageVisual: @Composable (
         track: LibraryTrack?,
         progress: Float,
@@ -439,19 +440,23 @@ internal fun AnalogNowPlayingShell(
                                 )
                             }
 
-                            val stageTopPad = if (fullScreenWhenControlsFade && !controlsVisible) 0.dp else 48.dp
-                            val stageBottomPad = if (fullScreenWhenControlsFade && !controlsVisible) {
-                                0.dp
-                            } else if (settings.showBottomLyricsCaption) {
-                                44.dp
-                            } else {
-                                10.dp
+                            val stageTopPad = when {
+                                unclippedFullScreenStage -> 0.dp
+                                fullScreenWhenControlsFade && !controlsVisible -> 0.dp
+                                isSplitLandscape -> 12.dp
+                                else -> 48.dp
+                            }
+                            val stageBottomPad = when {
+                                unclippedFullScreenStage -> 0.dp
+                                fullScreenWhenControlsFade && !controlsVisible -> 0.dp
+                                settings.showBottomLyricsCaption -> if (isSplitLandscape) 34.dp else 44.dp
+                                else -> if (isSplitLandscape) 6.dp else 10.dp
                             }
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(top = stageTopPad, bottom = stageBottomPad)
-                                    .clipToBounds(),
+                                    .then(if (unclippedFullScreenStage) Modifier else Modifier.clipToBounds()),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 CompositionLocalProvider(LocalPlayerControlsVisible provides controlsVisible) {
@@ -828,19 +833,79 @@ internal fun AnalogNowPlayingShell(
             }
         }
 
-        val visualizerFullBleed = fullScreenWhenControlsFade && !uiState.showLyrics
+        val visualizerFullBleed = (fullScreenWhenControlsFade || unclippedFullScreenStage) && !uiState.showLyrics
         val expandOverlayAlpha by animateFloatAsState(
-            targetValue = if (controlsVisible || !visualizerFullBleed) 1f else 0f,
+            targetValue = if (controlsVisible || !visualizerFullBleed || unclippedFullScreenStage) 1f else 0f,
             animationSpec = motion.tweenSpec(320),
             label = "analogOverlayFade",
         )
         val stageWidthFraction by animateFloatAsState(
-            targetValue = if (isSplitLandscape && !isImmersiveLyricsFullscreen) 0.50f else 1.0f,
+            targetValue = if (isSplitLandscape && !isImmersiveLyricsFullscreen) 0.58f else 1.0f,
             animationSpec = motion.tweenSpec(320),
             label = "analogLandscapeStageFrac",
         )
 
-        if (visualizerFullBleed) {
+        if (unclippedFullScreenStage && !uiState.showLyrics) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Full-screen unimpeded visual stage from y=0 to bottom edge (UI overlays allowed)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .horizontalTrackSkipSwipe(
+                            enabled = stageSwipeGate && !uiState.showLyrics,
+                            onSkipPrevious = onSkipPrevious,
+                            onSkipNext = onSkipNext,
+                        ),
+                ) {
+                    CompositionLocalProvider(LocalPlayerControlsVisible provides controlsVisible) {
+                        stageVisual(activeTrack, progress) { showInfoSheet = true }
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = hPad, vertical = 6.dp)
+                        .zIndex(2f),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    FidelityStatusWithCodecBadge(
+                        status = uiState.outputStatus,
+                        track = activeTrack,
+                        showCodecBadge = settings.showAudioCodecBadge,
+                        onClick = { showInfoSheet = true },
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .widthIn(max = adaptive.contentMaxWidth)
+                        .fillMaxWidth()
+                        .navigationBarsPadding(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    BottomLyricsCaptionStrip(
+                        lyrics = uiState.activeLyrics,
+                        positionMs = uiState.positionMs,
+                        isLoading = uiState.isLoadingLyrics,
+                        visible = settings.showBottomLyricsCaption && activeTrack != null,
+                        autoRomanize = settings.autoRomanizeLyrics,
+                        swapRomanizationAsMain = settings.swapRomanizationAsMain,
+                        miniLyricsStyle = settings.miniLyricsStyle,
+                        lyricsOffsetMs = settings.lyricsOffsetMs,
+                        trackTitle = activeTrack?.title.orEmpty(),
+                        trackArtist = activeTrack?.artist.orEmpty(),
+                        trackAlbum = activeTrack?.album.orEmpty(),
+                        durationMs = uiState.durationMs,
+                        onOpenFullLyrics = onToggleLyrics,
+                        modifier = Modifier.padding(horizontal = hPad, vertical = 4.dp),
+                    )
+                    controlsColumnBlock(Modifier.fillMaxWidth())
+                }
+            }
+        } else if (visualizerFullBleed) {
             Box(modifier = Modifier.fillMaxSize()) {
                 stageContent(Modifier.fillMaxSize())
                 if (expandOverlayAlpha > 0.01f) {
@@ -879,7 +944,7 @@ internal fun AnalogNowPlayingShell(
                             .fillMaxHeight()
                             .statusBarsPadding()
                             .graphicsLayer {
-                                alpha = (1f - (stageWidthFraction - 0.50f) * 2f).coerceIn(0f, 1f)
+                                alpha = (1f - (stageWidthFraction - 0.58f) * 2.38f).coerceIn(0f, 1f)
                             },
                     )
                 }

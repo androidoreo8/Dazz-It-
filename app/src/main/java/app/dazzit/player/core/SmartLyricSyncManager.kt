@@ -468,6 +468,68 @@ class SmartLyricSyncManager(private val context: Context) {
         }
     }
 
+    /**
+     * Aligns unsynced lyric lines to monotonic timestamps using cached Smart Sync LRC when
+     * present, otherwise computing energy/VAD-bounded character-weighted vocal pacing across
+     * the track duration so Smart Sync takes over scrolling immediately.
+     */
+    fun smartAlignTrackLyrics(
+        cacheKey: String,
+        lines: List<String>,
+        durationMs: Long,
+        selectedModelIds: Set<String> = emptySet(),
+        energyEnvelope: FloatArray? = null,
+    ): List<Pair<Long, String>> {
+        if (lines.isEmpty()) return emptyList()
+        val cached = getCachedLrc(cacheKey)
+        if (!cached.isNullOrBlank()) {
+            val parsed = parseSimpleLrc(cached)
+            if (parsed.isNotEmpty()) return parsed
+        }
+        val aligned = SmartLyricSyncCatalog.alignLinesToTimestamps(
+            lines = lines,
+            durationMs = durationMs,
+            energyEnvelope = energyEnvelope,
+        )
+        if (aligned.isNotEmpty()) {
+            val lrcText = buildString {
+                for ((ts, text) in aligned) {
+                    append(SmartLyricSyncCatalog.formatLrcTimestamp(ts))
+                    append(text)
+                    append('\n')
+                }
+            }
+            putCachedLrc(cacheKey, lrcText)
+        }
+        return aligned
+    }
+
+    fun hasInstalledModel(selectedModelIds: Set<String>): Boolean =
+        selectedModelIds.any { id ->
+            id != SmartLyricSyncCatalog.SILERO_VAD_MODEL_ID && modelFile(id).let { it.exists() && it.length() > 0L }
+        }
+
+    private fun parseSimpleLrc(lrc: String): List<Pair<Long, String>> {
+        val regex = Regex("""\[(\d{2}):(\d{2})(?:\.(\d{2,3}))?](.*)""")
+        val out = ArrayList<Pair<Long, String>>()
+        for (raw in lrc.lineSequence()) {
+            val m = regex.matchEntire(raw.trim()) ?: continue
+            val min = m.groupValues[1].toLongOrNull() ?: continue
+            val sec = m.groupValues[2].toLongOrNull() ?: continue
+            val fracRaw = m.groupValues[3]
+            val fracMs = when (fracRaw.length) {
+                2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
+                3 -> fracRaw.toLongOrNull() ?: 0L
+                else -> 0L
+            }
+            val text = m.groupValues[4].trim()
+            if (text.isNotEmpty()) {
+                out.add((min * 60_000L + sec * 1000L + fracMs) to text)
+            }
+        }
+        return out.sortedBy { it.first }
+    }
+
     private fun safeHashKey(raw: String): String {
         val md = MessageDigest.getInstance("SHA-256")
         return md.digest(raw.toByteArray(Charsets.UTF_8)).take(16).joinToString("") { "%02x".format(it) }
@@ -478,5 +540,46 @@ class SmartLyricSyncManager(private val context: Context) {
         val prev = curr[modelId] ?: SmartLyricDownloadState(modelId = modelId)
         curr[modelId] = transform(prev)
         _states.value = curr
+    }
+}
+
+/**
+ * Pure cadence & optional VAD energy-envelope timestamp aligner for Smart Sync fallback.
+ */
+fun SmartLyricSyncCatalog.alignLinesToTimestamps(
+    lines: List<String>,
+    durationMs: Long,
+    energyEnvelope: FloatArray? = null,
+): List<Pair<Long, String>> {
+    val nonEmpty = lines.map { it.trim() }.filter { it.isNotEmpty() }
+    if (nonEmpty.isEmpty()) return emptyList()
+    val safeDur = durationMs.coerceAtLeast(nonEmpty.size * 1_500L)
+
+    // Detect vocal active span using energy envelope when available; otherwise use standard song framing.
+    var startMs = (safeDur * 0.04f).toLong()
+    var endMs = (safeDur * 0.94f).toLong()
+    if (energyEnvelope != null && energyEnvelope.size >= 8) {
+        val peak = energyEnvelope.maxOrNull()?.coerceAtLeast(0.01f) ?: 1f
+        val threshold = peak * 0.18f
+        val firstActive = energyEnvelope.indexOfFirst { it >= threshold }
+        val lastActive = energyEnvelope.indexOfLast { it >= threshold }
+        if (firstActive >= 0 && lastActive > firstActive) {
+            val n = energyEnvelope.size.toFloat()
+            startMs = ((firstActive / n) * safeDur).toLong().coerceIn(0L, safeDur / 3L)
+            endMs = (((lastActive + 1) / n) * safeDur).toLong().coerceIn(startMs + nonEmpty.size * 400L, safeDur)
+        }
+    }
+    val spanMs = (endMs - startMs).coerceAtLeast(nonEmpty.size * 400L)
+    val weights = nonEmpty.map { line ->
+        val words = line.split(Regex("\\s+")).count { it.isNotBlank() }.coerceAtLeast(1)
+        (words * 1.4f + line.length * 0.18f).coerceAtLeast(1.5f)
+    }
+    val totalWeight = weights.sum().coerceAtLeast(1f)
+    var cursor = startMs.toDouble()
+    return nonEmpty.mapIndexed { idx, text ->
+        val ts = cursor.toLong().coerceIn(0L, safeDur - 100L)
+        val step = (weights[idx] / totalWeight) * spanMs.toDouble()
+        cursor += step
+        ts to text
     }
 }

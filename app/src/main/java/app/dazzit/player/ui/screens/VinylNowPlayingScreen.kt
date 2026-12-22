@@ -1163,23 +1163,7 @@ fun VinylNowPlayingScreen(
                 }
             }
 
-            // Seamless vertical fade at bottom edge of vinyl above lyrics/track identity (matches HTML h-32 fade)
-            Box(
-                modifier = Modifier
-                    .zIndex(1f)
-                    .fillMaxWidth()
-                    .height(92.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                colorScheme.surface.copy(alpha = 0.80f),
-                                colorScheme.surface,
-                            ),
-                        ),
-                    ),
-            )
+            // Bottom dark gradient fade removed so the vinyl disc stays unimpeded.
 
             // Bottom-Left Machined Gimbal Base, Dynamic Cast Shadow & Mirrored S-Shaped Metallic Tonearm
             // Also hosts the unified turntable gesture router so tonearm hits take priority while paused

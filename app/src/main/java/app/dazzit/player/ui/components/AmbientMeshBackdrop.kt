@@ -144,7 +144,7 @@ fun AmbientAlbumMeshBackdrop(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(colorD, lerp(colorD, Color(0xFF07080C), 0.55f)),
+                    colors = listOf(colorD, lerp(colorD, colorB, 0.20f)),
                 ),
             ),
     ) {

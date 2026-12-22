@@ -147,7 +147,29 @@ internal fun PortableWalkmanCassetteDeck(
     )
 
     var scrubbingProgress by remember { mutableStateOf<Float?>(null) }
-    val effectiveProgress = scrubbingProgress ?: clampedProgress
+    var pendingSeekFrac by remember { mutableStateOf<Float?>(null) }
+    var pendingSeekSetAtMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(track?.id) {
+        scrubbingProgress = null
+        pendingSeekFrac = null
+        pendingSeekSetAtMs = 0L
+    }
+    LaunchedEffect(clampedProgress, pendingSeekFrac, pendingSeekSetAtMs) {
+        val target = pendingSeekFrac ?: return@LaunchedEffect
+        if (kotlin.math.abs(clampedProgress - target) <= 0.025f) {
+            pendingSeekFrac = null
+            return@LaunchedEffect
+        }
+        val elapsedSinceSeek = android.os.SystemClock.elapsedRealtime() - pendingSeekSetAtMs
+        val remaining = (900L - elapsedSinceSeek).coerceAtLeast(0L)
+        if (remaining > 0L) {
+            kotlinx.coroutines.delay(remaining)
+        }
+        if (pendingSeekFrac == target) {
+            pendingSeekFrac = null
+        }
+    }
+    val effectiveProgress = (scrubbingProgress ?: pendingSeekFrac ?: clampedProgress).coerceIn(0f, 1f)
     val packState = remember(effectiveProgress) { computeRealisticTapePackState(effectiveProgress) }
 
     val scope = rememberCoroutineScope()
@@ -193,8 +215,12 @@ internal fun PortableWalkmanCassetteDeck(
         }
     }
 
-    val elapsedText = remember(scrubbingProgress, uiState.positionMs, durationMs) {
-        val shownMs = scrubbingProgress?.let { (it * durationMs).toLong() } ?: uiState.positionMs
+    val elapsedText = remember(scrubbingProgress, pendingSeekFrac, uiState.positionMs, durationMs) {
+        val shownMs = when {
+            scrubbingProgress != null -> (scrubbingProgress!! * durationMs).toLong()
+            pendingSeekFrac != null -> (pendingSeekFrac!! * durationMs).toLong()
+            else -> uiState.positionMs
+        }
         val totalSec = (shownMs / 1000L).coerceAtLeast(0L)
         String.format(Locale.US, "%d:%02d", totalSec / 60L, totalSec % 60L)
     }
@@ -697,6 +723,8 @@ internal fun PortableWalkmanCassetteDeck(
                                     .pointerInput(durationMs) {
                                         detectTapGestures { pos ->
                                             val frac = (pos.x / railWidthPx).coerceIn(0f, 1f)
+                                            pendingSeekFrac = frac
+                                            pendingSeekSetAtMs = android.os.SystemClock.elapsedRealtime()
                                             onSeekTo((frac * durationMs).toLong())
                                         }
                                     }
@@ -719,6 +747,8 @@ internal fun PortableWalkmanCassetteDeck(
                                                 val target = scrubbingProgress
                                                 scrubbingProgress = null
                                                 if (target != null) {
+                                                    pendingSeekFrac = target
+                                                    pendingSeekSetAtMs = android.os.SystemClock.elapsedRealtime()
                                                     onSeekTo((target * durationMs).toLong())
                                                 }
                                             },
@@ -832,7 +862,11 @@ internal fun PortableWalkmanCassetteDeck(
                                 onHoldSeekEnd = {
                                     val target = latestScrub
                                     scrubbingProgress = null
-                                    if (target != null) onSeekTo((target * currentDurMs).toLong())
+                                    if (target != null) {
+                                        pendingSeekFrac = target
+                                        pendingSeekSetAtMs = android.os.SystemClock.elapsedRealtime()
+                                        onSeekTo((target * currentDurMs).toLong())
+                                    }
                                 },
                                 modifier = Modifier.weight(1f),
                             )
@@ -859,7 +893,11 @@ internal fun PortableWalkmanCassetteDeck(
                                 onHoldSeekEnd = {
                                     val target = latestScrub
                                     scrubbingProgress = null
-                                    if (target != null) onSeekTo((target * currentDurMs).toLong())
+                                    if (target != null) {
+                                        pendingSeekFrac = target
+                                        pendingSeekSetAtMs = android.os.SystemClock.elapsedRealtime()
+                                        onSeekTo((target * currentDurMs).toLong())
+                                    }
                                 },
                                 modifier = Modifier.weight(1f),
                             )

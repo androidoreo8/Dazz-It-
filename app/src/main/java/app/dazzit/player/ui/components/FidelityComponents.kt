@@ -21,7 +21,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -170,21 +172,7 @@ internal fun computeTargetSplashWaveFactor(
     0.0f
 }
 
-internal fun sampleXmbRibbonY(
-    u: Float,
-    heightPx: Float,
-    centerFrac: Float,
-    ampFrac: Float,
-    freq: Float,
-    phaseOffset: Float,
-    travelRad: Float,
-): Float {
-    val envelope = 0.65f + 0.35f * kotlin.math.sin(u * kotlin.math.PI.toFloat())
-    val theta = u * freq * 2.0f * kotlin.math.PI.toFloat() + phaseOffset * 2.0f * kotlin.math.PI.toFloat() - travelRad
-    val primarySine = kotlin.math.sin(theta)
-    val secondaryHarmonic = kotlin.math.cos(theta * 0.65f - phaseOffset * 1.4f)
-    return heightPx * centerFrac + (primarySine * 0.72f + secondaryHarmonic * 0.28f) * heightPx * ampFrac * envelope
-}
+// Multi-harmonic sampleXmbRibbonY removed; all XMB waves use pure single-sine XmbRibbonMath.
 
 /**
  * Sony PS3 / PSP Go XrossMediaBar flowing silk-ribbon wallpaper.
@@ -270,17 +258,34 @@ fun XmbPspGoWallpaper(
         )
     }
 
+    val topPath = remember { Path() }
+    val bottomPath = remember { Path() }
+    val ribbonPath = remember { Path() }
+
     Box(modifier = modifier) {
         Canvas(modifier = Modifier.matchParentSize()) {
             val w = size.width
             val h = size.height
             if (w <= 0f || h <= 0f) return@Canvas
 
-            // 1) Canonical Sony XMB gradient background
-            when (xmbGradientVariant) {
+            // 1) Dynamic Sony XMB gradient background when a custom theme is chosen, otherwise
+            // seamless midnight sapphire (#04153b) -> deep cobalt (#0a2e73) radial atmosphere.
+            val useDefaultRoyalBlue = xmbColorTheme == app.dazzit.player.ui.theme.XmbColorTheme.DEFAULT && darkTheme
+            if (useDefaultRoyalBlue) {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            XmbRibbonMath.DEEP_COBALT,
+                            XmbRibbonMath.MIDNIGHT_SAPPHIRE,
+                        ),
+                        center = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.48f),
+                        radius = kotlin.math.max(w, h) * 0.85f,
+                    ),
+                )
+            } else when (xmbGradientVariant) {
                 app.dazzit.player.ui.theme.XmbGradientVariant.CLASSIC_VIGNETTE -> {
                     drawRect(
-                        brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        brush = Brush.radialGradient(
                             0.0f to palette.midSweep,
                             0.58f to palette.cornerBottomRight.copy(alpha = 0.88f),
                             1.0f to palette.cornerTopLeft,
@@ -291,7 +296,7 @@ fun XmbPspGoWallpaper(
                 }
                 app.dazzit.player.ui.theme.XmbGradientVariant.PS3_PRE3_MIDNIGHT -> {
                     drawRect(
-                        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        brush = Brush.verticalGradient(
                             0.0f to palette.cornerTopLeft,
                             0.48f to palette.midSweep,
                             1.0f to palette.cornerBottomRight,
@@ -300,7 +305,7 @@ fun XmbPspGoWallpaper(
                 }
                 app.dazzit.player.ui.theme.XmbGradientVariant.PSP_DUAL_TONE -> {
                     drawRect(
-                        brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                        brush = Brush.linearGradient(
                             0.0f to palette.cornerTopLeft,
                             0.52f to palette.midSweep,
                             1.0f to palette.cornerBottomRight,
@@ -312,9 +317,8 @@ fun XmbPspGoWallpaper(
                 app.dazzit.player.ui.theme.XmbGradientVariant.PS3_SILK_HORIZON,
                 app.dazzit.player.ui.theme.XmbGradientVariant.PS3_ORIGINAL_DYNAMIC,
                 -> {
-                    // Authentic PS3 Silk Horizon: obsidian upper-left sweeping diagonally into radiant theme light
                     drawRect(
-                        brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                        brush = Brush.linearGradient(
                             0.0f to palette.cornerTopLeft,
                             0.42f to palette.midSweep,
                             0.78f to palette.cornerBottomRight,
@@ -326,219 +330,16 @@ fun XmbPspGoWallpaper(
                 }
             }
 
-            val travelRad = waveState.travelPhase + animatedPageOffset * 1.12f
-            val flare = (
-                kotlin.math.abs(waveState.directionalVelocity) * 0.055f +
-                    waveState.splashSpeedFactor * 0.24f
-                ).coerceAtMost(0.34f)
-            val samples = 64
-
-            fun buildPs3SilkRibbon(
-                centerFrac: Float,
-                diagonalSlope: Float,
-                ampFrac: Float,
-                freq: Float,
-                phaseOffset: Float,
-                upperThicknessPx: Float,
-                lowerThicknessPx: Float,
-                twistFreq: Float,
-            ): Triple<Path, Path, Path> {
-                val crestPath = Path()
-                val bodyFillPath = Path()
-                val lowerFoldPath = Path()
-                val upperPts = ArrayList<androidx.compose.ui.geometry.Offset>(samples + 1)
-                val lowerPts = ArrayList<androidx.compose.ui.geometry.Offset>(samples + 1)
-
-                for (i in 0..samples) {
-                    val u = i.toFloat() / samples.toFloat()
-                    val x = -w * 0.06f + u * (w * 1.12f)
-                    val slopeOffset = (u - 0.5f) * diagonalSlope * h
-                    val baseY = sampleXmbRibbonY(
-                        u = u,
-                        heightPx = h,
-                        centerFrac = centerFrac,
-                        ampFrac = ampFrac * (1f + flare),
-                        freq = freq,
-                        phaseOffset = phaseOffset,
-                        travelRad = travelRad,
-                    ) + slopeOffset
-
-                    // 3D twisted silk ribbon width modulation (pinches & swells smoothly like PS3 GLSL ribbon)
-                    val twist = kotlin.math.sin((u * twistFreq * kotlin.math.PI.toFloat()) - travelRad * 0.36f + phaseOffset * 3.1f)
-                    val upperSpread = upperThicknessPx * (0.28f + 0.72f * kotlin.math.abs(twist))
-                    val lowerSpread = lowerThicknessPx * (0.35f + 0.65f * kotlin.math.abs(kotlin.math.cos((u * twistFreq * 0.75f * kotlin.math.PI.toFloat()) + travelRad * 0.24f)))
-
-                    val upY = baseY - upperSpread
-                    val loY = baseY + lowerSpread
-                    upperPts.add(androidx.compose.ui.geometry.Offset(x, upY))
-                    lowerPts.add(androidx.compose.ui.geometry.Offset(x, loY))
-
-                    if (i == 0) {
-                        crestPath.moveTo(x, upY)
-                        lowerFoldPath.moveTo(x, loY)
-                    } else {
-                        crestPath.lineTo(x, upY)
-                        lowerFoldPath.lineTo(x, loY)
-                    }
-                }
-
-                bodyFillPath.moveTo(upperPts.first().x, upperPts.first().y)
-                for (i in 1 until upperPts.size) {
-                    bodyFillPath.lineTo(upperPts[i].x, upperPts[i].y)
-                }
-                for (i in lowerPts.indices.reversed()) {
-                    bodyFillPath.lineTo(lowerPts[i].x, lowerPts[i].y)
-                }
-                bodyFillPath.close()
-                return Triple(crestPath, bodyFillPath, lowerFoldPath)
-            }
-
-            // 2) Atmospheric lower-right silk bloom behind the main wave
-            drawCircle(
-                brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                    0.0f to palette.ribbonCore.copy(alpha = if (palette.isSoftWhiteMode) 0.14f else 0.24f),
-                    0.55f to palette.ribbonCore.copy(alpha = if (palette.isSoftWhiteMode) 0.05f else 0.08f),
-                    1.0f to Color.Transparent,
-                    center = androidx.compose.ui.geometry.Offset(w * 0.66f, h * 0.64f),
-                    radius = maxOf(w, h) * 0.68f,
-                ),
-                radius = maxOf(w, h) * 0.68f,
-                center = androidx.compose.ui.geometry.Offset(w * 0.66f, h * 0.64f),
+            // 2) Clean-slate 4-layer twisting single-frequency silk ribbon + 32 upward light motes
+            val tSec = waveState.travelPhase.toDouble() + animatedPageOffset.toDouble() * 1.12
+            drawXmbTwistingSilkRibbonsAndMotes(
+                t = tSec,
+                opacityMul = if (palette.isSoftWhiteMode) 0.95f else 1.0f,
+                topPath = topPath,
+                bottomPath = bottomPath,
+                ribbonPath = ribbonPath,
+                tint = if (palette.isSoftWhiteMode) Color.White else palette.ribbonCrest,
             )
-
-            val veilAlpha = if (palette.isSoftWhiteMode) 0.26f else if (darkTheme) 0.24f else 0.18f
-            val silkAlpha = if (palette.isSoftWhiteMode) 0.32f else if (darkTheme) 0.28f else 0.22f
-            val crestAlpha = if (palette.isSoftWhiteMode) 0.55f else if (darkTheme) 0.42f else 0.36f
-
-            // 3) Back broad diaphanous silk curtain (wide sweeping S-fold)
-            val (backCrest, backFill, _) = buildPs3SilkRibbon(
-                centerFrac = 0.47f,
-                diagonalSlope = 0.08f,
-                ampFrac = 0.115f,
-                freq = 0.62f,
-                phaseOffset = 0.12f,
-                upperThicknessPx = h * 0.095f,
-                lowerThicknessPx = h * 0.135f,
-                twistFreq = 1.05f,
-            )
-            drawPath(
-                path = backFill,
-                brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                    0.0f to palette.ribbonCrest.copy(alpha = veilAlpha * 0.55f),
-                    0.35f to palette.ribbonBody.copy(alpha = veilAlpha),
-                    1.0f to palette.ribbonCore.copy(alpha = 0.02f),
-                    startY = h * 0.24f,
-                    endY = h * 0.78f,
-                ),
-            )
-            drawPath(
-                path = backCrest,
-                color = palette.ribbonCrest.copy(alpha = crestAlpha * 0.38f),
-                style = Stroke(width = 3.2f, cap = StrokeCap.Round),
-            )
-
-            // 4) Primary hero PS3 silk ribbon (crisp luminous specular crest + sculpted translucent fold)
-            val (heroCrest, heroFill, heroLower) = buildPs3SilkRibbon(
-                centerFrac = 0.52f,
-                diagonalSlope = -0.05f,
-                ampFrac = 0.095f,
-                freq = 0.78f,
-                phaseOffset = 0.38f,
-                upperThicknessPx = h * 0.058f,
-                lowerThicknessPx = h * 0.098f,
-                twistFreq = 1.32f,
-            )
-            drawPath(
-                path = heroFill,
-                brush = androidx.compose.ui.graphics.Brush.linearGradient(
-                    0.0f to palette.ribbonCrest.copy(alpha = silkAlpha * 0.95f),
-                    0.28f to palette.ribbonBody.copy(alpha = silkAlpha * 0.72f),
-                    0.72f to palette.ribbonCore.copy(alpha = silkAlpha * 0.38f),
-                    1.0f to palette.ribbonCore.copy(alpha = 0.04f),
-                    start = androidx.compose.ui.geometry.Offset(w * 0.15f, h * 0.32f),
-                    end = androidx.compose.ui.geometry.Offset(w * 0.85f, h * 0.74f),
-                ),
-            )
-            // Soft outer halo along the silk ridge
-            drawPath(
-                path = heroCrest,
-                color = palette.ribbonCrest.copy(alpha = crestAlpha * 0.36f),
-                style = Stroke(width = 6.5f, cap = StrokeCap.Round),
-            )
-            // Crisp specular silk edge
-            drawPath(
-                path = heroCrest,
-                color = palette.ribbonCrest.copy(alpha = crestAlpha),
-                style = Stroke(width = 2.1f, cap = StrokeCap.Round),
-            )
-            drawPath(
-                path = heroLower,
-                color = palette.ribbonBody.copy(alpha = crestAlpha * 0.30f),
-                style = Stroke(width = 1.3f, cap = StrokeCap.Round),
-            )
-
-            // 5) Foreground fine harmonic silk filament weaving through the hero fold
-            val (fineCrest, fineFill, _) = buildPs3SilkRibbon(
-                centerFrac = 0.57f,
-                diagonalSlope = -0.10f,
-                ampFrac = 0.068f,
-                freq = 1.06f,
-                phaseOffset = 0.71f,
-                upperThicknessPx = h * 0.022f,
-                lowerThicknessPx = h * 0.042f,
-                twistFreq = 1.65f,
-            )
-            drawPath(
-                path = fineFill,
-                brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-                    listOf(
-                        palette.ribbonCrest.copy(alpha = silkAlpha * 0.14f),
-                        palette.ribbonCrest.copy(alpha = silkAlpha * 0.42f),
-                        palette.ribbonBody.copy(alpha = silkAlpha * 0.22f),
-                        palette.ribbonCore.copy(alpha = 0.03f),
-                    ),
-                ),
-            )
-            drawPath(
-                path = fineCrest,
-                color = palette.ribbonCrest.copy(alpha = crestAlpha * 0.62f),
-                style = Stroke(width = 1.4f, cap = StrokeCap.Round),
-            )
-
-            // 6) Signature Sony PS3 3.00+ drifting bokeh sparkle particles along the wave corridor
-            val particleCount = 18
-            for (idx in 0 until particleCount) {
-                val seed = idx * 1.618034f
-                val uBase = ((seed * 0.37f + travelRad * (0.018f + (idx % 4) * 0.004f)) % 1.12f + 1.12f) % 1.12f - 0.06f
-                val px = uBase * w
-                val waveY = sampleXmbRibbonY(
-                    u = uBase.coerceIn(0f, 1f),
-                    heightPx = h,
-                    centerFrac = 0.52f,
-                    ampFrac = 0.095f,
-                    freq = 0.78f,
-                    phaseOffset = 0.38f,
-                    travelRad = travelRad,
-                )
-                val driftY = kotlin.math.sin(seed * 3.1f + travelRad * 0.32f) * h * 0.16f
-                val py = (waveY + driftY).coerceIn(h * 0.12f, h * 0.88f)
-                val twinkle = 0.35f + 0.65f * kotlin.math.abs(kotlin.math.sin(seed * 2.4f + travelRad * 0.55f))
-                val radiusPx = (2.2f + (idx % 5) * 1.65f) * (size.minDimension / 900f).coerceIn(0.65f, 1.55f)
-                val baseAlpha = (if (palette.isSoftWhiteMode) 0.24f else 0.32f) * twinkle
-
-                // Soft bokeh halo
-                drawCircle(
-                    color = palette.bokehColor.copy(alpha = baseAlpha * 0.36f),
-                    radius = radiusPx * 2.4f,
-                    center = androidx.compose.ui.geometry.Offset(px, py),
-                )
-                // Bright sparkle core
-                drawCircle(
-                    color = palette.bokehColor.copy(alpha = baseAlpha),
-                    radius = radiusPx * 0.75f,
-                    center = androidx.compose.ui.geometry.Offset(px, py),
-                )
-            }
         }
     }
 }
@@ -557,6 +358,94 @@ fun XmbPspGoWallpaper(
  * - Deep, smooth royal blue radial gradient background.
  * - Freezes cleanly to a single static frame when [LocalDeepPerformanceMode] is active.
  */
+internal data class XmbRibbonLayer(
+    val layerPhase: Double,
+    val speed: Double,
+    val fillAlpha: Float,
+    val edgeAlpha: Float,
+    val amplitudeFrac: Float,
+    val baseTwistRad: Double,
+)
+
+internal data class XmbLightMote(
+    val xFrac: Float,
+    val yOffsetFrac: Float,
+    val radiusPx: Float,
+    val alpha: Float,
+    val driftSpeed: Float,
+    val swayAmpFrac: Float,
+    val swayFreq: Float,
+    val seedPhase: Float,
+)
+
+/**
+ * Pure analytical PS3/PSP XrossMediaBar (XMB) twisting silk ribbon geometry.
+ * Uses zero harmonics, zero noise, and zero audio reactivity.
+ */
+object XmbRibbonMath {
+    /** Single constant wavenumber shared across all 4 ribbons (strictly in 0.0015..0.003). */
+    const val SHARED_K: Double = 0.0022
+    const val LAYER_COUNT: Int = 4
+    const val LAYER_PHASE_STEP_RAD: Double = 0.3
+    const val MOTE_COUNT: Int = 32
+
+    val MIDNIGHT_SAPPHIRE = Color(0xFF04153B)
+    val DEEP_COBALT = Color(0xFF0A2E73)
+
+    internal val ribbonLayers: List<XmbRibbonLayer> = listOf(
+        XmbRibbonLayer(layerPhase = 0.0, speed = 0.19, fillAlpha = 0.065f, edgeAlpha = 0.18f, amplitudeFrac = 0.175f, baseTwistRad = 0.55),
+        XmbRibbonLayer(layerPhase = 0.3, speed = 0.22, fillAlpha = 0.090f, edgeAlpha = 0.22f, amplitudeFrac = 0.185f, baseTwistRad = 0.85),
+        XmbRibbonLayer(layerPhase = 0.6, speed = 0.25, fillAlpha = 0.115f, edgeAlpha = 0.26f, amplitudeFrac = 0.165f, baseTwistRad = 1.15),
+        XmbRibbonLayer(layerPhase = 0.9, speed = 0.28, fillAlpha = 0.135f, edgeAlpha = 0.30f, amplitudeFrac = 0.195f, baseTwistRad = 1.45),
+    )
+
+    internal val motes: List<XmbLightMote> = List(MOTE_COUNT) { idx ->
+        val rng = java.util.Random(0x584D42L + idx * 7919L)
+        XmbLightMote(
+            xFrac = rng.nextFloat(),
+            yOffsetFrac = rng.nextFloat(),
+            radiusPx = 1.0f + rng.nextFloat(), // strictly 1px..2px
+            alpha = 0.08f + rng.nextFloat() * 0.16f,
+            driftSpeed = 0.008f + rng.nextFloat() * 0.014f,
+            swayAmpFrac = 0.004f + rng.nextFloat() * 0.008f,
+            swayFreq = 0.25f + rng.nextFloat() * 0.45f,
+            seedPhase = rng.nextFloat() * (Math.PI * 2.0).toFloat(),
+        )
+    }
+
+    /** Slowly oscillating twist phase offset so top & bottom edges gently cross over each other. */
+    fun twistPhaseOffset(t: Double, baseTwistRad: Double): Double =
+        baseTwistRad + 0.68 * kotlin.math.sin(0.14 * t + baseTwistRad * 0.5)
+
+    fun sampleTopY(centerY: Float, amplitudePx: Float, x: Float, t: Double, layerPhase: Double, speed: Double): Float =
+        centerY + (amplitudePx * kotlin.math.sin(SHARED_K * x - speed * t + layerPhase)).toFloat()
+
+    fun sampleBottomY(
+        centerY: Float,
+        amplitudePx: Float,
+        x: Float,
+        t: Double,
+        layerPhase: Double,
+        speed: Double,
+        phaseOffset: Double,
+    ): Float = centerY + (amplitudePx * kotlin.math.sin(SHARED_K * x - speed * t + layerPhase + phaseOffset)).toFloat()
+}
+
+/**
+ * Clean-slate PS3/PSP XrossMediaBar (XMB) twisting 3D silk ribbon backdrop.
+ *
+ * - Strictly 4 overlapping ribbon layers sharing identical wavenumber `k = 0.0022`.
+ * - Each layer shifts phase by `+0.3 rad` with ultra-slow speed variations.
+ * - Pure single-frequency top/bottom sine edges whose animated `phaseOffset` crosses over
+ *   to create the illusion of a flat satin sheet twisting in 3D space.
+ * - Translucent luminous silk fill (`0.065..0.135`) with specular edge highlights and
+ *   additive (`BlendMode.Screen`) overlap glow.
+ * - Optional seamless radial atmosphere (`#04153b` midnight sapphire -> `#0a2e73` deep cobalt)
+ *   when no dynamic theme overrides the backdrop.
+ * - 32 microscopic (`1–2 px`) out-of-focus light motes drifting slowly upward.
+ * - Locked 60 fps animation cadence (frozen cleanly under [LocalDeepPerformanceMode]).
+ * - Non-interactive background layer (`pointer-events: none` equivalent — zero pointer modifiers).
+ */
 @Composable
 fun XmbSilkWaveBackdrop(
     modifier: Modifier = Modifier,
@@ -565,10 +454,36 @@ fun XmbSilkWaveBackdrop(
     showRoyalBlueBackdrop: Boolean = false,
 ) {
     val perfMode = LocalDeepPerformanceMode.current
-    val effectivePhase = if (perfMode) 0.42f else phaseOffset
-    // Keep ribbon opacity faithful to the satin sheet spec (`rgba(255, 255, 255, 0.08)`),
-    // gently scaled only if a caller explicitly requests a much dimmer overlay.
-    val ribbonBaseAlpha = (0.08f * (alpha / 0.28f).coerceIn(0.65f, 1.35f)).coerceIn(0.05f, 0.12f)
+    var clockSec by remember { androidx.compose.runtime.mutableDoubleStateOf(phaseOffset.toDouble()) }
+
+    LaunchedEffect(perfMode) {
+        if (perfMode) return@LaunchedEffect
+        var lastNs = 0L
+        var accumNs = 0L
+        val frameStepNs = 16_666_666L // locked ~60 fps cadence
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { ns ->
+                if (lastNs == 0L) {
+                    lastNs = ns
+                } else {
+                    val delta = (ns - lastNs).coerceIn(0L, 100_000_000L)
+                    lastNs = ns
+                    accumNs += delta
+                    if (accumNs >= frameStepNs) {
+                        clockSec += accumNs / 1_000_000_000.0
+                        accumNs = 0L
+                    }
+                }
+            }
+        }
+    }
+
+    val t = if (perfMode) 1.35 else clockSec + phaseOffset.toDouble() * 0.25
+    val opacityMul = (alpha / 0.28f).coerceIn(0.45f, 1.15f)
+
+    val topPath = remember { Path() }
+    val bottomPath = remember { Path() }
+    val ribbonPath = remember { Path() }
 
     Canvas(modifier = modifier) {
         val w = size.width
@@ -579,83 +494,134 @@ fun XmbSilkWaveBackdrop(
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF1442A8),
-                        Color(0xFF0A2468),
-                        Color(0xFF040F33),
+                        XmbRibbonMath.DEEP_COBALT,
+                        XmbRibbonMath.MIDNIGHT_SAPPHIRE,
                     ),
-                    center = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.46f),
-                    radius = kotlin.math.max(w, h) * 0.92f,
+                    center = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.48f),
+                    radius = kotlin.math.max(w, h) * 0.85f,
                 ),
             )
         }
 
-        // 5 overlapping pure single-sine silk ribbons (k strictly in [0.0020, 0.0040]).
-        data class RibbonSpec(
-            val baseYFrac: Float,
-            val amplitudeFrac: Float,
-            val k: Double,
-            val speed: Double,
-            val phase: Double,
-            val halfThicknessFrac: Float,
+        drawXmbTwistingSilkRibbonsAndMotes(
+            t = t,
+            opacityMul = opacityMul,
+            topPath = topPath,
+            bottomPath = bottomPath,
+            ribbonPath = ribbonPath,
+            tint = Color.White,
         )
+    }
+}
 
-        val ribbons = listOf(
-            RibbonSpec(0.46f, 0.095f, 0.0023, 0.34, 0.00, 0.115f),
-            RibbonSpec(0.50f, 0.105f, 0.0028, 0.42, 0.85, 0.105f),
-            RibbonSpec(0.53f, 0.088f, 0.0033, 0.29, 1.75, 0.095f),
-            RibbonSpec(0.56f, 0.112f, 0.0025, 0.48, 2.55, 0.110f),
-            RibbonSpec(0.48f, 0.078f, 0.0037, 0.38, 3.40, 0.085f),
-        )
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawXmbTwistingSilkRibbonsAndMotes(
+    t: Double,
+    opacityMul: Float,
+    topPath: Path,
+    bottomPath: Path,
+    ribbonPath: Path,
+    tint: Color,
+) {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return
 
-        val samples = 96
-        val startX = -w * 0.04f
-        val endX = w * 1.04f
-        val spanX = endX - startX
-        val t = effectivePhase.toDouble()
+    val samples = 112
+    val startX = -w * 0.03f
+    val endX = w * 1.03f
+    val spanX = endX - startX
+    val centerY = h * 0.50f
+    val bottomYs = FloatArray(samples + 1)
 
-        for (r in ribbons) {
-            val ampPx = h * r.amplitudeFrac
-            val centerBaseY = h * r.baseYFrac
-            val halfBand = h * r.halfThicknessFrac
-            val ribbonPath = Path()
+    for (layer in XmbRibbonMath.ribbonLayers) {
+        val ampPx = (h * layer.amplitudeFrac).coerceAtLeast(18f)
+        val twist = XmbRibbonMath.twistPhaseOffset(t, layer.baseTwistRad)
+        val fillAlpha = (layer.fillAlpha * opacityMul).coerceIn(0.06f, 0.14f)
+        val edgeAlpha = (layer.edgeAlpha * opacityMul).coerceIn(0.08f, 0.34f)
 
-            var minTopY = Float.MAX_VALUE
-            var maxBotY = Float.MIN_VALUE
+        topPath.reset()
+        bottomPath.reset()
+        ribbonPath.reset()
 
-            // Top edge of the satin ribbon: pure single traveling sine wave.
-            for (i in 0..samples) {
-                val u = i.toFloat() / samples.toFloat()
-                val x = startX + spanX * u
-                val yCenter = centerBaseY + (ampPx * kotlin.math.sin(r.k * x - r.speed * t + r.phase)).toFloat()
-                val yTop = yCenter - halfBand
-                if (yTop < minTopY) minTopY = yTop
-                if (i == 0) ribbonPath.moveTo(x, yTop) else ribbonPath.lineTo(x, yTop)
+        var minY = Float.MAX_VALUE
+        var maxY = Float.MIN_VALUE
+
+        for (i in 0..samples) {
+            val u = i.toFloat() / samples.toFloat()
+            val x = startX + spanX * u
+            val yTop = XmbRibbonMath.sampleTopY(centerY, ampPx, x, t, layer.layerPhase, layer.speed)
+            val yBot = XmbRibbonMath.sampleBottomY(centerY, ampPx, x, t, layer.layerPhase, layer.speed, twist)
+            bottomYs[i] = yBot
+            if (yTop < minY) minY = yTop
+            if (yTop > maxY) maxY = yTop
+            if (yBot < minY) minY = yBot
+            if (yBot > maxY) maxY = yBot
+            if (i == 0) {
+                topPath.moveTo(x, yTop)
+                bottomPath.moveTo(x, yBot)
+                ribbonPath.moveTo(x, yTop)
+            } else {
+                topPath.lineTo(x, yTop)
+                bottomPath.lineTo(x, yBot)
+                ribbonPath.lineTo(x, yTop)
             }
-            // Bottom edge mirrored smoothly back across the screen.
-            for (i in samples downTo 0) {
-                val u = i.toFloat() / samples.toFloat()
-                val x = startX + spanX * u
-                val yCenter = centerBaseY + (ampPx * kotlin.math.sin(r.k * x - r.speed * t + r.phase)).toFloat()
-                val yBot = yCenter + halfBand
-                if (yBot > maxBotY) maxBotY = yBot
-                ribbonPath.lineTo(x, yBot)
-            }
-            ribbonPath.close()
-
-            // Soft vertical linear gradient fading cleanly to transparent at both top and bottom.
-            drawPath(
-                path = ribbonPath,
-                brush = Brush.verticalGradient(
-                    0.00f to Color.Transparent,
-                    0.30f to Color.White.copy(alpha = ribbonBaseAlpha * 0.65f),
-                    0.50f to Color.White.copy(alpha = ribbonBaseAlpha),
-                    0.70f to Color.White.copy(alpha = ribbonBaseAlpha * 0.65f),
-                    1.00f to Color.Transparent,
-                    startY = minTopY,
-                    endY = maxBotY,
-                ),
-            )
         }
+
+        for (i in samples downTo 0) {
+            val u = i.toFloat() / samples.toFloat()
+            val x = startX + spanX * u
+            ribbonPath.lineTo(x, bottomYs[i])
+        }
+        ribbonPath.close()
+
+        drawPath(
+            path = ribbonPath,
+            brush = Brush.verticalGradient(
+                0.00f to tint.copy(alpha = fillAlpha * 1.15f),
+                0.50f to tint.copy(alpha = fillAlpha * 0.72f),
+                1.00f to tint.copy(alpha = fillAlpha * 1.10f),
+                startY = minY,
+                endY = maxY.coerceAtLeast(minY + 1f),
+            ),
+            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+        )
+
+        val edgeStroke = Stroke(
+            width = 1.35.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
+        drawPath(
+            path = topPath,
+            color = tint.copy(alpha = edgeAlpha),
+            style = edgeStroke,
+            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+        )
+        drawPath(
+            path = bottomPath,
+            color = tint.copy(alpha = edgeAlpha * 0.85f),
+            style = edgeStroke,
+            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+        )
+    }
+
+    for (mote in XmbRibbonMath.motes) {
+        val wrappedY = ((mote.yOffsetFrac - (t.toFloat() * mote.driftSpeed)) % 1f + 1f) % 1f
+        val swayX = kotlin.math.sin(t.toDouble() * mote.swayFreq + mote.seedPhase).toFloat() * mote.swayAmpFrac
+        val cx = ((mote.xFrac + swayX) % 1f + 1f) % 1f * w
+        val cy = wrappedY * h
+        val moteAlpha = (mote.alpha * opacityMul).coerceIn(0.03f, 0.28f)
+        drawCircle(
+            color = tint.copy(alpha = moteAlpha * 0.26f),
+            radius = mote.radiusPx * 3.0f,
+            center = androidx.compose.ui.geometry.Offset(cx, cy),
+            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+        )
+        drawCircle(
+            color = tint.copy(alpha = moteAlpha),
+            radius = mote.radiusPx,
+            center = androidx.compose.ui.geometry.Offset(cx, cy),
+            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+        )
     }
 }
 

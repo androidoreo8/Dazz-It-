@@ -366,17 +366,7 @@ fun CoverFlowNowPlayingScreen(
             enabled = settings.spotifyCanvasEnabled && !uiState.showLyrics,
             modifier = Modifier.fillMaxSize(),
         )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.60f to MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.45f),
-                        1.0f to MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-                    ),
-                ),
-        )
+        // Backdrop scrim removed so ambient artwork and theme colors remain unobstructed.
         val layoutPrefs = rememberPlayerControlLayoutPrefs()
         val useSplit = adaptive.useSplitLandscapeLayout
 
@@ -432,7 +422,7 @@ fun CoverFlowNowPlayingScreen(
 
             if (useSplit) {
                 val stageWidthFraction by animateFloatAsState(
-                    targetValue = if (!isImmersiveLyricsFullscreen) 0.50f else 1.0f,
+                    targetValue = if (!isImmersiveLyricsFullscreen) 0.58f else 1.0f,
                     animationSpec = motion.tweenSpec(320),
                     label = "cfLandscapeStageFrac",
                 )
@@ -512,7 +502,7 @@ fun CoverFlowNowPlayingScreen(
                             .fillMaxHeight()
                             .padding(horizontal = adaptive.horizontalPadding)
                             .graphicsLayer {
-                                alpha = (1f - (stageWidthFraction - 0.50f) * 2f).coerceIn(0f, 1f)
+                                alpha = (1f - (stageWidthFraction - 0.58f) * 2.38f).coerceIn(0f, 1f)
                             },
                         verticalArrangement = Arrangement.SpaceEvenly,
                         horizontalAlignment = Alignment.CenterHorizontally,

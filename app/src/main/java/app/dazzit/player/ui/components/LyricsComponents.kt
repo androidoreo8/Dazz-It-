@@ -225,76 +225,112 @@ fun BottomLyricsCaptionStrip(
             .border(0.75.dp, colorScheme.primary.copy(alpha = 0.24f), containerShape)
     }
 
-    Box(
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val systemFontScale = density.fontScale.coerceIn(0.85f, 1.85f)
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 10.dp, end = 10.dp, top = 8.dp)
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(containerShape)
-            .then(bgModifier)
-            .clickable(onClick = onOpenFullLyrics)
-            .padding(
-                horizontal = if (miniLyricsStyle == MiniLyricsStyle.SEAMLESS_BORDERLESS) 8.dp else 18.dp,
-                vertical = if (miniLyricsStyle == MiniLyricsStyle.SEAMLESS_BORDERLESS) 6.dp else 8.dp,
-            )
-            .testTag("player_bottom_lyric_caption"),
+            .padding(horizontal = 8.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        AnimatedContent(
-            targetState = displayText,
-            transitionSpec = {
-                if (!motion.enabled) {
-                    fadeIn(motion.tweenSpec(0)) togetherWith fadeOut(motion.tweenSpec(0))
-                } else {
-                    (slideInVertically(motion.tweenSpec(240)) { it / 2 } + fadeIn(motion.tweenSpec(220))) togetherWith
-                        (slideOutVertically(motion.tweenSpec(180)) { -it / 2 } + fadeOut(motion.tweenSpec(160)))
-                }
-            },
-            label = "bottomCaptionText",
-        ) { text ->
-            val romanizedText = romanized
-            val hasRom = !romanizedText.isNullOrBlank()
-            val primaryText = if (swapRomanizationAsMain && hasRom) romanizedText!! else text
-            val secondaryText = if (swapRomanizationAsMain && hasRom) text else romanizedText
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (miniLyricsStyle != MiniLyricsStyle.SEAMLESS_BORDERLESS) {
-                    Icon(
-                        imageVector = Icons.Outlined.Lyrics,
-                        contentDescription = null,
-                        tint = colorScheme.primary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+        val availW = maxWidth
+        val isCompactW = availW < 340.dp
+        val isWideW = availW >= 560.dp
+        val scaledPrimarySp = remember(availW, systemFontScale) {
+            val base = when {
+                isCompactW -> 13.5f
+                isWideW -> 16.5f
+                else -> 15.0f
+            }
+            // Gently dampen extreme OS font scales so text remains legible without overflowing vertically.
+            val dampened = if (systemFontScale > 1.25f) 1.25f + (systemFontScale - 1.25f) * 0.45f else systemFontScale
+            (base / systemFontScale * dampened).coerceIn(11.5f, 20f).sp
+        }
+        val scaledSecondarySp = remember(scaledPrimarySp) {
+            (scaledPrimarySp.value * 0.74f).coerceIn(9.5f, 14.5f).sp
+        }
+        val scaledLineHeightSp = remember(scaledPrimarySp) {
+            (scaledPrimarySp.value * 1.32f).sp
+        }
+        val hPad = when {
+            miniLyricsStyle == MiniLyricsStyle.SEAMLESS_BORDERLESS -> if (isCompactW) 6.dp else 10.dp
+            isCompactW -> 12.dp
+            isWideW -> 22.dp
+            else -> 16.dp
+        }
+        val vPad = if (isCompactW) 4.dp else (6.dp * systemFontScale.coerceIn(0.9f, 1.25f))
+        val adaptiveMaxLines = if (systemFontScale >= 1.3f || isCompactW) 3 else 2
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = (44.dp * systemFontScale.coerceIn(0.95f, 1.35f)).coerceAtLeast(48.dp))
+                .clip(containerShape)
+                .then(bgModifier)
+                .clickable(onClick = onOpenFullLyrics)
+                .padding(horizontal = hPad, vertical = vPad)
+                .testTag("player_bottom_lyric_caption"),
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedContent(
+                targetState = displayText,
+                transitionSpec = {
+                    if (!motion.enabled) {
+                        fadeIn(motion.tweenSpec(0)) togetherWith fadeOut(motion.tweenSpec(0))
+                    } else {
+                        (slideInVertically(motion.tweenSpec(240)) { it / 2 } + fadeIn(motion.tweenSpec(220))) togetherWith
+                            (slideOutVertically(motion.tweenSpec(180)) { -it / 2 } + fadeOut(motion.tweenSpec(160)))
+                    }
+                },
+                label = "bottomCaptionText",
+            ) { text ->
+                val romanizedText = romanized
+                val hasRom = !romanizedText.isNullOrBlank()
+                val primaryText = if (swapRomanizationAsMain && hasRom) romanizedText!! else text
+                val secondaryText = if (swapRomanizationAsMain && hasRom) text else romanizedText
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompactW) 6.dp else 8.dp),
                 ) {
-                    Text(
-                        text = primaryText,
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            lineHeight = 21.sp,
-                            letterSpacing = (-0.2).sp,
-                        ),
-                        color = colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
-                    if (!secondaryText.isNullOrBlank()) {
+                    if (miniLyricsStyle != MiniLyricsStyle.SEAMLESS_BORDERLESS) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lyrics,
+                            contentDescription = null,
+                            tint = colorScheme.primary,
+                            modifier = Modifier.size(if (isCompactW) 14.dp else 16.dp),
+                        )
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         Text(
-                            text = secondaryText,
-                            style = MonoSmStyle.copy(fontSize = 11.5.sp),
-                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                            maxLines = 1,
+                            text = primaryText,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontSize = scaledPrimarySp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = scaledLineHeightSp,
+                                letterSpacing = (-0.2).sp,
+                            ),
+                            color = colorScheme.onSurface,
+                            maxLines = adaptiveMaxLines,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
                         )
-                    }
+                        if (!secondaryText.isNullOrBlank()) {
+                            Text(
+                                text = secondaryText,
+                                style = MonoSmStyle.copy(
+                                    fontSize = scaledSecondarySp,
+                                    lineHeight = (scaledSecondarySp.value * 1.28f).sp,
+                                ),
+                                color = colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                maxLines = if (systemFontScale >= 1.35f) 2 else 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     if (isUnsynced && !isLoading && !showPreIntro) {
                         Text(
                             text = "UNSYNCED · AUTO-SCROLL",
@@ -311,6 +347,7 @@ fun BottomLyricsCaptionStrip(
                 }
             }
         }
+    }
     }
 }
 
@@ -409,8 +446,53 @@ fun CanvasLyricsStage(
     }
 
     val lyricsListState = rememberLazyListState()
-    LaunchedEffect(activeLineIdx, lyrics, lyricsWindowStyle, lyricsBehavior.lineDisappearPast) {
-        if (activeLineIdx >= 0 && lyrics != null && activeLineIdx < lyrics.lines.size) {
+    var autoScrollFollowing by remember(track?.id) { mutableStateOf(true) }
+    var lastManualDragAtMs by remember(track?.id) { androidx.compose.runtime.mutableLongStateOf(0L) }
+    var lastEffectivePosMs by remember(track?.id) { androidx.compose.runtime.mutableLongStateOf(effectivePosMs) }
+
+    // Detect real user drag interactions so auto-scroll yields gracefully, then retakes control.
+    LaunchedEffect(lyricsListState) {
+        lyricsListState.interactionSource.interactions.collect { interaction ->
+            if (interaction is androidx.compose.foundation.interaction.DragInteraction.Start) {
+                autoScrollFollowing = false
+                lastManualDragAtMs = android.os.SystemClock.elapsedRealtime()
+            } else if (interaction is androidx.compose.foundation.interaction.DragInteraction.Stop ||
+                interaction is androidx.compose.foundation.interaction.DragInteraction.Cancel
+            ) {
+                lastManualDragAtMs = android.os.SystemClock.elapsedRealtime()
+            }
+        }
+    }
+
+    // Resume auto-scroll automatically after 3.2 s of idle reading or on large seek jumps.
+    LaunchedEffect(effectivePosMs, lastManualDragAtMs, autoScrollFollowing) {
+        val jumpMs = abs(effectivePosMs - lastEffectivePosMs)
+        lastEffectivePosMs = effectivePosMs
+        if (jumpMs > 2_500L && !autoScrollFollowing) {
+            autoScrollFollowing = true
+            return@LaunchedEffect
+        }
+        if (!autoScrollFollowing) {
+            val remaining = (3_200L - (android.os.SystemClock.elapsedRealtime() - lastManualDragAtMs)).coerceAtLeast(120L)
+            kotlinx.coroutines.delay(remaining)
+            if (!lyricsListState.isScrollInProgress) {
+                autoScrollFollowing = true
+            }
+        }
+    }
+
+    val effectiveScrollLineIdx = remember(activeLineIdx, lyrics, effectivePosMs, isPlaying) {
+        when {
+            lyrics == null || lyrics.lines.isEmpty() -> -1
+            activeLineIdx >= 0 -> activeLineIdx
+            !lyrics.isSynced && isPlaying -> ((effectivePosMs / 3_500L) % lyrics.lines.size.coerceAtLeast(1)).toInt()
+            else -> -1
+        }
+    }
+
+    LaunchedEffect(effectiveScrollLineIdx, lyrics, lyricsWindowStyle, lyricsBehavior.lineDisappearPast, autoScrollFollowing) {
+        if (!autoScrollFollowing) return@LaunchedEffect
+        if (effectiveScrollLineIdx >= 0 && lyrics != null && effectiveScrollLineIdx < lyrics.lines.size) {
             val anchorOffset = when {
                 lyricsBehavior.lineDisappearPast -> 0
                 lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC ||
@@ -418,7 +500,7 @@ fun CanvasLyricsStage(
                 lyricsWindowStyle == LyricsWindowStyle.SPOTIFY -> 2
                 else -> 2
             }
-            val target = (activeLineIdx - anchorOffset).coerceAtLeast(0)
+            val target = (effectiveScrollLineIdx - anchorOffset).coerceAtLeast(0)
             if (motion.enabled) {
                 lyricsListState.animateScrollToItem(target)
             } else {

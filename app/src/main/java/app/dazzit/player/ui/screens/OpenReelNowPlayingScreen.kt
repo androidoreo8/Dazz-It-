@@ -122,6 +122,28 @@ fun computeOpenReelRadii(
 }
 
 /**
+ * Mechanical transport phase for the Open Reel deck.
+ * Playback is strictly forbidden unless both reels are mounted and tape is threaded.
+ */
+enum class OpenReelTransportPhase {
+    UNMOUNTED,
+    MOUNTING,
+    MOUNTED_UNTHREADED,
+    THREADING,
+    READY,
+    PLAYING,
+}
+
+/**
+ * Pure playback gate check for the Open Reel transport.
+ */
+fun shouldAllowOpenReelPlayback(
+    leftMounted: Boolean,
+    rightMounted: Boolean,
+    tapeThreaded: Boolean,
+): Boolean = leftMounted && rightMounted && tapeThreaded
+
+/**
  * Borderless skeuomorphic Open Reel deck stage designed to sit directly inside
  * [AnalogNowPlayingShell] so it shares the Default player's bottom UI seamlessly.
  *
@@ -146,6 +168,9 @@ internal fun OpenReelDeckStage(
     onSwapDirection: Int,
     onTapStageForInfo: () -> Unit,
     onSwipeReadyChanged: (Boolean) -> Unit = {},
+    playRequestToken: Long = 0L,
+    onPlaybackReady: (() -> Unit)? = null,
+    onReadinessChanged: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -169,26 +194,31 @@ internal fun OpenReelDeckStage(
     var leftReelMounted by remember { mutableStateOf(true) }
     var rightReelMounted by remember { mutableStateOf(true) }
     var tapeThreaded by remember { mutableStateOf(true) }
+    var transportPhase by remember { mutableStateOf(OpenReelTransportPhase.READY) }
+    var isPreparingPlay by remember { mutableStateOf(false) }
     var resistShakePx by remember { mutableFloatStateOf(0f) }
 
     val swapSlideRatio = remember { Animatable(0f) }
     val swapAlpha = remember { Animatable(1f) }
     var isSwapping by remember { mutableStateOf(false) }
 
+    val latestOnPlaybackReady by rememberUpdatedState(onPlaybackReady)
+    val readyToPlay = shouldAllowOpenReelPlayback(leftReelMounted, rightReelMounted, tapeThreaded)
     val readyToSwipe = !tapeThreaded && !leftReelMounted && !rightReelMounted
     LaunchedEffect(readyToSwipe) {
         onSwipeReadyChanged(readyToSwipe)
     }
+    LaunchedEffect(readyToPlay) {
+        onReadinessChanged?.invoke(readyToPlay)
+    }
 
-    // Automatically remount & thread when playback starts
-    LaunchedEffect(uiState.isPlaying) {
-        if (uiState.isPlaying) {
-            if (!leftReelMounted || !rightReelMounted) {
-                leftReelMounted = true
-                rightReelMounted = true
-            }
-            if (!tapeThreaded) {
-                tapeThreaded = true
+    LaunchedEffect(leftReelMounted, rightReelMounted, tapeThreaded, uiState.isPlaying, isPreparingPlay) {
+        if (!isPreparingPlay) {
+            transportPhase = when {
+                !leftReelMounted || !rightReelMounted -> OpenReelTransportPhase.UNMOUNTED
+                !tapeThreaded -> OpenReelTransportPhase.MOUNTED_UNTHREADED
+                uiState.isPlaying -> OpenReelTransportPhase.PLAYING
+                else -> OpenReelTransportPhase.READY
             }
         }
     }
@@ -205,8 +235,61 @@ internal fun OpenReelDeckStage(
         }
     }
 
+    // Chronological mount -> thread -> engage -> spinup sequence before starting audio playback.
+    suspend fun runChronologicalPrepareAndPlay() {
+        if (isPreparingPlay || isSwapping) return
+        isPreparingPlay = true
+        try {
+            if (!leftReelMounted) {
+                transportPhase = OpenReelTransportPhase.MOUNTING
+                playSfx(PlayerUiSfx.REEL_MOUNT)
+                leftReelMounted = true
+                delay(380L)
+            }
+            if (!rightReelMounted) {
+                transportPhase = OpenReelTransportPhase.MOUNTING
+                playSfx(PlayerUiSfx.REEL_MOUNT)
+                rightReelMounted = true
+                delay(380L)
+            }
+            if (!tapeThreaded) {
+                transportPhase = OpenReelTransportPhase.THREADING
+                playSfx(PlayerUiSfx.REEL_THREAD)
+                tapeThreaded = true
+                delay(440L)
+            }
+            if (shouldAllowOpenReelPlayback(leftReelMounted, rightReelMounted, tapeThreaded)) {
+                playSfx(PlayerUiSfx.REEL_ENGAGE)
+                delay(160L)
+                playSfx(PlayerUiSfx.REEL_SPINUP)
+                transportPhase = OpenReelTransportPhase.READY
+                latestOnPlaybackReady?.invoke()
+            }
+        } finally {
+            isPreparingPlay = false
+        }
+    }
+
+    var lastHandledPlayReqToken by remember { mutableStateOf(playRequestToken) }
+    LaunchedEffect(playRequestToken) {
+        if (playRequestToken != lastHandledPlayReqToken) {
+            lastHandledPlayReqToken = playRequestToken
+            runChronologicalPrepareAndPlay()
+        }
+    }
+
+    // Rewind foley when actively scrubbing/seeking
+    LaunchedEffect(seekSpinDir, readyToPlay) {
+        if (seekSpinDir != 0 && readyToPlay) {
+            while (true) {
+                playSfx(PlayerUiSfx.REEL_REWIND)
+                delay(240L)
+            }
+        }
+    }
+
     fun triggerResistShake() {
-        playSfx(PlayerUiSfx.CASSETTE_DOOR_LOCKED_RESIST)
+        playSfx(PlayerUiSfx.REEL_STOP)
         scope.launch {
             for (v in listOf(-10f, 10f, -7f, 6f, -3f, 0f)) {
                 resistShakePx = v
@@ -221,10 +304,11 @@ internal fun OpenReelDeckStage(
         scope.launch {
             try {
                 tapeThreaded = false
+                playSfx(PlayerUiSfx.REEL_STOP)
                 delay(120L)
                 leftReelMounted = false
                 rightReelMounted = false
-                playSfx(PlayerUiSfx.CASSETTE_TAPE_SLIDE)
+                playSfx(PlayerUiSfx.REEL_REWIND)
                 val outTarget = if (dir > 0) -1.1f else 1.1f
                 launch { swapAlpha.animateTo(0f, tween(200, easing = FastOutLinearInEasing)) }
                 swapSlideRatio.animateTo(outTarget, tween(250, easing = FastOutLinearInEasing))
@@ -294,7 +378,7 @@ internal fun OpenReelDeckStage(
     // Continuous angular rotation proportional to linear tape velocity / pack radius + seek spin
     var supplyAngle by remember { mutableFloatStateOf(0f) }
     var takeupAngle by remember { mutableFloatStateOf(0f) }
-    val activelySpinning = (uiState.isPlaying || seekSpinDir != 0) && leftReelMounted && rightReelMounted && tapeThreaded
+    val activelySpinning = (uiState.isPlaying || seekSpinDir != 0) && readyToPlay && !isPreparingPlay
 
     LaunchedEffect(activelySpinning, seekSpinDir, config.reelSpinSpeed, progress) {
         if (!activelySpinning) return@LaunchedEffect
@@ -738,6 +822,8 @@ fun OpenReelNowPlayingScreen(
     var seekSliderFrac by remember { mutableFloatStateOf(0f) }
     val liveProgress = (uiState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     val progress = if (isSeeking) seekSliderFrac else liveProgress
+    var playRequestToken by remember { mutableStateOf(0L) }
+    var openReelReady by remember { mutableStateOf(true) }
 
     Box(
         modifier = modifier
@@ -772,6 +858,13 @@ fun OpenReelNowPlayingScreen(
                 onSwapTriggerToken = uiState.trackTransitionEvent.eventId,
                 onSwapDirection = 1,
                 onTapStageForInfo = {},
+                playRequestToken = playRequestToken,
+                onReadinessChanged = { openReelReady = it },
+                onPlaybackReady = {
+                    if (!uiState.isPlaying) {
+                        onTogglePlay()
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
@@ -834,7 +927,13 @@ fun OpenReelNowPlayingScreen(
                             .size(64.dp)
                             .clip(CircleShape)
                             .background(elementColors.buttonBrush)
-                            .clickable(onClick = onTogglePlay),
+                            .clickable {
+                                if (!uiState.isPlaying && !openReelReady) {
+                                    playRequestToken += 1L
+                                } else {
+                                    onTogglePlay()
+                                }
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(

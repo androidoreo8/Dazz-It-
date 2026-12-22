@@ -328,6 +328,8 @@ fun SpotifyLoginScreen(
                             databaseEnabled = false
                             allowFileAccess = false
                             allowContentAccess = false
+                            setSupportMultipleWindows(true)
+                            javaScriptCanOpenWindowsAutomatically = true
                             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             cacheMode = WebSettings.LOAD_DEFAULT
                             userAgentString = settings.userAgentString.replace("; wv", "")
@@ -337,6 +339,36 @@ fun SpotifyLoginScreen(
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 pageProgress = newProgress
                             }
+
+                            override fun onCreateWindow(
+                                view: WebView?,
+                                isDialog: Boolean,
+                                isUserGesture: Boolean,
+                                resultMsg: android.os.Message?,
+                            ): Boolean {
+                                val parent = view ?: return false
+                                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                                // Capture popup OAuth navigation (Google/Apple/Spotify) and load it in this WebView.
+                                val temp = WebView(parent.context)
+                                temp.webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        popupView: WebView?,
+                                        request: WebResourceRequest?,
+                                    ): Boolean {
+                                        val target = request?.url?.toString()
+                                        val resolved = SpotifyClient.resolveInWebViewLoginUrl(target)
+                                        if (resolved != null) {
+                                            currentUrl = resolved
+                                            parent.loadUrl(resolved)
+                                        }
+                                        popupView?.destroy()
+                                        return true
+                                    }
+                                }
+                                transport.webView = temp
+                                resultMsg.sendToTarget()
+                                return true
+                            }
                         }
 
                         webViewClient = object : WebViewClient() {
@@ -345,11 +377,30 @@ fun SpotifyLoginScreen(
                                 request: WebResourceRequest?,
                             ): Boolean {
                                 val nextUrl = request?.url?.toString() ?: return true
-                                if (!SpotifyClient.isAllowedSpotifyLoginUrl(nextUrl)) {
-                                    statusBanner = "Blocked navigation outside Spotify sign-in."
+                                val resolved = SpotifyClient.resolveInWebViewLoginUrl(nextUrl)
+                                if (resolved == null) {
+                                    statusBanner = "Kept inside Spotify sign-in (blocked external redirect)."
+                                    return true
+                                }
+                                // Rewrite intent:// / spotify:// / app-link attempts directly into WebView HTTPS load.
+                                if (resolved != nextUrl) {
+                                    currentUrl = resolved
+                                    view?.loadUrl(resolved)
                                     return true
                                 }
                                 currentUrl = nextUrl
+                                return false
+                            }
+
+                            @Suppress("OVERRIDE_DEPRECATION")
+                            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                                val resolved = SpotifyClient.resolveInWebViewLoginUrl(url) ?: return true
+                                if (resolved != url) {
+                                    currentUrl = resolved
+                                    view?.loadUrl(resolved)
+                                    return true
+                                }
+                                currentUrl = resolved
                                 return false
                             }
 

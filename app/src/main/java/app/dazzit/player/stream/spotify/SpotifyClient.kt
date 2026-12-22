@@ -134,6 +134,11 @@ internal object SpotifyClient {
         "appleid.apple.com",
         "www.facebook.com",
         "m.facebook.com",
+        "www.google.com",
+        "recaptcha.net",
+        "www.recaptcha.net",
+        "hcaptcha.com",
+        "newassets.hcaptcha.com",
     )
 
     private val TOTP_CIPHER_V5 = intArrayOf(
@@ -153,7 +158,37 @@ internal object SpotifyClient {
         val host = uri.host?.lowercase(Locale.US) ?: return false
         return host in ALLOWED_LOGIN_HOSTS ||
             host.endsWith(".spotify.com") ||
-            host.endsWith(".google.com")
+            host.endsWith(".scdn.co") ||
+            host.endsWith(".spotifycdn.com") ||
+            host.endsWith(".google.com") ||
+            host.endsWith(".googleusercontent.com") ||
+            host.endsWith(".gstatic.com") ||
+            host.endsWith(".hcaptcha.com") ||
+            host.endsWith(".recaptcha.net")
+    }
+
+    /**
+     * Keeps Spotify login strictly inside the embedded WebView by intercepting external-app
+     * schemes (`intent://`, `spotify://`, `spotify:`) and extracting their HTTPS fallback URL
+     * (defaulting to `https://open.spotify.com/`). Returns null if the URL must be blocked.
+     */
+    fun resolveInWebViewLoginUrl(rawUrl: String?): String? {
+        val trimmed = rawUrl?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val lower = trimmed.lowercase(Locale.US)
+        if (lower.startsWith("spotify://") || lower.startsWith("spotify:")) {
+            return "https://open.spotify.com/"
+        }
+        if (lower.startsWith("intent://")) {
+            val fallbackMatch = Regex("S\\.browser_fallback_url=([^;#]+)").find(trimmed)
+            val decoded = fallbackMatch?.groupValues?.getOrNull(1)?.let { enc ->
+                runCatching { java.net.URLDecoder.decode(enc, "UTF-8") }.getOrNull()
+            }
+            if (decoded != null && isAllowedSpotifyLoginUrl(decoded)) return decoded
+            return "https://open.spotify.com/"
+        }
+        if (isAllowedSpotifyLoginUrl(trimmed)) return trimmed
+        return null
     }
 
     fun isAllowedSpotifyCanvasUrl(rawUrl: String?): Boolean {

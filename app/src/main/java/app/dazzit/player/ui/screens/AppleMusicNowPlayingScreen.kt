@@ -253,8 +253,8 @@ fun AppleMusicNowPlayingScreen(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
                             0.0f to palette.dominant,
-                            0.55f to palette.deepAmbient,
-                            1.0f to Color(0xFF07080C),
+                            0.65f to palette.deepAmbient,
+                            1.0f to palette.deepAmbient,
                         ),
                     ),
                 ),
@@ -272,7 +272,12 @@ fun AppleMusicNowPlayingScreen(
             )
         }
 
-        val artHeight = maxHeight * config.artworkTopFraction.coerceIn(0.46f, 0.72f)
+        val isLandscapeApple = maxWidth > maxHeight
+        val artHeight = if (isLandscapeApple) {
+            maxHeight * config.artworkTopFraction.coerceIn(0.60f, 0.80f)
+        } else {
+            maxHeight * config.artworkTopFraction.coerceIn(0.46f, 0.72f)
+        }
         val featherFraction = config.blurDissolveHeightFraction.coerceIn(0.24f, 0.48f)
         val washAlpha = config.ambientWashIntensity.coerceIn(0.25f, 1.0f)
 
@@ -357,22 +362,7 @@ fun AppleMusicNowPlayingScreen(
             }
         }
 
-        // Gentle atmospheric color veil helping the transition into controls without sealing the edge
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(artHeight * 1.28f)
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.30f),
-                        0.16f to Color.Transparent,
-                        0.58f to Color.Transparent,
-                        0.82f to palette.deepAmbient.copy(alpha = 0.26f * washAlpha),
-                        1.0f to Color.Transparent,
-                    ),
-                ),
-        )
+        // Black top veil removed so artwork and album palette flow cleanly without dark scrims.
 
         // Top dismiss grabber pill respecting status-bar inset (minimize button moved to customizable bottom-left)
         Box(
@@ -433,16 +423,21 @@ fun AppleMusicNowPlayingScreen(
                         )
                         .border(0.75.dp, palette.vibrant.copy(alpha = 0.38f), RoundedCornerShape(20.dp))
                 }
+                val systemFontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(0.85f, 1.6f)
+                val pillScale = (minOf(this@BoxWithConstraints.maxWidth.value / 390f, this@BoxWithConstraints.maxHeight.value / 800f)).coerceIn(0.76f, 1.25f)
+                val primaryFontSp = (21.5f * pillScale / kotlin.math.sqrt(systemFontScale)).coerceIn(13.5f, 25f)
+                val secondaryFontSp = (12.5f * pillScale / kotlin.math.sqrt(systemFontScale)).coerceIn(9.5f, 15f)
+                val nextFontSp = (14.5f * pillScale / kotlin.math.sqrt(systemFontScale)).coerceIn(10.5f, 17f)
+                val pillMinH = (56f * pillScale).coerceIn(44f, 76f).dp
+                val pillVPad = (8f * pillScale).coerceIn(6f, 12f).dp
+                val pillHPad = if (miniStyle == MiniLyricsStyle.SEAMLESS_BORDERLESS) 2.dp else (14f * pillScale).coerceIn(10f, 18f).dp
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 64.dp)
+                        .defaultMinSize(minHeight = pillMinH)
                         .then(pillModifier)
                         .clickable(onClick = onOpenLyrics)
-                        .padding(
-                            horizontal = if (miniStyle == MiniLyricsStyle.SEAMLESS_BORDERLESS) 2.dp else 16.dp,
-                            vertical = 10.dp,
-                        )
+                        .padding(horizontal = pillHPad, vertical = pillVPad)
                         .testTag("apple_music_mini_lyrics_pill"),
                     contentAlignment = Alignment.CenterStart,
                 ) {
@@ -462,12 +457,12 @@ fun AppleMusicNowPlayingScreen(
                         },
                         label = "dazzleAppleLyrics",
                     ) { snap ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
                                 text = snap.primary,
                                 style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontSize = 21.5.sp,
-                                    lineHeight = 27.sp,
+                                    fontSize = primaryFontSp.sp,
+                                    lineHeight = (primaryFontSp * 1.24f).sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = (-0.55).sp,
                                     shadow = Shadow(
@@ -476,15 +471,15 @@ fun AppleMusicNowPlayingScreen(
                                     ),
                                 ),
                                 color = Color.White,
-                                maxLines = 2,
+                                maxLines = if (systemFontScale > 1.25f) 1 else 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (!snap.secondary.isNullOrBlank()) {
                                 Text(
                                     text = snap.secondary,
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 12.5.sp,
-                                        lineHeight = 16.sp,
+                                        fontSize = secondaryFontSp.sp,
+                                        lineHeight = (secondaryFontSp * 1.28f).sp,
                                     ),
                                     color = Color.White.copy(alpha = 0.72f),
                                     maxLines = 1,
@@ -494,8 +489,8 @@ fun AppleMusicNowPlayingScreen(
                                 Text(
                                     text = snap.nextLine,
                                     style = MaterialTheme.typography.titleSmall.copy(
-                                        fontSize = 14.5.sp,
-                                        lineHeight = 19.sp,
+                                        fontSize = nextFontSp.sp,
+                                        lineHeight = (nextFontSp * 1.28f).sp,
                                         fontWeight = FontWeight.SemiBold,
                                         letterSpacing = (-0.25).sp,
                                     ),

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -164,6 +165,75 @@ internal fun edgeStylusTipOffset(
     val dx = (-sin(rad) * armLengthPx).toFloat()
     val dy = (cos(rad) * armLengthPx).toFloat()
     return Offset(pivot.x + dx, pivot.y + dy)
+}
+
+internal data class EdgeTonearmGeometry(
+    val discRadiusPx: Float,
+    val discCenter: Offset,
+    val labelRadiusPx: Float,
+    val pivot: Offset,
+    val rOuterGroove: Float,
+    val rInnerGroove: Float,
+    val effectiveArmLenPx: Float,
+    val outerAngleDeg: Float,
+    val innerAngleDeg: Float,
+    val parkedAngleDeg: Float,
+)
+
+/**
+ * Pure geometry solver for the Vinyl Edge Deck:
+ * - Vinyl vertical diameter = 80% of full screen height starting from y = 0.
+ * - Vinyl peak rightmost edge = 80% of full screen width.
+ * - Effective tonearm length guarantees both outer lead-in and inner run-out grooves are reachable.
+ */
+internal fun computeEdgeTonearmGeometry(
+    widthPx: Float,
+    heightPx: Float,
+): EdgeTonearmGeometry {
+    val wPx = widthPx.coerceAtLeast(1f)
+    val hPx = heightPx.coerceAtLeast(1f)
+    val discRadiusPx = (hPx * 0.40f).coerceAtLeast(1f)
+    val discCenter = Offset(
+        x = wPx * 0.80f - discRadiusPx,
+        y = discRadiusPx,
+    )
+    val labelRadiusPx = discRadiusPx * 0.42f
+    val rOuterGroove = discRadiusPx * 0.95f
+    val rInnerGroove = (labelRadiusPx * 1.12f).coerceAtLeast(discRadiusPx * 0.48f)
+    val pivot = Offset(x = wPx * 0.90f, y = hPx * 0.08f)
+    val d = hypot(discCenter.x - pivot.x, discCenter.y - pivot.y)
+    // Ensure arm reaches both rInnerGroove and rOuterGroove cleanly on any aspect ratio
+    val minReachLen = kotlin.math.max(kotlin.math.abs(d - rInnerGroove), kotlin.math.abs(d - rOuterGroove))
+    val maxReachLen = (d + rInnerGroove).coerceAtLeast(minReachLen + 8f)
+    val desiredLen = (minReachLen + discRadiusPx * 0.10f).coerceIn(minReachLen + 4f, maxReachLen - 4f)
+    val outerDeg = solveEdgeTonearmAngleDeg(pivot, discCenter, desiredLen, rOuterGroove) ?: EDGE_ARM_OUTER_DEG
+    val innerDeg = solveEdgeTonearmAngleDeg(pivot, discCenter, desiredLen, rInnerGroove) ?: EDGE_ARM_INNER_DEG
+    val parkedDeg = outerDeg - 12f
+    return EdgeTonearmGeometry(
+        discRadiusPx = discRadiusPx,
+        discCenter = discCenter,
+        labelRadiusPx = labelRadiusPx,
+        pivot = pivot,
+        rOuterGroove = rOuterGroove,
+        rInnerGroove = rInnerGroove,
+        effectiveArmLenPx = desiredLen,
+        outerAngleDeg = outerDeg,
+        innerAngleDeg = innerDeg,
+        parkedAngleDeg = parkedDeg,
+    )
+}
+
+/**
+ * Computes the Canvas rotation (degrees clockwise around pivot) needed so a bent headshell tip at
+ * local offset `(localTipX, localTipY)` lands exactly on `targetTipAngleDeg` clockwise from +Y.
+ */
+internal fun edgeCanvasRotateDegForTip(
+    targetTipAngleDeg: Float,
+    localTipX: Float,
+    localTipY: Float,
+): Float {
+    val localOffsetDeg = (kotlin.math.atan2(-localTipX, localTipY) * (180.0 / PI)).toFloat()
+    return targetTipAngleDeg - localOffsetDeg
 }
 
 /**
@@ -383,13 +453,23 @@ fun VinylEdgeNowPlayingScreen(
         }
     }
 
-    var solvedOuterDeg by remember { mutableFloatStateOf(EDGE_ARM_OUTER_DEG) }
-    var solvedInnerDeg by remember { mutableFloatStateOf(EDGE_ARM_INNER_DEG) }
-    val targetArmDeg = when {
-        isScrubbingBar -> solvedOuterDeg + effectiveProgress * (solvedInnerDeg - solvedOuterDeg)
-        isEngagingPlay -> solvedOuterDeg + liveProgress * (solvedInnerDeg - solvedOuterDeg)
-        uiState.isPlaying -> solvedOuterDeg + liveProgress * (solvedInnerDeg - solvedOuterDeg)
-        else -> (solvedOuterDeg - 14f).coerceIn(2f, 22f)
+    var armGeometry by remember { mutableStateOf<EdgeTonearmGeometry?>(null) }
+    val activeProgress = if (isScrubbingBar) effectiveProgress else liveProgress
+    val targetArmDeg = run {
+        val g = armGeometry
+        if (g == null) {
+            if (isScrubbingBar || isEngagingPlay || uiState.isPlaying) {
+                EDGE_ARM_OUTER_DEG + activeProgress * (EDGE_ARM_INNER_DEG - EDGE_ARM_OUTER_DEG)
+            } else {
+                EDGE_ARM_PARKED_DEG
+            }
+        } else if (isScrubbingBar || isEngagingPlay || uiState.isPlaying) {
+            val targetR = g.rOuterGroove + activeProgress * (g.rInnerGroove - g.rOuterGroove)
+            solveEdgeTonearmAngleDeg(g.pivot, g.discCenter, g.effectiveArmLenPx, targetR)
+                ?: (g.outerAngleDeg + activeProgress * (g.innerAngleDeg - g.outerAngleDeg))
+        } else {
+            g.parkedAngleDeg
+        }
     }
     val animatedArmDeg by animateFloatAsState(
         targetValue = targetArmDeg,
@@ -440,6 +520,7 @@ fun VinylEdgeNowPlayingScreen(
         onSheetDragDelta = onSheetDragDelta,
         onSheetDragEnd = onSheetDragEnd,
         onSheetDragCancel = onSheetDragCancel,
+        unclippedFullScreenStage = true,
         stageVisual = { _, _, _ ->
             BoxWithConstraints(
                 modifier = Modifier
@@ -448,37 +529,22 @@ fun VinylEdgeNowPlayingScreen(
                         scaleX = vinylCfg.uiScale
                         scaleY = vinylCfg.uiScale
                     }
-                    .clipToBounds()
                     .testTag("vinyl_edge_stage"),
             ) {
                 val density = LocalDensity.current
                 val wPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
                 val hPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
 
-                // Oversized edge vinyl: peak diameter spans 80% of stage height, anchored at top edge,
-                // right rim extends to 80% of stage width without clipping the label.
-                val discRadiusPx = min(hPx * 0.40f, wPx * 0.72f).coerceAtLeast(1f)
-                val discCenter = Offset(
-                    x = (wPx * 0.80f - discRadiusPx).coerceAtLeast(wPx * 0.04f),
-                    y = discRadiusPx,
-                )
-                val labelRadiusPx = discRadiusPx * 0.44f
-
-                // Top-right tonearm pivot with analytically solved outer/inner groove angles
-                val pivot = Offset(x = wPx * 0.90f, y = hPx * 0.09f)
-                val rOuterGroove = discRadiusPx * 0.94f
-                val rInnerGroove = labelRadiusPx * 1.12f
-                val idealOuterTip = Offset(
-                    x = discCenter.x + rOuterGroove * 0.86f,
-                    y = discCenter.y + rOuterGroove * 0.51f,
-                )
-                val armLengthPx = hypot(idealOuterTip.x - pivot.x, idealOuterTip.y - pivot.y)
-                    .coerceIn(discRadiusPx * 0.65f, hPx * 0.86f)
-                val calcOuter = solveEdgeTonearmAngleDeg(pivot, discCenter, armLengthPx, rOuterGroove) ?: EDGE_ARM_OUTER_DEG
-                val calcInner = solveEdgeTonearmAngleDeg(pivot, discCenter, armLengthPx, rInnerGroove) ?: EDGE_ARM_INNER_DEG
+                val geom = remember(wPx, hPx) { computeEdgeTonearmGeometry(wPx, hPx) }
+                val discRadiusPx = geom.discRadiusPx
+                val discCenter = geom.discCenter
+                val labelRadiusPx = geom.labelRadiusPx
+                val pivot = geom.pivot
+                val armLengthPx = geom.effectiveArmLenPx
                 SideEffect {
-                    solvedOuterDeg = calcOuter
-                    solvedInnerDeg = calcInner
+                    if (armGeometry != geom) {
+                        armGeometry = geom
+                    }
                 }
 
                 // Wide invisible seek bar directly below the tonearm spanning the FULL vinyl radius
@@ -813,13 +879,24 @@ fun VinylEdgeNowPlayingScreen(
                             center = pivot,
                         )
 
-                        // Rotating aluminum tonearm rod + counterweight + black cartridge
-                        rotate(degrees = animatedArmDeg, pivot = pivot) {
+                        // Rotating aluminum tonearm rod + counterweight + black cartridge.
+                        // Define local stylus tip so hypot(localTipX, localTipY) == armLengthPx and
+                        // compensate Canvas rotation so the visible stylus dot lands exactly on the solved groove.
+                        val effectiveLen = armLengthPx * liftScale
+                        val localTipX = 14.dp.toPx()
+                        val localTipY = kotlin.math.sqrt(
+                            (effectiveLen * effectiveLen - localTipX * localTipX).coerceAtLeast(1f),
+                        )
+                        val canvasRotateDeg = edgeCanvasRotateDegForTip(
+                            targetTipAngleDeg = animatedArmDeg,
+                            localTipX = localTipX,
+                            localTipY = localTipY,
+                        )
+                        rotate(degrees = canvasRotateDeg, pivot = pivot) {
                             val tailLen = 36.dp.toPx()
-                            val rodLen = armLengthPx * liftScale
-                            val elbowY = pivot.y + rodLen * 0.78f
-                            val tipX = pivot.x + 14.dp.toPx()
-                            val tipY = pivot.y + rodLen
+                            val elbowY = pivot.y + localTipY * 0.78f
+                            val tipX = pivot.x + localTipX
+                            val tipY = pivot.y + localTipY
 
                             // Tonearm cast shadow
                             drawLine(
@@ -921,11 +998,11 @@ fun VinylEdgeNowPlayingScreen(
                                 radius = 2.dp.toPx(),
                                 center = Offset(tipX + 3.5.dp.toPx(), tipY - 17.dp.toPx()),
                             )
-                            // Stylus tip highlight
+                            // Stylus tip highlight aligned identically to solved localTipX, localTipY
                             drawCircle(
                                 color = Color.White,
-                                radius = 2.2.dp.toPx(),
-                                center = Offset(tipX, tipY + 2.dp.toPx()),
+                                radius = 2.4.dp.toPx(),
+                                center = Offset(tipX, tipY),
                             )
                         }
                     }
@@ -936,6 +1013,7 @@ fun VinylEdgeNowPlayingScreen(
                         color = Color(0xFF13181E).copy(alpha = 0.72f),
                         modifier = Modifier
                             .align(Alignment.TopStart)
+                            .statusBarsPadding()
                             .padding(start = 12.dp, top = 8.dp)
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(999.dp))
