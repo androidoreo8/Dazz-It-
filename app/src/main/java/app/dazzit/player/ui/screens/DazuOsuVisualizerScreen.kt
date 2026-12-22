@@ -555,8 +555,8 @@ private fun DazuPlayfieldStage(
     var missCount by remember(track?.id, cfg.interactiveMode) { mutableIntStateOf(0) }
     var hp by remember(track?.id, cfg.interactiveMode, cfg.hpDrainEnabled) { mutableFloatStateOf(1.0f) }
     var hasFailedInRun by remember(track?.id, cfg.interactiveMode, cfg.hpDrainEnabled) { mutableStateOf(false) }
-    val hitObjectIds = remember(track?.id, cfg.interactiveMode) { mutableSetOf<Int>() }
-    val missedObjectIds = remember(track?.id, cfg.interactiveMode) { mutableSetOf<Int>() }
+    val hitObjectIds = remember(track?.id, cfg.interactiveMode) { mutableSetOf<Long>() }
+    val missedObjectIds = remember(track?.id, cfg.interactiveMode) { mutableSetOf<Long>() }
     val feedbacks = remember(track?.id) { mutableStateListOf<DazuHitFeedback>() }
     val judgementPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -567,10 +567,12 @@ private fun DazuPlayfieldStage(
     }
 
     LaunchedEffect(positionMs, isPlaying, track?.id, measured.isNotEmpty()) {
-        if (!isPlaying || measured.isNotEmpty() && abs(positionMs - sourceMs) > 100L || abs(positionMs - sourceMs) > 350L) {
+        val seek = abs(positionMs - sourceMs) > 350L
+        if (seek || !isPlaying || measured.isNotEmpty() && abs(positionMs - sourceMs) > 100L) {
             sourceMs = positionMs
             grid.setPriorBpm(baseVibe.bpmEstimate)
             smoothPosMs = if (measured.isEmpty()) grid.seek(positionMs) else positionMs
+            if (!seek) return@LaunchedEffect
             feedbacks.clear()
             hitObjectIds.clear()
             missedObjectIds.clear()
@@ -594,8 +596,12 @@ private fun DazuPlayfieldStage(
         }
     }
 
-    LaunchedEffect(isPlaying, track?.id, measured.isNotEmpty()) {
+    LaunchedEffect(isPlaying, track?.id, osuBeatmap, cfg.interactiveMode, cfg.hpDrainEnabled, cfg.visualOffsetMs) {
         if (!isPlaying) return@LaunchedEffect
+        var judgedThrough = smoothPosMs + cfg.visualOffsetMs.toLong()
+        var cursor = osuBeatmap.objects.binarySearchBy(judgedThrough) { it.timeMs }
+        if (cursor < 0) cursor = -cursor - 1
+        cursor = (cursor - 12).coerceAtLeast(0)
         val clock = VisualizerClock()
         while (true) {
             withFrameNanos { ns ->
@@ -629,10 +635,19 @@ private fun DazuPlayfieldStage(
                     val missPenalty = 0.045f + hpLevel * 0.010f
 
                     // Mark unhit objects that scrolled past the 50 window as MISS so player inputs count.
-                    for (obj in osuBeatmap.objects) {
+                    // Resume at the current playback window. A seek must never
+                    // retroactively charge every earlier object as a miss.
+                    if (nowEff < judgedThrough || nowEff - judgedThrough > 350L) {
+                        val start = osuBeatmap.objects.binarySearchBy(nowEff - hw50) { it.timeMs }
+                        cursor = if (start < 0) -start - 1 else start
+                        judgedThrough = nowEff
+                    }
+                    while (cursor < osuBeatmap.objects.size) {
+                        val obj = osuBeatmap.objects[cursor]
                         if (obj.timeMs + hw50 < nowEff) {
-                            if (obj.id !in hitObjectIds && obj.id !in missedObjectIds) {
-                                missedObjectIds.add(obj.id)
+                            cursor++
+                            if (obj.timeMs + hw50 >= judgedThrough && obj.timeMs !in hitObjectIds && obj.timeMs !in missedObjectIds) {
+                                missedObjectIds.add(obj.timeMs)
                                 missCount++
                                 combo = 0
                                 if (cfg.hpDrainEnabled) {
@@ -654,12 +669,19 @@ private fun DazuPlayfieldStage(
                         }
                     }
 
+                    judgedThrough = nowEff
                     // Passive osu! HP drain (paused in intro, breaks > 2000 ms, and outro).
                     if (cfg.hpDrainEnabled && dtMs > 0L) {
                         val firstMs = osuBeatmap.objects.first().timeMs
                         val lastMs = osuBeatmap.objects.last().endTimeMs
                         if (nowEff in firstMs..lastMs) {
-                            val activeObj = osuBeatmap.objects.firstOrNull { nowEff in it.timeMs..it.endTimeMs }
+                            var at = cursor
+                            while (at < osuBeatmap.objects.size && osuBeatmap.objects[at].timeMs <= nowEff) at++
+                            val prior = osuBeatmap.objects.getOrNull(at - 1)
+                            val upcoming = osuBeatmap.objects.getOrNull(at)
+                            if (prior != null && upcoming != null && nowEff > prior.endTimeMs &&
+                                upcoming.timeMs - prior.endTimeMs > 2000L) return@withFrameNanos
+                            val activeObj = prior?.takeIf { nowEff <= it.endTimeMs }
                             val spinMult = if (activeObj?.kind == OsuObjectKind.SPINNER) 0.35f else 1.0f
                             val drainRate = 0.008f + (hpLevel - 2.0f).coerceAtLeast(0f) * 0.0055f
                             hp = (hp - drainRate * (dtMs / 1000f) * spinMult).coerceIn(0f, 1f)
@@ -739,10 +761,11 @@ private fun DazuPlayfieldStage(
                         val frame = OsuBeatmapEngine.evaluateFrameState(osuBeatmap, smoothPosMs, cfg.visualOffsetMs)
                         val hitR = frame.circleRadiusPx * 1.45f
                         val candidate = frame.visibleObjects.filter { obj ->
-                            obj.id !in hitObjectIds && hypot(px - obj.x, py - obj.y) <= hitR
-                        }.minByOrNull { it.approachProgress }
+                            obj.timeMs !in hitObjectIds && obj.timeMs !in missedObjectIds &&
+                                abs(now - obj.timeMs) <= 200f - 10f * cfg.difficultyTier.od && hypot(px - obj.x, py - obj.y) <= hitR
+                        }.minByOrNull { abs(now - it.timeMs) }
                         if (candidate != null) {
-                            hitObjectIds.add(candidate.id)
+                            hitObjectIds.add(candidate.timeMs)
                             // Signed timing delta against true hit time (fixes late taps judging as 300).
                             val deltaMs = abs(now - candidate.timeMs).toFloat()
                             val od = cfg.difficultyTier.od.coerceIn(0f, 10f)
@@ -856,21 +879,9 @@ private fun DazuPlayfieldStage(
                     val dist = hypot(endPt.x - startPt.x, endPt.y - startPt.y)
                     val margin = baseR * 1.15f
                     if (dist > margin * 2.1f) {
-                        val stepPx = (32f * scale).coerceAtLeast(10f)
-                        val count = ((dist - margin * 2f) / stepPx).toInt().coerceIn(1, 10)
-                        val alphaBase = 0.45f * minOf(a.opacity, b.opacity)
-                        for (k in 1..count) {
-                            val frac = (margin + (dist - margin * 2f) * (k.toFloat() / (count + 1f))) / dist
-                            val dot = Offset(
-                                startPt.x + (endPt.x - startPt.x) * frac,
-                                startPt.y + (endPt.y - startPt.y) * frac,
-                            )
-                            drawCircle(
-                                color = Color.White.copy(alpha = alphaBase),
-                                radius = (2.6f * scale).coerceIn(2f, 5f),
-                                center = dot,
-                            )
-                        }
+                        val inset = (endPt - startPt) * (margin / dist)
+                        drawLine(Color.White.copy(alpha = .25f * minOf(a.opacity, b.opacity)),
+                            startPt + inset, endPt - inset, strokeWidth = maxOf(1f, scale))
                     }
                 }
             }
@@ -949,7 +960,7 @@ private fun DazuPlayfieldStage(
                             )
                             drawPath(
                                 path = path,
-                                color = comboCol.copy(alpha = 0.36f * alpha),
+                                color = comboCol.copy(alpha = 0.20f * alpha),
                                 style = Stroke(width = baseR * 1.66f, cap = StrokeCap.Round, join = StrokeJoin.Round),
                             )
                         }
@@ -962,14 +973,14 @@ private fun DazuPlayfieldStage(
                             val cy = sy(tail.y)
                             val arrowLen = baseR * 0.42f
                             drawLine(
-                                color = Color.White.copy(alpha = 0.92f * alpha),
+                                color = Color.White.copy(alpha = 0.68f * alpha),
                                 start = Offset(cx + cos(ang + 2.4f) * arrowLen, cy + sin(ang + 2.4f) * arrowLen),
                                 end = Offset(cx + cos(ang) * arrowLen * 0.55f, cy + sin(ang) * arrowLen * 0.55f),
                                 strokeWidth = 2.6.dp.toPx(),
                                 cap = StrokeCap.Round,
                             )
                             drawLine(
-                                color = Color.White.copy(alpha = 0.92f * alpha),
+                                color = Color.White.copy(alpha = 0.68f * alpha),
                                 start = Offset(cx + cos(ang - 2.4f) * arrowLen, cy + sin(ang - 2.4f) * arrowLen),
                                 end = Offset(cx + cos(ang) * arrowLen * 0.55f, cy + sin(ang) * arrowLen * 0.55f),
                                 strokeWidth = 2.6.dp.toPx(),
@@ -978,7 +989,7 @@ private fun DazuPlayfieldStage(
                         }
                         // Slider head circle + number + approach ring
                         val startPt = Offset(sx(obj.x), sy(obj.y))
-                        drawCircle(comboCol.copy(alpha = 0.80f * alpha), radius = baseR * beatPulse, center = startPt)
+                        drawCircle(comboCol.copy(alpha = 0.48f * alpha), radius = baseR * beatPulse, center = startPt)
                         drawCircle(Color.White.copy(alpha = alpha), radius = baseR * beatPulse, center = startPt, style = Stroke(2.6.dp.toPx()))
                         drawIntoCanvas { canvas ->
                             comboNumberPaint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
@@ -987,7 +998,7 @@ private fun DazuPlayfieldStage(
                         }
                         if (obj.approachProgress > 0.01f && !obj.sliderActive) {
                             drawCircle(
-                                color = comboCol.copy(alpha = 0.92f * alpha),
+                                color = comboCol.copy(alpha = 0.68f * alpha),
                                 radius = baseR * (1f + obj.approachProgress * 3.0f),
                                 center = startPt,
                                 style = Stroke(2.4.dp.toPx()),
@@ -1004,9 +1015,9 @@ private fun DazuPlayfieldStage(
 
                     OsuObjectKind.CIRCLE -> {
                         val pt = Offset(sx(obj.x), sy(obj.y))
-                        val alreadyHit = obj.id in hitObjectIds
+                        val alreadyHit = obj.timeMs in hitObjectIds
                         val r = baseR * (if (alreadyHit || obj.hitProgress > 0f) 1.0f + obj.hitProgress * 0.24f else beatPulse)
-                        drawCircle(comboCol.copy(alpha = 0.82f * alpha), radius = r, center = pt)
+                        drawCircle(comboCol.copy(alpha = 0.48f * alpha), radius = r, center = pt)
                         drawCircle(
                             brush = Brush.radialGradient(
                                 listOf(Color.White.copy(alpha = 0.34f * alpha), Color.Transparent),
@@ -1024,7 +1035,7 @@ private fun DazuPlayfieldStage(
                         }
                         if (obj.approachProgress > 0.01f && !alreadyHit) {
                             drawCircle(
-                                color = comboCol.copy(alpha = 0.92f * alpha),
+                                color = comboCol.copy(alpha = 0.68f * alpha),
                                 radius = baseR * (1f + obj.approachProgress * 3.0f),
                                 center = pt,
                                 style = Stroke(2.4.dp.toPx()),
@@ -1038,23 +1049,24 @@ private fun DazuPlayfieldStage(
             if (!cfg.interactiveMode) {
                 if (cfg.showCursorTrail && frame.cursorTrail.size >= 2) {
                     val trail = frame.cursorTrail
+                    val trailColor = visible.firstOrNull()?.let { OsuBeatmapConstants.COMBO_COLORS[it.comboColorIndex % 4] } ?: Color.White
                     for (i in 1 until trail.size) {
                         val prev = trail[i - 1]
                         val curr = trail[i]
                         val frac = i.toFloat() / trail.size.toFloat()
                         drawLine(
-                            color = Color(0xFFFF66AB).copy(alpha = frac * frac * 0.52f),
+                            color = trailColor.copy(alpha = frac * frac * .72f),
                             start = Offset(sx(prev.x), sy(prev.y)),
                             end = Offset(sx(curr.x), sy(curr.y)),
-                            strokeWidth = (2.dp.toPx() + frac * 11.dp.toPx()),
+                            strokeWidth = baseR * (.06f + frac * .32f),
                             cap = StrokeCap.Round,
                         )
                     }
                 }
                 val cPt = Offset(sx(frame.cursorX), sy(frame.cursorY))
-                drawCircle(Color(0xFFFF66AB).copy(alpha = 0.28f), radius = 16.dp.toPx(), center = cPt)
-                drawCircle(Color.White, radius = 8.dp.toPx(), center = cPt)
-                drawCircle(Color(0xFFFF66AB), radius = 10.5.dp.toPx(), center = cPt, style = Stroke(2.4.dp.toPx()))
+                drawCircle(Color(0xFFFF66AB).copy(alpha = 0.28f), radius = baseR * .52f, center = cPt)
+                drawCircle(Color.White, radius = baseR * .23f, center = cPt)
+                drawCircle(Color(0xFFFF66AB), radius = baseR * .32f, center = cPt, style = Stroke(baseR * .06f))
             }
 
             // Interactive hit feedback ripples + crisp judgement text (300 / 100 / 50 / MISS)

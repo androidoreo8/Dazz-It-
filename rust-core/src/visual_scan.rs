@@ -9,12 +9,15 @@ use rand_chacha::{
 use rustfft::{num_complex::Complex32, Fft, FftPlanner};
 use std::{f32::consts::PI, sync::Arc};
 
-const N: usize = 2048;
+const N: usize = 4096;
+const SHORT: usize = 1024;
 #[derive(Default, Clone, Copy)]
 struct Frame {
     flux: f32,
     rms: f32,
     centroid: f32,
+    accents: [f32; 3],
+    bass: f32,
 }
 
 pub(crate) struct Scanner {
@@ -25,6 +28,9 @@ pub(crate) struct Scanner {
     fft: Arc<dyn Fft<f32>>,
     bins: Vec<Complex32>,
     scratch: Vec<Complex32>,
+    blackman: Vec<f32>,
+    short_fft: Arc<dyn Fft<f32>>,
+    short_bins: Vec<Complex32>,
     hann: Vec<f32>,
     window: Vec<f32>,
     prior: Vec<f32>,
@@ -47,7 +53,12 @@ impl Scanner {
             });
         }
         let fft = FftPlanner::<f32>::new().plan_fft_forward(N);
-        let scratch = vec![Complex32::default(); fft.get_inplace_scratch_len()];
+        let short_fft = FftPlanner::<f32>::new().plan_fft_forward(SHORT);
+        let scratch = vec![
+            Complex32::default();
+            fft.get_inplace_scratch_len()
+                .max(short_fft.get_inplace_scratch_len())
+        ];
         Ok(Self {
             source,
             rate,
@@ -56,11 +67,19 @@ impl Scanner {
             fft,
             scratch,
             bins: vec![Complex32::default(); N],
-            hann: (0..N)
-                .map(|i| 0.5 - 0.5 * (2.0 * PI * i as f32 / N as f32).cos())
+            blackman: (0..N)
+                .map(|i| {
+                    let phase = 2.0 * PI * i as f32 / (N - 1) as f32;
+                    0.42 - 0.5 * phase.cos() + 0.08 * (2.0 * phase).cos()
+                })
+                .collect(),
+            short_fft,
+            short_bins: vec![Complex32::default(); SHORT],
+            hann: (0..SHORT)
+                .map(|i| 0.5 - 0.5 * (2.0 * PI * i as f32 / SHORT as f32).cos())
                 .collect(),
             window: Vec::with_capacity(N),
-            prior: vec![0.0; N / 2],
+            prior: vec![0.0; N / 2 + SHORT / 2],
             frames: Vec::new(),
             samples: 0,
             hash: Hasher::new(),
@@ -100,34 +119,75 @@ impl Scanner {
     }
     fn analyse(&mut self) {
         let mut rms = 0.0;
-        for ((bin, &x), &w) in self.bins.iter_mut().zip(&self.window).zip(&self.hann) {
+        for ((bin, &x), &w) in self.bins.iter_mut().zip(&self.window).zip(&self.blackman) {
             rms += x * x;
             *bin = Complex32::new(x * w, 0.0);
         }
         self.fft
             .process_with_scratch(&mut self.bins, &mut self.scratch);
-        let mut bands = [0.0_f32; 3];
+        let center = (N - SHORT) / 2;
+        for ((bin, &x), &w) in self
+            .short_bins
+            .iter_mut()
+            .zip(&self.window[center..])
+            .zip(&self.hann)
+        {
+            *bin = Complex32::new(x * w, 0.0);
+        }
+        self.short_fft
+            .process_with_scratch(&mut self.short_bins, &mut self.scratch);
+        let mut bands = [0.0_f32; 7];
         let mut sum = 0.0;
         let mut centroid = 0.0;
-        for (i, (bin, last)) in self.bins.iter().zip(&mut self.prior).enumerate() {
-            let hz = i * self.rate / N;
-            let band = match hz {
-                20..=149 => 0,
-                150..=3499 => 1,
-                3500..=16000 => 2,
-                _ => continue,
-            };
-            let power = bin.norm().ln_1p();
-            bands[band] += (power - *last).max(0.0);
-            *last = power;
-            centroid += power * hz as f32;
-            sum += power;
+        let mut bass = 0.0;
+        let (low, high) = self.prior.split_at_mut(N / 2);
+        for (bins, previous, first, last) in [
+            (&self.bins, low, 20, 500),
+            (&self.short_bins, high, 500, 16001),
+        ] {
+            let n = bins.len();
+            let mut left = 0.0_f32;
+            for (i, bin) in bins.iter().take(n / 2).enumerate() {
+                let hz = i * self.rate / n;
+                if hz < first || hz >= last {
+                    continue;
+                }
+                let band = match hz {
+                    20..=59 => 0,
+                    60..=249 => 1,
+                    250..=499 => 2,
+                    500..=1999 => 3,
+                    2000..=3999 => 4,
+                    4000..=5999 => 5,
+                    _ => 6,
+                };
+                let magnitude = bin.norm() / n as f32;
+                let power = (50.0 * magnitude).ln_1p();
+                // Compare to the previous frame's three-bin maximum before overwriting it.
+                let baseline = left
+                    .max(previous[i])
+                    .max(previous.get(i + 1).copied().unwrap_or(0.0));
+                left = previous[i];
+                previous[i] = power;
+                bands[band] += (power - baseline).max(0.0);
+                if band < 2 {
+                    bass += magnitude * magnitude;
+                }
+                centroid += magnitude * hz as f32;
+                sum += magnitude;
+            }
         }
-        let flux = bands[0] + bands[1] * 0.24 + bands[2] * 0.09;
+        let accents = [
+            bands[0] + bands[1],
+            (bands[2] + bands[3]) * 0.48,
+            (bands[4] + bands[5] + bands[6]) * 0.18,
+        ];
         self.frames.push(Frame {
-            flux,
+            flux: accents.iter().sum(),
+            accents,
+            bass,
             rms: (rms / N as f32).sqrt(),
-            centroid: centroid / sum.max(0.001),
+            centroid: centroid / sum.max(0.000001),
         });
         let hop = (self.frames.len() * self.rate / 100) - (self.frames.len() - 1) * self.rate / 100;
         self.window.copy_within(hop.., 0);
@@ -156,6 +216,7 @@ pub(crate) fn live(samples: &[f32], density: f32) -> Vec<VisualNote> {
             flux: v[0],
             rms: v[1],
             centroid: v[2],
+            ..Frame::default()
         })
         .collect();
     score(&frames, 0, frames.len() as u32, density)
@@ -240,7 +301,8 @@ fn score(frames: &[Frame], delay: i64, seed: u32, density: f32) -> Vec<VisualNot
             end_ms: time + duration,
             period_ms: period,
             phrase,
-            energy,
+            energy: accent_energy(frames, index, energy),
+            accents: frames[index].accents.to_vec(),
             kind,
             repeats,
             combo: flow.combo + 1,
@@ -254,6 +316,25 @@ fn score(frames: &[Frame], delay: i64, seed: u32, density: f32) -> Vec<VisualNot
     notes
 }
 
+// Contrast over the last 400 ms vs the previous three seconds. A bass impact
+// with a falling centroid survives even when mastering flattens the RMS.
+fn accent_energy(frames: &[Frame], index: usize, phrase: f32) -> f32 {
+    let past = &frames[index.saturating_sub(300)..index];
+    if past.is_empty() {
+        return phrase;
+    }
+    let now = &frames[index..(index + 40).min(frames.len())];
+    let mean =
+        |part: &[Frame], f: fn(&Frame) -> f32| part.iter().map(f).sum::<f32>() / part.len() as f32;
+    let impact = mean(now, |x| x.bass) > (mean(past, |x| x.bass) + 1e-9) * 3.55
+        && mean(past, |x| x.centroid) - mean(now, |x| x.centroid) > 650.0;
+    if impact {
+        return 1.0;
+    }
+    let ratio = mean(now, |x| x.rms) / mean(past, |x| x.rms).max(0.0001);
+    (phrase * 0.7 + ratio.min(2.0) * 0.25).clamp(0.0, 1.0)
+}
+
 fn onsets(frames: &[Frame]) -> Vec<f32> {
     let mut peaks = vec![0.0; frames.len()];
     let mut last: Option<usize> = None;
@@ -263,7 +344,7 @@ fn onsets(frames: &[Frame]) -> Vec<f32> {
         let avg = local.iter().map(|x| x.flux).sum::<f32>() / local.len() as f32;
         if w[1].flux > avg * 1.55 + 0.001 && w[1].flux > w[0].flux && w[1].flux >= w[2].flux {
             if let Some(old) = last {
-                if j - old < 5 {
+                if j - old < 3 {
                     if peaks[old] >= w[1].flux {
                         continue;
                     }
@@ -287,7 +368,7 @@ fn grid(peaks: &[f32], delay: i64) -> Vec<(i64, i64, usize)> {
         let window = &peaks[low..(base + 1000).min(peaks.len())];
         let mut best = 0.0;
         let mut period = previous;
-        for lag in 30..=80usize {
+        for lag in 17..=133usize {
             let dot = window
                 .iter()
                 .zip(window.iter().skip(lag))
@@ -552,6 +633,7 @@ mod tests {
                 period_ms: 500,
                 phrase: 0,
                 energy: 0.9,
+                accents: vec![],
                 kind: u8::from(i % 5 == 0),
                 repeats: 0,
                 combo: 1,

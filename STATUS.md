@@ -1,5 +1,10 @@
 # Status
 
+## Dazu! measured rhythm follow-up
+
+Preserve V4.2 motifs. Use separate bass and transient windows and carry measured spectral accents into the tier generator. Invalidate placeholder maps on scan completion. Protect rests, vary Expert+ fills and avoid retroactive misses after seeking. Verify on-device sync and scan cost before merging.
+
+
 ## `dazu!` v4.2: Rhythm/Melody Motif Similarity Engine & Geometric Jump Shapes
 
 Upgraded `OsuBeatmapEngine.kt` with a `PhraseSignature`-based **Rhythm & Melody Similarity Engine** (`similarityMotifBank` matching phrase energy, sub/mid/high balance, fast ratio, and sustain ratio; scaling recalled motifs by `intensityRatio` `0.85×–1.45×` when repeated sections grow louder/more intense) and authentic osu! **geometric jump motifs** (`BACK_AND_FORTH_12` ±162°, `TRIANGLE` 120°, `SQUARE` 90°, `STAR_5` 144°), building on the straighter least-effort Pro+ cursor trajectories (`211ba10`) and varied 4-bar `Expert+` phrase rotation with 1–4 repeat sliders (`55b714a`). Verified locally: `DazuV3Test` **10/10 passed** and `:app:assembleDebug` **`BUILD SUCCESSFUL` in 1m 38s**. Audio playback and `fidelity.rs` untouched.

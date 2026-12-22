@@ -19,7 +19,7 @@ class OsuBeatmapAndLyricsUpgradeTest {
     fun measuredScoreKeepsRealTimesAndReverseSliderTraversal() {
         val slide = uniffi.dazzit_core.VisualNote(
             730L, 1230L, 500L, 1u, .8f, 1u, 1u, 1u, 0u,
-            listOf(120f, 140f, 220f, 140f)
+            listOf(120f, 140f, 220f, 140f), emptyList()
         )
         val notes = listOf(slide, slide.copy(timeMs = 1750L, endMs = 2250L))
         val map = OsuBeatmapEngine.fromScan(notes, 3000L, 8f, 4f)
@@ -79,7 +79,7 @@ class OsuBeatmapAndLyricsUpgradeTest {
         val shifted = OsuBeatmapEngine.evaluateFrameState(map, firstObj.timeMs + 40L, visualOffsetMs = 120)
 
         assertEquals(120L, shifted.effectiveTimeMs - atHit.effectiveTimeMs)
-        assertEquals(14, atHit.cursorTrail.size)
+        assertEquals(16, atHit.cursorTrail.size)
         assertTrue(atHit.ripples.isNotEmpty())
         assertTrue(atHit.cursorX in 0f..OsuBeatmapConstants.PLAYFIELD_WIDTH)
         assertTrue(atHit.cursorY in 0f..OsuBeatmapConstants.PLAYFIELD_HEIGHT)
