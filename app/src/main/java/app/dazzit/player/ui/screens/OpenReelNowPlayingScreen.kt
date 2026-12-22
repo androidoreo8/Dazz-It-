@@ -298,9 +298,12 @@ internal fun OpenReelDeckStage(
         }
     }
 
-    fun runSwapAnimation(dir: Int) {
+    fun runSwapAnimation(dir: Int, autoMountAndThread: Boolean = false) {
         if (isSwapping) return
         isSwapping = true
+        if (!autoMountAndThread && uiState.isPlaying) {
+            onTogglePlayPause()
+        }
         scope.launch {
             try {
                 tapeThreaded = false
@@ -317,11 +320,13 @@ internal fun OpenReelDeckStage(
                 playSfx(PlayerUiSfx.REEL_MOUNT)
                 launch { swapAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing)) }
                 swapSlideRatio.animateTo(0f, tween(270, easing = FastOutSlowInEasing))
-                leftReelMounted = true
-                rightReelMounted = true
-                delay(80L)
-                tapeThreaded = true
-                playSfx(PlayerUiSfx.REEL_THREAD)
+                if (autoMountAndThread) {
+                    leftReelMounted = true
+                    rightReelMounted = true
+                    delay(80L)
+                    tapeThreaded = true
+                    playSfx(PlayerUiSfx.REEL_THREAD)
+                }
             } finally {
                 swapSlideRatio.snapTo(0f)
                 swapAlpha.snapTo(1f)
@@ -337,7 +342,7 @@ internal fun OpenReelDeckStage(
         if (ev.eventId != lastTransitionId) {
             lastTransitionId = ev.eventId
             if (ev.reason == TrackTransitionReason.AUTO_ADVANCE) {
-                runSwapAnimation(1)
+                runSwapAnimation(dir = 1, autoMountAndThread = true)
             }
         }
     }
@@ -345,7 +350,7 @@ internal fun OpenReelDeckStage(
     LaunchedEffect(onSwapTriggerToken) {
         if (onSwapTriggerToken != lastSwapToken) {
             lastSwapToken = onSwapTriggerToken
-            runSwapAnimation(onSwapDirection)
+            runSwapAnimation(dir = onSwapDirection, autoMountAndThread = false)
         }
     }
 

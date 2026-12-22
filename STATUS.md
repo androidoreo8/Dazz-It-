@@ -1,5 +1,9 @@
 # Status
 
+## Open Reel swipe playback gating
+
+Updated `runSwapAnimation` in `OpenReelNowPlayingScreen.kt` so manual swipes/skips pause playback immediately and leave the incoming tape unmounted and unthreaded (`leftReelMounted = false`, `rightReelMounted = false`, `tapeThreaded = false`). Playback only begins once the user mounts both reels and threads the tape—or presses Play, which runs the ordered mount → thread → play animation sequence first. Natural `AUTO_ADVANCE` keeps auto-mount/thread enabled. Verified locally via diff review; rebuild/retest on device pending.
+
 ## Block touch pass-through behind all player UIs
 
 Added a `PointerEventPass.Final` touch-absorbing `pointerInput` modifier to the expanded player overlay `Box` in `MainActivity.kt` so unconsumed taps and scrolls on empty areas of **any** player UI (including Cassette Walkman, Open Reel, Vinyl, CD, XMB, Cover Flow, Apple Music, dazu!, and dazhu) can never leak through to Home/Library/Settings behind it, while preserving all internal player gestures. Verified locally via diff review; rebuild/retest on device pending.
