@@ -636,51 +636,59 @@ object OsuBeatmapEngine {
                 nextY = clamped.y
             }
 
-            // Active vs. passive mapping contrast driven by PhraseMode
+            // Active vs. passive mapping contrast driven by PhraseMode — real osu! mixes
+            // flicky jumps, rhythmic kicksliders, back-and-forth repeat sliders, bursts, and streams.
             val prevWasSlider = objects.lastOrNull()?.kind == OsuObjectKind.SLIDER
             val wantsKickslider = when (phraseMode) {
                 OsuPhraseMode.MELODIC_CALM -> false
-                OsuPhraseMode.BALANCED -> onset.subBassStrength > 0.65f &&
-                    onset.subdivision <= 2 &&
-                    onset.energyNorm > 0.55f &&
-                    rng.nextFloat() < 0.24f &&
-                    consecutiveFast < 3
-                OsuPhraseMode.PERCUSSIVE_FLOW, OsuPhraseMode.CLIMAX -> onset.subBassStrength > 0.70f &&
-                    onset.subdivision <= 2 &&
-                    onset.energyNorm > 0.60f &&
+                OsuPhraseMode.BALANCED -> onset.subdivision <= 2 &&
+                    onset.energyNorm > 0.45f &&
                     !prevWasSlider &&
-                    rng.nextFloat() < 0.20f &&
+                    phraseRng.nextFloat() < 0.30f &&
+                    consecutiveFast < 3
+                OsuPhraseMode.PERCUSSIVE_FLOW, OsuPhraseMode.CLIMAX -> onset.subdivision <= 2 &&
+                    onset.energyNorm > 0.52f &&
+                    !prevWasSlider &&
+                    phraseRng.nextFloat() < 0.28f &&
                     consecutiveFast < 3
             }
             val wantsSustainSlider = when (phraseMode) {
                 OsuPhraseMode.MELODIC_CALM -> consecutiveFast < 3 && (
-                    (onset.sustainMs >= beatMs * 0.42f && onset.midStrength > 0.24f) ||
-                        (onset.subdivision == 1 && onset.sustainMs >= beatMs * 0.30f && rng.nextFloat() < 0.65f)
+                    (onset.sustainMs >= beatMs * 0.38f && onset.midStrength > 0.22f) ||
+                        (onset.subdivision == 1 && phraseRng.nextFloat() < 0.72f)
                     )
-                OsuPhraseMode.BALANCED -> onset.sustainMs >= beatMs * 0.52f &&
-                    onset.midStrength > 0.36f &&
+                OsuPhraseMode.BALANCED -> onset.subdivision <= 2 &&
                     consecutiveFast < 3 &&
-                    (!prevWasSlider || onset.sustainMs >= beatMs * 0.85f)
-                OsuPhraseMode.PERCUSSIVE_FLOW -> onset.sustainMs >= beatMs * 0.78f &&
-                    onset.midStrength > 0.55f &&
+                    (!prevWasSlider || onset.sustainMs >= beatMs * 0.85f) &&
+                    (onset.sustainMs >= beatMs * 0.48f || phraseRng.nextFloat() < 0.22f)
+                OsuPhraseMode.PERCUSSIVE_FLOW -> onset.subdivision <= 2 &&
                     consecutiveFast < 2 &&
-                    !prevWasSlider
-                OsuPhraseMode.CLIMAX -> onset.sustainMs >= beatMs * 0.88f &&
-                    onset.midStrength > 0.58f &&
+                    !prevWasSlider &&
+                    (onset.sustainMs >= beatMs * 0.65f || phraseRng.nextFloat() < 0.18f)
+                OsuPhraseMode.CLIMAX -> onset.subdivision <= 2 &&
                     consecutiveFast < 2 &&
-                    !prevWasSlider
+                    !prevWasSlider &&
+                    (onset.sustainMs >= beatMs * 0.72f || phraseRng.nextFloat() < 0.16f)
             }
 
             if (wantsKickslider || wantsSustainSlider) {
                 val sliderDur = if (wantsKickslider) {
-                    (beatMs * 0.42f).coerceIn(145f, 250f).toLong()
+                    (beatMs * 0.42f).coerceIn(135f, 240f).toLong()
                 } else {
-                    val maxBeatMult = if (phraseMode == OsuPhraseMode.MELODIC_CALM) 1.65f else 1.4f
+                    val maxBeatMult = if (phraseMode == OsuPhraseMode.MELODIC_CALM) 2.2f else 1.75f
                     onset.sustainMs.toFloat().coerceIn(beatMs * 0.5f, beatMs * maxBeatMult).toLong()
                 }
-                val repeatChance = if (phraseMode == OsuPhraseMode.MELODIC_CALM && onset.sustainMs >= beatMs * 0.85f) 0.28f else 0.18f
-                val repeats = if (!wantsKickslider && rng.nextFloat() < repeatChance) 2 else 1
-                val targetLen = ((sliderDur / repeats) * svPxPerMs).coerceIn(36f, 175f)
+                // Authentic repeat sliders: 1 (single), 2 (back-and-forth), 3 (triple), or 4 (quick buzz).
+                val repRoll = phraseRng.nextFloat()
+                val repeats = when {
+                    wantsKickslider && repRoll < 0.24f -> 2
+                    wantsKickslider -> 1
+                    repRoll < 0.12f && onset.energyNorm > 0.65f -> 4
+                    repRoll < 0.28f -> 3
+                    repRoll < 0.55f -> 2
+                    else -> 1
+                }
+                val targetLen = ((sliderDur / repeats) * svPxPerMs).coerceIn(36f, 185f)
                 val sliderKind = if (phraseMode == OsuPhraseMode.MELODIC_CALM) {
                     val r = rng.nextFloat()
                     when {
@@ -798,34 +806,74 @@ object OsuBeatmapEngine {
         }
         val beatMs = (60_000f / analysis.bpm.coerceIn(45f, 360f)).coerceAtLeast(166.7f)
         val isExpertPlus = tier == app.dazzit.player.data.DazuDifficultyTier.EXPERT_PLUS
-        // Option B ("Go Wild" DT/overmap intensity): expand sparse tracks on Expert+ while staying
-        // locked to the song's true pulse and leaving brief contrast breathing before drops.
+        // Option B ("Go Wild" DT/overmap intensity): rotate authentic osu! bar archetypes
+        // instead of flooding the whole song with nonstop streams:
+        //   bar % 4 == 0 -> Flicky 1/2 jump chain (wide acute snaps)
+        //   bar % 4 == 1 -> Rhythmic slider + circle combo (repeat sliders & kicksliders)
+        //   bar % 4 == 2 -> High-speed 1/2 jumps + short 3-5 note bursts
+        //   bar % 4 == 3 -> Climax 1/4 stream (only when energy is high!)
+        // Calm sections (< 0.46 energy) stay calm so spinners & slow sliders breathe naturally.
         val sourceOnsets = if (isExpertPlus && analysis.onsets.isNotEmpty()) {
             val effectiveBpm = if (analysis.bpm < 120f) analysis.bpm * 2f else analysis.bpm
             val effBeatMs = (60_000f / effectiveBpm.coerceIn(120f, 340f)).coerceAtLeast(176f)
-            val expanded = ArrayList<OsuOnset>(analysis.onsets.size * 4)
+            val expanded = ArrayList<OsuOnset>(analysis.onsets.size * 3)
             for (i in analysis.onsets.indices) {
                 val cur = analysis.onsets[i]
-                expanded.add(cur.copy(energyNorm = (cur.energyNorm * 1.15f).coerceAtMost(1f)))
+                val bar = (cur.timeMs / (effBeatMs * 4f)).toLong()
                 val nextMs = analysis.onsets.getOrNull(i + 1)?.timeMs ?: (cur.timeMs + effBeatMs.toLong())
                 val gap = nextMs - cur.timeMs
-                if (gap >= 140L && cur.energyNorm >= 0.42f) {
-                    val isClimax = cur.energyNorm >= 0.72f
-                    val stepMs = if (isClimax) (effBeatMs * 0.25f).coerceAtLeast(50f) else (effBeatMs * 0.5f).coerceAtLeast(95f)
-                    val maxFills = if (isClimax) 16 else 4
-                    var t = cur.timeMs + stepMs.roundToLong()
-                    var count = 0
-                    while (t < nextMs - (stepMs * 0.45f).toLong() && count < maxFills) {
-                        expanded.add(
-                            cur.copy(
-                                timeMs = t,
-                                subdivision = if (isClimax) 4 else 2,
-                                sustainMs = 60,
-                                energyNorm = (cur.energyNorm * 1.12f).coerceAtMost(1f),
-                            ),
-                        )
-                        t += stepMs.roundToLong()
-                        count++
+
+                if (cur.energyNorm < 0.46f) {
+                    // Preserve calm moments for serene spinners & slow expressive sliders.
+                    expanded.add(cur)
+                    continue
+                }
+
+                when ((bar % 4L).toInt()) {
+                    0 -> {
+                        // Flicky 1/2 jump chain — crisp, snappy, NO stream flood.
+                        expanded.add(cur.copy(subdivision = 1, sustainMs = 60))
+                        if (gap >= 160L) {
+                            val midT = cur.timeMs + (gap / 2L)
+                            expanded.add(cur.copy(timeMs = midT, subdivision = 2, sustainMs = 55))
+                        }
+                    }
+                    1 -> {
+                        // Rhythmic slider + circle combo — longer sustain triggers single & repeat sliders.
+                        expanded.add(cur.copy(subdivision = 1, sustainMs = (effBeatMs * 1.15f).toInt()))
+                    }
+                    2 -> {
+                        // Fast 1/2 jumps + occasional 3-note burst at end of bar.
+                        expanded.add(cur.copy(subdivision = 2, sustainMs = 60))
+                        if (gap >= 180L) {
+                            val isEndFill = ((cur.timeMs / effBeatMs).toInt() % 4) == 3
+                            if (isEndFill) {
+                                val stepMs = (effBeatMs * 0.25f).coerceAtLeast(50f)
+                                var t = cur.timeMs + stepMs.roundToLong()
+                                var count = 0
+                                while (t < nextMs - (stepMs * 0.45f).toLong() && count < 3) {
+                                    expanded.add(cur.copy(timeMs = t, subdivision = 4, sustainMs = 50))
+                                    t += stepMs.roundToLong()
+                                    count++
+                                }
+                            } else {
+                                expanded.add(cur.copy(timeMs = cur.timeMs + gap / 2L, subdivision = 2, sustainMs = 55))
+                            }
+                        }
+                    }
+                    else -> {
+                        // Climax 1/4 stream on high-energy bars!
+                        expanded.add(cur)
+                        if (gap >= 140L && cur.energyNorm >= 0.65f) {
+                            val stepMs = (effBeatMs * 0.25f).coerceAtLeast(50f)
+                            var t = cur.timeMs + stepMs.roundToLong()
+                            var count = 0
+                            while (t < nextMs - (stepMs * 0.45f).toLong() && count < 12) {
+                                expanded.add(cur.copy(timeMs = t, subdivision = 4, sustainMs = 50))
+                                t += stepMs.roundToLong()
+                                count++
+                            }
+                        }
                     }
                 }
             }
