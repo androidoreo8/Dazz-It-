@@ -1,8 +1,16 @@
 # Status
 
-## PlaybackService split
+## Apple HIG rollout (SettingsScreen controls)
 
-Extracted notification building into `PlaybackNotificationFactory` (including `buildWaitingNotification` and `shortcutIcon`) and dock shortcut resolution/dispatch into `PlaybackShortcutRouter`, with no behavior changes to `onTaskRemoved`, `applySnapshot`, or foreground lifecycle (the Y700 swipe-away playback-stop bug is not fixed in this slice). Added `PlaybackServiceSplitTest` covering icon mapping, shortcut resolution, and the waiting notification structure, and added `.spannercg/` to `.gitignore`. Verified locally via diff review and symbol/import checks only; Android compilation and unit tests are assumed pending GitHub Actions CI (`gradlew.bat`, Android SDK, and `cargo` are not installed on this machine).
+Converted the shared building blocks in `SettingsScreen.kt` (`SettingsSwitchRow`, `SettingsNavRow`, `SectionHeader`), both `RadioButton` sites, and the lyrics provider `Switch` to Apple HIG primitives (`HigSwitch`, `HigCheckmark`, `HigType`, `ContinuousRoundedShape(HigRadius.group)`, `higPressable`, and `rememberHigColors`). No player UI, audio engine, or theme files were modified. Verified locally via diff review; Kotlin compilation and unit tests are assumed pending GitHub Actions CI.
+
+## Apple HIG rollout (Library sheets, dialogs, and checkmarks)
+
+Upgraded `LibraryActionSheets.kt` (`TrackActionsSheet` → `HigSheet`, `SheetActionRow` → `higPressable` / `HigType.body` / `ContinuousRoundedShape`, `PlaylistNameDialog` → `HigMaterial.Thick` + `HigButton`), `BatchSelectionComponents.kt` (`BatchSelectionCheckBadge` → animated `HigCheckmark` inside a 22dp circle, playlist picker `AlertDialog` → `HigMaterial.Thick` + `HigButton`), and the `FileInfoSheet` `ModalBottomSheet` in `LibraryScreen.kt` → `HigSheet`. No player UI, audio engine, or theme files were modified. Verified locally via `git status` and diff review; Kotlin compilation and unit tests are assumed pending GitHub Actions CI.
+
+## Apple HIG primitives (Phase 1)
+
+Added an isolated Apple HIG token and Compose primitive layer under `app/src/main/java/app/dazzit/player/ui/hig/` (`HigTokens`, `HigShape`, `HigMotion`, `HigSwitch`, `HigCheckmark`, `HigMenu`, `HigSheet`, `HigButton`, `HigList`, `HigNavigation`, plus debug-only `HigGalleryScreen`), integrated `dev.chrisbanes.haze:haze:1.6.10` for real frosted-glass backdrop blur (falling back to translucent tint + hairline when no `HazeState` is active or deep performance mode is on), and wired **Settings → Advanced → Diagnostics → Apple HIG Gallery (Debug)** behind `BuildConfig.DEBUG`. Added the player boundary/control audit and rollout plan in `docs/HIG-AUDIT.md` and pure JVM tests in `HigPrimitivesTest`. No non-player screens have been converted and no player UI, theme (`Theme.kt`/`DazzitMotion.kt`), or audio/playback files were modified. Verified locally via `git status`, diff review, and import/symbol checks; Kotlin compilation and unit test execution are assumed pending GitHub Actions CI.
 
 ## Draft · Local rhythm analysis
 

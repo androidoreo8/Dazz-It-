@@ -122,6 +122,7 @@ import app.dazzit.player.ui.screens.ExploreSearchScreen
 import app.dazzit.player.ui.screens.HomeScreen
 import app.dazzit.player.ui.screens.InnerTubeLoginScreen
 import app.dazzit.player.ui.screens.LibraryScreen
+import app.dazzit.player.ui.hig.HigGalleryScreen
 import app.dazzit.player.ui.screens.LibraryUiStudioScreen
 import app.dazzit.player.ui.screens.LocalPlayerExtraActions
 import app.dazzit.player.ui.screens.ModuleDetailsScreen
@@ -185,6 +186,9 @@ object PlayerUiStudioRoute
 
 @Serializable
 object LibraryUiStudioRoute
+
+@Serializable
+object HigGalleryRoute
 
 @Serializable
 data class ArtistDetailRoute(val artistName: String)
@@ -1505,6 +1509,11 @@ class MainActivity : ComponentActivity() {
                                 onOpenStreamReceiver = { navController.navigate(StreamReceiverRoute) },
                                 onOpenPlayerUiStudio = { navController.navigate(PlayerUiStudioRoute) },
                                 onOpenLibraryUiStudio = { navController.navigate(LibraryUiStudioRoute) },
+                                onOpenHigGallery = {
+                                    if (BuildConfig.DEBUG) {
+                                        navController.navigate(HigGalleryRoute)
+                                    }
+                                },
                                 onOpenSpotifyLogin = {
                                     if (uiState.settings.spotifyUnofficialEnabled &&
                                         navController.currentBackStackEntry?.destination?.hasRoute<SpotifyLoginRoute>() != true
@@ -1787,6 +1796,17 @@ class MainActivity : ComponentActivity() {
                                 onSetLibraryUiSoundChannel = vm::setLibraryUiSoundChannel,
                                 onSetUiSoundPreset = vm::setUiSoundPreset,
                                 onSetMuteUiSoundsWhilePlaying = vm::setMuteUiSoundsWhilePlaying,
+                            )
+                        }
+
+                        composable<HigGalleryRoute>(
+                            enterTransition = { motion.pushEnter(fromRight = true) },
+                            exitTransition = { motion.pushExit(toLeft = true) },
+                            popEnterTransition = { motion.pushEnter(fromRight = false) },
+                            popExitTransition = { motion.pushExit(toLeft = false) },
+                        ) {
+                            HigGalleryScreen(
+                                onBack = { navController.popBackStack() },
                             )
                         }
 

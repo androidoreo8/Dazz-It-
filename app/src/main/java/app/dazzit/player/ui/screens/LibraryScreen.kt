@@ -113,6 +113,7 @@ import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.hig.HigSheet
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -1601,9 +1602,8 @@ fun LibraryScreen(
 
     if (showInfoForTrack != null) {
         val infoTrack = showInfoForTrack
-        ModalBottomSheet(
+        HigSheet(
             onDismissRequest = { showInfoForTrack = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             FileInfoSheet(
                 uiState = uiState.copy(activeTrack = infoTrack),

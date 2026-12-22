@@ -1,5 +1,14 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.BuildConfig
+import app.dazzit.player.ui.hig.ContinuousRoundedShape
+import app.dazzit.player.ui.hig.HigCheckmark
+import app.dazzit.player.ui.hig.HigRadius
+import app.dazzit.player.ui.hig.HigSwitch
+import app.dazzit.player.ui.hig.HigType
+import app.dazzit.player.ui.hig.higPressable
+import app.dazzit.player.ui.hig.rememberHigColors
+
 import app.dazzit.player.ui.components.navMorphElement
 
 import androidx.activity.compose.BackHandler
@@ -360,6 +369,7 @@ fun SettingsScreen(
     onOpenStreamReceiver: () -> Unit = {},
     onOpenPlayerUiStudio: () -> Unit = {},
     onOpenLibraryUiStudio: () -> Unit = {},
+    onOpenHigGallery: () -> Unit = {},
     onOpenSpotifyLogin: () -> Unit = {},
     onSetAllowLocalHttpForModules: (Boolean) -> Unit = {},
     onOpenModuleDetails: (String) -> Unit = {},
@@ -2035,12 +2045,9 @@ fun SettingsScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             ) {
-                                                RadioButton(
-                                                    selected = isSelected,
-                                                    onClick = null,
-                                                    colors = RadioButtonDefaults.colors(
-                                                        selectedColor = MaterialTheme.colorScheme.primary,
-                                                    ),
+                                                HigCheckmark(
+                                                    visible = isSelected,
+                                                    size = 16.dp,
                                                 )
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(
@@ -2222,6 +2229,15 @@ fun SettingsScreen(
                                         onClick = { showBatchEnrichSheet = true },
                                         tag = "settings_diagnostics_batch_enrich",
                                     )
+                                    if (BuildConfig.DEBUG) {
+                                        SettingsNavRow(
+                                            icon = Icons.Outlined.AutoAwesome,
+                                            title = "Apple HIG Gallery (Debug)",
+                                            value = "Preview",
+                                            onClick = onOpenHigGallery,
+                                            tag = "settings_diagnostics_hig_gallery",
+                                        )
+                                    }
                                     DiagnosticsOverviewCard(telemetry = telemetry)
                                     if (telemetry.locations.isNotEmpty()) {
                                         SectionHeader("Slowest Locations", modifier = Modifier.padding(top = 4.dp))
@@ -3035,10 +3051,9 @@ internal fun SelectableOptionCard(
                 )
             }
         }
-        RadioButton(
-            selected = selected,
-            onClick = onClick,
-            colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary),
+        HigCheckmark(
+            visible = selected,
+            size = 16.dp,
         )
     }
 }
@@ -3104,27 +3119,28 @@ internal fun SettingsSwitchRow(
     tag: String,
     onToggle: (Boolean) -> Unit,
 ) {
+    val higColors = rememberHigColors()
+    val rowShape = remember { ContinuousRoundedShape(HigRadius.group) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
-            .applePressScale(0.985f)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable { onToggle(!checked) }
+            .higPressable(onClick = { onToggle(!checked) }, pressedScale = 0.99f)
+            .clip(rowShape)
+            .background(higColors.secondaryGroupedBackground, rowShape)
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = higColors.accent, modifier = Modifier.size(22.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = HigType.body,
+            color = higColors.label,
             modifier = Modifier.weight(1f),
         )
-        Switch(checked = checked, onCheckedChange = onToggle)
+        HigSwitch(checked = checked, onCheckedChange = onToggle)
     }
 }
 
@@ -3269,13 +3285,14 @@ private fun SettingsSubmenuGroupCard(
 
 @Composable
 internal fun SectionHeader(title: String, modifier: Modifier = Modifier) {
+    val higColors = rememberHigColors()
     Text(
-        text = title,
-        style = MonoSmStyle,
-        color = MaterialTheme.colorScheme.primary,
+        text = title.uppercase(Locale.US),
+        style = HigType.footnote,
+        color = higColors.secondaryLabel,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier,
+        modifier = modifier.padding(start = 4.dp, bottom = 2.dp),
     )
 }
 
@@ -3307,14 +3324,15 @@ private fun SettingsNavRow(
     onClick: () -> Unit,
     tag: String,
 ) {
+    val higColors = rememberHigColors()
+    val rowShape = remember { ContinuousRoundedShape(HigRadius.group) }
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
-            .applePressScale(0.985f)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(onClick = onClick)
+            .higPressable(onClick = onClick, pressedScale = 0.99f)
+            .clip(rowShape)
+            .background(higColors.secondaryGroupedBackground, rowShape)
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag(tag),
     ) {
@@ -3327,7 +3345,7 @@ private fun SettingsNavRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = higColors.accent,
                 modifier = Modifier.size(22.dp),
             )
             if (stackVertically) {
@@ -3337,8 +3355,8 @@ private fun SettingsNavRow(
                 ) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = HigType.body,
+                        color = higColors.label,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -4352,7 +4370,7 @@ private fun LyricsCustomizationSection(
                         )
                     }
                 }
-                Switch(
+                HigSwitch(
                     checked = enabled,
                     onCheckedChange = { onToggleLyricProvider(id, it) },
                     modifier = Modifier.testTag("${tagPrefix}lyrics_provider_toggle_${id.lowercase(Locale.US)}"),

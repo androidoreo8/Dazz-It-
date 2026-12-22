@@ -1,0 +1,215 @@
+package app.dazzit.player.ui.hig
+
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+
+/**
+ * Pure position provider aligning the popover to the anchor start, placing it below
+ * with [gapPx], flipping above when it doesn't fit below, and clamping within [marginPx].
+ */
+internal class HigMenuPositionProvider(
+    private val marginPx: Int,
+    private val gapPx: Int,
+    private val onFlipped: (Boolean) -> Unit = {},
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val maxX = (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(marginPx)
+        val x = anchorBounds.left.coerceIn(marginPx, maxX)
+
+        val belowY = anchorBounds.bottom + gapPx
+        val aboveY = anchorBounds.top - gapPx - popupContentSize.height
+        val fitsBelow = belowY + popupContentSize.height <= windowSize.height - marginPx
+        val fitsAbove = aboveY >= marginPx
+
+        val flipped = !fitsBelow && fitsAbove
+        onFlipped(flipped)
+
+        val rawY = if (flipped) aboveY else belowY
+        val maxY = (windowSize.height - popupContentSize.height - marginPx).coerceAtLeast(marginPx)
+        val y = rawY.coerceIn(marginPx, maxY)
+        return IntOffset(x, y)
+    }
+}
+
+/**
+ * macOS/iOS-style contextual popover menu. Place inside a [Box] with its anchor,
+ * like Material3 `DropdownMenu`. Keeps the [Popup] composed until its exit spring finishes.
+ */
+@Composable
+fun HigPopoverMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val transitionState = remember { MutableTransitionState(false) }
+    transitionState.targetState = expanded
+
+    if (!transitionState.currentState && !transitionState.targetState) return
+
+    val density = LocalDensity.current
+    val marginPx = with(density) { HigSpacing.x1.roundToPx() }
+    val gapPx = with(density) { 6.dp.roundToPx() }
+    var flipped by remember { mutableStateOf(false) }
+
+    val positionProvider = remember(marginPx, gapPx) {
+        HigMenuPositionProvider(
+            marginPx = marginPx,
+            gapPx = gapPx,
+            onFlipped = { flipped = it },
+        )
+    }
+
+    val transition = updateTransition(transitionState, label = "higPopoverMenu")
+    val scale by transition.animateFloat(
+        transitionSpec = { higSmoothSpring() },
+        label = "higPopoverMenuScale",
+    ) { shown -> if (shown) 1f else 0.85f }
+    val alpha by transition.animateFloat(
+        transitionSpec = { higSnappySpring() },
+        label = "higPopoverMenuAlpha",
+    ) { shown -> if (shown) 1f else 0f }
+
+    val shape = remember { ContinuousRoundedShape(HigRadius.menu) }
+    val origin = if (flipped) TransformOrigin(0f, 1f) else TransformOrigin(0f, 0f)
+
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismissRequest,
+        properties = PopupProperties(focusable = true),
+    ) {
+        Column(
+            modifier = modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    this.alpha = alpha
+                    transformOrigin = origin
+                }
+                .width(250.dp)
+                .shadow(elevation = 16.dp, shape = shape, clip = false)
+                .higMaterial(material = HigMaterial.Thick, shape = shape),
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun HigMenuItem(
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    checked: Boolean? = null,
+    destructive: Boolean = false,
+    showDivider: Boolean = true,
+) {
+    val colors = rememberHigColors()
+    val tint = if (destructive) colors.systemRed else colors.label
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = HigSpacing.minTouch)
+                .higPressable(
+                    onClick = onClick,
+                    role = Role.Button,
+                    pressedScale = 0.985f,
+                )
+                .padding(horizontal = HigSpacing.x2, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+        ) {
+            if (checked != null) {
+                Box(
+                    modifier = Modifier.width(20.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    HigCheckmark(
+                        visible = checked,
+                        color = if (destructive) colors.systemRed else colors.accent,
+                        size = 14.dp,
+                    )
+                }
+            }
+            Text(
+                text = title,
+                style = HigType.body,
+                color = tint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                thickness = higHairline(),
+                color = colors.separator,
+            )
+        }
+    }
+}
+
+@Composable
+fun HigMenuSectionDivider(modifier: Modifier = Modifier) {
+    val colors = rememberHigColors()
+    Spacer(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(HigSpacing.x1)
+            .background(colors.fill),
+    )
+}
