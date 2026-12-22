@@ -1,5 +1,9 @@
 # Status
 
+## Restore instant first-time file scanning
+
+Gated the synchronous `collectCueFilesFromDirectory` (`File.walkTopDown().maxDepth(6)`) walk added in `ea5d888` behind `depth != LibraryScanDepth.QUICK` in `LibraryScanner.kt` so `QUICK` / first-time launch scans return immediately from `MediaStore` while `FULL` / `FORCE_REBUILD` still collect sidecar `.cue` sheets. Verified locally via diff review; rebuild/retest on device pending.
+
 ## Apple HIG polish (Y700 Gen 3 hardware feedback)
 
 Based on on-device testing on Lenovo Y700 Gen 3 (`TB321FU`): raised `HigMaterial` opacity (`Regular` `0.92/0.90`, `Thick` `0.96/0.94`) and blur radii (`14–32dp`) so popover menus and bottom sheets stay legible without distracting bleed-through; moved `HigPopoverMenu`'s shadow onto an outer `graphicsLayer` wrapper to eliminate the thick translucent inner border artifact; and slightly increased list/menu padding (`20dp` section margin, `18dp`/`12dp` row padding, `48dp` min row height, `256dp` menu width). Verified locally via diff review; rebuild/retest on device pending.
