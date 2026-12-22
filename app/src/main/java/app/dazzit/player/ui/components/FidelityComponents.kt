@@ -454,10 +454,12 @@ fun XmbSilkWaveBackdrop(
     showRoyalBlueBackdrop: Boolean = false,
 ) {
     val perfMode = LocalDeepPerformanceMode.current
+    val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
+    val frozen = perfMode || !motion.enabled
     var clockSec by remember { androidx.compose.runtime.mutableDoubleStateOf(phaseOffset.toDouble()) }
 
-    LaunchedEffect(perfMode) {
-        if (perfMode) return@LaunchedEffect
+    LaunchedEffect(frozen) {
+        if (frozen) return@LaunchedEffect
         var lastNs = 0L
         var accumNs = 0L
         val frameStepNs = 16_666_666L // locked ~60 fps cadence
@@ -478,7 +480,6 @@ fun XmbSilkWaveBackdrop(
         }
     }
 
-    val t = if (perfMode) 1.35 else clockSec + phaseOffset.toDouble() * 0.25
     val opacityMul = (alpha / 0.28f).coerceIn(0.45f, 1.15f)
 
     val topPath = remember { Path() }
@@ -489,6 +490,7 @@ fun XmbSilkWaveBackdrop(
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
+        val t = if (frozen) 1.35 + phaseOffset.toDouble() * 0.25 else clockSec + phaseOffset.toDouble() * 0.25
 
         if (showRoyalBlueBackdrop) {
             drawRect(
