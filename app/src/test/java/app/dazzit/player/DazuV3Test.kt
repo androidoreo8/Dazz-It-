@@ -16,6 +16,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DazuV3Test {
+    @Test
+    fun measuredAnalysisReplacesFallbackAndKeepsBreaksEmpty() {
+        fun profile(start: Long) = OsuBeatmapEngine.buildAnalysisFromScan(
+            (0..23).map { i ->
+                val t = start + i * 250L + if (i >= 12) 4000L else 0L
+                uniffi.dazzit_core.VisualNote(t, t, 500L, 1u, .93f, 0u, 0u, 1u, 0u,
+                    listOf(220f, 140f), listOf(.3f, .15f, .9f))
+            }, 14_000L)
+        fun compile(start: Long) = OsuBeatmapEngine.generateBeatmapForTier(
+            "same-track", profile(start), 99L, DazuDifficultyTier.EXPERT_PLUS)
+        val fallback = compile(500L)
+        val measured = compile(1000L)
+        assertTrue(fallback !== measured)
+        assertSame(measured, compile(1000L))
+        assertEquals(1f, profile(1000L).onsets.first().highStrength, .001f)
+        assertTrue(measured.objects.isNotEmpty())
+        assertTrue(measured.objects.none { it.timeMs in 3800L..7999L })
+    }
+
 
     @Test
     fun difficultyTiersProgressMonotonically() {
@@ -151,7 +170,7 @@ class DazuV3Test {
                 repeats = 0u,
                 combo = (i % 8 + 1).toUInt(),
                 color = 0u,
-                points = listOf(256f, 192f),
+                points = listOf(256f, 192f), accents = emptyList(),
             )
         }
         val profile = OsuBeatmapEngine.buildAnalysisFromScan(notes, 30_000L)

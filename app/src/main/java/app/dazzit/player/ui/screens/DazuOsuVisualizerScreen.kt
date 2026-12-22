@@ -555,8 +555,8 @@ private fun DazuPlayfieldStage(
     var missCount by remember(track?.id, cfg.interactiveMode) { mutableIntStateOf(0) }
     var hp by remember(track?.id, cfg.interactiveMode, cfg.hpDrainEnabled) { mutableFloatStateOf(1.0f) }
     var hasFailedInRun by remember(track?.id, cfg.interactiveMode, cfg.hpDrainEnabled) { mutableStateOf(false) }
-    val hitObjectIds = remember(track?.id, cfg.interactiveMode) { mutableSetOf<Int>() }
-    val missedObjectIds = remember(track?.id, cfg.interactiveMode) { mutableSetOf<Int>() }
+    val hitObjectIds = remember(track?.id, cfg.interactiveMode) { mutableSetOf<Long>() }
+    val missedObjectIds = remember(track?.id, cfg.interactiveMode) { mutableSetOf<Long>() }
     val feedbacks = remember(track?.id) { mutableStateListOf<DazuHitFeedback>() }
     val judgementPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -567,10 +567,12 @@ private fun DazuPlayfieldStage(
     }
 
     LaunchedEffect(positionMs, isPlaying, track?.id, measured.isNotEmpty()) {
-        if (!isPlaying || measured.isNotEmpty() && abs(positionMs - sourceMs) > 100L || abs(positionMs - sourceMs) > 350L) {
+        val seek = abs(positionMs - sourceMs) > 350L
+        if (seek || !isPlaying || measured.isNotEmpty() && abs(positionMs - sourceMs) > 100L) {
             sourceMs = positionMs
             grid.setPriorBpm(baseVibe.bpmEstimate)
             smoothPosMs = if (measured.isEmpty()) grid.seek(positionMs) else positionMs
+            if (!seek) return@LaunchedEffect
             feedbacks.clear()
             hitObjectIds.clear()
             missedObjectIds.clear()
@@ -594,8 +596,12 @@ private fun DazuPlayfieldStage(
         }
     }
 
-    LaunchedEffect(isPlaying, track?.id, measured.isNotEmpty()) {
+    LaunchedEffect(isPlaying, track?.id, osuBeatmap, cfg.interactiveMode, cfg.hpDrainEnabled, cfg.visualOffsetMs) {
         if (!isPlaying) return@LaunchedEffect
+        var judgedThrough = smoothPosMs + cfg.visualOffsetMs.toLong()
+        var cursor = osuBeatmap.objects.binarySearchBy(judgedThrough) { it.timeMs }
+        if (cursor < 0) cursor = -cursor - 1
+        cursor = (cursor - 12).coerceAtLeast(0)
         val clock = VisualizerClock()
         while (true) {
             withFrameNanos { ns ->
@@ -629,10 +635,19 @@ private fun DazuPlayfieldStage(
                     val missPenalty = 0.045f + hpLevel * 0.010f
 
                     // Mark unhit objects that scrolled past the 50 window as MISS so player inputs count.
-                    for (obj in osuBeatmap.objects) {
+                    // Resume at the current playback window. A seek must never
+                    // retroactively charge every earlier object as a miss.
+                    if (nowEff < judgedThrough || nowEff - judgedThrough > 350L) {
+                        val start = osuBeatmap.objects.binarySearchBy(nowEff - hw50) { it.timeMs }
+                        cursor = if (start < 0) -start - 1 else start
+                        judgedThrough = nowEff
+                    }
+                    while (cursor < osuBeatmap.objects.size) {
+                        val obj = osuBeatmap.objects[cursor]
                         if (obj.timeMs + hw50 < nowEff) {
-                            if (obj.id !in hitObjectIds && obj.id !in missedObjectIds) {
-                                missedObjectIds.add(obj.id)
+                            cursor++
+                            if (obj.timeMs + hw50 >= judgedThrough && obj.timeMs !in hitObjectIds && obj.timeMs !in missedObjectIds) {
+                                missedObjectIds.add(obj.timeMs)
                                 missCount++
                                 combo = 0
                                 if (cfg.hpDrainEnabled) {
@@ -654,12 +669,19 @@ private fun DazuPlayfieldStage(
                         }
                     }
 
+                    judgedThrough = nowEff
                     // Passive osu! HP drain (paused in intro, breaks > 2000 ms, and outro).
                     if (cfg.hpDrainEnabled && dtMs > 0L) {
                         val firstMs = osuBeatmap.objects.first().timeMs
                         val lastMs = osuBeatmap.objects.last().endTimeMs
                         if (nowEff in firstMs..lastMs) {
-                            val activeObj = osuBeatmap.objects.firstOrNull { nowEff in it.timeMs..it.endTimeMs }
+                            var at = cursor
+                            while (at < osuBeatmap.objects.size && osuBeatmap.objects[at].timeMs <= nowEff) at++
+                            val prior = osuBeatmap.objects.getOrNull(at - 1)
+                            val upcoming = osuBeatmap.objects.getOrNull(at)
+                            if (prior != null && upcoming != null && nowEff > prior.endTimeMs &&
+                                upcoming.timeMs - prior.endTimeMs > 2000L) return@withFrameNanos
+                            val activeObj = prior?.takeIf { nowEff <= it.endTimeMs }
                             val spinMult = if (activeObj?.kind == OsuObjectKind.SPINNER) 0.35f else 1.0f
                             val drainRate = 0.008f + (hpLevel - 2.0f).coerceAtLeast(0f) * 0.0055f
                             hp = (hp - drainRate * (dtMs / 1000f) * spinMult).coerceIn(0f, 1f)
@@ -739,10 +761,11 @@ private fun DazuPlayfieldStage(
                         val frame = OsuBeatmapEngine.evaluateFrameState(osuBeatmap, smoothPosMs, cfg.visualOffsetMs)
                         val hitR = frame.circleRadiusPx * 1.45f
                         val candidate = frame.visibleObjects.filter { obj ->
-                            obj.id !in hitObjectIds && hypot(px - obj.x, py - obj.y) <= hitR
-                        }.minByOrNull { it.approachProgress }
+                            obj.timeMs !in hitObjectIds && obj.timeMs !in missedObjectIds &&
+                                abs(now - obj.timeMs) <= 200f - 10f * cfg.difficultyTier.od && hypot(px - obj.x, py - obj.y) <= hitR
+                        }.minByOrNull { abs(now - it.timeMs) }
                         if (candidate != null) {
-                            hitObjectIds.add(candidate.id)
+                            hitObjectIds.add(candidate.timeMs)
                             // Signed timing delta against true hit time (fixes late taps judging as 300).
                             val deltaMs = abs(now - candidate.timeMs).toFloat()
                             val od = cfg.difficultyTier.od.coerceIn(0f, 10f)
@@ -1004,7 +1027,7 @@ private fun DazuPlayfieldStage(
 
                     OsuObjectKind.CIRCLE -> {
                         val pt = Offset(sx(obj.x), sy(obj.y))
-                        val alreadyHit = obj.id in hitObjectIds
+                        val alreadyHit = obj.timeMs in hitObjectIds
                         val r = baseR * (if (alreadyHit || obj.hitProgress > 0f) 1.0f + obj.hitProgress * 0.24f else beatPulse)
                         drawCircle(comboCol.copy(alpha = 0.82f * alpha), radius = r, center = pt)
                         drawCircle(

@@ -66,7 +66,7 @@ android {
             val branch = providers.environmentVariable("GITHUB_HEAD_REF").orNull
             if (branch == "codex/reconcile-audio" || branch == "codex/p6-bpa1-sender" ||
                 branch == "codex/library-import-and-player-polish" || branch == "codex/dacit-transport" ||
-                branch == "codex/receiver-recovery" || branch == "codex/receiver-controls" || branch == "codex/p8-release-check") {
+                branch == "codex/receiver-recovery" || branch == "codex/receiver-controls" || branch == "codex/p8-release-check" || branch == "codex/dazu-v4") {
                 applicationIdSuffix = ".bridge"
             }
             signingConfig = signingConfigs.getByName("debug")

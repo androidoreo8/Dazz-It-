@@ -1647,6 +1647,7 @@ pub struct VisualNote {
     pub combo: u32,
     pub color: u8,
     pub points: Vec<f32>,
+    pub accents: Vec<f32>,
 }
 
 #[derive(uniffi::Object)]
