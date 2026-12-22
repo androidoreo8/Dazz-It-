@@ -178,7 +178,7 @@ pub fn circle_radius_for_cs(cs: f32) -> f32 {
 
 #[inline]
 pub fn preempt_ms_for_ar(ar: f32) -> u64 {
-    let clamped = ar.clamp(0.0, 10.0);
+    let clamped = ar.clamp(0.0, 11.0);
     let ms = if clamped < 5.0 {
         1200.0 + 600.0 * (5.0 - clamped) / 5.0
     } else if clamped > 5.0 {
@@ -191,7 +191,7 @@ pub fn preempt_ms_for_ar(ar: f32) -> u64 {
 
 #[inline]
 pub fn fade_in_ms_for_ar(ar: f32) -> u64 {
-    let clamped = ar.clamp(0.0, 10.0);
+    let clamped = ar.clamp(0.0, 11.0);
     let ms = if clamped < 5.0 {
         800.0 + 400.0 * (5.0 - clamped) / 5.0
     } else if clamped > 5.0 {
@@ -199,7 +199,6 @@ pub fn fade_in_ms_for_ar(ar: f32) -> u64 {
     } else {
         800.0
     };
-    // Match osu! AR9 comfort while clamping cleanly within preempt
     ms.round().clamp(180.0, preempt_ms_for_ar(ar) as f32) as u64
 }
 
@@ -474,8 +473,8 @@ fn estimate_bpm_autocorr(flux: &[f32], hop_ms: f32, fallback_bpm: f32) -> f32 {
     if flux.len() < 32 || hop_ms <= 0.1 {
         return fallback_bpm;
     }
-    let min_lag = (300.0 / hop_ms).round().max(1.0) as usize; // 200 BPM
-    let max_lag = (1200.0 / hop_ms).round().min((flux.len() / 2) as f32) as usize; // 50 BPM
+    let min_lag = (166.7 / hop_ms).round().max(1.0) as usize; // 360 BPM
+    let max_lag = (1333.3 / hop_ms).round().min((flux.len() / 2) as f32) as usize; // 45 BPM
     if min_lag >= max_lag {
         return fallback_bpm;
     }
@@ -490,32 +489,33 @@ fn estimate_bpm_autocorr(flux: &[f32], hop_ms: f32, fallback_bpm: f32) -> f32 {
         }
         let raw = sum / len.max(1) as f32;
         let cand_bpm = 60_000.0 / (lag as f32 * hop_ms);
-        // Gentle prior around fallback BPM to suppress octave doubling errors.
-        let prior = 1.0 - ((cand_bpm - fallback_bpm).abs() / 220.0).clamp(0.0, 0.35);
-        let score = raw * prior;
+        // Gentle log-Gaussian prior around fallback BPM without crushing 200-360 BPM genres.
+        let oct_diff = (cand_bpm.max(1.0) / fallback_bpm.max(1.0)).log2();
+        let prior = (-0.5 * (oct_diff / 0.95).powi(2)).exp();
+        let score = raw * (0.65 + 0.35 * prior);
         if score > best_score {
             best_score = score;
             best_lag = lag;
             best_raw = raw;
         }
     }
-    // Anti-half-time octave verification: promote 2x BPM if strongly supported by transients.
+    // Anti-half-time octave verification: promote 2x BPM across DnB, Hardcore, Metal, and Speedcore.
     let half_lag = best_lag / 2;
     if half_lag >= min_lag {
         let double_bpm = 60_000.0 / (half_lag as f32 * hop_ms);
-        if (96.0..=188.0).contains(&double_bpm) {
+        if (96.0..=340.0).contains(&double_bpm) {
             let mut sum = 0.0f32;
             let len = flux.len() - half_lag;
             for i in 0..len {
                 sum += flux[i] * flux[i + half_lag];
             }
             let half_raw = sum / len.max(1) as f32;
-            if half_raw >= best_raw * 0.72 {
+            if half_raw >= best_raw * 0.64 {
                 best_lag = half_lag;
             }
         }
     }
-    (60_000.0 / (best_lag as f32 * hop_ms)).clamp(50.0, 200.0)
+    (60_000.0 / (best_lag as f32 * hop_ms)).clamp(45.0, 360.0)
 }
 
 fn estimate_beat_offset_and_meter(
@@ -776,13 +776,13 @@ pub fn generate_beatmap(
 ) -> CompiledBeatmap {
     let seed = compute_seed_hash(track_key, analysis.duration_ms, audio_fingerprint);
     let mut rng = ChaCha8Rng::seed_from_u64(seed);
-    let ar = approach_rate.clamp(4.0, 10.0);
+    let ar = approach_rate.clamp(4.0, 11.0);
     let cs = circle_size.clamp(2.0, 7.0);
     let radius = circle_radius_for_cs(cs);
     let preempt_ms = preempt_ms_for_ar(ar);
     let fade_in_ms = fade_in_ms_for_ar(ar);
-    let beat_ms = (60_000.0 / analysis.bpm.clamp(50.0, 200.0)).max(280.0);
-    let sv_px_per_ms = (0.34 + 0.14 * density_scale.clamp(0.4, 1.6)).clamp(0.24, 0.72);
+    let beat_ms = (60_000.0 / analysis.bpm.clamp(45.0, 360.0)).max(166.7);
+    let sv_px_per_ms = (0.34 + 0.18 * density_scale.clamp(0.4, 2.2)).clamp(0.24, 0.96);
     let phrase_modes = classify_phrase_modes(&analysis.onsets, beat_ms, analysis.bpm);
 
     let mut objects: Vec<CompiledHitObject> = Vec::with_capacity(analysis.onsets.len());
@@ -810,12 +810,20 @@ pub fn generate_beatmap(
     let mut id_counter = 0u32;
 
     for (idx, onset) in analysis.onsets.iter().enumerate() {
-        let min_gap = if onset.subdivision >= 4 { 75 } else { 110 };
+        let min_gap = if onset.subdivision >= 4 {
+            if density_scale >= 1.6 {
+                25
+            } else {
+                38
+            }
+        } else {
+            50
+        };
         if onset.time_ms < last_end_ms + min_gap && !objects.is_empty() {
             continue;
         }
         let dt_ms = if let Some(prev) = objects.last() {
-            onset.time_ms.saturating_sub(prev.end_time_ms).max(80)
+            onset.time_ms.saturating_sub(prev.end_time_ms).max(30)
         } else {
             beat_ms.round() as u64
         };
@@ -936,40 +944,42 @@ pub fn generate_beatmap(
                         && onset.sub_bass_strength > 0.48));
             let (dist, angle_delta, pkind) =
                 if consecutive_fast >= 6 && phrase_mode != PhraseMode::MelodicCalm {
-                    // Smooth continuous stream curve / spiral
-                    (
-                        (18.0 + onset.energy_norm * 10.0).clamp(15.0, 30.0),
-                        spin_sign * 0.28,
-                        BeatmapPatternKind::Stream,
-                    )
+                    // Continuous flow or spaced stream scaled by density & energy (velocity-safe).
+                    let max_stream_d = (dt_ms as f32 * 0.92).clamp(22.0, 68.0);
+                    let raw_d = (20.0 + onset.energy_norm * 24.0 * density_scale.clamp(0.8, 1.9))
+                        .clamp(16.0, max_stream_d);
+                    (raw_d, spin_sign * 0.26, BeatmapPatternKind::Stream)
                 } else if consecutive_fast >= 3 && phrase_mode != PhraseMode::MelodicCalm {
-                    // Tight linear / gently curved burst
-                    (
-                        (16.0 + onset.energy_norm * 9.0).clamp(15.0, 28.0),
-                        spin_sign * 0.14,
-                        BeatmapPatternKind::Burst,
-                    )
+                    let max_burst_d = (dt_ms as f32 * 0.88).clamp(20.0, 56.0);
+                    let raw_d = (18.0 + onset.energy_norm * 18.0 * density_scale.clamp(0.8, 1.8))
+                        .clamp(15.0, max_burst_d);
+                    (raw_d, spin_sign * 0.16, BeatmapPatternKind::Burst)
                 } else if allow_jump {
-                    // Sharp intentional jump (110°–170° reversal)
+                    // Wide acute jump (120°–172° reversal) up to 340 px for Expert+ climax.
                     let jump_boost = if phrase_mode == PhraseMode::Climax {
-                        1.25
+                        if density_scale >= 1.6 {
+                            1.85
+                        } else {
+                            1.35
+                        }
+                    } else if density_scale >= 1.6 {
+                        1.55
                     } else {
-                        1.15
+                        1.18
                     };
-                    let rev = (110.0 + rng_f32(&mut rng) * 60.0).to_radians() * spin_sign;
-                    let d = (dt_ms as f32 * spacing_mult * jump_boost).clamp(95.0, 220.0);
+                    let rev = (120.0 + rng_f32(&mut rng) * 52.0).to_radians() * spin_sign;
+                    let max_jump = (dt_ms as f32 * 2.35).clamp(140.0, 340.0);
+                    let d = (dt_ms as f32 * spacing_mult * jump_boost).clamp(95.0, max_jump);
                     (d, rev, BeatmapPatternKind::Jump)
                 } else if phrase_mode == PhraseMode::MelodicCalm {
-                    // Gentle circular melodic flow
-                    let d = (dt_ms as f32 * spacing_mult).clamp(28.0, 118.0);
+                    let d = (dt_ms as f32 * spacing_mult).clamp(28.0, 128.0);
                     (
                         d,
                         spin_sign * (0.28 + rng_f32(&mut rng) * 0.34),
                         BeatmapPatternKind::Flow,
                     )
                 } else {
-                    // Distance-snapped flow
-                    let d = (dt_ms as f32 * spacing_mult).clamp(32.0, 145.0);
+                    let d = (dt_ms as f32 * spacing_mult).clamp(32.0, 185.0);
                     (
                         d,
                         spin_sign * (0.35 + rng_f32(&mut rng) * 0.48),
@@ -1142,7 +1152,7 @@ pub fn generate_beatmap(
                 slider_kind: BeatmapSliderKind::Linear,
                 pattern_kind,
                 time_ms: onset.time_ms,
-                end_time_ms: onset.time_ms + 30,
+                end_time_ms: onset.time_ms,
                 x: next_x,
                 y: next_y,
                 end_x: next_x,
@@ -1157,7 +1167,7 @@ pub fn generate_beatmap(
             });
             cur_x = next_x;
             cur_y = next_y;
-            last_end_ms = onset.time_ms + 30;
+            last_end_ms = onset.time_ms;
         }
 
         combo_num = combo_num.saturating_add(1);

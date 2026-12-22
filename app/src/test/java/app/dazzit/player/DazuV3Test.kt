@@ -159,4 +159,31 @@ class DazuV3Test {
         val expert = OsuBeatmapEngine.generateBeatmapForTier("scan-test", profile, 12L, DazuDifficultyTier.EXPERT_PLUS)
         assertTrue("Expected Expert+ (${expert.objects.size}) > Easy (${easy.objects.size})", expert.objects.size > easy.objects.size)
     }
+
+    @Test
+    fun expertPlusBreaksOld143BpmCeilingAndUnlocksAr11() {
+        assertEquals(300L, OsuBeatmapEngine.preemptMsForAr(11.0f))
+        val onsets = (0 until 40).map { i ->
+            app.dazzit.player.ui.screens.OsuOnset(
+                timeMs = 1_000L + i * 250L,
+                subdivision = 1,
+                subBassStrength = 0.85f,
+                midStrength = 0.55f,
+                highStrength = 0.80f,
+                sustainMs = 50,
+                energyNorm = 0.92f,
+            )
+        }
+        val fastProfile = app.dazzit.player.ui.screens.OsuAnalysisProfile(
+            bpm = 240f,
+            beatOffsetMs = 0L,
+            durationMs = 20_000L,
+            energyWindows = listOf(0.92f),
+            onsets = onsets,
+        )
+        val expertPlus = OsuBeatmapEngine.generateBeatmapForTier("speedcore-v4", fastProfile, 1337L, DazuDifficultyTier.EXPERT_PLUS)
+        val minGapMs = expertPlus.objects.zipWithNext { a, b -> b.timeMs - a.timeMs }.minOrNull() ?: 999L
+        assertTrue("Expected Expert+ to allow 240+ BPM streams (<70ms gap), got ${minGapMs}ms", minGapMs < 70L)
+        assertTrue("Expected HP to rise monotonically", DazuDifficultyTier.EASY.hp < DazuDifficultyTier.EXPERT_PLUS.hp)
+    }
 }

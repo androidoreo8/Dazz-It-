@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.LinearScale
@@ -958,10 +959,46 @@ fun PlayerUiStudioScreen(
                                 val cfg = settings.dazuVisualizerConfig
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.TouchApp,
-                                    title = "Interactive Play Mode (Tap Circles)",
+                                    title = "Playable dazu! (Tap Circles)",
                                     checked = cfg.interactiveMode,
                                     tag = "dazu_interactive_mode_toggle",
-                                    onToggle = { onUpdateDazuVisualizerConfig(cfg.copy(interactiveMode = it)) },
+                                    onToggle = {
+                                        onUpdateDazuVisualizerConfig(
+                                            cfg.copy(
+                                                interactiveMode = it,
+                                                fullscreenPlayable = if (!it) false else cfg.fullscreenPlayable,
+                                            ),
+                                        )
+                                    },
+                                )
+                                SettingsSwitchRow(
+                                    icon = Icons.Outlined.FavoriteBorder,
+                                    title = "Health Drain (HP)",
+                                    checked = cfg.hpDrainEnabled,
+                                    tag = "dazu_hp_drain_toggle",
+                                    onToggle = { onUpdateDazuVisualizerConfig(cfg.copy(hpDrainEnabled = it)) },
+                                )
+                                StudioSegmentedChoiceRow(
+                                    title = "Difficulty",
+                                    options = app.dazzit.player.data.DazuDifficultyTier.entries.map { it.title },
+                                    selectedIndex = cfg.difficultyTier.ordinal,
+                                    tagPrefix = "dazu_diff",
+                                    onSelect = { idx ->
+                                        onUpdateDazuVisualizerConfig(
+                                            cfg.copy(difficultyTier = app.dazzit.player.data.DazuDifficultyTier.entries[idx]),
+                                        )
+                                    },
+                                )
+                                StudioSegmentedChoiceRow(
+                                    title = "Auto-Cursor Skill",
+                                    options = app.dazzit.player.data.DazuProficiencyPreset.entries.map { it.shortLabel },
+                                    selectedIndex = cfg.proficiencyPreset.ordinal,
+                                    tagPrefix = "dazu_skill",
+                                    onSelect = { idx ->
+                                        onUpdateDazuVisualizerConfig(
+                                            cfg.copy(proficiencyPreset = app.dazzit.player.data.DazuProficiencyPreset.entries[idx]),
+                                        )
+                                    },
                                 )
                                 VisualizerBlurControlsCard(
                                     title = "dazu!",
@@ -1120,7 +1157,7 @@ fun PlayerUiStudioScreen(
                     }
                 }
 
-                // Artwork Color Styling, Mini-Lyrics Look & High Refresh Rate (60–185 Hz)
+                // Artwork Color Styling, Mini-Lyrics Look & High Refresh Rate (60 E85 Hz)
                 item(key = "artwork_styling_display_section") {
                     ArtworkStylingAndDisplayCard(
                         settings = settings,
@@ -2554,6 +2591,61 @@ private fun LiveBackdropSelectorRow(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StudioSegmentedChoiceRow(
+    title: String,
+    options: List<String>,
+    selectedIndex: Int,
+    tagPrefix: String,
+    onSelect: (Int) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEachIndexed { idx, label ->
+                val selected = idx == selectedIndex
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { onSelect(idx) }
+                        .testTag("${tagPrefix}_$idx"),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
                 }
             }
         }

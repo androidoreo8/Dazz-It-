@@ -1,5 +1,15 @@
 # Status
 
+## `dazu!` v4: Unchained Extreme `Expert+` (Option B), Settings Relocation, Bottom-Right Fullscreen Icon & osu! HP Drain
+
+Completed 7-agent parallel music/DSP/mapping research swarm + DeepSeek check (synthesized in `dazu_v4_music_spec.md`), then implemented the core `dazu! v4` slice across Rust & Kotlin:
+- **Unchained `Expert+` (Option B "Go Wild"):** Removed the `200 BPM` clamp (`45–360 BPM`), `280 ms` `beatMs` floor (`≥ 166.7 ms`), fake `+30 ms` circle tail (`0 ms` duration), and `75 ms` `minGap` (`25 ms` on `EXPERT_PLUS`); unlocked `AR 11.0` (`300 ms` preempt); widened jumps up to `340 px` & spaced streams up to `68 px` (velocity-safe); and added Option B onset expansion in `OsuBeatmapEngine.kt` so slow/chill tracks also erupt into `1/2` jumps and `1/4` streams on `Expert+`.
+- **Clean UI & Gameplay Upgrades:** Moved `Difficulty`, `Auto-Cursor Skill`, `Playable dazu!`, and new `Health Drain (HP)` toggles into `PlayerUiStudioScreen.kt` under **dazu!**; removed top text pills from `DazuOsuVisualizerScreen.kt`; added a minimal icon-only fullscreen toggle in the bottom-right corner (`dazu_fullscreen_icon_btn`); hid the auto-cursor & trail completely when `Playable` is ON; and added osu!-style HP drain (`HP 2.0–7.0` scaled by tier, paused in intro/outro, `0.35×` during spinners, `+5%/+2%/+0.3%` recovery on `300/100/50`, `MISS` detection for unhit scrolled notes, visual-only `HP 0% • NO FAIL` badge so audio playback is never interrupted).
+- **Verified locally:**
+  - Rust: `cargo test -p dazzit-core beatmap` — **6/6 passed** (zero warnings in `beatmap.rs`).
+  - Kotlin: `DazuV3Test` — **10/10 passed** (including `expertPlusBreaksOld143BpmCeilingAndUnlocksAr11` proving `<70 ms` 240+ BPM streams and `300 ms` `AR 11.0` preempt); `DazuDazhuAudiophileAndJpLyricsTest` — **8/8 passed**.
+  - APK & Device: `./gradlew :app:assembleDebug --no-daemon` succeeded and `adb -s 192.168.1.152:35721 install -r app-debug.apk` returned **`Success`** on Lenovo Y700 Gen 3. Audio playback and `fidelity.rs` untouched.
+
 ## `dazu!` v3 Slices 2–3 (Rust + Kotlin Parity): True Curves, Arc-Length LUT, Stacking, Audio Analysis & Danser Sweep
 
 Upgraded `rust-core/src/beatmap.rs` (keeping all UniFFI record/enum signatures unchanged): added true 3-point `PerfectCircle` circumcircle arcs, red-anchor segmented De Casteljau `Bezier` curves, 64-step uniform arc-length resampling, `StackLeniency` (`0.7`) post-pass, 5-band STFT (`20–150`, `150–400`, `400–2500`, `2500–6000`, `6000–16000 Hz`) with Wiener spectral flatness, 64-bin beat-phase + 4-beat downbeat alignment (`beat_offset_ms`), ternary meter gate (`e_tri > 1.18 * e_bin`), Foote checkerboard section novelty sharpening, spinner exit keyframe fix, and final-leg reverse arrow hiding. Mirrored true `PerfectCircle`, De Casteljau `Bezier`, 64-step arc-length LUT, `StackLeniency`, phrase-anchored PRNG, `MotifBank` replay, note-1 stream/burst lookahead, soft center-seeking steering, `buildAnalysisFromScan` (so local scanned tracks respect `Easy..Expert+`), and sweeping `PERFECT_SS_DANSER` cursor-dance arcs in `OsuBeatmapEngine.kt` and `DazuOsuVisualizerScreen.kt`. Verified locally:

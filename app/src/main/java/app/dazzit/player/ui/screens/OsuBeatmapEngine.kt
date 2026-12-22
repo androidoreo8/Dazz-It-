@@ -180,7 +180,7 @@ object OsuBeatmapEngine {
         (54.4f - 4.48f * cs.coerceIn(0f, 10f)).coerceIn(12f, 44f)
 
     fun preemptMsForAr(ar: Float): Long {
-        val c = ar.coerceIn(0f, 10f)
+        val c = ar.coerceIn(0f, 11f)
         val ms = when {
             c < 5f -> 1200f + 600f * (5f - c) / 5f
             c > 5f -> 1200f - 750f * (c - 5f) / 5f
@@ -190,7 +190,7 @@ object OsuBeatmapEngine {
     }
 
     fun fadeInMsForAr(ar: Float): Long {
-        val c = ar.coerceIn(0f, 10f)
+        val c = ar.coerceIn(0f, 11f)
         val ms = when {
             c < 5f -> 800f + 400f * (5f - c) / 5f
             c > 5f -> 800f - 500f * (c - 5f) / 5f
@@ -214,10 +214,10 @@ object OsuBeatmapEngine {
      * while preserving genuinely calm ambient/ballad tempos.
      */
     fun resolveEffectiveBpm(rawBpm: Float, energyLevel: Float, onsetDensityHz: Float = 0f): Float {
-        val clamped = rawBpm.coerceIn(50f, 200f)
-        val shouldDouble = clamped < 88f && (energyLevel >= 0.48f || onsetDensityHz >= 1.55f)
+        val clamped = rawBpm.coerceIn(45f, 360f)
+        val shouldDouble = clamped < 92f && (energyLevel >= 0.45f || onsetDensityHz >= 1.50f)
         val promoted = if (shouldDouble) clamped * 2f else clamped
-        return promoted.coerceIn(50f, 200f)
+        return promoted.coerceIn(45f, 360f)
     }
 
     /** Synthesizes an energy-segmented, beat-locked analysis profile from vibe metadata when PCM isn't pre-scanned. */
@@ -345,7 +345,7 @@ object OsuBeatmapEngine {
             )
         }
         val firstPeriod = notes.first().periodMs.toFloat().takeIf { it > 0f } ?: 500f
-        val bpm = (60_000f / firstPeriod).coerceIn(50f, 200f)
+        val bpm = (60_000f / firstPeriod).coerceIn(45f, 360f)
         val beatMs = 60_000f / bpm
         val bars = ((safeDur / (beatMs * 4f)).toInt()).coerceAtLeast(1)
         val energyWindows = MutableList(bars) { 0.45f }
@@ -405,13 +405,13 @@ object OsuBeatmapEngine {
     ): OsuCompiledBeatmap {
         val seed = computeSeedHash(trackKey, analysis.durationMs, audioFingerprint)
         val rng = DeterministicRng(seed)
-        val ar = approachRate.coerceIn(4f, 10f)
+        val ar = approachRate.coerceIn(4f, 11f)
         val cs = circleSize.coerceIn(2f, 7f)
         val radius = circleRadiusForCs(cs)
         val preemptMs = preemptMsForAr(ar)
         val fadeInMs = fadeInMsForAr(ar)
-        val beatMs = (60_000f / analysis.bpm.coerceIn(50f, 200f)).coerceAtLeast(280f)
-        val svPxPerMs = (0.34f + 0.14f * densityScale.coerceIn(0.4f, 1.6f)).coerceIn(0.24f, 0.72f)
+        val beatMs = (60_000f / analysis.bpm.coerceIn(45f, 360f)).coerceAtLeast(166.7f)
+        val svPxPerMs = (0.34f + 0.18f * densityScale.coerceIn(0.4f, 2.2f)).coerceIn(0.24f, 0.96f)
         val phraseModes = classifyPhraseModes(analysis.onsets, beatMs, analysis.bpm)
 
         val objects = ArrayList<OsuCompiledObject>(analysis.onsets.size)
@@ -441,9 +441,13 @@ object OsuBeatmapEngine {
         var activeReplaySign = 1f
 
         for ((idx, onset) in analysis.onsets.withIndex()) {
-            val minGap = if (onset.subdivision >= 4) 75L else 110L
+            val minGap = when {
+                onset.subdivision >= 4 && densityScale >= 1.6f -> 25L
+                onset.subdivision >= 4 -> 38L
+                else -> 50L
+            }
             if (objects.isNotEmpty() && onset.timeMs < lastEndMs + minGap) continue
-            val dtMs = objects.lastOrNull()?.let { (onset.timeMs - it.endTimeMs).coerceAtLeast(80L) } ?: beatMs.roundToLong()
+            val dtMs = objects.lastOrNull()?.let { (onset.timeMs - it.endTimeMs).coerceAtLeast(30L) } ?: beatMs.roundToLong()
             val beatBucket = (onset.timeMs / (beatMs * 4f)).toLong()
             val isNewPhrase = idx == 0 || beatBucket != lastBeatBucket
             if (isNewPhrase) {
@@ -536,12 +540,12 @@ object OsuBeatmapEngine {
                 prevPattern == OsuPatternKind.FLOW
 
             val modeSpacing = when (phraseMode) {
-                OsuPhraseMode.MELODIC_CALM -> 0.86f
+                OsuPhraseMode.MELODIC_CALM -> 0.80f
                 OsuPhraseMode.BALANCED -> 1.0f
-                OsuPhraseMode.PERCUSSIVE_FLOW -> 1.08f
-                OsuPhraseMode.CLIMAX -> 1.22f
+                OsuPhraseMode.PERCUSSIVE_FLOW -> 1.15f
+                OsuPhraseMode.CLIMAX -> if (densityScale >= 1.6f) 1.55f else 1.28f
             }
-            val spacingMult = (0.16f + onset.energyNorm * 0.26f) * densityScale.coerceIn(0.5f, 1.5f) * modeSpacing
+            val spacingMult = (0.16f + onset.energyNorm * 0.28f) * densityScale.coerceIn(0.5f, 2.0f) * modeSpacing
             var nextX: Float
             var nextY: Float
             val patternKind: OsuPatternKind
@@ -560,29 +564,37 @@ object OsuBeatmapEngine {
                         (phraseMode == OsuPhraseMode.PERCUSSIVE_FLOW && onset.energyNorm > 0.60f && onset.subBassStrength > 0.42f && dtMs >= beatMs * 0.40f) ||
                         (onset.energyNorm > 0.70f && dtMs >= beatMs * 0.42f && onset.subBassStrength > 0.48f))
                 when {
-                    consecutiveFast >= 6 && phraseMode != OsuPhraseMode.MELODIC_CALM -> {
-                        dist = (18f + onset.energyNorm * 10f).coerceIn(15f, 30f)
-                        angleDelta = spinSign * 0.28f
+                    consecutiveFast >= 6 && (phraseMode != OsuPhraseMode.MELODIC_CALM || densityScale >= 1.6f) -> {
+                        val maxStreamD = (dtMs * 0.92f).coerceIn(22f, 68f)
+                        dist = (20f + onset.energyNorm * 24f * densityScale.coerceIn(0.8f, 1.9f)).coerceIn(16f, maxStreamD)
+                        angleDelta = spinSign * 0.26f
                         patternKind = OsuPatternKind.STREAM
                     }
-                    consecutiveFast >= 3 && phraseMode != OsuPhraseMode.MELODIC_CALM -> {
-                        dist = (16f + onset.energyNorm * 9f).coerceIn(15f, 28f)
-                        angleDelta = spinSign * 0.14f
+                    consecutiveFast >= 3 && (phraseMode != OsuPhraseMode.MELODIC_CALM || densityScale >= 1.6f) -> {
+                        val maxBurstD = (dtMs * 0.88f).coerceIn(20f, 56f)
+                        dist = (18f + onset.energyNorm * 18f * densityScale.coerceIn(0.8f, 1.8f)).coerceIn(15f, maxBurstD)
+                        angleDelta = spinSign * 0.16f
                         patternKind = OsuPatternKind.BURST
                     }
                     allowJump -> {
-                        val jumpBoost = if (phraseMode == OsuPhraseMode.CLIMAX) 1.25f else 1.15f
-                        dist = (dtMs * spacingMult * jumpBoost).coerceIn(95f, 220f)
-                        angleDelta = ((110f + phraseRng.nextFloat() * 60f) * PI.toFloat() / 180f) * spinSign
+                        val jumpBoost = when {
+                            phraseMode == OsuPhraseMode.CLIMAX && densityScale >= 1.6f -> 1.85f
+                            densityScale >= 1.6f -> 1.55f
+                            phraseMode == OsuPhraseMode.CLIMAX -> 1.35f
+                            else -> 1.18f
+                        }
+                        val maxJump = (dtMs * 2.35f).coerceIn(140f, 340f)
+                        dist = (dtMs * spacingMult * jumpBoost).coerceIn(95f, maxJump)
+                        angleDelta = ((120f + phraseRng.nextFloat() * 52f) * PI.toFloat() / 180f) * spinSign
                         patternKind = OsuPatternKind.JUMP
                     }
                     phraseMode == OsuPhraseMode.MELODIC_CALM -> {
                         val motifStep = activeReplayMotif?.getOrNull(currentMotifIdx)
                         if (motifStep != null) {
-                            dist = motifStep.first.coerceIn(28f, 118f)
+                            dist = motifStep.first.coerceIn(28f, 128f)
                             angleDelta = motifStep.second * activeReplaySign
                         } else {
-                            dist = (dtMs * spacingMult).coerceIn(28f, 118f)
+                            dist = (dtMs * spacingMult).coerceIn(28f, 128f)
                             angleDelta = spinSign * (0.28f + phraseRng.nextFloat() * 0.34f)
                         }
                         patternKind = OsuPatternKind.FLOW
@@ -590,10 +602,10 @@ object OsuBeatmapEngine {
                     else -> {
                         val motifStep = activeReplayMotif?.getOrNull(currentMotifIdx)
                         if (motifStep != null) {
-                            dist = (motifStep.first * densityScale.coerceIn(0.75f, 1.35f)).coerceIn(32f, 145f)
+                            dist = (motifStep.first * densityScale.coerceIn(0.75f, 1.65f)).coerceIn(32f, 185f)
                             angleDelta = motifStep.second * activeReplaySign
                         } else {
-                            dist = (dtMs * spacingMult).coerceIn(32f, 145f)
+                            dist = (dtMs * spacingMult).coerceIn(32f, 185f)
                             angleDelta = spinSign * (0.35f + phraseRng.nextFloat() * 0.48f)
                         }
                         patternKind = OsuPatternKind.FLOW
@@ -726,7 +738,7 @@ object OsuBeatmapEngine {
                         sliderKind = OsuSliderKind.LINEAR,
                         patternKind = patternKind,
                         timeMs = onset.timeMs,
-                        endTimeMs = onset.timeMs + 30L,
+                        endTimeMs = onset.timeMs,
                         x = nextX,
                         y = nextY,
                         endX = nextX,
@@ -742,7 +754,7 @@ object OsuBeatmapEngine {
                 )
                 curX = nextX
                 curY = nextY
-                lastEndMs = onset.timeMs + 30L
+                lastEndMs = onset.timeMs
             }
         }
 
@@ -784,19 +796,56 @@ object OsuBeatmapEngine {
         synchronized(beatmapCache) {
             beatmapCache[cacheKey]?.let { return it }
         }
-        val beatMs = (60_000f / analysis.bpm.coerceIn(50f, 220f)).coerceAtLeast(180f)
-        val filtered = ArrayList<OsuOnset>(analysis.onsets.size)
+        val beatMs = (60_000f / analysis.bpm.coerceIn(45f, 360f)).coerceAtLeast(166.7f)
+        val isExpertPlus = tier == app.dazzit.player.data.DazuDifficultyTier.EXPERT_PLUS
+        // Option B ("Go Wild" DT/overmap intensity): expand sparse tracks on Expert+ while staying
+        // locked to the song's true pulse and leaving brief contrast breathing before drops.
+        val sourceOnsets = if (isExpertPlus && analysis.onsets.isNotEmpty()) {
+            val effectiveBpm = if (analysis.bpm < 120f) analysis.bpm * 2f else analysis.bpm
+            val effBeatMs = (60_000f / effectiveBpm.coerceIn(120f, 340f)).coerceAtLeast(176f)
+            val expanded = ArrayList<OsuOnset>(analysis.onsets.size * 4)
+            for (i in analysis.onsets.indices) {
+                val cur = analysis.onsets[i]
+                expanded.add(cur.copy(energyNorm = (cur.energyNorm * 1.15f).coerceAtMost(1f)))
+                val nextMs = analysis.onsets.getOrNull(i + 1)?.timeMs ?: (cur.timeMs + effBeatMs.toLong())
+                val gap = nextMs - cur.timeMs
+                if (gap >= 140L && cur.energyNorm >= 0.42f) {
+                    val isClimax = cur.energyNorm >= 0.72f
+                    val stepMs = if (isClimax) (effBeatMs * 0.25f).coerceAtLeast(50f) else (effBeatMs * 0.5f).coerceAtLeast(95f)
+                    val maxFills = if (isClimax) 16 else 4
+                    var t = cur.timeMs + stepMs.roundToLong()
+                    var count = 0
+                    while (t < nextMs - (stepMs * 0.45f).toLong() && count < maxFills) {
+                        expanded.add(
+                            cur.copy(
+                                timeMs = t,
+                                subdivision = if (isClimax) 4 else 2,
+                                sustainMs = 60,
+                                energyNorm = (cur.energyNorm * 1.12f).coerceAtMost(1f),
+                            ),
+                        )
+                        t += stepMs.roundToLong()
+                        count++
+                    }
+                }
+            }
+            expanded.sortBy { it.timeMs }
+            expanded
+        } else {
+            analysis.onsets
+        }
+        val filtered = ArrayList<OsuOnset>(sourceOnsets.size)
         var fastRun = 0
         var lastKeptMs = -10_000L
         val minIoi = when (tier) {
             app.dazzit.player.data.DazuDifficultyTier.EASY -> (beatMs * 0.88f).coerceAtLeast(340f)
             app.dazzit.player.data.DazuDifficultyTier.NORMAL -> (beatMs * 0.46f).coerceAtLeast(200f)
             app.dazzit.player.data.DazuDifficultyTier.HARD -> (beatMs * 0.23f).coerceAtLeast(115f)
-            app.dazzit.player.data.DazuDifficultyTier.INSANE -> (beatMs * 0.22f).coerceAtLeast(85f)
-            app.dazzit.player.data.DazuDifficultyTier.EXPERT -> (beatMs * 0.16f).coerceAtLeast(68f)
-            app.dazzit.player.data.DazuDifficultyTier.EXPERT_PLUS -> 55f
+            app.dazzit.player.data.DazuDifficultyTier.INSANE -> (beatMs * 0.22f).coerceAtLeast(80f)
+            app.dazzit.player.data.DazuDifficultyTier.EXPERT -> (beatMs * 0.16f).coerceAtLeast(55f)
+            app.dazzit.player.data.DazuDifficultyTier.EXPERT_PLUS -> 30f
         }
-        for (onset in analysis.onsets) {
+        for (onset in sourceOnsets) {
             if (onset.subdivision > tier.maxSubdivision) continue
             val dt = onset.timeMs - lastKeptMs
             if (dt < minIoi) continue
@@ -810,9 +859,10 @@ object OsuBeatmapEngine {
             lastKeptMs = onset.timeMs
         }
         val tieredProfile = analysis.copy(
+            bpm = if (isExpertPlus && analysis.bpm < 120f) (analysis.bpm * 2f).coerceAtMost(340f) else analysis.bpm,
             onsets = if (filtered.isNotEmpty()) filtered else analysis.onsets.take(1),
         )
-        val ar = (tier.ar + (approachSpeedMult - 1.0f) * 2.5f).coerceIn(2.5f, 10.0f)
+        val ar = (tier.ar + (approachSpeedMult - 1.0f) * 2.5f).coerceIn(2.5f, 11.0f)
         val cs = (tier.cs - (circleScaleMult - 1.0f) * 2.0f).coerceIn(2.0f, 6.5f)
         val compiled = generateBeatmap(
             trackKey = trackKey,

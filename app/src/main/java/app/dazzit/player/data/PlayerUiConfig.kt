@@ -326,17 +326,18 @@ enum class DazuDifficultyTier(
     val ar: Float,
     val cs: Float,
     val od: Float,
+    val hp: Float,
     val densityScale: Float,
     val maxSubdivision: Int,
     val burstCap: Int,
     val sliderBias: Float,
 ) {
-    EASY("Easy", ar = 4.0f, cs = 3.0f, od = 3.0f, densityScale = 0.55f, maxSubdivision = 1, burstCap = 0, sliderBias = 0.70f),
-    NORMAL("Normal", ar = 5.8f, cs = 3.6f, od = 4.5f, densityScale = 0.75f, maxSubdivision = 2, burstCap = 0, sliderBias = 0.52f),
-    HARD("Hard", ar = 7.6f, cs = 4.0f, od = 6.5f, densityScale = 0.95f, maxSubdivision = 4, burstCap = 3, sliderBias = 0.36f),
-    INSANE("Insane", ar = 9.0f, cs = 4.1f, od = 8.0f, densityScale = 1.15f, maxSubdivision = 4, burstCap = 7, sliderBias = 0.24f),
-    EXPERT("Expert", ar = 9.5f, cs = 4.4f, od = 9.0f, densityScale = 1.32f, maxSubdivision = 6, burstCap = 16, sliderBias = 0.15f),
-    EXPERT_PLUS("Expert+", ar = 10.0f, cs = 4.8f, od = 9.6f, densityScale = 1.50f, maxSubdivision = 6, burstCap = 999, sliderBias = 0.08f);
+    EASY("Easy", ar = 4.0f, cs = 3.0f, od = 3.0f, hp = 2.0f, densityScale = 0.55f, maxSubdivision = 1, burstCap = 0, sliderBias = 0.70f),
+    NORMAL("Normal", ar = 5.8f, cs = 3.6f, od = 4.5f, hp = 3.0f, densityScale = 0.75f, maxSubdivision = 2, burstCap = 0, sliderBias = 0.52f),
+    HARD("Hard", ar = 7.6f, cs = 4.0f, od = 6.5f, hp = 4.0f, densityScale = 0.95f, maxSubdivision = 4, burstCap = 3, sliderBias = 0.36f),
+    INSANE("Insane", ar = 9.0f, cs = 4.1f, od = 8.0f, hp = 5.0f, densityScale = 1.20f, maxSubdivision = 4, burstCap = 7, sliderBias = 0.24f),
+    EXPERT("Expert", ar = 9.6f, cs = 4.4f, od = 9.0f, hp = 6.0f, densityScale = 1.48f, maxSubdivision = 6, burstCap = 16, sliderBias = 0.15f),
+    EXPERT_PLUS("Expert+", ar = 10.6f, cs = 4.6f, od = 9.8f, hp = 7.0f, densityScale = 1.85f, maxSubdivision = 6, burstCap = 999, sliderBias = 0.08f);
 
     fun next(): DazuDifficultyTier {
         val list = entries
@@ -438,6 +439,7 @@ data class DazuVisualizerConfig(
     val backgroundDimAlpha: Float = 0.42f,
     val interactiveMode: Boolean = false,
     val fullscreenPlayable: Boolean = false,
+    val hpDrainEnabled: Boolean = false,
     val difficultyTier: DazuDifficultyTier = DazuDifficultyTier.HARD,
     val proficiencyPreset: DazuProficiencyPreset = DazuProficiencyPreset.PERFECT_SS_HUMAN,
     val approachSpeed: Float = 1.0f,
