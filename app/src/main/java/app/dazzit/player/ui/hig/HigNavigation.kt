@@ -33,6 +33,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeEffect
 
 /**
  * Pure alpha calculation for large-to-inline title crossfade:
@@ -54,16 +57,27 @@ fun HigLargeTitleBar(
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    hazeState: HazeState? = null,
 ) {
     val colors = rememberHigColors()
     val f = collapseFraction.coerceIn(0f, 1f)
     val (largeAlpha, inlineAlpha) = higTitleAlphas(f)
+    val activeHaze = hazeState ?: LocalHigHazeState.current
+    val deepPerf = LocalDeepPerformanceMode.current
 
     val containerModifier = if (f > 0.05f) {
-        Modifier.background(
-            color = HigMaterial.Thin.tintColor(colors.isDark).copy(alpha = HigMaterial.Thin.tintColor(colors.isDark).alpha * f),
-            shape = RectangleShape,
-        )
+        if (activeHaze != null && !deepPerf) {
+            Modifier.hazeEffect(
+                state = activeHaze,
+                style = HigMaterial.Thin.toHazeStyle(colors.isDark),
+            )
+        } else {
+            val baseTint = HigMaterial.Thin.tintColor(colors.isDark)
+            Modifier.background(
+                color = baseTint.copy(alpha = baseTint.alpha * f),
+                shape = RectangleShape,
+            )
+        }
     } else {
         Modifier
     }

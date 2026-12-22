@@ -164,6 +164,6 @@ Regex counts across the 48 candidate non-player files:
 
 ## (f) Open Questions (Pause for Review)
 
-1. **True backdrop blur:** Should we add a Compose blur dependency (e.g., Haze) for real frosted-glass backdrop blur, or keep the zero-dependency translucent tint + hairline `HigMaterial`?
-2. **Visual review gallery:** Would you like a debug-only "HIG Gallery" entry (e.g., linked from Settings/Diagnostics in debug builds) to inspect every primitive on-device before migrating screens?
-3. **`PlayerUiStudioScreen` boundary:** It is currently treated as protected because it previews and configures player decks. Confirm whether it should stay excluded or be migrated with `LibraryUiStudioScreen`.
+1. ~~**True backdrop blur:**~~ **Resolved (Yes):** Added `dev.chrisbanes.haze:haze:1.6.10` and wired `LocalHigHazeState` / `Modifier.higBlurSource()` into `HigTokens.kt` (`Modifier.higMaterial`) and `HigNavigation.kt` (`HigLargeTitleBar`), with automatic fallback to translucent tint + hairline when no `HazeState` is active or `LocalDeepPerformanceMode` is enabled.
+2. ~~**Visual review gallery:**~~ **Resolved (Yes):** Added debug-only `HigGalleryScreen` in `ui/hig/HigGalleryScreen.kt`, reachable via **Settings → Advanced → Diagnostics → Apple HIG Gallery (Debug)** (`BuildConfig.DEBUG`).
+3. **`PlayerUiStudioScreen` boundary (Still open):** It is currently treated as protected because it embeds live previews and configuration controls for all 9 Now Playing decks. Confirm whether it should stay excluded or have only its outer settings controls migrated alongside `LibraryUiStudioScreen`.

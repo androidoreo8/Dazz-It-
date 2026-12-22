@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import app.dazzit.player.ui.hig.HigCheckmarkPoints
+import app.dazzit.player.ui.hig.HigMaterial
 import app.dazzit.player.ui.hig.HigMenuPositionProvider
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigSwitchMetrics
@@ -107,5 +108,19 @@ class HigPrimitivesTest {
     fun titleAlphasCrossfadeProperly() {
         assertEquals(1f to 0f, higTitleAlphas(0f))
         assertEquals(0f to 1f, higTitleAlphas(1f))
+    }
+
+    @Test
+    fun materialBlurRadiiIncreaseMonotonically() {
+        val radii = listOf(
+            HigMaterial.UltraThin.blurRadius.value,
+            HigMaterial.Thin.blurRadius.value,
+            HigMaterial.Regular.blurRadius.value,
+            HigMaterial.Thick.blurRadius.value,
+        )
+        assertTrue("Expected UltraThin blur > 0", radii.first() > 0f)
+        for (i in 0 until radii.lastIndex) {
+            assertTrue("Expected ${radii[i]} < ${radii[i + 1]}", radii[i] < radii[i + 1])
+        }
     }
 }

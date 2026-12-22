@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.BuildConfig
+
 import app.dazzit.player.ui.components.navMorphElement
 
 import androidx.activity.compose.BackHandler
@@ -360,6 +362,7 @@ fun SettingsScreen(
     onOpenStreamReceiver: () -> Unit = {},
     onOpenPlayerUiStudio: () -> Unit = {},
     onOpenLibraryUiStudio: () -> Unit = {},
+    onOpenHigGallery: () -> Unit = {},
     onOpenSpotifyLogin: () -> Unit = {},
     onSetAllowLocalHttpForModules: (Boolean) -> Unit = {},
     onOpenModuleDetails: (String) -> Unit = {},
@@ -2222,6 +2225,15 @@ fun SettingsScreen(
                                         onClick = { showBatchEnrichSheet = true },
                                         tag = "settings_diagnostics_batch_enrich",
                                     )
+                                    if (BuildConfig.DEBUG) {
+                                        SettingsNavRow(
+                                            icon = Icons.Outlined.AutoAwesome,
+                                            title = "Apple HIG Gallery (Debug)",
+                                            value = "Preview",
+                                            onClick = onOpenHigGallery,
+                                            tag = "settings_diagnostics_hig_gallery",
+                                        )
+                                    }
                                     DiagnosticsOverviewCard(telemetry = telemetry)
                                     if (telemetry.locations.isNotEmpty()) {
                                         SectionHeader("Slowest Locations", modifier = Modifier.padding(top = 4.dp))

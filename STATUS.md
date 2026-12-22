@@ -2,7 +2,7 @@
 
 ## Apple HIG primitives (Phase 1)
 
-Added an isolated Apple HIG token and Compose primitive layer under `app/src/main/java/app/dazzit/player/ui/hig/` (`HigTokens`, `HigShape`, `HigMotion`, `HigSwitch`, `HigCheckmark`, `HigMenu`, `HigSheet`, `HigButton`, `HigList`, `HigNavigation`), plus the player boundary/control audit and rollout plan in `docs/HIG-AUDIT.md` and pure JVM tests in `HigPrimitivesTest`. No screens have been converted and no player UI, theme (`Theme.kt`/`DazzitMotion.kt`), or audio/playback files were modified. Verified locally via `git status`, diff review, and import/symbol checks; Kotlin compilation and unit test execution are assumed pending GitHub Actions CI.
+Added an isolated Apple HIG token and Compose primitive layer under `app/src/main/java/app/dazzit/player/ui/hig/` (`HigTokens`, `HigShape`, `HigMotion`, `HigSwitch`, `HigCheckmark`, `HigMenu`, `HigSheet`, `HigButton`, `HigList`, `HigNavigation`, plus debug-only `HigGalleryScreen`), integrated `dev.chrisbanes.haze:haze:1.6.10` for real frosted-glass backdrop blur (falling back to translucent tint + hairline when no `HazeState` is active or deep performance mode is on), and wired **Settings → Advanced → Diagnostics → Apple HIG Gallery (Debug)** behind `BuildConfig.DEBUG`. Added the player boundary/control audit and rollout plan in `docs/HIG-AUDIT.md` and pure JVM tests in `HigPrimitivesTest`. No non-player screens have been converted and no player UI, theme (`Theme.kt`/`DazzitMotion.kt`), or audio/playback files were modified. Verified locally via `git status`, diff review, and import/symbol checks; Kotlin compilation and unit test execution are assumed pending GitHub Actions CI.
 
 ## Draft · Local rhythm analysis
 

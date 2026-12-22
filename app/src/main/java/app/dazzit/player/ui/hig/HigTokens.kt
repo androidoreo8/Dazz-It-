@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
@@ -18,7 +19,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.theme.InterFontFamily
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
 
 /**
  * 8pt Apple HIG spacing grid with 4dp half-step and 44dp minimum touch target.
@@ -197,12 +204,21 @@ object HigType {
 /**
  * Translucent surface material densities matching iOS/macOS vibrancy tiers.
  */
-enum class HigMaterial(val lightAlpha: Float, val darkAlpha: Float) {
-    UltraThin(lightAlpha = 0.55f, darkAlpha = 0.55f),
-    Thin(lightAlpha = 0.70f, darkAlpha = 0.65f),
-    Regular(lightAlpha = 0.80f, darkAlpha = 0.75f),
-    Thick(lightAlpha = 0.90f, darkAlpha = 0.85f),
+enum class HigMaterial(
+    val lightAlpha: Float,
+    val darkAlpha: Float,
+    val blurRadius: Dp,
+) {
+    UltraThin(lightAlpha = 0.55f, darkAlpha = 0.55f, blurRadius = 12.dp),
+    Thin(lightAlpha = 0.70f, darkAlpha = 0.65f, blurRadius = 18.dp),
+    Regular(lightAlpha = 0.80f, darkAlpha = 0.75f, blurRadius = 24.dp),
+    Thick(lightAlpha = 0.90f, darkAlpha = 0.85f, blurRadius = 30.dp),
 }
+
+val LocalHigHazeState = staticCompositionLocalOf<HazeState?> { null }
+
+fun Modifier.higBlurSource(hazeState: HazeState): Modifier =
+    this.hazeSource(state = hazeState)
 
 fun HigMaterial.tintColor(isDark: Boolean): Color {
     val base = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
@@ -210,23 +226,43 @@ fun HigMaterial.tintColor(isDark: Boolean): Color {
     return base.copy(alpha = alpha)
 }
 
+fun HigMaterial.toHazeStyle(isDark: Boolean): HazeStyle {
+    val base = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+    return HazeStyle(
+        backgroundColor = base,
+        tint = HazeTint(tintColor(isDark)),
+        blurRadius = blurRadius,
+    )
+}
+
 /**
- * Applies a translucent tinted HIG material surface with an adaptive hairline border.
- * True backdrop blur requires an external dependency (e.g., Haze) and is not applied here.
+ * Applies a frosted-glass HIG material surface using Haze backdrop blur when a
+ * [HazeState] is provided (or available via [LocalHigHazeState]) and deep performance
+ * mode is off; otherwise falls back cleanly to a translucent tint + hairline border.
  */
 fun Modifier.higMaterial(
     material: HigMaterial,
     shape: Shape,
+    hazeState: HazeState? = null,
 ): Modifier = composed {
     val colors = rememberHigColors()
     val hairline = higHairline()
+    val activeHaze = hazeState ?: LocalHigHazeState.current
+    val deepPerf = LocalDeepPerformanceMode.current
     val borderColor = if (colors.isDark) {
         Color.White.copy(alpha = 0.08f)
     } else {
         Color.Black.copy(alpha = 0.06f)
     }
-    this
-        .clip(shape)
-        .background(color = material.tintColor(colors.isDark), shape = shape)
-        .border(width = hairline, color = borderColor, shape = shape)
+    if (activeHaze != null && !deepPerf) {
+        this
+            .clip(shape)
+            .hazeEffect(state = activeHaze, style = material.toHazeStyle(colors.isDark))
+            .border(width = hairline, color = borderColor, shape = shape)
+    } else {
+        this
+            .clip(shape)
+            .background(color = material.tintColor(colors.isDark), shape = shape)
+            .border(width = hairline, color = borderColor, shape = shape)
+    }
 }
