@@ -466,6 +466,7 @@ object OsuBeatmapEngine {
         var comboNum = 1
         var comboColor = 0
         var lastEndMs = 0L
+        var lastSpinnerEnd = -1L
         var lastBeatBucket = -1L
         var stackDepth = 0
         var consecutiveFast = 0
@@ -549,7 +550,6 @@ object OsuBeatmapEngine {
             }
 
             val phraseMode = phraseModes[beatBucket] ?: OsuPhraseMode.BALANCED
-            val lastSpinnerEnd = objects.lastOrNull { it.kind == OsuObjectKind.SPINNER }?.endTimeMs ?: -1L
             val allowPeakSpinner = if (lastSpinnerEnd >= 0L) onset.timeMs > lastSpinnerEnd + 24_000L else onset.timeMs > 20_000L
             val allowCalmSpinner = if (lastSpinnerEnd >= 0L) onset.timeMs > lastSpinnerEnd + 22_000L else onset.timeMs > 18_000L
             val wantsPeakSpinner = allowPeakSpinner &&
@@ -562,7 +562,7 @@ object OsuBeatmapEngine {
                 onset.midStrength >= 0.42f &&
                 onset.sustainMs >= beatMs * 2.0f &&
                 onset.timeMs + (beatMs * 2.6f).toLong() <= analysis.durationMs
-            if (wantsPeakSpinner || wantsCalmSpinner) {
+            if ((wantsPeakSpinner || wantsCalmSpinner) && nextDtMs >= (beatMs * 2.5f).coerceIn(1100f, 2200f) + 50f) {
                 val dur = (beatMs * 2.5f).coerceIn(1100f, 2200f).toLong()
                 objects.add(
                     OsuCompiledObject(
@@ -586,6 +586,7 @@ object OsuBeatmapEngine {
                     ),
                 )
                 lastEndMs = onset.timeMs + dur
+                lastSpinnerEnd = lastEndMs
                 curX = OsuBeatmapConstants.PLAYFIELD_WIDTH * 0.5f
                 curY = OsuBeatmapConstants.PLAYFIELD_HEIGHT * 0.5f
                 comboNum = 1
@@ -631,7 +632,9 @@ object OsuBeatmapEngine {
                     consecutiveFast >= 6 && (phraseMode != OsuPhraseMode.MELODIC_CALM || densityScale >= 1.6f) -> {
                         val maxStreamD = (dtMs * 0.92f).coerceIn(22f, 68f)
                         dist = (20f + onset.energyNorm * 24f * densityScale.coerceIn(0.8f, 1.9f)).coerceIn(16f, maxStreamD)
-                        angleDelta = spinSign * 0.26f
+                        // Bend successive groups back across the stage instead of orbiting one point.
+                        val turn = if ((consecutiveFast / 8) % 2 == 0) spinSign else -spinSign
+                        angleDelta = turn * (.17f + onset.highStrength * .17f)
                         patternKind = OsuPatternKind.STREAM
                     }
                     consecutiveFast >= 3 && (phraseMode != OsuPhraseMode.MELODIC_CALM || densityScale >= 1.6f) -> {
@@ -744,16 +747,20 @@ object OsuBeatmapEngine {
                     (onset.sustainMs >= beatMs * 0.72f || phraseRng.nextFloat() < 0.16f)
             }
 
-            if (wantsKickslider || wantsSustainSlider) {
-                val sliderDur = if (wantsKickslider) {
+            val room = minOf(nextDtMs - 50L, analysis.durationMs - onset.timeMs)
+            val shortPair = prevWasSlider && onset.midStrength > .58f &&
+                onset.sustainMs >= beatMs * .45f && !isFast && comboNum % 4 == 2
+            if ((wantsKickslider || wantsSustainSlider || shortPair) && room >= 95L) {
+                val sliderDur = minOf(room, if (wantsKickslider || shortPair) {
                     (beatMs * 0.42f).coerceIn(135f, 240f).toLong()
                 } else {
                     val maxBeatMult = if (phraseMode == OsuPhraseMode.MELODIC_CALM) 2.2f else 1.75f
                     onset.sustainMs.toFloat().coerceIn(beatMs * 0.5f, beatMs * maxBeatMult).toLong()
-                }
+                })
                 // Authentic repeat sliders: 1 (single), 2 (back-and-forth), 3 (triple), or 4 (quick buzz).
                 val repRoll = phraseRng.nextFloat()
                 val repeats = when {
+                    sliderDur < 190L || shortPair -> 1
                     wantsKickslider && repRoll < 0.24f -> 2
                     wantsKickslider -> 1
                     repRoll < 0.12f && onset.energyNorm > 0.65f -> 4
@@ -762,7 +769,7 @@ object OsuBeatmapEngine {
                     else -> 1
                 }
                 val targetLen = ((sliderDur / repeats) * svPxPerMs).coerceIn(36f, 185f)
-                val sliderKind = if (phraseMode == OsuPhraseMode.MELODIC_CALM) {
+                val sliderKind = if (shortPair) OsuSliderKind.LINEAR else if (phraseMode == OsuPhraseMode.MELODIC_CALM) {
                     val r = rng.nextFloat()
                     when {
                         r < 0.42f -> OsuSliderKind.PERFECT_CIRCLE
