@@ -1,5 +1,9 @@
 # Status
 
+## Fix stale seek on track switch
+
+Cleared `seekRequestMs.set(null)` in `LocalAudioEngine.stop()` (also invoked at the start of `play()`) so a pending seek from the previous track (e.g., Cassette FF/REW/scrub) cannot leak into and seek the newly started next track. Verified locally via diff review; rebuild/retest on device pending.
+
 ## Restore instant first-time file scanning
 
 Gated the synchronous `collectCueFilesFromDirectory` (`File.walkTopDown().maxDepth(6)`) walk added in `ea5d888` behind `depth != LibraryScanDepth.QUICK` in `LibraryScanner.kt` so `QUICK` / first-time launch scans return immediately from `MediaStore` while `FULL` / `FORCE_REBUILD` still collect sidecar `.cue` sheets. Verified locally via diff review; rebuild/retest on device pending.
