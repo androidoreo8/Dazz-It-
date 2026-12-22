@@ -490,6 +490,27 @@ class LocalAudioEngine(
                     resolvedUsbSink = usbDirectOpener.invoke()
                 }
                 val effFadeInMs = if (resolvedUsbSink?.isNativeTransportActive == true) 0L else fadeInMs
+                // P1b Tier C unified Rust Symphonia decoding path for local lossless FLAC/WAV/ALAC.
+                // Tier B direct USB, streams, remote PCM, and CUE sub-ranges stay on their specialized paths.
+                if (resolvedUsbSink == null &&
+                    streamSource == null &&
+                    remotePcm == null &&
+                    endPositionMs <= 0L &&
+                    (sourceCodec == LocalCodec.FLAC || sourceCodec == LocalCodec.WAV || sourceCodec == LocalCodec.ALAC)
+                ) {
+                    if (tryPlayViaRustDecoder(
+                            uri = uri,
+                            sourceCodec = sourceCodec,
+                            startPositionMs = startPositionMs,
+                            fadeInMs = effFadeInMs,
+                            onTierChanged = onTierChanged,
+                            onPosition = onPosition,
+                            onCompleted = onCompleted,
+                        )
+                    ) {
+                        return@Thread
+                    }
+                }
                 val opened = openDecoderForUri(uri, streamSource)
                 if (opened == null) {
                     onError("No audio stream found in selected file.")
@@ -1015,6 +1036,144 @@ class LocalAudioEngine(
                 }
             }
         }.apply { start() }
+    }
+
+    private fun tryPlayViaRustDecoder(
+        uri: Uri,
+        sourceCodec: LocalCodec,
+        startPositionMs: Long,
+        fadeInMs: Long,
+        onTierChanged: (isBitPerfect: Boolean, androidEncoding: Int, sampleRate: Int, channels: Int) -> Unit,
+        onPosition: (positionMs: Long, durationMs: Long) -> Unit,
+        onCompleted: () -> Unit,
+    ): Boolean {
+        val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull() ?: return false
+        val hintExt = when (sourceCodec) {
+            LocalCodec.FLAC -> "flac"
+            LocalCodec.WAV -> "wav"
+            LocalCodec.ALAC -> "m4a"
+            else -> ""
+        }
+        val fd = pfd.detachFd()
+        val decoder = runCatching { uniffi.dazzit_core.RustDecoder.openFd(fd, hintExt) }.getOrNull() ?: return false
+        var outTrack: AudioTrack? = null
+        try {
+            val fmt = decoder.format()
+            val sampleRate = fmt.sampleRate.toInt()
+            val channels = fmt.channels.toInt()
+            if (sampleRate <= 0 || channels !in 1..2) return false
+            val durationMs = fmt.durationMs.toLong()
+            val channelMask = if (channels == 1) AndroidFormat.CHANNEL_OUT_MONO else AndroidFormat.CHANNEL_OUT_STEREO
+            val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask, AndroidFormat.ENCODING_PCM_FLOAT)
+                .coerceAtLeast(sampleRate / 10 * channels * 4)
+            outTrack = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build(),
+                )
+                .setAudioFormat(
+                    AndroidFormat.Builder()
+                        .setEncoding(AndroidFormat.ENCODING_PCM_FLOAT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(channelMask)
+                        .build(),
+                )
+                .setBufferSizeInBytes((minBuf * 2).coerceAtLeast(minBuf))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+
+            // Tier C managed mixer: NEVER report bit-perfect.
+            onTierChanged(false, AndroidFormat.ENCODING_PCM_FLOAT, sampleRate, channels)
+            if (startPositionMs > 0L) {
+                runCatching { decoder.seekMs(startPositionMs.toULong()) }
+            }
+            outTrack.play()
+
+            val effects = PcmEffects()
+            var playedFrames = 0L
+            var currentSmoothedGain = if (fadeInMs > 0L) 0.05f else volumeRef.get() * duckGainTargetRef.get()
+            var lastPosEmitMs = 0L
+            val fadeInFrames = ((fadeInMs / 1000.0) * sampleRate).toLong().coerceAtLeast(1L)
+
+            while (!stopRequested.get()) {
+                if (isPausedFlag.get()) {
+                    if (outTrack.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                        outTrack.pause()
+                    }
+                    Thread.sleep(20L)
+                    continue
+                } else if (outTrack.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    outTrack.play()
+                }
+
+                val pendingSeek = seekRequestMs.getAndSet(null)
+                if (pendingSeek != null) {
+                    outTrack.pause()
+                    outTrack.flush()
+                    val landed = runCatching { decoder.seekMs(pendingSeek.coerceAtLeast(0L).toULong()).toLong() }
+                        .getOrDefault(pendingSeek.coerceAtLeast(0L))
+                    playedFrames = 0L
+                    outTrack.play()
+                    onPosition(landed, durationMs)
+                    lastPosEmitMs = SystemClock.elapsedRealtime()
+                    continue
+                }
+
+                val chunk = runCatching { decoder.readF32(1024u) }.getOrNull() ?: return false
+                if (chunk.isEmpty()) break
+
+                val floatSamples = FloatArray(chunk.size) { chunk[it] }
+                effects.update(
+                    sampleRate,
+                    channels,
+                    eqPresetRef.get(),
+                    tubeAmpRef.get(),
+                    r2rDacRef.get(),
+                    tuning432Ref.get(),
+                )
+                effects.process(floatSamples, replayGainProcessor)
+
+                val fadeInEnv = if (fadeInMs > 0L && playedFrames < fadeInFrames) {
+                    (playedFrames.toFloat() / fadeInFrames.toFloat()).coerceIn(0.05f, 1f)
+                } else {
+                    1f
+                }
+                val targetGain = volumeRef.get() * duckGainTargetRef.get() * fadeInEnv
+                if (currentSmoothedGain < 0.999f || targetGain < 0.999f) {
+                    for (i in floatSamples.indices) {
+                        currentSmoothedGain += (targetGain - currentSmoothedGain) * 0.0025f
+                        floatSamples[i] *= currentSmoothedGain
+                    }
+                }
+
+                LiveAudioTelemetryBus.pushInterleavedFloat(
+                    samples = floatSamples,
+                    sampleCount = floatSamples.size,
+                    sampleRateHz = sampleRate,
+                    channels = channels,
+                )
+
+                outTrack.write(floatSamples, 0, floatSamples.size, AudioTrack.WRITE_BLOCKING)
+                playedFrames += (floatSamples.size / channels)
+
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastPosEmitMs >= 80L) {
+                    lastPosEmitMs = now
+                    onPosition(decoder.positionMs().toLong(), durationMs)
+                }
+            }
+
+            if (!stopRequested.get()) {
+                onCompleted()
+            }
+            return true
+        } finally {
+            runCatching { outTrack?.stop() }
+            runCatching { outTrack?.release() }
+            runCatching { decoder.close() }
+        }
     }
 
     private fun playDsdStream(

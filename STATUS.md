@@ -1,8 +1,11 @@
 # Status
 
-## P1b Slice 1: Unified Rust Symphonia PCM Decoder (`rust-core/src/decode.rs`)
+## P1b Slices 1–3: Unified Rust Symphonia `RustDecoder` Wired Into Tier C Local Playback
 
-Added `rust-core/src/decode.rs` (`pub mod decode;` in `lib.rs`): a clean, read-only Symphonia `DecodeSession` supporting `FLAC`, `ALAC`, and integer `WAV/PCM` with `DecodedFormat` metadata, chunk-aligned interleaved `f32` PCM streaming FIFO (`read_f32`), accurate packet seeking (`seek_ms`), and EOF tracking. `api.rs` and `fidelity.rs` remain untouched for Slice 1 so existing UniFFI bindings stay stable across ABIs. Verified locally: `cargo fmt --all` + `cargo test -p dazzit-core decode` — **3/3 passed** (zero warnings in `decode.rs`). Next for P1b: Slice 2 (Tier C managed-mixer output via Oboe/AAudio wired through `api.rs`), then Slice 3 (switching `LocalAudioEngine` over & verifying on TB321FU).
+Added `rust-core/src/decode.rs` (`DecodeSession` with `open_fd`, chunk-aligned `f32` PCM FIFO, accurate `seek_ms`, EOF tracking) and exported `DecodedTrackFormat` + `RustDecoder` via UniFFI in `rust-core/src/api.rs`. Rebuilt release `arm64-v8a` `libdazzit_core.so` and regenerated Kotlin UniFFI bindings. Wired `tryPlayViaRustDecoder` into `LocalAudioEngine.kt` for Tier C local `FLAC` / `WAV` / `ALAC` playback (with live `PcmEffects` EQ, `LiveAudioTelemetryBus` telemetry, smooth volume/fade/seek, and safe fallback to `MediaCodec`). Tier C strictly reports `isBitPerfect = false` (`Processing`); `fidelity.rs` untouched. Verified locally:
+- Rust: `cargo test -p dazzit-core decode` — **3/3 passed** (zero warnings in `decode.rs`).
+- Native build & bindings: `./scripts/build-rust.sh && ./scripts/gen-bindings.sh` succeeded (`arm64-v8a` release `.so` in 16.7s).
+- Kotlin & APK: `DazuV3Test` passed and `:app:assembleDebug` **`BUILD SUCCESSFUL` in 1m 35s**.
 
 ## Dazu! measured rhythm follow-up
 

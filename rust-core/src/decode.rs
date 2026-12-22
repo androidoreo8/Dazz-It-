@@ -60,6 +60,29 @@ impl DecodeSession {
         Self::from_source(Box::new(file), ext)
     }
 
+    /// Opens a raw file descriptor (Android `ParcelFileDescriptor.detachFd()`).
+    /// Takes ownership of `input_fd` on Unix/Android.
+    pub fn open_fd(input_fd: i32, hint_ext: Option<&str>) -> Result<Self, PlayerError> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::FromRawFd;
+            if input_fd < 0 {
+                return Err(PlayerError::Io {
+                    msg: format!("Invalid file descriptor: {input_fd}"),
+                });
+            }
+            let file = unsafe { File::from_raw_fd(input_fd) };
+            Self::from_source(Box::new(file), hint_ext)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (input_fd, hint_ext);
+            Err(PlayerError::Io {
+                msg: "Raw fd decoding is only supported on Unix/Android".into(),
+            })
+        }
+    }
+
     /// Opens any `MediaSource` (file, memory cursor, etc.) with an optional extension hint.
     pub fn from_source(
         source: Box<dyn MediaSource>,
