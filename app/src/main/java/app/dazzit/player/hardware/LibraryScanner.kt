@@ -172,8 +172,9 @@ object LibraryScanner {
             null
         }
 
-        // Collect sidecar .cue sheets quickly from mapped real paths without full DocumentsContract walking
-        if (dedupedPaths.isNotEmpty()) {
+        // Collect sidecar .cue sheets from mapped real paths only on FULL / FORCE_REBUILD scans
+        // so QUICK / first-time launch indexing stays instant via MediaStore.
+        if (depth != LibraryScanDepth.QUICK && dedupedPaths.isNotEmpty()) {
             dedupedPaths.forEach { rootPath ->
                 collectCueFilesFromDirectory(File(rootPath), discoveredCues)
             }

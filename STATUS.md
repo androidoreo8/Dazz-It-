@@ -1,5 +1,62 @@
 # Status
 
+## `dazu!` v4.2: Rhythm/Melody Motif Similarity Engine & Geometric Jump Shapes
+
+Upgraded `OsuBeatmapEngine.kt` with a `PhraseSignature`-based **Rhythm & Melody Similarity Engine** (`similarityMotifBank` matching phrase energy, sub/mid/high balance, fast ratio, and sustain ratio; scaling recalled motifs by `intensityRatio` `0.85×–1.45×` when repeated sections grow louder/more intense) and authentic osu! **geometric jump motifs** (`BACK_AND_FORTH_12` ±162°, `TRIANGLE` 120°, `SQUARE` 90°, `STAR_5` 144°), building on the straighter least-effort Pro+ cursor trajectories (`211ba10`) and varied 4-bar `Expert+` phrase rotation with 1–4 repeat sliders (`55b714a`). Verified locally: `DazuV3Test` **10/10 passed** and `:app:assembleDebug` **`BUILD SUCCESSFUL` in 1m 38s**. Audio playback and `fidelity.rs` untouched.
+
+## `dazu!` v4: Unchained Extreme `Expert+` (Option B), Settings Relocation, Bottom-Right Fullscreen Icon & osu! HP Drain
+
+Completed 7-agent parallel music/DSP/mapping research swarm + DeepSeek check (synthesized in `dazu_v4_music_spec.md`), then implemented the core `dazu! v4` slice across Rust & Kotlin:
+- **Unchained `Expert+` (Option B "Go Wild"):** Removed the `200 BPM` clamp (`45–360 BPM`), `280 ms` `beatMs` floor (`≥ 166.7 ms`), fake `+30 ms` circle tail (`0 ms` duration), and `75 ms` `minGap` (`25 ms` on `EXPERT_PLUS`); unlocked `AR 11.0` (`300 ms` preempt); widened jumps up to `340 px` & spaced streams up to `68 px` (velocity-safe); and added Option B onset expansion in `OsuBeatmapEngine.kt` so slow/chill tracks also erupt into `1/2` jumps and `1/4` streams on `Expert+`.
+- **Clean UI & Gameplay Upgrades:** Moved `Difficulty`, `Auto-Cursor Skill`, `Playable dazu!`, and new `Health Drain (HP)` toggles into `PlayerUiStudioScreen.kt` under **dazu!**; removed top text pills from `DazuOsuVisualizerScreen.kt`; added a minimal icon-only fullscreen toggle in the bottom-right corner (`dazu_fullscreen_icon_btn`); hid the auto-cursor & trail completely when `Playable` is ON; and added osu!-style HP drain (`HP 2.0–7.0` scaled by tier, paused in intro/outro, `0.35×` during spinners, `+5%/+2%/+0.3%` recovery on `300/100/50`, `MISS` detection for unhit scrolled notes, visual-only `HP 0% • NO FAIL` badge so audio playback is never interrupted).
+- **Verified locally:**
+  - Rust: `cargo test -p dazzit-core beatmap` — **6/6 passed** (zero warnings in `beatmap.rs`).
+  - Kotlin: `DazuV3Test` — **10/10 passed** (including `expertPlusBreaksOld143BpmCeilingAndUnlocksAr11` proving `<70 ms` 240+ BPM streams and `300 ms` `AR 11.0` preempt); `DazuDazhuAudiophileAndJpLyricsTest` — **8/8 passed**.
+  - APK & Device: `./gradlew :app:assembleDebug --no-daemon` succeeded and `adb -s 192.168.1.152:35721 install -r app-debug.apk` returned **`Success`** on Lenovo Y700 Gen 3. Audio playback and `fidelity.rs` untouched.
+
+## `dazu!` v3 Slices 2–3 (Rust + Kotlin Parity): True Curves, Arc-Length LUT, Stacking, Audio Analysis & Danser Sweep
+
+Upgraded `rust-core/src/beatmap.rs` (keeping all UniFFI record/enum signatures unchanged): added true 3-point `PerfectCircle` circumcircle arcs, red-anchor segmented De Casteljau `Bezier` curves, 64-step uniform arc-length resampling, `StackLeniency` (`0.7`) post-pass, 5-band STFT (`20–150`, `150–400`, `400–2500`, `2500–6000`, `6000–16000 Hz`) with Wiener spectral flatness, 64-bin beat-phase + 4-beat downbeat alignment (`beat_offset_ms`), ternary meter gate (`e_tri > 1.18 * e_bin`), Foote checkerboard section novelty sharpening, spinner exit keyframe fix, and final-leg reverse arrow hiding. Mirrored true `PerfectCircle`, De Casteljau `Bezier`, 64-step arc-length LUT, `StackLeniency`, phrase-anchored PRNG, `MotifBank` replay, note-1 stream/burst lookahead, soft center-seeking steering, `buildAnalysisFromScan` (so local scanned tracks respect `Easy..Expert+`), and sweeping `PERFECT_SS_DANSER` cursor-dance arcs in `OsuBeatmapEngine.kt` and `DazuOsuVisualizerScreen.kt`. Verified locally:
+- **Rust:** `cargo test -p dazzit-core beatmap` — **6/6 passed** (zero warnings in `beatmap.rs`; `cargo clippy --workspace --all-targets -- -D warnings` surfaced 6 pre-existing Windows-only warnings in `local.rs`, `api.rs`, `dsd.rs`, and `library.rs`).
+- **Kotlin:** `./gradlew :app:testDebugUnitTest --tests app.dazzit.player.DazuV3Test --tests app.dazzit.player.DazuDazhuAudiophileAndJpLyricsTest --no-daemon` — `DazuV3Test` **9/9 passed**, `DazuDazhuAudiophileAndJpLyricsTest` **8/8 passed**.
+- **APK & Device:** `./gradlew :app:assembleDebug --no-daemon` built `app-debug.apk` (55.17 MB) and installed cleanly (`Success`) on Lenovo Y700 Gen 3 (`192.168.1.152:35721`). Audio playback and `fidelity.rs` untouched. *(Note: the Rust `beatmap.rs` upgrade was verified via host `cargo test`; Android `arm64-v8a` `libdazzit_core.so` was not rebuilt locally, while the Kotlin runtime engine already runs the full upgraded curves, stacking, tiers, and Danser physics.)*
+
+## `dazu!` v3 Slice 1: Difficulty, Proficiency, Fullscreen Playable & Visual Fixes
+
+Added `DazuDifficultyTier` (`Easy`..`Expert+`), `DazuProficiencyPreset` (`Beginner`, `Average`, `Pro`, `Perfect SS (Human)`, `Perfect SS (Danser)`), and `fullscreenPlayable` to `DazuVisualizerConfig`; upgraded `OsuBeatmapEngine.kt` with per-song LRU caching, deterministic tier-based onset thinning & burst caps, spinner exit keyframe fix (no teleport), `fromScan` empty guard, `timeMs` on `OsuVisibleObjectState`, final-leg reverse arrow hiding, and minimum-jerk + proficiency-driven cursor physics; upgraded `DazuOsuVisualizerScreen.kt` with top `Diff` / `Skill` / `Playable` / `Fullscreen` pills, touch-blocking fullscreen playable mode, signed hit-timing delta (`300/100/50/MISS`), live no-fail score/accuracy HUD, decoupled cursor rendering, `4.0R → 1.0R` approach circles, staggered follow-point dots, `2.4R` follow circles, and smooth tapered cursor trail. Also fixed `MainActivity.kt` missing `pointerInput` import and wired `onPauseForSwap` on `OpenReelDeckStage` (`OpenReelNowPlayingScreen.kt`, `CassetteNowPlayingScreen.kt`). Verified locally via `./gradlew :app:testDebugUnitTest --tests app.dazzit.player.DazuV3Test --tests app.dazzit.player.DazuDazhuAudiophileAndJpLyricsTest --no-daemon`: `DazuV3Test` (5/5) and `DazuDazhuAudiophileAndJpLyricsTest` (8/8) passed. Audio playback and `fidelity.rs` untouched.
+
+## App-wide crisp Apple spring motion tuning
+
+Retuned global motion springs in `DazzitMotion.kt` and `HigMotion.kt` for snappier, more fluid iOS-like feel (`microSpringSpec` / `higSnappySpring`: `0.22s` response, `0.82` damping; `smoothSpringSpec` / `higSmoothSpring`: `0.34s` response, `0.86` damping; `higToggleSpring`: `0.26s` response, `0.78` damping; `springSpec` base stiffness `480f`, damping `0.84f`) and tightened tab slide offsets (`10%`/`8%`). Applies across non-player UI, sheets, menus, tabs, and the bottom miniplayer without touching individual mechanical player decks. Verified locally via diff review; rebuild/retest on device pending.
+
+## Vinyl Edge north-side clearance & turntable immersive scaling
+
+Added top inset (`6%` height) and lowered tonearm pivot (`x = 88%`, `y = 14%`) in `VinylEdgeNowPlayingScreen.kt` so neither the vinyl disc nor tonearm gimbal clips on the north edge, and increased `discRadiusPx` to `42%` height with `rOuterGroove = 0.94R` for a cleaner edge landing. Raised `VinylNowPlayingScreen.kt` `maxSafeRadiusPx` cap (`360dp` → `420dp`) and `effectiveScale` upper cap (`1.15f` → `1.22f`) for larger, more immersive turntable scaling on tablets. Verified locally via diff review; rebuild/retest on device pending.
+
+## Open Reel unmount scale lift
+
+Changed `leftMountAnim` and `rightMountAnim` in `OpenReelNowPlayingScreen.kt` so unmounted reels scale up (`1.18f`) instead of shrinking (`0.72f`), giving the illusion of lifting a reel toward the user. Verified locally via diff review; rebuild/retest on device pending.
+
+## Open Reel swipe playback gating
+
+Updated `runSwapAnimation` in `OpenReelNowPlayingScreen.kt` so manual swipes/skips pause playback immediately and leave the incoming tape unmounted and unthreaded (`leftReelMounted = false`, `rightReelMounted = false`, `tapeThreaded = false`). Playback only begins once the user mounts both reels and threads the tape—or presses Play, which runs the ordered mount → thread → play animation sequence first. Natural `AUTO_ADVANCE` keeps auto-mount/thread enabled. Verified locally via diff review; rebuild/retest on device pending.
+
+## Block touch pass-through behind all player UIs
+
+Added a `PointerEventPass.Final` touch-absorbing `pointerInput` modifier to the expanded player overlay `Box` in `MainActivity.kt` so unconsumed taps and scrolls on empty areas of **any** player UI (including Cassette Walkman, Open Reel, Vinyl, CD, XMB, Cover Flow, Apple Music, dazu!, and dazhu) can never leak through to Home/Library/Settings behind it, while preserving all internal player gestures. Verified locally via diff review; rebuild/retest on device pending.
+
+## Fix stale seek on track switch
+
+Cleared `seekRequestMs.set(null)` in `LocalAudioEngine.stop()` (also invoked at the start of `play()`) so a pending seek from the previous track (e.g., Cassette FF/REW/scrub) cannot leak into and seek the newly started next track. Verified locally via diff review; rebuild/retest on device pending.
+
+## Restore instant first-time file scanning
+
+Gated the synchronous `collectCueFilesFromDirectory` (`File.walkTopDown().maxDepth(6)`) walk added in `ea5d888` behind `depth != LibraryScanDepth.QUICK` in `LibraryScanner.kt` so `QUICK` / first-time launch scans return immediately from `MediaStore` while `FULL` / `FORCE_REBUILD` still collect sidecar `.cue` sheets. Verified locally via diff review; rebuild/retest on device pending.
+
+## Apple HIG polish (Y700 Gen 3 hardware feedback)
+
+Based on on-device testing on Lenovo Y700 Gen 3 (`TB321FU`): raised `HigMaterial` opacity (`Regular` `0.92/0.90`, `Thick` `0.96/0.94`) and blur radii (`14–32dp`) so popover menus and bottom sheets stay legible without distracting bleed-through; moved `HigPopoverMenu`'s shadow onto an outer `graphicsLayer` wrapper to eliminate the thick translucent inner border artifact; and slightly increased list/menu padding (`20dp` section margin, `18dp`/`12dp` row padding, `48dp` min row height, `256dp` menu width). Verified locally via diff review; rebuild/retest on device pending.
+
 ## Apple HIG rollout (SettingsScreen controls)
 
 Converted the shared building blocks in `SettingsScreen.kt` (`SettingsSwitchRow`, `SettingsNavRow`, `SectionHeader`), both `RadioButton` sites, and the lyrics provider `Switch` to Apple HIG primitives (`HigSwitch`, `HigCheckmark`, `HigType`, `ContinuousRoundedShape(HigRadius.group)`, `higPressable`, and `rememberHigColors`). No player UI, audio engine, or theme files were modified. Verified locally via diff review; Kotlin compilation and unit tests are assumed pending GitHub Actions CI.

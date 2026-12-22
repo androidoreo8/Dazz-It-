@@ -351,6 +351,7 @@ class LocalAudioEngine(
 
     fun stop() {
         stopRequested.set(true)
+        seekRequestMs.set(null)
         isPausedFlag.set(false)
         isPlayingFlag.set(false)
         LiveAudioTelemetryBus.markIdle()

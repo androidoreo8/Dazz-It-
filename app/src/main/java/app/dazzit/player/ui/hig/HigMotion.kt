@@ -29,8 +29,8 @@ fun <T> higSnappySpring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> 
     val motion = LocalDazzitMotion.current
     if (!motion.enabled) return snap()
     return spring(
-        dampingRatio = 0.85f,
-        stiffness = higSpringStiffness(responseSeconds = 0.30f, speed = motion.clampedSpeed),
+        dampingRatio = 0.82f,
+        stiffness = higSpringStiffness(responseSeconds = 0.22f, speed = motion.clampedSpeed),
         visibilityThreshold = visibilityThreshold,
     )
 }
@@ -40,8 +40,8 @@ fun <T> higSmoothSpring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> 
     val motion = LocalDazzitMotion.current
     if (!motion.enabled) return snap()
     return spring(
-        dampingRatio = 0.88f,
-        stiffness = higSpringStiffness(responseSeconds = 0.50f, speed = motion.clampedSpeed),
+        dampingRatio = 0.86f,
+        stiffness = higSpringStiffness(responseSeconds = 0.34f, speed = motion.clampedSpeed),
         visibilityThreshold = visibilityThreshold,
     )
 }
@@ -52,7 +52,7 @@ fun <T> higToggleSpring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> 
     if (!motion.enabled) return snap()
     return spring(
         dampingRatio = 0.78f,
-        stiffness = higSpringStiffness(responseSeconds = 0.35f, speed = motion.clampedSpeed),
+        stiffness = higSpringStiffness(responseSeconds = 0.26f, speed = motion.clampedSpeed),
         visibilityThreshold = visibilityThreshold,
     )
 }

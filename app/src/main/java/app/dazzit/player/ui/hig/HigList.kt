@@ -44,7 +44,7 @@ fun HigListSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = HigSpacing.x2),
+            .padding(horizontal = 20.dp),
     ) {
         if (!header.isNullOrBlank()) {
             Text(
@@ -99,8 +99,8 @@ fun HigListRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(clickModifier)
-                .heightIn(min = HigSpacing.minTouch)
-                .padding(horizontal = HigSpacing.x2, vertical = 10.dp),
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 18.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {

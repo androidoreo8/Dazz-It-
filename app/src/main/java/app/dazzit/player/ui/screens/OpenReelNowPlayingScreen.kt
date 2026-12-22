@@ -171,6 +171,7 @@ internal fun OpenReelDeckStage(
     playRequestToken: Long = 0L,
     onPlaybackReady: (() -> Unit)? = null,
     onReadinessChanged: ((Boolean) -> Unit)? = null,
+    onPauseForSwap: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -298,9 +299,12 @@ internal fun OpenReelDeckStage(
         }
     }
 
-    fun runSwapAnimation(dir: Int) {
+    fun runSwapAnimation(dir: Int, autoMountAndThread: Boolean = false) {
         if (isSwapping) return
         isSwapping = true
+        if (!autoMountAndThread && uiState.isPlaying) {
+            onPauseForSwap?.invoke()
+        }
         scope.launch {
             try {
                 tapeThreaded = false
@@ -317,11 +321,13 @@ internal fun OpenReelDeckStage(
                 playSfx(PlayerUiSfx.REEL_MOUNT)
                 launch { swapAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing)) }
                 swapSlideRatio.animateTo(0f, tween(270, easing = FastOutSlowInEasing))
-                leftReelMounted = true
-                rightReelMounted = true
-                delay(80L)
-                tapeThreaded = true
-                playSfx(PlayerUiSfx.REEL_THREAD)
+                if (autoMountAndThread) {
+                    leftReelMounted = true
+                    rightReelMounted = true
+                    delay(80L)
+                    tapeThreaded = true
+                    playSfx(PlayerUiSfx.REEL_THREAD)
+                }
             } finally {
                 swapSlideRatio.snapTo(0f)
                 swapAlpha.snapTo(1f)
@@ -337,7 +343,7 @@ internal fun OpenReelDeckStage(
         if (ev.eventId != lastTransitionId) {
             lastTransitionId = ev.eventId
             if (ev.reason == TrackTransitionReason.AUTO_ADVANCE) {
-                runSwapAnimation(1)
+                runSwapAnimation(dir = 1, autoMountAndThread = true)
             }
         }
     }
@@ -345,17 +351,17 @@ internal fun OpenReelDeckStage(
     LaunchedEffect(onSwapTriggerToken) {
         if (onSwapTriggerToken != lastSwapToken) {
             lastSwapToken = onSwapTriggerToken
-            runSwapAnimation(onSwapDirection)
+            runSwapAnimation(dir = onSwapDirection, autoMountAndThread = false)
         }
     }
 
     val leftMountAnim by animateFloatAsState(
-        targetValue = if (leftReelMounted) 1f else 0.72f,
+        targetValue = if (leftReelMounted) 1f else 1.18f,
         animationSpec = spring(dampingRatio = 0.68f, stiffness = 310f),
         label = "openReelLeftMount",
     )
     val rightMountAnim by animateFloatAsState(
-        targetValue = if (rightReelMounted) 1f else 0.72f,
+        targetValue = if (rightReelMounted) 1f else 1.18f,
         animationSpec = spring(dampingRatio = 0.68f, stiffness = 310f),
         label = "openReelRightMount",
     )
@@ -865,6 +871,7 @@ fun OpenReelNowPlayingScreen(
                         onTogglePlay()
                     }
                 },
+                onPauseForSwap = { if (uiState.isPlaying) onTogglePlay() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),

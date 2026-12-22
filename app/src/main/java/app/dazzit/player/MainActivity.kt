@@ -64,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -1229,6 +1230,7 @@ class MainActivity : ComponentActivity() {
                                     onToggleInteractiveMode = { enabled ->
                                         vm.setDazuVisualizerConfig(uiState.settings.dazuVisualizerConfig.copy(interactiveMode = enabled))
                                     },
+                                    onUpdateConfig = { nextCfg -> vm.setDazuVisualizerConfig(nextCfg) },
                                 )
                                 PlayerUiStyle.DAZHU_GD -> app.dazzit.player.ui.screens.DazhuGdVisualizerScreen(
                                     uiState = uiState,
@@ -1991,7 +1993,18 @@ class MainActivity : ComponentActivity() {
                                     scaleY = s
                                 }
                                 .then(sharedBoundsModifier)
-                                .clip(sheetShape),
+                                .clip(sheetShape)
+                                // Absorb any unconsumed taps/scrolls so users can never interact
+                                // with Home/Library/Settings behind any expanded player UI.
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                                                .changes
+                                                .forEach { it.consume() }
+                                        }
+                                    }
+                                },
                         ) {
                             val handleSheetDragDelta: (Float) -> Unit = { dy ->
                                 coroutineScope.launch {
@@ -2396,6 +2409,7 @@ class MainActivity : ComponentActivity() {
                                     onToggleInteractiveMode = { enabled ->
                                         vm.setDazuVisualizerConfig(uiState.settings.dazuVisualizerConfig.copy(interactiveMode = enabled))
                                     },
+                                    onUpdateConfig = { nextCfg -> vm.setDazuVisualizerConfig(nextCfg) },
                                     sharedVisibilityScope = this@AnimatedVisibility,
                                     onSheetDragDelta = handleSheetDragDelta,
                                     onSheetDragEnd = handleSheetDragEnd,

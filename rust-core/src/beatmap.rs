@@ -178,7 +178,7 @@ pub fn circle_radius_for_cs(cs: f32) -> f32 {
 
 #[inline]
 pub fn preempt_ms_for_ar(ar: f32) -> u64 {
-    let clamped = ar.clamp(0.0, 10.0);
+    let clamped = ar.clamp(0.0, 11.0);
     let ms = if clamped < 5.0 {
         1200.0 + 600.0 * (5.0 - clamped) / 5.0
     } else if clamped > 5.0 {
@@ -191,7 +191,7 @@ pub fn preempt_ms_for_ar(ar: f32) -> u64 {
 
 #[inline]
 pub fn fade_in_ms_for_ar(ar: f32) -> u64 {
-    let clamped = ar.clamp(0.0, 10.0);
+    let clamped = ar.clamp(0.0, 11.0);
     let ms = if clamped < 5.0 {
         800.0 + 400.0 * (5.0 - clamped) / 5.0
     } else if clamped > 5.0 {
@@ -199,7 +199,6 @@ pub fn fade_in_ms_for_ar(ar: f32) -> u64 {
     } else {
         800.0
     };
-    // Match osu! AR9 comfort while clamping cleanly within preempt
     ms.round().clamp(180.0, preempt_ms_for_ar(ar) as f32) as u64
 }
 
@@ -261,16 +260,21 @@ pub fn analyze_audio(
         .collect();
 
     let bin_hz = sr / fft_size as f32;
-    let sub_hi = ((150.0 / bin_hz).round() as usize).clamp(2, spectrum.len() - 1);
-    let mid_hi = ((4_000.0 / bin_hz).round() as usize).clamp(sub_hi + 1, spectrum.len() - 1);
-    let high_hi = ((16_000.0 / bin_hz).round() as usize).clamp(mid_hi + 1, spectrum.len());
     let sub_lo = ((20.0 / bin_hz).floor() as usize).max(1);
+    let sub_hi = ((150.0 / bin_hz).round() as usize).clamp(sub_lo + 1, spectrum.len() - 4);
+    let body_hi = ((400.0 / bin_hz).round() as usize).clamp(sub_hi + 1, spectrum.len() - 3);
+    let mid_hi = ((2_500.0 / bin_hz).round() as usize).clamp(body_hi + 1, spectrum.len() - 2);
+    let crack_hi = ((6_000.0 / bin_hz).round() as usize).clamp(mid_hi + 1, spectrum.len() - 1);
+    let high_hi = ((16_000.0 / bin_hz).round() as usize).clamp(crack_hi + 1, spectrum.len());
 
     let frame_count = (samples_mono.len() - fft_size) / hop + 1;
     let mut prev_mag = vec![0.0f32; spectrum.len()];
     let mut flux_sub = Vec::with_capacity(frame_count);
+    let mut flux_body = Vec::with_capacity(frame_count);
     let mut flux_mid = Vec::with_capacity(frame_count);
-    let mut flux_high = Vec::with_capacity(frame_count);
+    let mut flux_crack = Vec::with_capacity(frame_count);
+    let mut flux_air = Vec::with_capacity(frame_count);
+    let mut frame_flatness = Vec::with_capacity(frame_count);
     let mut frame_rms = Vec::with_capacity(frame_count);
 
     for f in 0..frame_count {
@@ -285,60 +289,115 @@ pub fn analyze_audio(
 
         if r2c.process(&mut input, &mut spectrum).is_err() {
             flux_sub.push(0.0);
+            flux_body.push(0.0);
             flux_mid.push(0.0);
-            flux_high.push(0.0);
+            flux_crack.push(0.0);
+            flux_air.push(0.0);
+            frame_flatness.push(0.5);
             continue;
         }
 
         let mut fs = 0.0f32;
+        let mut fb = 0.0f32;
         let mut fm = 0.0f32;
-        let mut fh = 0.0f32;
+        let mut fc = 0.0f32;
+        let mut fa = 0.0f32;
+        let mut sum_log = 0.0f32;
+        let mut sum_mag = 0.0f32;
+        let mut count_bins = 0usize;
         for (bin, c) in spectrum.iter().enumerate() {
             let mag = (c.re * c.re + c.im * c.im).sqrt();
             let diff = (mag - prev_mag[bin]).max(0.0);
             prev_mag[bin] = mag;
+            if bin >= sub_lo && bin < high_hi {
+                sum_log += (mag + 1e-9).ln();
+                sum_mag += mag;
+                count_bins += 1;
+            }
             if bin >= sub_lo && bin < sub_hi {
                 fs += diff;
-            } else if bin >= sub_hi && bin < mid_hi {
+            } else if bin >= sub_hi && bin < body_hi {
+                fb += diff;
+            } else if bin >= body_hi && bin < mid_hi {
                 fm += diff;
-            } else if bin >= mid_hi && bin < high_hi {
-                fh += diff;
+            } else if bin >= mid_hi && bin < crack_hi {
+                fc += diff;
+            } else if bin >= crack_hi && bin < high_hi {
+                fa += diff;
             }
         }
+        let flatness = if count_bins > 0 {
+            let geo = (sum_log / count_bins as f32).exp();
+            let arith = sum_mag / count_bins as f32 + 1e-9;
+            (geo / arith).clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
         flux_sub.push(fs);
+        flux_body.push(fb);
         flux_mid.push(fm);
-        flux_high.push(fh);
+        flux_crack.push(fc);
+        flux_air.push(fa);
+        frame_flatness.push(flatness);
     }
 
     normalize_vec(&mut flux_sub);
+    normalize_vec(&mut flux_body);
     normalize_vec(&mut flux_mid);
-    normalize_vec(&mut flux_high);
+    normalize_vec(&mut flux_crack);
+    normalize_vec(&mut flux_air);
     normalize_vec(&mut frame_rms);
 
     let hop_ms = (hop as f32 / sr) * 1000.0;
     let combined_flux: Vec<f32> = (0..frame_count)
-        .map(|i| flux_sub[i] * 0.45 + flux_mid[i] * 0.35 + flux_high[i] * 0.20)
+        .map(|i| {
+            let mid_comb = flux_body[i] * 0.35 + flux_mid[i] * 0.65;
+            let high_comb = flux_crack[i] * 0.60 + flux_air[i] * 0.40;
+            let perc_boost = 0.85 + 0.30 * frame_flatness[i];
+            (flux_sub[i] * 0.45 + mid_comb * 0.35 + high_comb * 0.20) * perc_boost
+        })
         .collect();
 
     let bpm = estimate_bpm_autocorr(&combined_flux, hop_ms, fallback_bpm.clamp(50.0, 200.0));
     let beat_ms = 60_000.0 / bpm;
+    let (beat_offset_ms, allow_ternary) =
+        estimate_beat_offset_and_meter(&combined_flux, &flux_sub, hop_ms, beat_ms);
 
-    // 4-bar energy segmentation windows (capped to reasonable count)
+    // 4-bar energy segmentation windows with Foote checkerboard novelty sharpening
     let bar_ms = beat_ms * 4.0;
     let seg_frames = ((bar_ms * 4.0) / hop_ms).round().max(1.0) as usize;
     let mut energy_windows = Vec::new();
+    let mut win_features: Vec<[f32; 4]> = Vec::new();
     let mut idx = 0usize;
     while idx < frame_rms.len() {
         let end = (idx + seg_frames).min(frame_rms.len());
-        let avg = frame_rms[idx..end].iter().sum::<f32>() / (end - idx) as f32;
-        energy_windows.push(avg.clamp(0.0, 1.0));
+        let len = (end - idx).max(1) as f32;
+        let avg_rms = frame_rms[idx..end].iter().sum::<f32>() / len;
+        let avg_sub = flux_sub[idx..end].iter().sum::<f32>() / len;
+        let avg_mid = flux_mid[idx..end].iter().sum::<f32>() / len;
+        let avg_flat = frame_flatness[idx..end].iter().sum::<f32>() / len;
+        energy_windows.push(avg_rms.clamp(0.0, 1.0));
+        win_features.push([avg_rms, avg_sub, avg_mid, avg_flat]);
         idx = end;
     }
     if energy_windows.is_empty() {
         energy_windows.push(0.5);
+    } else if win_features.len() >= 4 {
+        let novelty = compute_section_novelty(&win_features);
+        for (i, &nov) in novelty.iter().enumerate() {
+            if nov > 0.35 {
+                let prev_e = if i > 0 {
+                    energy_windows[i - 1]
+                } else {
+                    energy_windows[i]
+                };
+                let delta = energy_windows[i] - prev_e;
+                energy_windows[i] = (energy_windows[i] + delta * nov * 0.25).clamp(0.0, 1.0);
+            }
+        }
     }
 
-    // Peak picking with adaptive threshold & subdivision snapping
+    // Peak picking with adaptive threshold & phase-aligned gated subdivision snapping
     let mut onsets = Vec::new();
     let min_gap_frames = ((beat_ms / 6.0) / hop_ms).round().max(2.0) as usize;
     let mut last_pick = 0usize;
@@ -359,7 +418,8 @@ pub fn analyze_audio(
         }
         last_pick = i;
         let raw_ms = i as f32 * hop_ms;
-        let (snapped_ms, sub) = snap_to_subdivision(raw_ms, beat_ms);
+        let (snapped_ms, sub) =
+            snap_to_subdivision_gated(raw_ms, beat_offset_ms, beat_ms, allow_ternary);
 
         // Estimate sustain length while energy remains >= 38% of onset peak
         let peak_rms = frame_rms[i].max(0.05);
@@ -373,13 +433,15 @@ pub fn analyze_audio(
         }
         let sustain_ms = (sustain_frames as f32 * hop_ms).round() as u32;
         let win_idx = (i / seg_frames).min(energy_windows.len() - 1);
+        let mid_strength = (flux_body[i] * 0.35 + flux_mid[i] * 0.65).clamp(0.0, 1.0);
+        let high_strength = (flux_crack[i] * 0.60 + flux_air[i] * 0.40).clamp(0.0, 1.0);
 
         onsets.push(AudioOnset {
             time_ms: snapped_ms,
             subdivision: sub,
             sub_bass_strength: flux_sub[i],
-            mid_strength: flux_mid[i],
-            high_strength: flux_high[i],
+            mid_strength,
+            high_strength,
             sustain_ms,
             energy_norm: energy_windows[win_idx],
         });
@@ -391,7 +453,7 @@ pub fn analyze_audio(
 
     AudioAnalysisProfile {
         bpm,
-        beat_offset_ms: 0,
+        beat_offset_ms,
         duration_ms: safe_duration,
         energy_windows,
         onsets,
@@ -411,8 +473,8 @@ fn estimate_bpm_autocorr(flux: &[f32], hop_ms: f32, fallback_bpm: f32) -> f32 {
     if flux.len() < 32 || hop_ms <= 0.1 {
         return fallback_bpm;
     }
-    let min_lag = (300.0 / hop_ms).round().max(1.0) as usize; // 200 BPM
-    let max_lag = (1200.0 / hop_ms).round().min((flux.len() / 2) as f32) as usize; // 50 BPM
+    let min_lag = (166.7 / hop_ms).round().max(1.0) as usize; // 360 BPM
+    let max_lag = (1333.3 / hop_ms).round().min((flux.len() / 2) as f32) as usize; // 45 BPM
     if min_lag >= max_lag {
         return fallback_bpm;
     }
@@ -427,43 +489,153 @@ fn estimate_bpm_autocorr(flux: &[f32], hop_ms: f32, fallback_bpm: f32) -> f32 {
         }
         let raw = sum / len.max(1) as f32;
         let cand_bpm = 60_000.0 / (lag as f32 * hop_ms);
-        // Gentle prior around fallback BPM to suppress octave doubling errors.
-        let prior = 1.0 - ((cand_bpm - fallback_bpm).abs() / 220.0).clamp(0.0, 0.35);
-        let score = raw * prior;
+        // Gentle log-Gaussian prior around fallback BPM without crushing 200-360 BPM genres.
+        let oct_diff = (cand_bpm.max(1.0) / fallback_bpm.max(1.0)).log2();
+        let prior = (-0.5 * (oct_diff / 0.95).powi(2)).exp();
+        let score = raw * (0.65 + 0.35 * prior);
         if score > best_score {
             best_score = score;
             best_lag = lag;
             best_raw = raw;
         }
     }
-    // Anti-half-time octave verification: promote 2x BPM if strongly supported by transients.
+    // Anti-half-time octave verification: promote 2x BPM across DnB, Hardcore, Metal, and Speedcore.
     let half_lag = best_lag / 2;
     if half_lag >= min_lag {
         let double_bpm = 60_000.0 / (half_lag as f32 * hop_ms);
-        if (96.0..=188.0).contains(&double_bpm) {
+        if (96.0..=340.0).contains(&double_bpm) {
             let mut sum = 0.0f32;
             let len = flux.len() - half_lag;
             for i in 0..len {
                 sum += flux[i] * flux[i + half_lag];
             }
             let half_raw = sum / len.max(1) as f32;
-            if half_raw >= best_raw * 0.72 {
+            if half_raw >= best_raw * 0.64 {
                 best_lag = half_lag;
             }
         }
     }
-    (60_000.0 / (best_lag as f32 * hop_ms)).clamp(50.0, 200.0)
+    (60_000.0 / (best_lag as f32 * hop_ms)).clamp(45.0, 360.0)
 }
 
-fn snap_to_subdivision(raw_ms: f32, beat_ms: f32) -> (u64, u8) {
-    let subs: [u8; 5] = [1, 2, 3, 4, 6];
+fn estimate_beat_offset_and_meter(
+    combined_flux: &[f32],
+    flux_sub: &[f32],
+    hop_ms: f32,
+    beat_ms: f32,
+) -> (u64, bool) {
+    if combined_flux.is_empty() || beat_ms <= 10.0 || hop_ms <= 0.1 {
+        return (0, false);
+    }
+    const BINS: usize = 64;
+    let mut hist = [0.0f32; BINS];
+    for (i, &val) in combined_flux.iter().enumerate() {
+        let t_ms = i as f32 * hop_ms;
+        let phase = (t_ms / beat_ms).fract();
+        let bin = ((phase * BINS as f32).floor() as usize).min(BINS - 1);
+        hist[bin] += val;
+    }
+    let mut best_bin = 0usize;
+    let mut best_val = -1.0f32;
+    for (b, &v) in hist.iter().enumerate() {
+        // Light 3-tap smoothing to avoid single-bin noise spikes.
+        let left = hist[(b + BINS - 1) % BINS];
+        let right = hist[(b + 1) % BINS];
+        let score = left * 0.25 + v * 0.5 + right * 0.25;
+        if score > best_val {
+            best_val = score;
+            best_bin = b;
+        }
+    }
+    let phase_ms = (best_bin as f32 / BINS as f32) * beat_ms;
+
+    // Score 4 possible bar downbeat shifts using sub-bass flux energy.
+    let mut downbeat_scores = [0.0f32; 4];
+    for (i, &sub_v) in flux_sub.iter().enumerate() {
+        let t_ms = i as f32 * hop_ms;
+        let rel_beats = (t_ms - phase_ms) / beat_ms;
+        if rel_beats < -0.15 {
+            continue;
+        }
+        let nearest = rel_beats.round();
+        if (rel_beats - nearest).abs() <= 0.18 {
+            let b_idx = (nearest.max(0.0) as usize) % 4;
+            downbeat_scores[b_idx] += sub_v;
+        }
+    }
+    let mut best_downbeat = 0usize;
+    let mut best_db_score = -1.0f32;
+    for (k, &s) in downbeat_scores.iter().enumerate() {
+        if s > best_db_score {
+            best_db_score = s;
+            best_downbeat = k;
+        }
+    }
+    let beat_offset_ms = (phase_ms + best_downbeat as f32 * beat_ms).round().max(0.0) as u64;
+
+    // Ternary meter gate: compare 1/3 & 2/3 energy against 1/2 energy relative to peak phase.
+    let bin_half = (best_bin + BINS / 2) % BINS;
+    let bin_third = (best_bin + BINS / 3) % BINS;
+    let bin_two_third = (best_bin + (2 * BINS) / 3) % BINS;
+    let e_bin = hist[bin_half] + hist[(bin_half + 1) % BINS] + hist[(bin_half + BINS - 1) % BINS];
+    let e_tri = 0.5
+        * (hist[bin_third]
+            + hist[(bin_third + 1) % BINS]
+            + hist[(bin_third + BINS - 1) % BINS]
+            + hist[bin_two_third]
+            + hist[(bin_two_third + 1) % BINS]
+            + hist[(bin_two_third + BINS - 1) % BINS]);
+    let allow_ternary = e_tri > 1.18 * e_bin.max(1e-6);
+    (beat_offset_ms, allow_ternary)
+}
+
+fn compute_section_novelty(features: &[[f32; 4]]) -> Vec<f32> {
+    let n = features.len();
+    let mut novelty = vec![0.0f32; n];
+    if n < 4 {
+        return novelty;
+    }
+    let sim = |a: [f32; 4], b: [f32; 4]| -> f32 {
+        let dot: f32 = (0..4).map(|k| a[k] * b[k]).sum();
+        let na = (0..4).map(|k| a[k] * a[k]).sum::<f32>().sqrt();
+        let nb = (0..4).map(|k| b[k] * b[k]).sum::<f32>().sqrt();
+        if na < 1e-6 || nb < 1e-6 {
+            1.0
+        } else {
+            (dot / (na * nb)).clamp(0.0, 1.0)
+        }
+    };
+    // 2x2 Foote checkerboard kernel along the diagonal.
+    for i in 2..(n - 1) {
+        let same_prev = sim(features[i - 2], features[i - 1]);
+        let same_next = sim(features[i], features[i + 1]);
+        let cross =
+            0.5 * (sim(features[i - 1], features[i]) + sim(features[i - 2], features[i + 1]));
+        novelty[i] = ((same_prev + same_next) * 0.5 - cross).clamp(0.0, 1.0);
+    }
+    normalize_vec(&mut novelty);
+    novelty
+}
+
+fn snap_to_subdivision_gated(
+    raw_ms: f32,
+    beat_offset_ms: u64,
+    beat_ms: f32,
+    allow_ternary: bool,
+) -> (u64, u8) {
+    let offset = beat_offset_ms as f32 % beat_ms.max(1.0);
+    let subs: &[u8] = if allow_ternary {
+        &[1, 2, 3, 4, 6]
+    } else {
+        &[1, 2, 4]
+    };
     let mut best_ms = raw_ms.round() as u64;
     let mut best_sub = 2u8;
     let mut best_err = f32::MAX;
-    for sub in subs {
+    for &sub in subs {
         let step = beat_ms / sub as f32;
-        let snapped = (raw_ms / step).round() * step;
-        // Favor simpler subdivisions slightly when error is close
+        let shifted = raw_ms - offset;
+        let snapped = (shifted / step).round() * step + offset;
         let penalty = match sub {
             1 => 0.0,
             2 => 2.5,
@@ -604,13 +776,13 @@ pub fn generate_beatmap(
 ) -> CompiledBeatmap {
     let seed = compute_seed_hash(track_key, analysis.duration_ms, audio_fingerprint);
     let mut rng = ChaCha8Rng::seed_from_u64(seed);
-    let ar = approach_rate.clamp(4.0, 10.0);
+    let ar = approach_rate.clamp(4.0, 11.0);
     let cs = circle_size.clamp(2.0, 7.0);
     let radius = circle_radius_for_cs(cs);
     let preempt_ms = preempt_ms_for_ar(ar);
     let fade_in_ms = fade_in_ms_for_ar(ar);
-    let beat_ms = (60_000.0 / analysis.bpm.clamp(50.0, 200.0)).max(280.0);
-    let sv_px_per_ms = (0.34 + 0.14 * density_scale.clamp(0.4, 1.6)).clamp(0.24, 0.72);
+    let beat_ms = (60_000.0 / analysis.bpm.clamp(45.0, 360.0)).max(166.7);
+    let sv_px_per_ms = (0.34 + 0.18 * density_scale.clamp(0.4, 2.2)).clamp(0.24, 0.96);
     let phrase_modes = classify_phrase_modes(&analysis.onsets, beat_ms, analysis.bpm);
 
     let mut objects: Vec<CompiledHitObject> = Vec::with_capacity(analysis.onsets.len());
@@ -638,12 +810,20 @@ pub fn generate_beatmap(
     let mut id_counter = 0u32;
 
     for (idx, onset) in analysis.onsets.iter().enumerate() {
-        let min_gap = if onset.subdivision >= 4 { 75 } else { 110 };
+        let min_gap = if onset.subdivision >= 4 {
+            if density_scale >= 1.6 {
+                25
+            } else {
+                38
+            }
+        } else {
+            50
+        };
         if onset.time_ms < last_end_ms + min_gap && !objects.is_empty() {
             continue;
         }
         let dt_ms = if let Some(prev) = objects.last() {
-            onset.time_ms.saturating_sub(prev.end_time_ms).max(80)
+            onset.time_ms.saturating_sub(prev.end_time_ms).max(30)
         } else {
             beat_ms.round() as u64
         };
@@ -764,40 +944,42 @@ pub fn generate_beatmap(
                         && onset.sub_bass_strength > 0.48));
             let (dist, angle_delta, pkind) =
                 if consecutive_fast >= 6 && phrase_mode != PhraseMode::MelodicCalm {
-                    // Smooth continuous stream curve / spiral
-                    (
-                        (18.0 + onset.energy_norm * 10.0).clamp(15.0, 30.0),
-                        spin_sign * 0.28,
-                        BeatmapPatternKind::Stream,
-                    )
+                    // Continuous flow or spaced stream scaled by density & energy (velocity-safe).
+                    let max_stream_d = (dt_ms as f32 * 0.92).clamp(22.0, 68.0);
+                    let raw_d = (20.0 + onset.energy_norm * 24.0 * density_scale.clamp(0.8, 1.9))
+                        .clamp(16.0, max_stream_d);
+                    (raw_d, spin_sign * 0.26, BeatmapPatternKind::Stream)
                 } else if consecutive_fast >= 3 && phrase_mode != PhraseMode::MelodicCalm {
-                    // Tight linear / gently curved burst
-                    (
-                        (16.0 + onset.energy_norm * 9.0).clamp(15.0, 28.0),
-                        spin_sign * 0.14,
-                        BeatmapPatternKind::Burst,
-                    )
+                    let max_burst_d = (dt_ms as f32 * 0.88).clamp(20.0, 56.0);
+                    let raw_d = (18.0 + onset.energy_norm * 18.0 * density_scale.clamp(0.8, 1.8))
+                        .clamp(15.0, max_burst_d);
+                    (raw_d, spin_sign * 0.16, BeatmapPatternKind::Burst)
                 } else if allow_jump {
-                    // Sharp intentional jump (110°–170° reversal)
+                    // Wide acute jump (120°–172° reversal) up to 340 px for Expert+ climax.
                     let jump_boost = if phrase_mode == PhraseMode::Climax {
-                        1.25
+                        if density_scale >= 1.6 {
+                            1.85
+                        } else {
+                            1.35
+                        }
+                    } else if density_scale >= 1.6 {
+                        1.55
                     } else {
-                        1.15
+                        1.18
                     };
-                    let rev = (110.0 + rng_f32(&mut rng) * 60.0).to_radians() * spin_sign;
-                    let d = (dt_ms as f32 * spacing_mult * jump_boost).clamp(95.0, 220.0);
+                    let rev = (120.0 + rng_f32(&mut rng) * 52.0).to_radians() * spin_sign;
+                    let max_jump = (dt_ms as f32 * 2.35).clamp(140.0, 340.0);
+                    let d = (dt_ms as f32 * spacing_mult * jump_boost).clamp(95.0, max_jump);
                     (d, rev, BeatmapPatternKind::Jump)
                 } else if phrase_mode == PhraseMode::MelodicCalm {
-                    // Gentle circular melodic flow
-                    let d = (dt_ms as f32 * spacing_mult).clamp(28.0, 118.0);
+                    let d = (dt_ms as f32 * spacing_mult).clamp(28.0, 128.0);
                     (
                         d,
                         spin_sign * (0.28 + rng_f32(&mut rng) * 0.34),
                         BeatmapPatternKind::Flow,
                     )
                 } else {
-                    // Distance-snapped flow
-                    let d = (dt_ms as f32 * spacing_mult).clamp(32.0, 145.0);
+                    let d = (dt_ms as f32 * spacing_mult).clamp(32.0, 185.0);
                     (
                         d,
                         spin_sign * (0.35 + rng_f32(&mut rng) * 0.48),
@@ -970,7 +1152,7 @@ pub fn generate_beatmap(
                 slider_kind: BeatmapSliderKind::Linear,
                 pattern_kind,
                 time_ms: onset.time_ms,
-                end_time_ms: onset.time_ms + 30,
+                end_time_ms: onset.time_ms,
                 x: next_x,
                 y: next_y,
                 end_x: next_x,
@@ -985,13 +1167,14 @@ pub fn generate_beatmap(
             });
             cur_x = next_x;
             cur_y = next_y;
-            last_end_ms = onset.time_ms + 30;
+            last_end_ms = onset.time_ms;
         }
 
         combo_num = combo_num.saturating_add(1);
         id_counter += 1;
     }
 
+    apply_stack_leniency(&mut objects, preempt_ms);
     let cursor_keyframes = build_cursor_keyframes(&objects);
     CompiledBeatmap {
         seed_hash: seed,
@@ -1059,6 +1242,189 @@ fn classify_phrase_modes(
         .collect()
 }
 
+fn sample_perfect_circle_arc(
+    p0: BeatmapPoint,
+    p1: BeatmapPoint,
+    p2: BeatmapPoint,
+    samples: usize,
+) -> Vec<BeatmapPoint> {
+    let n = samples.max(2);
+    let det = 2.0 * (p0.x * (p1.y - p2.y) + p1.x * (p2.y - p0.y) + p2.x * (p0.y - p1.y));
+    if det.abs() < 1e-3 {
+        return (0..n)
+            .map(|i| {
+                let t = i as f32 / (n - 1) as f32;
+                BeatmapPoint {
+                    x: p0.x + (p2.x - p0.x) * t,
+                    y: p0.y + (p2.y - p0.y) * t,
+                }
+            })
+            .collect();
+    }
+    let p0_sq = p0.x * p0.x + p0.y * p0.y;
+    let p1_sq = p1.x * p1.x + p1.y * p1.y;
+    let p2_sq = p2.x * p2.x + p2.y * p2.y;
+    let cx = (p0_sq * (p1.y - p2.y) + p1_sq * (p2.y - p0.y) + p2_sq * (p0.y - p1.y)) / det;
+    let cy = (p0_sq * (p2.x - p1.x) + p1_sq * (p0.x - p2.x) + p2_sq * (p1.x - p0.x)) / det;
+    let r = ((p0.x - cx).powi(2) + (p0.y - cy).powi(2)).sqrt();
+    if !r.is_finite() || r > 4_000.0 {
+        return (0..n)
+            .map(|i| {
+                let t = i as f32 / (n - 1) as f32;
+                BeatmapPoint {
+                    x: p0.x + (p2.x - p0.x) * t,
+                    y: p0.y + (p2.y - p0.y) * t,
+                }
+            })
+            .collect();
+    }
+
+    let a0 = (p0.y - cy).atan2(p0.x - cx);
+    let a1 = (p1.y - cy).atan2(p1.x - cx);
+    let a2 = (p2.y - cy).atan2(p2.x - cx);
+    let two_pi = 2.0 * PI;
+    let norm = |a: f32| a.rem_euclid(two_pi);
+    let mut sweep = norm(a2 - a0);
+    let mid_rel = norm(a1 - a0);
+    if mid_rel > sweep {
+        sweep -= two_pi;
+    }
+
+    (0..n)
+        .map(|i| {
+            let t = i as f32 / (n - 1) as f32;
+            let ang = a0 + sweep * t;
+            BeatmapPoint {
+                x: cx + ang.cos() * r,
+                y: cy + ang.sin() * r,
+            }
+        })
+        .collect()
+}
+
+fn de_casteljau(ctrl: &[BeatmapPoint], t: f32) -> BeatmapPoint {
+    let mut buf: Vec<BeatmapPoint> = ctrl.to_vec();
+    let mut len = buf.len();
+    while len > 1 {
+        for i in 0..(len - 1) {
+            buf[i] = BeatmapPoint {
+                x: buf[i].x + (buf[i + 1].x - buf[i].x) * t,
+                y: buf[i].y + (buf[i + 1].y - buf[i].y) * t,
+            };
+        }
+        len -= 1;
+    }
+    buf[0]
+}
+
+fn sample_segmented_bezier(anchors: &[BeatmapPoint], samples: usize) -> Vec<BeatmapPoint> {
+    if anchors.is_empty() {
+        return Vec::new();
+    }
+    if anchors.len() == 1 {
+        return vec![anchors[0]];
+    }
+    // Split at consecutive identical red-anchor points.
+    let mut segments: Vec<&[BeatmapPoint]> = Vec::new();
+    let mut seg_start = 0usize;
+    for i in 1..anchors.len() {
+        let prev = anchors[i - 1];
+        let curr = anchors[i];
+        if (curr.x - prev.x).abs() < 1e-3 && (curr.y - prev.y).abs() < 1e-3 {
+            if i > seg_start {
+                segments.push(&anchors[seg_start..i]);
+            }
+            seg_start = i;
+        }
+    }
+    if seg_start < anchors.len() {
+        segments.push(&anchors[seg_start..]);
+    }
+    let seg_count = segments.len().max(1);
+    let per_seg = (samples / seg_count).max(8);
+    let mut out = Vec::with_capacity(per_seg * seg_count + 1);
+    for (s_idx, seg) in segments.iter().enumerate() {
+        if seg.len() < 2 {
+            continue;
+        }
+        let start_i = if s_idx == 0 { 0 } else { 1 };
+        for i in start_i..=per_seg {
+            let t = i as f32 / per_seg as f32;
+            out.push(de_casteljau(seg, t));
+        }
+    }
+    out
+}
+
+fn resample_arc_length(raw_pts: &[BeatmapPoint], steps: usize) -> Vec<BeatmapPoint> {
+    if raw_pts.len() < 2 || steps == 0 {
+        return raw_pts.to_vec();
+    }
+    let mut cum = Vec::with_capacity(raw_pts.len());
+    cum.push(0.0f32);
+    for w in raw_pts.windows(2) {
+        let seg = ((w[1].x - w[0].x).powi(2) + (w[1].y - w[0].y).powi(2)).sqrt();
+        cum.push(cum.last().copied().unwrap_or(0.0) + seg);
+    }
+    let total = *cum.last().unwrap_or(&0.0);
+    if total < 1e-4 {
+        return vec![raw_pts[0]; steps + 1];
+    }
+    let mut out = Vec::with_capacity(steps + 1);
+    let mut j = 0usize;
+    for i in 0..=steps {
+        let target = total * (i as f32 / steps as f32);
+        while j + 1 < cum.len() - 1 && cum[j + 1] < target {
+            j += 1;
+        }
+        let seg_len = (cum[j + 1] - cum[j]).max(1e-5);
+        let frac = ((target - cum[j]) / seg_len).clamp(0.0, 1.0);
+        out.push(BeatmapPoint {
+            x: raw_pts[j].x + (raw_pts[j + 1].x - raw_pts[j].x) * frac,
+            y: raw_pts[j].y + (raw_pts[j + 1].y - raw_pts[j].y) * frac,
+        });
+    }
+    out
+}
+
+fn apply_stack_leniency(objects: &mut [CompiledHitObject], preempt_ms: u64) {
+    let stack_threshold_ms = (preempt_ms as f32 * 0.7) as u64;
+    let n = objects.len();
+    for i in (0..n).rev() {
+        if objects[i].kind != BeatmapObjectKind::Circle {
+            continue;
+        }
+        let mut depth = objects[i].stack_depth;
+        let base_x = objects[i].x;
+        let base_y = objects[i].y;
+        let mut ref_time = objects[i].time_ms;
+        for j in (0..i).rev() {
+            if objects[j].kind != BeatmapObjectKind::Circle {
+                continue;
+            }
+            if ref_time.saturating_sub(objects[j].end_time_ms) > stack_threshold_ms {
+                break;
+            }
+            let dist = ((objects[j].x - base_x).powi(2) + (objects[j].y - base_y).powi(2)).sqrt();
+            if dist <= 3.0 && depth < 6 {
+                depth += 1;
+                objects[j].stack_depth = depth;
+                ref_time = objects[j].time_ms;
+            }
+        }
+    }
+    for obj in objects.iter_mut() {
+        if obj.kind == BeatmapObjectKind::Circle && obj.stack_depth > 0 {
+            let off = STACK_OFFSET_PX * obj.stack_depth as f32;
+            let (sx, sy) = clamp_playfield(obj.x + off, obj.y + off, 20.0);
+            obj.x = sx;
+            obj.y = sy;
+            obj.end_x = sx;
+            obj.end_y = sy;
+        }
+    }
+}
+
 fn build_slider_polyline(
     sx: f32,
     sy: f32,
@@ -1068,8 +1434,6 @@ fn build_slider_polyline(
     kind: BeatmapSliderKind,
     radius: f32,
 ) -> (Vec<BeatmapPoint>, f32) {
-    let steps = 16usize;
-    let mut pts = Vec::with_capacity(steps + 1);
     let mut dir = angle;
     let mut ex = sx + dir.cos() * length;
     let mut ey = sy + dir.sin() * length;
@@ -1087,28 +1451,48 @@ fn build_slider_polyline(
 
     let perp_x = -dir.sin() * spin_sign;
     let perp_y = dir.cos() * spin_sign;
-    let bend = match kind {
-        BeatmapSliderKind::Linear => 0.0,
-        BeatmapSliderKind::PerfectCircle => length * 0.28,
-        BeatmapSliderKind::Bezier => length * 0.36,
+    let p0 = BeatmapPoint { x: sx, y: sy };
+    let p2 = BeatmapPoint { x: ex, y: ey };
+    let raw_pts = match kind {
+        BeatmapSliderKind::Linear => vec![p0, p2],
+        BeatmapSliderKind::PerfectCircle => {
+            let (mx, my) = clamp_playfield(
+                (sx + ex) * 0.5 + perp_x * (length * 0.28),
+                (sy + ey) * 0.5 + perp_y * (length * 0.28),
+                radius,
+            );
+            sample_perfect_circle_arc(p0, BeatmapPoint { x: mx, y: my }, p2, 65)
+        }
+        BeatmapSliderKind::Bezier => {
+            let (c1x, c1y) = clamp_playfield(
+                sx + (ex - sx) * 0.33 + perp_x * (length * 0.36),
+                sy + (ey - sy) * 0.33 + perp_y * (length * 0.36),
+                radius,
+            );
+            let (c2x, c2y) = clamp_playfield(
+                sx + (ex - sx) * 0.66 - perp_x * (length * 0.18),
+                sy + (ey - sy) * 0.66 - perp_y * (length * 0.18),
+                radius,
+            );
+            sample_segmented_bezier(
+                &[
+                    p0,
+                    BeatmapPoint { x: c1x, y: c1y },
+                    BeatmapPoint { x: c2x, y: c2y },
+                    p2,
+                ],
+                64,
+            )
+        }
     };
-    let cx = (sx + ex) * 0.5 + perp_x * bend;
-    let cy = (sy + ey) * 0.5 + perp_y * bend;
-    let (ccx, ccy) = clamp_playfield(cx, cy, radius);
-
-    for i in 0..=steps {
-        let t = i as f32 / steps as f32;
-        let inv = 1.0 - t;
-        let (x, y) = match kind {
-            BeatmapSliderKind::Linear => (sx + (ex - sx) * t, sy + (ey - sy) * t),
-            BeatmapSliderKind::PerfectCircle | BeatmapSliderKind::Bezier => (
-                inv * inv * sx + 2.0 * inv * t * ccx + t * t * ex,
-                inv * inv * sy + 2.0 * inv * t * ccy + t * t * ey,
-            ),
-        };
-        let (px, py) = clamp_playfield(x, y, radius);
-        pts.push(BeatmapPoint { x: px, y: py });
-    }
+    let clamped_raw: Vec<BeatmapPoint> = raw_pts
+        .into_iter()
+        .map(|p| {
+            let (px, py) = clamp_playfield(p.x, p.y, radius);
+            BeatmapPoint { x: px, y: py }
+        })
+        .collect();
+    let pts = resample_arc_length(&clamped_raw, 64);
     let exit_angle = if pts.len() >= 2 {
         let a = pts[pts.len() - 2];
         let b = pts[pts.len() - 1];
@@ -1157,7 +1541,14 @@ fn build_cursor_keyframes(objects: &[CompiledHitObject]) -> Vec<CursorKeyframe> 
             x: obj.x,
             y: obj.y,
         });
-        if obj.kind == BeatmapObjectKind::Slider && obj.end_time_ms > obj.time_ms {
+        if obj.kind == BeatmapObjectKind::Spinner && obj.end_time_ms > obj.time_ms {
+            // Emit explicit exit keyframe at spinner end so the cursor never teleports afterward.
+            kfs.push(CursorKeyframe {
+                time_ms: obj.end_time_ms,
+                x: PLAYFIELD_WIDTH * 0.5,
+                y: PLAYFIELD_HEIGHT * 0.5,
+            });
+        } else if obj.kind == BeatmapObjectKind::Slider && obj.end_time_ms > obj.time_ms {
             let mid = obj.time_ms + (obj.end_time_ms - obj.time_ms) / 2;
             let p_mid = sample_polyline(
                 &obj.slider_points,
@@ -1313,6 +1704,8 @@ pub fn evaluate_frame_state(
         } else {
             None
         };
+        let current_leg =
+            ((hit_progress * obj.repeats as f32).floor() as u8).min(obj.repeats.saturating_sub(1));
         visible_objects.push(VisibleHitObjectState {
             id: obj.id,
             kind: obj.kind,
@@ -1329,7 +1722,7 @@ pub fn evaluate_frame_state(
             hit_progress,
             slider_ball,
             slider_active,
-            show_reverse_end: obj.repeats > 1,
+            show_reverse_end: obj.repeats > 1 && current_leg < obj.repeats.saturating_sub(1),
             slider_points: obj.slider_points.clone(),
         });
 
@@ -1417,5 +1810,78 @@ mod tests {
         let f_pos = evaluate_frame_state(&map, 5_000, 120);
         assert_eq!(f_pos.effective_time_ms - f0.effective_time_ms, 120);
         assert_eq!(f0.cursor_trail.len(), 14);
+    }
+
+    #[test]
+    fn perfect_circle_slider_has_uniform_arc_length() {
+        let (pts, _) = build_slider_polyline(
+            140.0,
+            180.0,
+            0.0,
+            1.0,
+            150.0,
+            BeatmapSliderKind::PerfectCircle,
+            32.0,
+        );
+        assert_eq!(pts.len(), 65);
+        let seg_lens: Vec<f32> = pts
+            .windows(2)
+            .map(|w| ((w[1].x - w[0].x).powi(2) + (w[1].y - w[0].y).powi(2)).sqrt())
+            .collect();
+        let mean = seg_lens.iter().sum::<f32>() / seg_lens.len() as f32;
+        for d in seg_lens {
+            assert!(
+                (d - mean).abs() < 0.25,
+                "non-uniform seg {d} vs mean {mean}"
+            );
+        }
+    }
+
+    #[test]
+    fn stack_leniency_offsets_colocated_circles() {
+        let mk = |id: u32, t: u64| CompiledHitObject {
+            id,
+            kind: BeatmapObjectKind::Circle,
+            slider_kind: BeatmapSliderKind::Linear,
+            pattern_kind: BeatmapPatternKind::Flow,
+            time_ms: t,
+            end_time_ms: t + 30,
+            x: 200.0,
+            y: 180.0,
+            end_x: 200.0,
+            end_y: 180.0,
+            repeats: 1,
+            stack_depth: 0,
+            combo_number: 1,
+            combo_color_index: 0,
+            new_combo: false,
+            slider_points: Vec::new(),
+            pixel_length: 0.0,
+        };
+        let mut objs = vec![mk(0, 1000), mk(1, 1250), mk(2, 1500)];
+        apply_stack_leniency(&mut objs, 600);
+        assert!(objs[0].stack_depth > objs[1].stack_depth);
+        assert!(objs[0].x < objs[2].x);
+        assert!(objs[0].y < objs[2].y);
+    }
+
+    #[test]
+    fn phase_alignment_recovers_nonzero_beat_offset() {
+        let hop_ms = 10.0f32;
+        let beat_ms = 500.0f32;
+        let mut flux = vec![0.05f32; 800];
+        let mut sub = vec![0.05f32; 800];
+        for k in 0..15 {
+            let idx = ((200.0 + k as f32 * beat_ms) / hop_ms).round() as usize;
+            if idx < flux.len() {
+                flux[idx] = 1.0;
+                if k % 4 == 0 {
+                    sub[idx] = 1.0;
+                }
+            }
+        }
+        let (offset_ms, allow_tri) = estimate_beat_offset_and_meter(&flux, &sub, hop_ms, beat_ms);
+        assert!(!allow_tri);
+        assert!((offset_ms as f32 - 200.0).abs() <= 20.0, "got {offset_ms}");
     }
 }
