@@ -49,6 +49,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.hig.ContinuousRoundedShape
+import app.dazzit.player.ui.hig.HigButton
+import app.dazzit.player.ui.hig.HigButtonSize
+import app.dazzit.player.ui.hig.HigButtonStyle
+import app.dazzit.player.ui.hig.HigMaterial
+import app.dazzit.player.ui.hig.HigRadius
+import app.dazzit.player.ui.hig.HigSheet
+import app.dazzit.player.ui.hig.HigType
+import app.dazzit.player.ui.hig.higHairline
+import app.dazzit.player.ui.hig.higPressable
+import app.dazzit.player.ui.hig.rememberHigColors
+import app.dazzit.player.ui.hig.tintColor
 import app.dazzit.player.ui.theme.MonoSmStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,10 +80,12 @@ fun TrackActionsSheet(
     onDismiss: () -> Unit,
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
+    val higColors = rememberHigColors()
+    val cardShape = remember { ContinuousRoundedShape(HigRadius.group) }
+    val hairline = higHairline()
 
-    ModalBottomSheet(
+    HigSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -146,12 +160,12 @@ fun TrackActionsSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clip(cardShape)
+                    .background(higColors.secondaryGroupedBackground, cardShape)
                     .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                        RoundedCornerShape(14.dp),
+                        hairline,
+                        higColors.separator.copy(alpha = 0.5f),
+                        cardShape,
                     )
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -302,19 +316,21 @@ private fun SheetActionRow(
     tintError: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val accent = if (tintError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    val higColors = rememberHigColors()
+    val accent = if (tintError) higColors.systemRed else higColors.accent
+    val rowShape = remember { ContinuousRoundedShape(HigRadius.group) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clip(rowShape)
+            .background(higColors.secondaryGroupedBackground, rowShape)
             .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(14.dp),
+                width = higHairline(),
+                color = higColors.separator.copy(alpha = 0.5f),
+                shape = rowShape,
             )
-            .clickable(onClick = onClick)
+            .higPressable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
@@ -328,8 +344,8 @@ private fun SheetActionRow(
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (tintError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            style = HigType.body,
+            color = if (tintError) higColors.systemRed else higColors.label,
         )
     }
 }
@@ -343,9 +359,19 @@ fun PlaylistNameDialog(
     onDismiss: () -> Unit,
 ) {
     var text by remember(initialName) { mutableStateOf(initialName) }
+    val higColors = rememberHigColors()
+    val dialogShape = remember { ContinuousRoundedShape(HigRadius.menu) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        shape = dialogShape,
+        containerColor = HigMaterial.Thick.tintColor(higColors.isDark),
+        title = {
+            Text(
+                text = title,
+                style = HigType.headline,
+                color = higColors.label,
+            )
+        },
         text = {
             Column {
                 OutlinedTextField(
@@ -353,6 +379,7 @@ fun PlaylistNameDialog(
                     onValueChange = { text = it },
                     label = { Text("Playlist name") },
                     singleLine = true,
+                    shape = ContinuousRoundedShape(HigRadius.control),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("playlist_name_input"),
@@ -361,18 +388,22 @@ fun PlaylistNameDialog(
             }
         },
         confirmButton = {
-            Button(
+            HigButton(
+                text = confirmLabel,
+                style = HigButtonStyle.Filled,
+                size = HigButtonSize.Medium,
                 enabled = text.trim().isNotEmpty(),
                 onClick = { onConfirm(text.trim()) },
                 modifier = Modifier.testTag("playlist_name_confirm"),
-            ) {
-                Text(confirmLabel)
-            }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
+            HigButton(
+                text = "Cancel",
+                style = HigButtonStyle.Plain,
+                size = HigButtonSize.Medium,
+                onClick = onDismiss,
+            )
         },
     )
 }

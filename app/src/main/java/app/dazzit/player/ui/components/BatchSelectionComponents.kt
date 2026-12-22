@@ -77,6 +77,17 @@ import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.hig.ContinuousRoundedShape
+import app.dazzit.player.ui.hig.HigButton
+import app.dazzit.player.ui.hig.HigButtonSize
+import app.dazzit.player.ui.hig.HigButtonStyle
+import app.dazzit.player.ui.hig.HigCheckmark
+import app.dazzit.player.ui.hig.HigMaterial
+import app.dazzit.player.ui.hig.HigRadius
+import app.dazzit.player.ui.hig.HigType
+import app.dazzit.player.ui.hig.higHairline
+import app.dazzit.player.ui.hig.rememberHigColors
+import app.dazzit.player.ui.hig.tintColor
 import app.dazzit.player.ui.theme.EditorialDisplayFontFamily
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MetaPillShape
@@ -325,18 +336,32 @@ fun BatchSelectionCheckBadge(
     visible: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val higColors = rememberHigColors()
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = modifier,
     ) {
-        Icon(
-            imageVector = if (selected) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-            contentDescription = if (selected) "Selected" else "Not selected",
-            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .then(
+                    if (selected) {
+                        Modifier.background(higColors.accent, CircleShape)
+                    } else {
+                        Modifier.border(higHairline().coerceAtLeast(1.dp), higColors.tertiaryLabel, CircleShape)
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            HigCheckmark(
+                visible = selected,
+                color = Color.White,
+                size = 13.dp,
+            )
+        }
     }
 }
 
@@ -715,12 +740,17 @@ fun BatchActionPopupHost(
 
     if (showPlaylistPicker && selectedTracks.isNotEmpty()) {
         var newName by remember { mutableStateOf("") }
+        val higColors = rememberHigColors()
+        val dialogShape = remember { ContinuousRoundedShape(HigRadius.menu) }
         AlertDialog(
             onDismissRequest = { showPlaylistPicker = false },
+            shape = dialogShape,
+            containerColor = HigMaterial.Thick.tintColor(higColors.isDark),
             title = {
                 Text(
                     text = "Add ${selectedTracks.size} tracks to playlist",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    style = HigType.headline,
+                    color = higColors.label,
                 )
             },
             text = {
@@ -730,12 +760,16 @@ fun BatchActionPopupHost(
                         onValueChange = { newName = it },
                         singleLine = true,
                         label = { Text("New playlist name") },
+                        shape = ContinuousRoundedShape(HigRadius.control),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("batch_new_playlist_input"),
                     )
                     if (newName.trim().isNotBlank()) {
-                        Button(
+                        HigButton(
+                            text = "Create \"${newName.trim()}\"",
+                            style = HigButtonStyle.Filled,
+                            size = HigButtonSize.Large,
                             onClick = {
                                 onCreatePlaylist(newName.trim(), selectedTracks)
                                 showPlaylistPicker = false
@@ -743,11 +777,8 @@ fun BatchActionPopupHost(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
                                 .testTag("batch_create_playlist_confirm"),
-                        ) {
-                            Text("Create \"${newName.trim()}\"")
-                        }
+                        )
                     }
                     if (customPlaylists.isNotEmpty()) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
