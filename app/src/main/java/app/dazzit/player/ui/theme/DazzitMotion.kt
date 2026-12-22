@@ -77,8 +77,8 @@ data class DazzitMotionConfig(
      * Defaults use the 0.35s / 0.86 damped curve; see [microSpringSpec] and [smoothSpringSpec].
      */
     fun <T> springSpec(
-        dampingRatio: Float = 0.86f,
-        baseStiffness: Float = 320f,
+        dampingRatio: Float = 0.84f,
+        baseStiffness: Float = 480f,
         visibilityThreshold: T? = null,
     ): FiniteAnimationSpec<T> {
         if (!enabled) return snap()
@@ -92,25 +92,25 @@ data class DazzitMotionConfig(
     }
 
     /**
-     * Snappy HIG spring (response: 0.3s, damping: 0.85) for micro-interactions (play/pause, like, shuffle, skip).
+     * Snappy HIG spring (response: 0.22s, damping: 0.82) for crisp micro-interactions.
      */
     fun <T> microSpringSpec(visibilityThreshold: T? = null): FiniteAnimationSpec<T> {
         if (!enabled) return snap()
         return spring(
-            dampingRatio = 0.85f,
-            stiffness = higSpringStiffness(0.30f, clampedSpeed),
+            dampingRatio = 0.82f,
+            stiffness = higSpringStiffness(0.22f, clampedSpeed),
             visibilityThreshold = visibilityThreshold,
         )
     }
 
     /**
-     * Smooth HIG spring (response: 0.5s, damping: 0.88) for layout transitions, hero morphs, and sheets.
+     * Smooth HIG spring (response: 0.34s, damping: 0.86) for layout transitions, hero morphs, and sheets.
      */
     fun <T> smoothSpringSpec(visibilityThreshold: T? = null): FiniteAnimationSpec<T> {
         if (!enabled) return snap()
         return spring(
-            dampingRatio = 0.88f,
-            stiffness = higSpringStiffness(0.50f, clampedSpeed),
+            dampingRatio = 0.86f,
+            stiffness = higSpringStiffness(0.34f, clampedSpeed),
             visibilityThreshold = visibilityThreshold,
         )
     }
@@ -153,12 +153,12 @@ data class DazzitMotionConfig(
         if (!enabled) return EnterTransition.None
         return if (directionSign != 0) {
             slideInHorizontally(smoothSpringSpec()) {
-                (it * 0.16f * directionSign).roundToInt()
+                (it * 0.10f * directionSign).roundToInt()
             } + fadeIn(microSpringSpec()) +
-                scaleIn(smoothSpringSpec(), initialScale = 0.988f)
+                scaleIn(smoothSpringSpec(), initialScale = 0.990f)
         } else {
             fadeIn(microSpringSpec()) +
-                scaleIn(smoothSpringSpec(), initialScale = 0.985f)
+                scaleIn(smoothSpringSpec(), initialScale = 0.988f)
         }
     }
 
@@ -166,12 +166,12 @@ data class DazzitMotionConfig(
         if (!enabled) return ExitTransition.None
         return if (directionSign != 0) {
             slideOutHorizontally(smoothSpringSpec()) {
-                (it * 0.12f * directionSign).roundToInt()
+                (it * 0.08f * directionSign).roundToInt()
             } + fadeOut(microSpringSpec()) +
-                scaleOut(smoothSpringSpec(), targetScale = 0.992f)
+                scaleOut(smoothSpringSpec(), targetScale = 0.994f)
         } else {
             fadeOut(microSpringSpec()) +
-                scaleOut(smoothSpringSpec(), targetScale = 0.992f)
+                scaleOut(smoothSpringSpec(), targetScale = 0.994f)
         }
     }
 

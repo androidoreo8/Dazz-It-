@@ -1,5 +1,9 @@
 # Status
 
+## App-wide crisp Apple spring motion tuning
+
+Retuned global motion springs in `DazzitMotion.kt` and `HigMotion.kt` for snappier, more fluid iOS-like feel (`microSpringSpec` / `higSnappySpring`: `0.22s` response, `0.82` damping; `smoothSpringSpec` / `higSmoothSpring`: `0.34s` response, `0.86` damping; `higToggleSpring`: `0.26s` response, `0.78` damping; `springSpec` base stiffness `480f`, damping `0.84f`) and tightened tab slide offsets (`10%`/`8%`). Applies across non-player UI, sheets, menus, tabs, and the bottom miniplayer without touching individual mechanical player decks. Verified locally via diff review; rebuild/retest on device pending.
+
 ## Vinyl Edge north-side clearance & turntable immersive scaling
 
 Added top inset (`6%` height) and lowered tonearm pivot (`x = 88%`, `y = 14%`) in `VinylEdgeNowPlayingScreen.kt` so neither the vinyl disc nor tonearm gimbal clips on the north edge, and increased `discRadiusPx` to `42%` height with `rOuterGroove = 0.94R` for a cleaner edge landing. Raised `VinylNowPlayingScreen.kt` `maxSafeRadiusPx` cap (`360dp` → `420dp`) and `effectiveScale` upper cap (`1.15f` → `1.22f`) for larger, more immersive turntable scaling on tablets. Verified locally via diff review; rebuild/retest on device pending.
