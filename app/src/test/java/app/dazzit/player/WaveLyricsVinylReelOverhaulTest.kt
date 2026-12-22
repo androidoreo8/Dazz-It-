@@ -114,14 +114,14 @@ class WaveLyricsVinylReelOverhaulTest {
     }
 
     @Test
-    fun vinylEdgeGeometrySpans80PercentAndTonearmTipLandsOnGrooves() {
+    fun vinylEdgeGeometryUsesInsetAndTonearmTipLandsOnGrooves() {
         val cases = listOf(1080f to 2400f, 2400f to 1080f)
         for ((w, h) in cases) {
             val g = computeEdgeTonearmGeometry(w, h)
-            // Top edge = 0, bottom edge = 0.80 * h, rightmost rim = 0.80 * w
-            assertEquals("Top rim should touch y=0", 0f, g.discCenter.y - g.discRadiusPx, 0.5f)
-            assertEquals("Bottom rim should hit 80% height", h * 0.80f, g.discCenter.y + g.discRadiusPx, 0.5f)
-            assertEquals("Right rim should hit 80% width", w * 0.80f, g.discCenter.x + g.discRadiusPx, 0.5f)
+            // The current deck reserves a 6% top inset and uses a 42% radius.
+            assertEquals("Top inset", h * 0.06f, g.discCenter.y - g.discRadiusPx, 0.5f)
+            assertEquals("Bottom rim should hit 90% height", h * 0.90f, g.discCenter.y + g.discRadiusPx, 0.5f)
+            assertEquals("Right rim should hit 82% width", w * 0.82f, g.discCenter.x + g.discRadiusPx, 0.5f)
 
             val localTipX = 38f
             val localTipY = sqrt((g.effectiveArmLenPx * g.effectiveArmLenPx - localTipX * localTipX).coerceAtLeast(1f))

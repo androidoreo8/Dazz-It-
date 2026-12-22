@@ -562,7 +562,7 @@ object OsuBeatmapEngine {
                 onset.midStrength >= 0.42f &&
                 onset.sustainMs >= beatMs * 2.0f &&
                 onset.timeMs + (beatMs * 2.6f).toLong() <= analysis.durationMs
-            if ((wantsPeakSpinner || wantsCalmSpinner) && nextDtMs >= (beatMs * 2.5f).coerceIn(1100f, 2200f) + 50f) {
+            if (wantsCalmSpinner || (wantsPeakSpinner && nextDtMs >= (beatMs * 2.5f).coerceIn(1100f, 2200f) + 50f)) {
                 val dur = (beatMs * 2.5f).coerceIn(1100f, 2200f).toLong()
                 objects.add(
                     OsuCompiledObject(
