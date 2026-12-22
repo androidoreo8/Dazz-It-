@@ -209,10 +209,10 @@ enum class HigMaterial(
     val darkAlpha: Float,
     val blurRadius: Dp,
 ) {
-    UltraThin(lightAlpha = 0.55f, darkAlpha = 0.55f, blurRadius = 12.dp),
-    Thin(lightAlpha = 0.70f, darkAlpha = 0.65f, blurRadius = 18.dp),
-    Regular(lightAlpha = 0.80f, darkAlpha = 0.75f, blurRadius = 24.dp),
-    Thick(lightAlpha = 0.90f, darkAlpha = 0.85f, blurRadius = 30.dp),
+    UltraThin(lightAlpha = 0.65f, darkAlpha = 0.62f, blurRadius = 14.dp),
+    Thin(lightAlpha = 0.78f, darkAlpha = 0.74f, blurRadius = 20.dp),
+    Regular(lightAlpha = 0.92f, darkAlpha = 0.90f, blurRadius = 26.dp),
+    Thick(lightAlpha = 0.96f, darkAlpha = 0.94f, blurRadius = 32.dp),
 }
 
 val LocalHigHazeState = staticCompositionLocalOf<HazeState?> { null }

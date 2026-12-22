@@ -122,19 +122,26 @@ fun HigPopoverMenu(
         onDismissRequest = onDismissRequest,
         properties = PopupProperties(focusable = true),
     ) {
-        Column(
+        Box(
             modifier = modifier
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
                     this.alpha = alpha
                     transformOrigin = origin
+                    shadowElevation = 18.dp.toPx()
+                    this.shape = shape
+                    clip = false
                 }
-                .width(250.dp)
-                .shadow(elevation = 16.dp, shape = shape, clip = false)
-                .higMaterial(material = HigMaterial.Thick, shape = shape),
-            content = content,
-        )
+                .width(256.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .higMaterial(material = HigMaterial.Thick, shape = shape),
+                content = content,
+            )
+        }
     }
 }
 
@@ -161,7 +168,7 @@ fun HigMenuItem(
                     role = Role.Button,
                     pressedScale = 0.985f,
                 )
-                .padding(horizontal = HigSpacing.x2, vertical = 10.dp),
+                .padding(horizontal = 18.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
         ) {
