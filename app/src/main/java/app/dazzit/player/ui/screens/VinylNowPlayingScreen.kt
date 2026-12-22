@@ -778,11 +778,11 @@ fun VinylNowPlayingScreen(
                 (stageH - vertMarginPx) / 2.34f,
             ).coerceIn(
                 with(density) { 92.dp.toPx() },
-                with(density) { 360.dp.toPx() },
+                with(density) { 420.dp.toPx() },
             )
             val sizedRadiusPx = (maxSafeRadiusPx * vinylCfg.uiSize.coerceIn(0.50f, 1.0f))
                 .coerceAtLeast(with(density) { 78.dp.toPx() })
-            val effectiveScale = vinylCfg.uiScale.coerceIn(0.70f, (maxSafeRadiusPx / sizedRadiusPx).coerceIn(1.0f, 1.15f))
+            val effectiveScale = vinylCfg.uiScale.coerceIn(0.70f, (maxSafeRadiusPx / sizedRadiusPx).coerceIn(1.0f, 1.22f))
             val isEdgeZoomed = vinylCfg.deckVariation == app.dazzit.player.data.VinylDeckVariation.EDGE_ZOOMED
             val platterRadiusPx = if (isEdgeZoomed) {
                 ((stageH * 0.56f).coerceAtLeast(sizedRadiusPx * effectiveScale * 1.28f))

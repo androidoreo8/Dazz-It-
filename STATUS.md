@@ -1,5 +1,9 @@
 # Status
 
+## Vinyl Edge north-side clearance & turntable immersive scaling
+
+Added top inset (`6%` height) and lowered tonearm pivot (`x = 88%`, `y = 14%`) in `VinylEdgeNowPlayingScreen.kt` so neither the vinyl disc nor tonearm gimbal clips on the north edge, and increased `discRadiusPx` to `42%` height with `rOuterGroove = 0.94R` for a cleaner edge landing. Raised `VinylNowPlayingScreen.kt` `maxSafeRadiusPx` cap (`360dp` → `420dp`) and `effectiveScale` upper cap (`1.15f` → `1.22f`) for larger, more immersive turntable scaling on tablets. Verified locally via diff review; rebuild/retest on device pending.
+
 ## Open Reel unmount scale lift
 
 Changed `leftMountAnim` and `rightMountAnim` in `OpenReelNowPlayingScreen.kt` so unmounted reels scale up (`1.18f`) instead of shrinking (`0.72f`), giving the illusion of lifting a reel toward the user. Verified locally via diff review; rebuild/retest on device pending.

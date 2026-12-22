@@ -192,15 +192,16 @@ internal fun computeEdgeTonearmGeometry(
 ): EdgeTonearmGeometry {
     val wPx = widthPx.coerceAtLeast(1f)
     val hPx = heightPx.coerceAtLeast(1f)
-    val discRadiusPx = (hPx * 0.40f).coerceAtLeast(1f)
+    val topInsetPx = hPx * 0.06f
+    val discRadiusPx = (hPx * 0.42f).coerceAtLeast(1f)
     val discCenter = Offset(
-        x = wPx * 0.80f - discRadiusPx,
-        y = discRadiusPx,
+        x = wPx * 0.82f - discRadiusPx,
+        y = topInsetPx + discRadiusPx,
     )
     val labelRadiusPx = discRadiusPx * 0.42f
-    val rOuterGroove = discRadiusPx * 0.95f
+    val rOuterGroove = discRadiusPx * 0.94f
     val rInnerGroove = (labelRadiusPx * 1.12f).coerceAtLeast(discRadiusPx * 0.48f)
-    val pivot = Offset(x = wPx * 0.90f, y = hPx * 0.08f)
+    val pivot = Offset(x = wPx * 0.88f, y = hPx * 0.14f)
     val d = hypot(discCenter.x - pivot.x, discCenter.y - pivot.y)
     // Ensure arm reaches both rInnerGroove and rOuterGroove cleanly on any aspect ratio
     val minReachLen = kotlin.math.max(kotlin.math.abs(d - rInnerGroove), kotlin.math.abs(d - rOuterGroove))
