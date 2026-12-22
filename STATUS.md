@@ -1,5 +1,9 @@
 # Status
 
+## P1b Slice 1: Unified Rust Symphonia PCM Decoder (`rust-core/src/decode.rs`)
+
+Added `rust-core/src/decode.rs` (`pub mod decode;` in `lib.rs`): a clean, read-only Symphonia `DecodeSession` supporting `FLAC`, `ALAC`, and integer `WAV/PCM` with `DecodedFormat` metadata, chunk-aligned interleaved `f32` PCM streaming FIFO (`read_f32`), accurate packet seeking (`seek_ms`), and EOF tracking. `api.rs` and `fidelity.rs` remain untouched for Slice 1 so existing UniFFI bindings stay stable across ABIs. Verified locally: `cargo fmt --all` + `cargo test -p dazzit-core decode` — **3/3 passed** (zero warnings in `decode.rs`). Next for P1b: Slice 2 (Tier C managed-mixer output via Oboe/AAudio wired through `api.rs`), then Slice 3 (switching `LocalAudioEngine` over & verifying on TB321FU).
+
 ## Dazu! measured rhythm follow-up
 
 Preserve V4.2 motifs. Use separate bass and transient windows and carry measured spectral accents into the tier generator. Invalidate placeholder maps on scan completion. Protect rests, vary Expert+ fills and avoid retroactive misses after seeking. Verify on-device sync and scan cost before merging.
