@@ -24,3 +24,6 @@ debug.keystore
 
 # Firebase emulator logs
 *-debug.log
+
+# Local code index
+.spannercg/
