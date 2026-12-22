@@ -44,6 +44,37 @@ enum class OsuSliderKind { LINEAR, PERFECT_CIRCLE, BEZIER }
 enum class OsuPatternKind { FLOW, JUMP, BURST, STREAM, KICKSLIDER, SUSTAIN_SLIDER, STACK, SPINNER }
 private enum class OsuPhraseMode { MELODIC_CALM, BALANCED, PERCUSSIVE_FLOW, CLIMAX }
 
+private data class PhraseSignature(
+    val avgEnergy: Float,
+    val avgSub: Float,
+    val avgMid: Float,
+    val avgHigh: Float,
+    val fastRatio: Float,
+    val sustainRatio: Float,
+) {
+    fun distanceTo(other: PhraseSignature): Float {
+        val de = (avgEnergy - other.avgEnergy) * 0.65f
+        val ds = avgSub - other.avgSub
+        val dm = avgMid - other.avgMid
+        val dh = avgHigh - other.avgHigh
+        val df = (fastRatio - other.fastRatio) * 1.25f
+        val dsu = (sustainRatio - other.sustainRatio) * 0.9f
+        return kotlin.math.sqrt(de * de + ds * ds + dm * dm + dh * dh + df * df + dsu * dsu)
+    }
+}
+
+private data class StoredMotif(
+    val signature: PhraseSignature,
+    val steps: List<Pair<Float, Float>>,
+)
+
+private enum class JumpMotifShape {
+    BACK_AND_FORTH_12,
+    TRIANGLE,
+    SQUARE,
+    STAR_5,
+}
+
 private data class PhraseStats(
     var count: Int = 0,
     var sumEnergy: Float = 0f,
@@ -413,6 +444,7 @@ object OsuBeatmapEngine {
         val beatMs = (60_000f / analysis.bpm.coerceIn(45f, 360f)).coerceAtLeast(166.7f)
         val svPxPerMs = (0.34f + 0.18f * densityScale.coerceIn(0.4f, 2.2f)).coerceIn(0.24f, 0.96f)
         val phraseModes = classifyPhraseModes(analysis.onsets, beatMs, analysis.bpm)
+        val phraseSignatures = computePhraseSignatures(analysis.onsets, beatMs)
 
         val objects = ArrayList<OsuCompiledObject>(analysis.onsets.size)
         val anchors = arrayOf(
@@ -434,11 +466,15 @@ object OsuBeatmapEngine {
         var consecutiveFast = 0
         var idCounter = 0
         var phraseRng = DeterministicRng(seed)
-        val motifBank = HashMap<Int, List<Pair<Float, Float>>>()
-        var currentMotif = ArrayList<Pair<Float, Float>>(8)
+        val similarityMotifBank = ArrayList<StoredMotif>(16)
+        var currentMotif = ArrayList<Pair<Float, Float>>(12)
+        var currentPhraseSig: PhraseSignature? = null
         var currentMotifIdx = 0
         var activeReplayMotif: List<Pair<Float, Float>>? = null
         var activeReplaySign = 1f
+        var activeIntensityScale = 1f
+        var activeJumpShape = JumpMotifShape.BACK_AND_FORTH_12
+        var jumpShapeStep = 0
 
         for ((idx, onset) in analysis.onsets.withIndex()) {
             val minGap = when {
@@ -451,18 +487,41 @@ object OsuBeatmapEngine {
             val beatBucket = (onset.timeMs / (beatMs * 4f)).toLong()
             val isNewPhrase = idx == 0 || beatBucket != lastBeatBucket
             if (isNewPhrase) {
-                if (currentMotif.size in 3..12) {
-                    val bucketKey = (onset.energyNorm * 4f).toInt().coerceIn(0, 3)
-                    motifBank.putIfAbsent(bucketKey, currentMotif.toList())
+                val prevSig = currentPhraseSig
+                if (prevSig != null && currentMotif.size in 3..12 && similarityMotifBank.size < 24) {
+                    similarityMotifBank.add(StoredMotif(prevSig, currentMotif.toList()))
                 }
-                currentMotif = ArrayList(8)
+                currentMotif = ArrayList(12)
                 currentMotifIdx = 0
                 lastBeatBucket = beatBucket
                 // Phrase-anchored PRNG so Easy..Expert+ share identical macro anchors & spin flips.
                 phraseRng = DeterministicRng(seed xor (beatBucket * -0x61c8864680b583ebL))
-                val eKey = (onset.energyNorm * 4f).toInt().coerceIn(0, 3)
-                activeReplayMotif = if (beatBucket % 4L in 1L..2L) motifBank[eKey] else null
-                activeReplaySign = if (beatBucket % 2L == 0L) -1f else 1f
+                val newSig = phraseSignatures[beatBucket]
+                currentPhraseSig = newSig
+                // Rhythm & Melody Similarity Engine: recall similar earlier phrase & scale by intensity!
+                val bestMatch = if (newSig != null) {
+                    similarityMotifBank.minByOrNull { it.signature.distanceTo(newSig) }
+                        ?.takeIf { it.signature.distanceTo(newSig) < 0.34f }
+                } else {
+                    null
+                }
+                if (bestMatch != null && newSig != null) {
+                    activeReplayMotif = bestMatch.steps
+                    activeReplaySign = if (beatBucket % 2L == 0L) -1f else 1f
+                    activeIntensityScale = (newSig.avgEnergy / bestMatch.signature.avgEnergy.coerceAtLeast(0.20f))
+                        .coerceIn(0.85f, 1.45f)
+                } else {
+                    activeReplayMotif = null
+                    activeReplaySign = 1f
+                    activeIntensityScale = 1f
+                }
+                activeJumpShape = when {
+                    (newSig?.avgEnergy ?: onset.energyNorm) >= 0.82f && densityScale >= 1.4f -> JumpMotifShape.STAR_5
+                    (newSig?.fastRatio ?: 0f) >= 0.35f -> JumpMotifShape.BACK_AND_FORTH_12
+                    phraseRng.nextFloat() < 0.45f -> JumpMotifShape.TRIANGLE
+                    else -> JumpMotifShape.SQUARE
+                }
+                jumpShapeStep = 0
                 if (idx > 0) {
                     comboNum = 1
                     comboColor = (comboColor + 1) % OsuBeatmapConstants.COMBO_COLORS.size
@@ -584,14 +643,21 @@ object OsuBeatmapEngine {
                             else -> 1.18f
                         }
                         val maxJump = (dtMs * 2.35f).coerceIn(140f, 340f)
-                        dist = (dtMs * spacingMult * jumpBoost).coerceIn(95f, maxJump)
-                        angleDelta = ((120f + phraseRng.nextFloat() * 52f) * PI.toFloat() / 180f) * spinSign
+                        dist = (dtMs * spacingMult * jumpBoost * activeIntensityScale).coerceIn(95f, maxJump)
+                        val deg = when (activeJumpShape) {
+                            JumpMotifShape.BACK_AND_FORTH_12 -> if (jumpShapeStep % 2 == 0) 162f else -162f
+                            JumpMotifShape.TRIANGLE -> 120f * spinSign
+                            JumpMotifShape.SQUARE -> 90f * spinSign
+                            JumpMotifShape.STAR_5 -> 144f * spinSign
+                        }
+                        jumpShapeStep++
+                        angleDelta = deg * PI.toFloat() / 180f
                         patternKind = OsuPatternKind.JUMP
                     }
                     phraseMode == OsuPhraseMode.MELODIC_CALM -> {
                         val motifStep = activeReplayMotif?.getOrNull(currentMotifIdx)
                         if (motifStep != null) {
-                            dist = motifStep.first.coerceIn(28f, 128f)
+                            dist = (motifStep.first * activeIntensityScale).coerceIn(28f, 138f)
                             angleDelta = motifStep.second * activeReplaySign
                         } else {
                             dist = (dtMs * spacingMult).coerceIn(28f, 128f)
@@ -602,7 +668,7 @@ object OsuBeatmapEngine {
                     else -> {
                         val motifStep = activeReplayMotif?.getOrNull(currentMotifIdx)
                         if (motifStep != null) {
-                            dist = (motifStep.first * densityScale.coerceIn(0.75f, 1.65f)).coerceIn(32f, 185f)
+                            dist = (motifStep.first * densityScale.coerceIn(0.75f, 1.65f) * activeIntensityScale).coerceIn(32f, 210f)
                             angleDelta = motifStep.second * activeReplaySign
                         } else {
                             dist = (dtMs * spacingMult).coerceIn(32f, 185f)
@@ -1017,6 +1083,37 @@ object OsuBeatmapEngine {
             ripples = ripples,
             comboCount = comboCount,
         )
+    }
+
+    private fun computePhraseSignatures(
+        onsets: List<OsuOnset>,
+        beatMs: Float,
+    ): Map<Long, PhraseSignature> {
+        if (onsets.isEmpty()) return emptyMap()
+        val buckets = HashMap<Long, PhraseStats>()
+        val safeBeat = beatMs.coerceAtLeast(1f)
+        for (o in onsets) {
+            val key = (o.timeMs / (safeBeat * 4f)).toLong()
+            val stats = buckets.getOrPut(key) { PhraseStats() }
+            stats.count++
+            stats.sumEnergy += o.energyNorm
+            stats.sumSub += o.subBassStrength
+            stats.sumMid += o.midStrength
+            stats.sumHigh += o.highStrength
+            stats.sumSustainRatio += (o.sustainMs.toFloat() / safeBeat).coerceIn(0f, 2f)
+            if (o.subdivision >= 4) stats.fastCount++
+        }
+        return buckets.mapValues { (_, s) ->
+            val n = s.count.coerceAtLeast(1).toFloat()
+            PhraseSignature(
+                avgEnergy = s.sumEnergy / n,
+                avgSub = s.sumSub / n,
+                avgMid = s.sumMid / n,
+                avgHigh = s.sumHigh / n,
+                fastRatio = s.fastCount / n,
+                sustainRatio = (s.sumSustainRatio / n).coerceIn(0f, 1.5f),
+            )
+        }
     }
 
     private fun classifyPhraseModes(
