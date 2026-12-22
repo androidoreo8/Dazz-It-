@@ -504,10 +504,11 @@ private fun DazuPlayfieldStage(
         cfg.circleScale,
         baseVibe.category,
     ) {
-        val analysis = OsuBeatmapEngine.buildAnalysisFromVibe(baseVibe, durationMs)
-        val ar = (cfg.difficultyTier.ar + (cfg.approachSpeed - 1.0f) * 2.5f).coerceIn(2.5f, 10.0f)
-        val cs = (cfg.difficultyTier.cs - (cfg.circleScale - 1.0f) * 2.0f).coerceIn(2.0f, 6.5f)
-        if (measured.isNotEmpty()) return@remember OsuBeatmapEngine.fromScan(measured, durationMs, ar, cs)
+        val analysis = if (measured.isNotEmpty()) {
+            OsuBeatmapEngine.buildAnalysisFromScan(measured, durationMs)
+        } else {
+            OsuBeatmapEngine.buildAnalysisFromVibe(baseVibe, durationMs)
+        }
         OsuBeatmapEngine.generateBeatmapForTier(
             trackKey = track?.id ?: track?.title ?: "dazu",
             analysis = analysis,

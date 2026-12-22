@@ -3,7 +3,13 @@ package app.dazzit.player
 import app.dazzit.player.data.DazuDifficultyTier
 import app.dazzit.player.data.DazuProficiencyPreset
 import app.dazzit.player.ui.screens.OsuBeatmapEngine
+import app.dazzit.player.ui.screens.OsuCompiledObject
+import app.dazzit.player.ui.screens.OsuObjectKind
+import app.dazzit.player.ui.screens.OsuPatternKind
+import app.dazzit.player.ui.screens.OsuSliderKind
 import app.dazzit.player.ui.screens.SongVibeEngine
+import kotlin.math.abs
+import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -67,5 +73,90 @@ class DazuV3Test {
         val b = OsuBeatmapEngine.evaluateFrameState(map, t, 0, DazuProficiencyPreset.PERFECT_SS_DANSER)
         assertEquals(a.cursorX, b.cursorX, 0.0001f)
         assertEquals(a.cursorY, b.cursorY, 0.0001f)
+    }
+
+    @Test
+    fun perfectCircleSliderHasUniformArcLength() {
+        val (pts, _) = OsuBeatmapEngine.buildSliderPolyline(
+            sx = 140f,
+            sy = 180f,
+            angle = 0f,
+            spinSign = 1f,
+            length = 150f,
+            kind = OsuSliderKind.PERFECT_CIRCLE,
+            radius = 32f,
+        )
+        assertEquals(65, pts.size)
+        val segs = (1 until pts.size).map { i -> hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) }
+        val mean = segs.average().toFloat()
+        for (d in segs) {
+            assertTrue("Expected uniform arc length ($d vs $mean)", abs(d - mean) < 0.25f)
+        }
+    }
+
+    @Test
+    fun stackLeniencyOffsetsColocatedCircles() {
+        fun mk(id: Int, t: Long) = OsuCompiledObject(
+            id = id,
+            kind = OsuObjectKind.CIRCLE,
+            sliderKind = OsuSliderKind.LINEAR,
+            patternKind = OsuPatternKind.FLOW,
+            timeMs = t,
+            endTimeMs = t + 30L,
+            x = 200f,
+            y = 180f,
+            endX = 200f,
+            endY = 180f,
+            repeats = 1,
+            stackDepth = 0,
+            comboNumber = 1,
+            comboColorIndex = 0,
+            newCombo = false,
+            sliderPoints = emptyList(),
+            pixelLength = 0f,
+        )
+        val objs = mutableListOf(mk(0, 1000L), mk(1, 1250L), mk(2, 1500L))
+        OsuBeatmapEngine.applyStackLeniency(objs, 600L)
+        assertTrue(objs[0].stackDepth > objs[1].stackDepth)
+        assertTrue(objs[0].x < objs[2].x)
+        assertTrue(objs[0].y < objs[2].y)
+    }
+
+    @Test
+    fun danserCursorDiffersFromBeginnerAndStaysInBounds() {
+        val vibe = SongVibeEngine.analyzeTrack("Dance Test", "Artist", "Album", 60_000L)
+        val profile = OsuBeatmapEngine.buildAnalysisFromVibe(vibe, 60_000L)
+        val map = OsuBeatmapEngine.generateBeatmapForTier("dance-test", profile, 77L, DazuDifficultyTier.INSANE)
+        val midTime = if (map.objects.size >= 4) {
+            (map.objects[2].timeMs + map.objects[3].timeMs) / 2L
+        } else {
+            4_000L
+        }
+        val danser = OsuBeatmapEngine.evaluateFrameState(map, midTime, 0, DazuProficiencyPreset.PERFECT_SS_DANSER)
+        val beginner = OsuBeatmapEngine.evaluateFrameState(map, midTime, 0, DazuProficiencyPreset.BEGINNER)
+        assertTrue(danser.cursorX in 0f..512f && danser.cursorY in 0f..384f)
+        assertTrue(hypot(danser.cursorX - beginner.cursorX, danser.cursorY - beginner.cursorY) > 0.1f)
+    }
+
+    @Test
+    fun buildAnalysisFromScanSupportsTierDensityScaling() {
+        val notes = (0 until 64).map { i ->
+            uniffi.dazzit_core.VisualNote(
+                timeMs = 1_000L + i * 125L,
+                endMs = 1_000L + i * 125L + 30L,
+                periodMs = 500L,
+                phrase = (i / 16).toUInt(),
+                energy = 0.7f,
+                kind = 0u,
+                repeats = 0u,
+                combo = (i % 8 + 1).toUInt(),
+                color = 0u,
+                points = listOf(256f, 192f),
+            )
+        }
+        val profile = OsuBeatmapEngine.buildAnalysisFromScan(notes, 30_000L)
+        val easy = OsuBeatmapEngine.generateBeatmapForTier("scan-test", profile, 12L, DazuDifficultyTier.EASY)
+        val expert = OsuBeatmapEngine.generateBeatmapForTier("scan-test", profile, 12L, DazuDifficultyTier.EXPERT_PLUS)
+        assertTrue("Expected Expert+ (${expert.objects.size}) > Easy (${easy.objects.size})", expert.objects.size > easy.objects.size)
     }
 }
