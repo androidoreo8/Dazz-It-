@@ -1,5 +1,9 @@
 # Status
 
+## Open Reel unmount scale lift
+
+Changed `leftMountAnim` and `rightMountAnim` in `OpenReelNowPlayingScreen.kt` so unmounted reels scale up (`1.18f`) instead of shrinking (`0.72f`), giving the illusion of lifting a reel toward the user. Verified locally via diff review; rebuild/retest on device pending.
+
 ## Open Reel swipe playback gating
 
 Updated `runSwapAnimation` in `OpenReelNowPlayingScreen.kt` so manual swipes/skips pause playback immediately and leave the incoming tape unmounted and unthreaded (`leftReelMounted = false`, `rightReelMounted = false`, `tapeThreaded = false`). Playback only begins once the user mounts both reels and threads the tape—or presses Play, which runs the ordered mount → thread → play animation sequence first. Natural `AUTO_ADVANCE` keeps auto-mount/thread enabled. Verified locally via diff review; rebuild/retest on device pending.

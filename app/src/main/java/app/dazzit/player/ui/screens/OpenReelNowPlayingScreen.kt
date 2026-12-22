@@ -355,12 +355,12 @@ internal fun OpenReelDeckStage(
     }
 
     val leftMountAnim by animateFloatAsState(
-        targetValue = if (leftReelMounted) 1f else 0.72f,
+        targetValue = if (leftReelMounted) 1f else 1.18f,
         animationSpec = spring(dampingRatio = 0.68f, stiffness = 310f),
         label = "openReelLeftMount",
     )
     val rightMountAnim by animateFloatAsState(
-        targetValue = if (rightReelMounted) 1f else 0.72f,
+        targetValue = if (rightReelMounted) 1f else 1.18f,
         animationSpec = spring(dampingRatio = 0.68f, stiffness = 310f),
         label = "openReelRightMount",
     )
