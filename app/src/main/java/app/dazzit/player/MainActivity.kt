@@ -1991,7 +1991,18 @@ class MainActivity : ComponentActivity() {
                                     scaleY = s
                                 }
                                 .then(sharedBoundsModifier)
-                                .clip(sheetShape),
+                                .clip(sheetShape)
+                                // Absorb any unconsumed taps/scrolls so users can never interact
+                                // with Home/Library/Settings behind any expanded player UI.
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                                                .changes
+                                                .forEach { it.consume() }
+                                        }
+                                    }
+                                },
                         ) {
                             val handleSheetDragDelta: (Float) -> Unit = { dy ->
                                 coroutineScope.launch {

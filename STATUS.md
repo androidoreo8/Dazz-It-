@@ -1,5 +1,9 @@
 # Status
 
+## Block touch pass-through behind all player UIs
+
+Added a `PointerEventPass.Final` touch-absorbing `pointerInput` modifier to the expanded player overlay `Box` in `MainActivity.kt` so unconsumed taps and scrolls on empty areas of **any** player UI (including Cassette Walkman, Open Reel, Vinyl, CD, XMB, Cover Flow, Apple Music, dazu!, and dazhu) can never leak through to Home/Library/Settings behind it, while preserving all internal player gestures. Verified locally via diff review; rebuild/retest on device pending.
+
 ## Fix stale seek on track switch
 
 Cleared `seekRequestMs.set(null)` in `LocalAudioEngine.stop()` (also invoked at the start of `play()`) so a pending seek from the previous track (e.g., Cassette FF/REW/scrub) cannot leak into and seek the newly started next track. Verified locally via diff review; rebuild/retest on device pending.
