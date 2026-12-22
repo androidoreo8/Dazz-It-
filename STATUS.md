@@ -1,5 +1,9 @@
 # Status
 
+## Apple HIG primitives (Phase 1)
+
+Added an isolated Apple HIG token and Compose primitive layer under `app/src/main/java/app/dazzit/player/ui/hig/` (`HigTokens`, `HigShape`, `HigMotion`, `HigSwitch`, `HigCheckmark`, `HigMenu`, `HigSheet`, `HigButton`, `HigList`, `HigNavigation`), plus the player boundary/control audit and rollout plan in `docs/HIG-AUDIT.md` and pure JVM tests in `HigPrimitivesTest`. No screens have been converted and no player UI, theme (`Theme.kt`/`DazzitMotion.kt`), or audio/playback files were modified. Verified locally via `git status`, diff review, and import/symbol checks; Kotlin compilation and unit test execution are assumed pending GitHub Actions CI.
+
 ## Draft · Local rhythm analysis
 
 Dazu! and Dazhu share a cancellable Rust scan for supported local tracks up to 15 minutes. Online, Widdit and other live sources project recurring patterns from recent playback telemetry. The existing generator covers startup and missing telemetry. Verify sync after seeking, frame pacing and battery use on both tablets before release. Playback and fidelity are unchanged.
