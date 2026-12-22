@@ -1408,6 +1408,20 @@ object OsuBeatmapEngine {
         }
         var x = catmullRom(k0.x, k1.x, k2.x, k3.x, u)
         var y = catmullRom(k0.y, k1.y, k2.y, k3.y, u)
+        // Pro+ players move from A to B with minimal effort & minimal curve (straighter line).
+        val straightBlend = when (proficiency) {
+            app.dazzit.player.data.DazuProficiencyPreset.BEGINNER -> 0f
+            app.dazzit.player.data.DazuProficiencyPreset.AVERAGE -> 0.40f
+            app.dazzit.player.data.DazuProficiencyPreset.PRO -> 0.82f
+            app.dazzit.player.data.DazuProficiencyPreset.PERFECT_SS_HUMAN -> 0.92f
+            app.dazzit.player.data.DazuProficiencyPreset.PERFECT_SS_DANSER -> 0f
+        }
+        if (straightBlend > 0f) {
+            val lx = k1.x + (k2.x - k1.x) * u
+            val ly = k1.y + (k2.y - k1.y) * u
+            x += (lx - x) * straightBlend
+            y += (ly - y) * straightBlend
+        }
         if (proficiency == app.dazzit.player.data.DazuProficiencyPreset.PERFECT_SS_DANSER) {
             val dx = k2.x - k1.x
             val dy = k2.y - k1.y
