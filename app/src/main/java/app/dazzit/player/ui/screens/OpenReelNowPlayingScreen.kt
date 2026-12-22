@@ -171,6 +171,7 @@ internal fun OpenReelDeckStage(
     playRequestToken: Long = 0L,
     onPlaybackReady: (() -> Unit)? = null,
     onReadinessChanged: ((Boolean) -> Unit)? = null,
+    onPauseForSwap: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -302,7 +303,7 @@ internal fun OpenReelDeckStage(
         if (isSwapping) return
         isSwapping = true
         if (!autoMountAndThread && uiState.isPlaying) {
-            onTogglePlayPause()
+            onPauseForSwap?.invoke()
         }
         scope.launch {
             try {
@@ -870,6 +871,7 @@ fun OpenReelNowPlayingScreen(
                         onTogglePlay()
                     }
                 },
+                onPauseForSwap = { if (uiState.isPlaying) onTogglePlay() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),

@@ -131,6 +131,7 @@ data class OsuVisibleObjectState(
     val sliderActive: Boolean,
     val showReverseEnd: Boolean,
     val sliderPoints: List<OsuPoint>,
+    val timeMs: Long = 0L,
 )
 
 data class OsuHitRippleState(
@@ -643,10 +644,78 @@ object OsuBeatmapEngine {
         )
     }
 
+    private val beatmapCache = object : LinkedHashMap<String, OsuCompiledBeatmap>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, OsuCompiledBeatmap>?): Boolean =
+            size > 6
+    }
+
+    /**
+     * Generates (or retrieves from the per-song cache) a deterministic beatmap tailored to the
+     * selected [tier], thinning onsets and capping bursts cleanly for lower difficulties while
+     * preserving the song's macro phrase choreography.
+     */
+    fun generateBeatmapForTier(
+        trackKey: String,
+        analysis: OsuAnalysisProfile,
+        audioFingerprint: Long,
+        tier: app.dazzit.player.data.DazuDifficultyTier,
+        approachSpeedMult: Float = 1.0f,
+        circleScaleMult: Float = 1.0f,
+    ): OsuCompiledBeatmap {
+        val cacheKey = "$trackKey|${analysis.durationMs}|$audioFingerprint|${tier.name}|$approachSpeedMult|$circleScaleMult"
+        synchronized(beatmapCache) {
+            beatmapCache[cacheKey]?.let { return it }
+        }
+        val beatMs = (60_000f / analysis.bpm.coerceIn(50f, 220f)).coerceAtLeast(180f)
+        val filtered = ArrayList<OsuOnset>(analysis.onsets.size)
+        var fastRun = 0
+        var lastKeptMs = -10_000L
+        val minIoi = when (tier) {
+            app.dazzit.player.data.DazuDifficultyTier.EASY -> (beatMs * 0.88f).coerceAtLeast(340f)
+            app.dazzit.player.data.DazuDifficultyTier.NORMAL -> (beatMs * 0.46f).coerceAtLeast(200f)
+            app.dazzit.player.data.DazuDifficultyTier.HARD -> (beatMs * 0.23f).coerceAtLeast(115f)
+            app.dazzit.player.data.DazuDifficultyTier.INSANE -> (beatMs * 0.22f).coerceAtLeast(85f)
+            app.dazzit.player.data.DazuDifficultyTier.EXPERT -> (beatMs * 0.16f).coerceAtLeast(68f)
+            app.dazzit.player.data.DazuDifficultyTier.EXPERT_PLUS -> 55f
+        }
+        for (onset in analysis.onsets) {
+            if (onset.subdivision > tier.maxSubdivision) continue
+            val dt = onset.timeMs - lastKeptMs
+            if (dt < minIoi) continue
+            if (onset.subdivision >= 4) {
+                if (tier.burstCap <= 0 || fastRun >= tier.burstCap) continue
+                fastRun++
+            } else {
+                fastRun = 0
+            }
+            filtered.add(onset)
+            lastKeptMs = onset.timeMs
+        }
+        val tieredProfile = analysis.copy(
+            onsets = if (filtered.isNotEmpty()) filtered else analysis.onsets.take(1),
+        )
+        val ar = (tier.ar + (approachSpeedMult - 1.0f) * 2.5f).coerceIn(2.5f, 10.0f)
+        val cs = (tier.cs - (circleScaleMult - 1.0f) * 2.0f).coerceIn(2.0f, 6.5f)
+        val compiled = generateBeatmap(
+            trackKey = trackKey,
+            analysis = tieredProfile,
+            audioFingerprint = audioFingerprint,
+            approachRate = ar,
+            circleSize = cs,
+            densityScale = tier.densityScale,
+        )
+        synchronized(beatmapCache) {
+            beatmapCache[cacheKey] = compiled
+        }
+        return compiled
+    }
+
     fun evaluateFrameState(
         map: OsuCompiledBeatmap,
         playbackPositionMs: Long,
         visualOffsetMs: Int,
+        proficiency: app.dazzit.player.data.DazuProficiencyPreset =
+            app.dazzit.player.data.DazuProficiencyPreset.PERFECT_SS_HUMAN,
     ): OsuBeatmapFrameState {
         val effectiveTimeMs = playbackPositionMs + visualOffsetMs.coerceIn(-150, 150).toLong()
         val tClamped = effectiveTimeMs.coerceAtLeast(0L)
@@ -679,6 +748,7 @@ object OsuBeatmapEngine {
             } else {
                 null
             }
+            val currentLeg = (hitProgress * obj.repeats).toInt()
             visible.add(
                 OsuVisibleObjectState(
                     id = obj.id,
@@ -696,8 +766,9 @@ object OsuBeatmapEngine {
                     hitProgress = hitProgress,
                     sliderBall = sliderBall,
                     sliderActive = sliderActive,
-                    showReverseEnd = obj.repeats > 1,
+                    showReverseEnd = obj.repeats > 1 && currentLeg < obj.repeats - 1,
                     sliderPoints = obj.sliderPoints,
+                    timeMs = obj.timeMs,
                 ),
             )
             val sinceHit = effectiveTimeMs - obj.timeMs
@@ -713,10 +784,10 @@ object OsuBeatmapEngine {
             }
         }
 
-        val cursor = sampleCursorPos(map, effectiveTimeMs)
-        val trail = ArrayList<OsuPoint>(14)
-        for (step in 14 downTo 1) {
-            trail.add(sampleCursorPos(map, effectiveTimeMs - step * 14L))
+        val cursor = sampleCursorPos(map, effectiveTimeMs, proficiency)
+        val trail = ArrayList<OsuPoint>(16)
+        for (step in 16 downTo 1) {
+            trail.add(sampleCursorPos(map, effectiveTimeMs - step * 13L, proficiency))
         }
         val comboCount = map.objects.firstIndexWhere { it.timeMs > tClamped }
 
@@ -863,9 +934,24 @@ object OsuBeatmapEngine {
     }
 
     internal fun fromScan(notes: List<uniffi.dazzit_core.VisualNote>, duration: Long, ar: Float, cs: Float): OsuCompiledBeatmap {
-        val objects = notes.mapIndexed { id, note ->
-            val kind = OsuObjectKind.entries[note.kind.toInt()]
+        if (notes.isEmpty()) {
+            return OsuCompiledBeatmap(
+                seedHash = 0L,
+                bpm = 120f,
+                approachRate = ar,
+                circleSize = cs,
+                circleRadiusPx = circleRadiusForCs(cs),
+                preemptMs = preemptMsForAr(ar),
+                fadeInMs = fadeInMsForAr(ar),
+                durationMs = duration,
+                objects = emptyList(),
+                cursorKeyframes = emptyList(),
+            )
+        }
+        val objects = notes.mapIndexedNotNull { id, note ->
+            val kind = OsuObjectKind.entries.getOrNull(note.kind.toInt()) ?: OsuObjectKind.CIRCLE
             val points = note.points.chunked(2) { OsuPoint(it[0], it[1]) }
+            if (points.isEmpty()) return@mapIndexedNotNull null
             val start = points.first()
             val end = points.last()
             val pattern = when (kind) {
@@ -875,16 +961,21 @@ object OsuBeatmapEngine {
             }
             var length = 0f
             for (i in 1 until points.size) {
-                length += kotlin.math.hypot(points[i].x - points[i-1].x, points[i].y - points[i-1].y)
+                length += kotlin.math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
             }
-            OsuCompiledObject(id, kind, OsuSliderKind.BEZIER, pattern, note.timeMs,
+            OsuCompiledObject(
+                id, kind, OsuSliderKind.BEZIER, pattern, note.timeMs,
                 note.endMs, start.x, start.y, end.x, end.y, note.repeats.toInt() + 1,
                 0, note.combo.toInt(), note.color.toInt(), note.combo.toInt() == 1,
-                if (kind == OsuObjectKind.SLIDER) points else emptyList(), length)
+                if (kind == OsuObjectKind.SLIDER) points else emptyList(), length,
+            )
         }
-        return OsuCompiledBeatmap(0L, 60000f / notes.first().periodMs, ar, cs,
+        val firstPeriod = notes.first().periodMs.toFloat().takeIf { it > 0f } ?: 500f
+        return OsuCompiledBeatmap(
+            0L, 60000f / firstPeriod, ar, cs,
             circleRadiusForCs(cs), preemptMsForAr(ar), fadeInMsForAr(ar), duration,
-            objects, buildCursorKeyframes(objects))
+            objects, buildCursorKeyframes(objects),
+        )
     }
 
     private fun buildCursorKeyframes(objects: List<OsuCompiledObject>): List<OsuCursorKeyframe> {
@@ -892,7 +983,16 @@ object OsuBeatmapEngine {
         kfs.add(OsuCursorKeyframe(0L, OsuBeatmapConstants.PLAYFIELD_WIDTH * 0.5f, OsuBeatmapConstants.PLAYFIELD_HEIGHT * 0.5f))
         for (obj in objects) {
             kfs.add(OsuCursorKeyframe(obj.timeMs, obj.x, obj.y))
-            if (obj.kind == OsuObjectKind.SLIDER && obj.endTimeMs > obj.timeMs) {
+            if (obj.kind == OsuObjectKind.SPINNER && obj.endTimeMs > obj.timeMs) {
+                // Always emit an exit keyframe at spinner end so cursor never teleports afterward.
+                kfs.add(
+                    OsuCursorKeyframe(
+                        obj.endTimeMs,
+                        OsuBeatmapConstants.PLAYFIELD_WIDTH * 0.5f,
+                        OsuBeatmapConstants.PLAYFIELD_HEIGHT * 0.5f,
+                    ),
+                )
+            } else if (obj.kind == OsuObjectKind.SLIDER && obj.endTimeMs > obj.timeMs) {
                 val mid = obj.timeMs + (obj.endTimeMs - obj.timeMs) / 2L
                 val pMid = samplePolyline(obj.sliderPoints, if (obj.repeats % 2 == 0) 1f else 0.5f)
                 kfs.add(OsuCursorKeyframe(mid, pMid.x, pMid.y))
@@ -920,7 +1020,12 @@ object OsuBeatmapEngine {
             (-p0 + 3f * p1 - 3f * p2 + p3) * t3)
     }
 
-    private fun sampleCursorPos(map: OsuCompiledBeatmap, nowMs: Long): OsuPoint {
+    private fun sampleCursorPos(
+        map: OsuCompiledBeatmap,
+        nowMs: Long,
+        proficiency: app.dazzit.player.data.DazuProficiencyPreset =
+            app.dazzit.player.data.DazuProficiencyPreset.PERFECT_SS_HUMAN,
+    ): OsuPoint {
         if (nowMs <= 0L || map.cursorKeyframes.isEmpty()) {
             return OsuPoint(OsuBeatmapConstants.PLAYFIELD_WIDTH * 0.5f, OsuBeatmapConstants.PLAYFIELD_HEIGHT * 0.5f)
         }
@@ -929,14 +1034,25 @@ object OsuBeatmapEngine {
         if (active != null && nowMs in active.timeMs..active.endTimeMs) {
             if (active.kind == OsuObjectKind.SLIDER) {
                 val raw = (nowMs - active.timeMs).toFloat() / (active.endTimeMs - active.timeMs).coerceAtLeast(1L)
-                return samplePolyline(active.sliderPoints, sliderU(raw, active.repeats))
-            } else if (active.kind == OsuObjectKind.SPINNER) {
-                val raw = (nowMs - active.timeMs).toFloat() / (active.endTimeMs - active.timeMs).coerceAtLeast(1L)
-                val ang = raw * raw * (3f - 2f * raw) * 6f * PI.toFloat()
-                val r = sin(raw * PI.toFloat()) * 68f
+                val basePt = samplePolyline(active.sliderPoints, sliderU(raw, active.repeats))
+                if (proficiency.driftAmpPx <= 0f) return basePt
+                val tSec = nowMs * 0.001f
                 return OsuPoint(
-                    OsuBeatmapConstants.PLAYFIELD_WIDTH * 0.5f + cos(ang) * r,
-                    OsuBeatmapConstants.PLAYFIELD_HEIGHT * 0.5f + sin(ang) * r,
+                    (basePt.x + sin(tSec * 5.2f) * proficiency.tremorAmpPx * 0.5f).coerceIn(8f, OsuBeatmapConstants.PLAYFIELD_WIDTH - 8f),
+                    (basePt.y + cos(tSec * 4.7f) * proficiency.tremorAmpPx * 0.5f).coerceIn(8f, OsuBeatmapConstants.PLAYFIELD_HEIGHT - 8f),
+                )
+            } else if (active.kind == OsuObjectKind.SPINNER) {
+                val durSec = (active.endTimeMs - active.timeMs).coerceAtLeast(1L) * 0.001f
+                val raw = (nowMs - active.timeMs).toFloat() / (active.endTimeMs - active.timeMs).coerceAtLeast(1L)
+                val omega = (proficiency.spinnerRpm / 60f) * 2f * PI.toFloat()
+                val ramp = (1f - kotlin.math.exp(-raw * 6f))
+                val ang = raw * durSec * omega * (0.65f + 0.35f * ramp)
+                val rx = proficiency.spinnerRadiusPx
+                val ry = rx * (1f - proficiency.spinnerEccentricity)
+                val drift = proficiency.driftAmpPx * 0.6f
+                return OsuPoint(
+                    OsuBeatmapConstants.PLAYFIELD_WIDTH * 0.5f + cos(ang) * rx + sin(raw * 9f) * drift,
+                    OsuBeatmapConstants.PLAYFIELD_HEIGHT * 0.5f + sin(ang) * ry + cos(raw * 7f) * drift,
                 )
             }
         }
@@ -950,10 +1066,35 @@ object OsuBeatmapEngine {
         val k3 = if (hi + 1 < kfs.size) kfs[hi + 1] else k2
         val span = (k2.timeMs - k1.timeMs).coerceAtLeast(1L).toFloat()
         val rawU = ((nowMs - k1.timeMs).toFloat() / span).coerceIn(0f, 1f)
-        val u = 1f - (1f - rawU).pow(1.35f)
+        // Continuous flow on tight streams (<= 145ms); Flash & Hogan minimum-jerk on jumps.
+        val u = if (span <= 145f || proficiency == app.dazzit.player.data.DazuProficiencyPreset.PERFECT_SS_DANSER) {
+            rawU
+        } else {
+            rawU * rawU * rawU * (10f - 15f * rawU + 6f * rawU * rawU)
+        }
+        var x = catmullRom(k0.x, k1.x, k2.x, k3.x, u)
+        var y = catmullRom(k0.y, k1.y, k2.y, k3.y, u)
+        if (proficiency != app.dazzit.player.data.DazuProficiencyPreset.PERFECT_SS_DANSER) {
+            val dx = k2.x - k1.x
+            val dy = k2.y - k1.y
+            val dist = hypot(dx, dy).coerceAtLeast(1f)
+            // Subtle deterministic overshoot kick on wide jumps scaled by proficiency.
+            if (dist > 70f && proficiency.overshootMagR > 0f) {
+                val hash = (((k2.timeMs * 2654435761L) ushr 16) and 0xFFL).toFloat() / 255f
+                if (hash < proficiency.overshootProb) {
+                    val bump = sin(rawU * PI.toFloat()) * rawU * proficiency.overshootMagR * map.circleRadiusPx
+                    x += (dx / dist) * bump
+                    y += (dy / dist) * bump
+                }
+            }
+            // Low-frequency posture drift + physiological tremor
+            val tSec = nowMs * 0.001f
+            x += sin(tSec * 2.1f) * proficiency.driftAmpPx + sin(tSec * 52f) * proficiency.tremorAmpPx * 0.35f
+            y += cos(tSec * 1.7f) * proficiency.driftAmpPx + cos(tSec * 47f) * proficiency.tremorAmpPx * 0.35f
+        }
         return OsuPoint(
-            x = catmullRom(k0.x, k1.x, k2.x, k3.x, u).coerceIn(8f, OsuBeatmapConstants.PLAYFIELD_WIDTH - 8f),
-            y = catmullRom(k0.y, k1.y, k2.y, k3.y, u).coerceIn(8f, OsuBeatmapConstants.PLAYFIELD_HEIGHT - 8f),
+            x = x.coerceIn(8f, OsuBeatmapConstants.PLAYFIELD_WIDTH - 8f),
+            y = y.coerceIn(8f, OsuBeatmapConstants.PLAYFIELD_HEIGHT - 8f),
         )
     }
 

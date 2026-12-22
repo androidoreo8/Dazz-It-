@@ -321,12 +321,125 @@ enum class VisualizerBlurEffect(val title: String) {
 }
 
 @Serializable
+enum class DazuDifficultyTier(
+    val title: String,
+    val ar: Float,
+    val cs: Float,
+    val od: Float,
+    val densityScale: Float,
+    val maxSubdivision: Int,
+    val burstCap: Int,
+    val sliderBias: Float,
+) {
+    EASY("Easy", ar = 4.0f, cs = 3.0f, od = 3.0f, densityScale = 0.55f, maxSubdivision = 1, burstCap = 0, sliderBias = 0.70f),
+    NORMAL("Normal", ar = 5.8f, cs = 3.6f, od = 4.5f, densityScale = 0.75f, maxSubdivision = 2, burstCap = 0, sliderBias = 0.52f),
+    HARD("Hard", ar = 7.6f, cs = 4.0f, od = 6.5f, densityScale = 0.95f, maxSubdivision = 4, burstCap = 3, sliderBias = 0.36f),
+    INSANE("Insane", ar = 9.0f, cs = 4.1f, od = 8.0f, densityScale = 1.15f, maxSubdivision = 4, burstCap = 7, sliderBias = 0.24f),
+    EXPERT("Expert", ar = 9.5f, cs = 4.4f, od = 9.0f, densityScale = 1.32f, maxSubdivision = 6, burstCap = 16, sliderBias = 0.15f),
+    EXPERT_PLUS("Expert+", ar = 10.0f, cs = 4.8f, od = 9.6f, densityScale = 1.50f, maxSubdivision = 6, burstCap = 999, sliderBias = 0.08f);
+
+    fun next(): DazuDifficultyTier {
+        val list = entries
+        return list[(ordinal + 1) % list.size]
+    }
+}
+
+@Serializable
+enum class DazuProficiencyPreset(
+    val title: String,
+    val shortLabel: String,
+    val sigmaAimR: Float,
+    val maxOffsetR: Float,
+    val overshootProb: Float,
+    val overshootMagR: Float,
+    val driftAmpPx: Float,
+    val tremorAmpPx: Float,
+    val spinnerRpm: Float,
+    val spinnerRadiusPx: Float,
+    val spinnerEccentricity: Float,
+) {
+    BEGINNER(
+        title = "Beginner",
+        shortLabel = "Beginner",
+        sigmaAimR = 0.42f,
+        maxOffsetR = 1.25f,
+        overshootProb = 0.42f,
+        overshootMagR = 0.58f,
+        driftAmpPx = 5.0f,
+        tremorAmpPx = 2.2f,
+        spinnerRpm = 225f,
+        spinnerRadiusPx = 68f,
+        spinnerEccentricity = 0.32f,
+    ),
+    AVERAGE(
+        title = "Average",
+        shortLabel = "Average",
+        sigmaAimR = 0.24f,
+        maxOffsetR = 0.92f,
+        overshootProb = 0.18f,
+        overshootMagR = 0.32f,
+        driftAmpPx = 2.3f,
+        tremorAmpPx = 1.1f,
+        spinnerRpm = 315f,
+        spinnerRadiusPx = 48f,
+        spinnerEccentricity = 0.16f,
+    ),
+    PRO(
+        title = "Pro",
+        shortLabel = "Pro",
+        sigmaAimR = 0.11f,
+        maxOffsetR = 0.55f,
+        overshootProb = 0.05f,
+        overshootMagR = 0.14f,
+        driftAmpPx = 0.9f,
+        tremorAmpPx = 0.42f,
+        spinnerRpm = 425f,
+        spinnerRadiusPx = 32f,
+        spinnerEccentricity = 0.08f,
+    ),
+    PERFECT_SS_HUMAN(
+        title = "Perfect SS (Human)",
+        shortLabel = "SS Human",
+        sigmaAimR = 0.07f,
+        maxOffsetR = 0.42f,
+        overshootProb = 0.02f,
+        overshootMagR = 0.09f,
+        driftAmpPx = 0.55f,
+        tremorAmpPx = 0.22f,
+        spinnerRpm = 445f,
+        spinnerRadiusPx = 28f,
+        spinnerEccentricity = 0.04f,
+    ),
+    PERFECT_SS_DANSER(
+        title = "Perfect SS (Danser)",
+        shortLabel = "SS Danser",
+        sigmaAimR = 0f,
+        maxOffsetR = 0f,
+        overshootProb = 0f,
+        overshootMagR = 0f,
+        driftAmpPx = 0f,
+        tremorAmpPx = 0f,
+        spinnerRpm = 477f,
+        spinnerRadiusPx = 44f,
+        spinnerEccentricity = 0f,
+    );
+
+    fun next(): DazuProficiencyPreset {
+        val list = entries
+        return list[(ordinal + 1) % list.size]
+    }
+}
+
+@Serializable
 data class DazuVisualizerConfig(
     val autoBlurOnSongStart: Boolean = true,
     val blurStrengthDp: Float = 16f,
     val blurEffect: VisualizerBlurEffect = VisualizerBlurEffect.DARK_VIGNETTE,
     val backgroundDimAlpha: Float = 0.42f,
     val interactiveMode: Boolean = false,
+    val fullscreenPlayable: Boolean = false,
+    val difficultyTier: DazuDifficultyTier = DazuDifficultyTier.HARD,
+    val proficiencyPreset: DazuProficiencyPreset = DazuProficiencyPreset.PERFECT_SS_HUMAN,
     val approachSpeed: Float = 1.0f,
     val beatDensity: Float = 0.85f,
     val circleScale: Float = 1.0f,

@@ -1090,6 +1090,7 @@ fun CassetteNowPlayingScreen(
                         togglePlaybackWithDeck()
                     }
                 },
+                onPauseForSwap = { if (uiState.isPlaying) onTogglePlayPause() },
                 modifier = Modifier.fillMaxSize(),
             )
             return@AnalogNowPlayingShell

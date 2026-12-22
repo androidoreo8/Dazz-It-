@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -385,12 +386,48 @@ fun DazuOsuVisualizerScreen(
     onAddTrackToPlaylist: (String, LibraryTrack) -> Unit,
     onCreatePlaylist: (String, List<LibraryTrack>) -> Unit,
     onToggleInteractiveMode: (Boolean) -> Unit = {},
+    onUpdateConfig: ((DazuVisualizerConfig) -> Unit)? = null,
     sharedVisibilityScope: AnimatedVisibilityScope? = null,
     onSheetDragDelta: ((Float) -> Unit)? = null,
     onSheetDragEnd: ((Float) -> Unit)? = null,
     onSheetDragCancel: (() -> Unit)? = null,
 ) {
     val cfg: DazuVisualizerConfig = uiState.settings.dazuVisualizerConfig
+    val isPlayableFullscreen = cfg.interactiveMode && cfg.fullscreenPlayable
+
+    val stageContent: @Composable () -> Unit = {
+        DazuPlayfieldStage(
+            track = uiState.activeTrack,
+            positionMs = uiState.positionMs,
+            durationMs = uiState.durationMs.coerceAtLeast(uiState.activeTrack?.durationMs ?: 180_000L),
+            isPlaying = uiState.isPlaying,
+            cfg = cfg,
+            onToggleInteractive = { onToggleInteractiveMode(!cfg.interactiveMode) },
+            onUpdateConfig = onUpdateConfig,
+        )
+    }
+
+    if (isPlayableFullscreen) {
+        // True fullscreen playable dazu! mode: absorbs all touches outside interactive hit targets
+        // so nothing behind or around the playfield can be accidentally tapped.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF07090F))
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                                .changes
+                                .forEach { it.consume() }
+                        }
+                    }
+                },
+        ) {
+            stageContent()
+        }
+        return
+    }
 
     AnalogNowPlayingShell(
         uiState = uiState,
@@ -433,15 +470,8 @@ fun DazuOsuVisualizerScreen(
         onSheetDragEnd = onSheetDragEnd,
         onSheetDragCancel = onSheetDragCancel,
         fullScreenWhenControlsFade = true,
-    ) { track, _, _ ->
-        DazuPlayfieldStage(
-            track = track,
-            positionMs = uiState.positionMs,
-            durationMs = uiState.durationMs.coerceAtLeast(track?.durationMs ?: 180_000L),
-            isPlaying = uiState.isPlaying,
-            cfg = cfg,
-            onToggleInteractive = { onToggleInteractiveMode(!cfg.interactiveMode) },
-        )
+    ) { _, _, _ ->
+        stageContent()
     }
 }
 
@@ -453,6 +483,7 @@ private fun DazuPlayfieldStage(
     isPlaying: Boolean,
     cfg: DazuVisualizerConfig,
     onToggleInteractive: () -> Unit,
+    onUpdateConfig: ((DazuVisualizerConfig) -> Unit)? = null,
 ) {
     val baseVibe = remember(track?.id, track?.title, track?.artist, track?.album, durationMs) {
         SongVibeEngine.analyzeTrack(
@@ -464,18 +495,26 @@ private fun DazuPlayfieldStage(
     }
     var sourceMs by remember(track?.id) { mutableLongStateOf(positionMs) }
     val measured = visualScore(track, cfg.beatDensity, isPlaying) { sourceMs }
-    val osuBeatmap = remember(measured, track?.id, durationMs, cfg.beatDensity, cfg.approachSpeed, cfg.circleScale, baseVibe.category) {
+    val osuBeatmap = remember(
+        measured,
+        track?.id,
+        durationMs,
+        cfg.difficultyTier,
+        cfg.approachSpeed,
+        cfg.circleScale,
+        baseVibe.category,
+    ) {
         val analysis = OsuBeatmapEngine.buildAnalysisFromVibe(baseVibe, durationMs)
-        val ar = (6.0f + cfg.approachSpeed * 3.0f).coerceIn(5.0f, 10.0f)
-        val cs = (6.5f - cfg.circleScale * 2.5f).coerceIn(2.5f, 6.5f)
+        val ar = (cfg.difficultyTier.ar + (cfg.approachSpeed - 1.0f) * 2.5f).coerceIn(2.5f, 10.0f)
+        val cs = (cfg.difficultyTier.cs - (cfg.circleScale - 1.0f) * 2.0f).coerceIn(2.0f, 6.5f)
         if (measured.isNotEmpty()) return@remember OsuBeatmapEngine.fromScan(measured, durationMs, ar, cs)
-        OsuBeatmapEngine.generateBeatmap(
+        OsuBeatmapEngine.generateBeatmapForTier(
             trackKey = track?.id ?: track?.title ?: "dazu",
             analysis = analysis,
             audioFingerprint = durationMs xor (track?.title?.hashCode()?.toLong() ?: 0L),
-            approachRate = ar,
-            circleSize = cs,
-            densityScale = cfg.beatDensity,
+            tier = cfg.difficultyTier,
+            approachSpeedMult = cfg.approachSpeed,
+            circleScaleMult = cfg.circleScale,
         )
     }
     val comboNumberPaint = remember {
@@ -496,12 +535,22 @@ private fun DazuPlayfieldStage(
     var songStarted by remember(track?.id) { mutableStateOf(false) }
     var rhythmReady by remember(track?.id) { mutableStateOf(positionMs >= baseVibe.introHoldMs + 1000L) }
 
-    // Interactive scoring state
+    // Interactive scoring state (no fail/win mechanics — records hits and misses only)
     var combo by remember(track?.id, cfg.interactiveMode) { mutableIntStateOf(0) }
-    var hitCount by remember(track?.id, cfg.interactiveMode) { mutableIntStateOf(0) }
-    var totalJudged by remember(track?.id, cfg.interactiveMode) { mutableIntStateOf(0) }
+    var maxCombo by remember(track?.id, cfg.interactiveMode) { mutableIntStateOf(0) }
+    var hit300 by remember(track?.id, cfg.interactiveMode) { mutableIntStateOf(0) }
+    var hit100 by remember(track?.id, cfg.interactiveMode) { mutableIntStateOf(0) }
+    var hit50 by remember(track?.id, cfg.interactiveMode) { mutableIntStateOf(0) }
+    var missCount by remember(track?.id, cfg.interactiveMode) { mutableIntStateOf(0) }
     val hitObjectIds = remember(track?.id, cfg.interactiveMode) { mutableSetOf<Int>() }
     val feedbacks = remember(track?.id) { mutableStateListOf<DazuHitFeedback>() }
+    val judgementPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setShadowLayer(4f, 0f, 1f, android.graphics.Color.argb(200, 0, 0, 0))
+        }
+    }
 
     LaunchedEffect(positionMs, isPlaying, track?.id, measured.isNotEmpty()) {
         if (!isPlaying || measured.isNotEmpty() && abs(positionMs - sourceMs) > 100L || abs(positionMs - sourceMs) > 350L) {
@@ -511,8 +560,11 @@ private fun DazuPlayfieldStage(
             feedbacks.clear()
             hitObjectIds.clear()
             combo = 0
-            hitCount = 0
-            totalJudged = 0
+            maxCombo = 0
+            hit300 = 0
+            hit100 = 0
+            hit50 = 0
+            missCount = 0
             if (positionMs < 600L) {
                 rhythmReady = false
             } else if (positionMs >= baseVibe.introHoldMs + 1000L) {
@@ -627,19 +679,39 @@ private fun DazuPlayfieldStage(
                         }.minByOrNull { it.approachProgress }
                         if (candidate != null) {
                             hitObjectIds.add(candidate.id)
-                            val deltaMs = abs(candidate.approachProgress * osuBeatmap.preemptMs)
+                            // Signed timing delta against true hit time (fixes late taps judging as 300).
+                            val deltaMs = abs(now - candidate.timeMs).toFloat()
+                            val od = cfg.difficultyTier.od.coerceIn(0f, 10f)
+                            val hw300 = 80f - 6f * od
+                            val hw100 = 140f - 8f * od
+                            val hw50 = 200f - 10f * od
                             val (label, col) = when {
-                                deltaMs <= 70f -> "300" to Color(0xFF38BDF8)
-                                deltaMs <= 145f -> "100" to Color(0xFF4ADE80)
-                                else -> "50" to Color(0xFFFACC15)
+                                deltaMs <= hw300 -> {
+                                    hit300++
+                                    "300" to Color(0xFF38BDF8)
+                                }
+                                deltaMs <= hw100 -> {
+                                    hit100++
+                                    "100" to Color(0xFF4ADE80)
+                                }
+                                deltaMs <= hw50 -> {
+                                    hit50++
+                                    "50" to Color(0xFFFACC15)
+                                }
+                                else -> {
+                                    missCount++
+                                    combo = 0
+                                    "MISS" to Color(0xFFF87171)
+                                }
                             }
-                            combo++
-                            hitCount++
-                            totalJudged++
+                            if (label != "MISS") {
+                                combo++
+                                if (combo > maxCombo) maxCombo = combo
+                            }
                             feedbacks.add(DazuHitFeedback(label, col, candidate.x / OsuBeatmapConstants.PLAYFIELD_WIDTH, candidate.y / OsuBeatmapConstants.PLAYFIELD_HEIGHT, now))
                         } else {
                             combo = 0
-                            totalJudged++
+                            missCount++
                             feedbacks.add(DazuHitFeedback("MISS", Color(0xFFF87171), (px / OsuBeatmapConstants.PLAYFIELD_WIDTH).coerceIn(0f, 1f), (py / OsuBeatmapConstants.PLAYFIELD_HEIGHT).coerceIn(0f, 1f), now))
                         }
                     }
@@ -657,6 +729,7 @@ private fun DazuPlayfieldStage(
                 map = osuBeatmap,
                 playbackPositionMs = smoothPosMs,
                 visualOffsetMs = cfg.visualOffsetMs,
+                proficiency = cfg.proficiencyPreset,
             )
             val baseR = frame.circleRadiusPx * scale
             val beatPulse = 1f + audioEnergy * 0.10f
@@ -692,7 +765,7 @@ private fun DazuPlayfieldStage(
                 return@Canvas
             }
 
-            // Follow-point dashes connecting consecutive objects in the same combo
+            // Staggered osu!-style follow-point dots between consecutive objects in the same combo
             val visible = frame.visibleObjects
             for (i in 0 until visible.size - 1) {
                 val a = visible[i]
@@ -704,13 +777,25 @@ private fun DazuPlayfieldStage(
                         Offset(sx(a.x), sy(a.y))
                     }
                     val endPt = Offset(sx(b.x), sy(b.y))
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.22f * minOf(a.opacity, b.opacity)),
-                        start = startPt,
-                        end = endPt,
-                        strokeWidth = 1.8.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 14f)),
-                    )
+                    val dist = hypot(endPt.x - startPt.x, endPt.y - startPt.y)
+                    val margin = baseR * 1.15f
+                    if (dist > margin * 2.1f) {
+                        val stepPx = (32f * scale).coerceAtLeast(10f)
+                        val count = ((dist - margin * 2f) / stepPx).toInt().coerceIn(1, 10)
+                        val alphaBase = 0.45f * minOf(a.opacity, b.opacity)
+                        for (k in 1..count) {
+                            val frac = (margin + (dist - margin * 2f) * (k.toFloat() / (count + 1f))) / dist
+                            val dot = Offset(
+                                startPt.x + (endPt.x - startPt.x) * frac,
+                                startPt.y + (endPt.y - startPt.y) * frac,
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = alphaBase),
+                                radius = (2.6f * scale).coerceIn(2f, 5f),
+                                center = dot,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -827,7 +912,7 @@ private fun DazuPlayfieldStage(
                         if (obj.approachProgress > 0.01f && !obj.sliderActive) {
                             drawCircle(
                                 color = comboCol.copy(alpha = 0.92f * alpha),
-                                radius = baseR * (1f + obj.approachProgress * 2.0f),
+                                radius = baseR * (1f + obj.approachProgress * 3.0f),
                                 center = startPt,
                                 style = Stroke(2.4.dp.toPx()),
                             )
@@ -835,9 +920,9 @@ private fun DazuPlayfieldStage(
                         // Slider ball + expanded translucent follow circle while active
                         obj.sliderBall?.let { ball ->
                             val bPt = Offset(sx(ball.x), sy(ball.y))
-                            drawCircle(comboCol.copy(alpha = 0.24f), radius = baseR * 1.95f, center = bPt)
-                            drawCircle(Color.White.copy(alpha = 0.52f), radius = baseR * 1.95f, center = bPt, style = Stroke(2.dp.toPx()))
-                            drawCircle(Color.White, radius = baseR * 0.82f, center = bPt, style = Stroke(3.dp.toPx()))
+                            drawCircle(comboCol.copy(alpha = 0.20f * alpha), radius = baseR * 2.4f, center = bPt)
+                            drawCircle(Color.White.copy(alpha = 0.56f * alpha), radius = baseR * 2.4f, center = bPt, style = Stroke(2.dp.toPx()))
+                            drawCircle(Color.White.copy(alpha = alpha), radius = baseR * 0.85f, center = bPt, style = Stroke(3.dp.toPx()))
                         }
                     }
 
@@ -864,7 +949,7 @@ private fun DazuPlayfieldStage(
                         if (obj.approachProgress > 0.01f && !alreadyHit) {
                             drawCircle(
                                 color = comboCol.copy(alpha = 0.92f * alpha),
-                                radius = baseR * (1f + obj.approachProgress * 2.15f),
+                                radius = baseR * (1f + obj.approachProgress * 3.0f),
                                 center = pt,
                                 style = Stroke(2.4.dp.toPx()),
                             )
@@ -873,35 +958,147 @@ private fun DazuPlayfieldStage(
                 }
             }
 
-            // Human-like Catmull-Rom auto-cursor with glowing fading trail
-            if (cfg.showCursorTrail) {
+            // Smooth tapered cursor trail ribbon (hidden only when showCursorTrail is off;
+            // cursor core ALWAYS remains visible so toggling trail never hides the cursor).
+            if (cfg.showCursorTrail && frame.cursorTrail.size >= 2) {
                 val trail = frame.cursorTrail
-                trail.forEachIndexed { idx, pt ->
-                    val frac = (idx + 1f) / trail.size.coerceAtLeast(1)
-                    drawCircle(
-                        color = Color(0xFFFF66AB).copy(alpha = frac * 0.44f),
-                        radius = (4.dp.toPx() + frac * 7.5.dp.toPx()),
-                        center = Offset(sx(pt.x), sy(pt.y)),
+                for (i in 1 until trail.size) {
+                    val prev = trail[i - 1]
+                    val curr = trail[i]
+                    val frac = i.toFloat() / trail.size.toFloat()
+                    drawLine(
+                        color = Color(0xFFFF66AB).copy(alpha = frac * frac * 0.52f),
+                        start = Offset(sx(prev.x), sy(prev.y)),
+                        end = Offset(sx(curr.x), sy(curr.y)),
+                        strokeWidth = (2.dp.toPx() + frac * 11.dp.toPx()),
+                        cap = StrokeCap.Round,
                     )
                 }
-                val cPt = Offset(sx(frame.cursorX), sy(frame.cursorY))
-                drawCircle(Color(0xFFFF66AB).copy(alpha = 0.28f), radius = 16.dp.toPx(), center = cPt)
-                drawCircle(Color.White, radius = 8.5.dp.toPx(), center = cPt)
-                drawCircle(Color(0xFFFF66AB), radius = 11.dp.toPx(), center = cPt, style = Stroke(2.4.dp.toPx()))
             }
+            val cPt = Offset(sx(frame.cursorX), sy(frame.cursorY))
+            drawCircle(Color(0xFFFF66AB).copy(alpha = 0.28f), radius = 16.dp.toPx(), center = cPt)
+            drawCircle(Color.White, radius = 8.dp.toPx(), center = cPt)
+            drawCircle(Color(0xFFFF66AB), radius = 10.5.dp.toPx(), center = cPt, style = Stroke(2.4.dp.toPx()))
 
-            // Interactive hit feedback ripples
+            // Interactive hit feedback ripples + crisp judgement text (300 / 100 / 50 / MISS)
             val nowEff = smoothPosMs + cfg.visualOffsetMs.toLong()
+            judgementPaint.textSize = (baseR * 0.58f).coerceIn(14f, 30f)
             feedbacks.forEach { fb ->
                 val age = ((nowEff - fb.createdAtMs) / 520f).coerceIn(0f, 1f)
-                val pt = Offset(sx(fb.nx * OsuBeatmapConstants.PLAYFIELD_WIDTH), sy(fb.ny * OsuBeatmapConstants.PLAYFIELD_HEIGHT) - age * 20.dp.toPx())
+                val pt = Offset(sx(fb.nx * OsuBeatmapConstants.PLAYFIELD_WIDTH), sy(fb.ny * OsuBeatmapConstants.PLAYFIELD_HEIGHT) - age * 22.dp.toPx())
                 drawCircle(
-                    color = fb.color.copy(alpha = (1f - age) * 0.85f),
-                    radius = baseR * (0.75f + age * 0.9f),
+                    color = fb.color.copy(alpha = (1f - age) * 0.78f),
+                    radius = baseR * (0.75f + age * 0.85f),
                     center = pt,
                     style = Stroke(2.4.dp.toPx()),
                 )
+                drawIntoCanvas { canvas ->
+                    val argb = android.graphics.Color.argb(
+                        ((1f - age) * 255f).toInt().coerceIn(0, 255),
+                        (fb.color.red * 255f).toInt(),
+                        (fb.color.green * 255f).toInt(),
+                        (fb.color.blue * 255f).toInt(),
+                    )
+                    judgementPaint.color = argb
+                    canvas.nativeCanvas.drawText(fb.label, pt.x, pt.y + judgementPaint.textSize * 0.35f, judgementPaint)
+                }
             }
         }
+
+        // Compact translucent top controls: Difficulty, Proficiency, Playable dazu!, and Fullscreen
+        if (onUpdateConfig != null || (cfg.interactiveMode && cfg.fullscreenPlayable)) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onUpdateConfig != null) {
+                    DazuHudPill(
+                        text = "Diff: ${cfg.difficultyTier.title}",
+                        active = false,
+                        onClick = { onUpdateConfig(cfg.copy(difficultyTier = cfg.difficultyTier.next())) },
+                    )
+                    DazuHudPill(
+                        text = "Skill: ${cfg.proficiencyPreset.shortLabel}",
+                        active = false,
+                        onClick = { onUpdateConfig(cfg.copy(proficiencyPreset = cfg.proficiencyPreset.next())) },
+                    )
+                    DazuHudPill(
+                        text = if (cfg.interactiveMode) "Playable: ON" else "Playable",
+                        active = cfg.interactiveMode,
+                        onClick = {
+                            val nextPlayable = !cfg.interactiveMode
+                            onUpdateConfig(
+                                cfg.copy(
+                                    interactiveMode = nextPlayable,
+                                    fullscreenPlayable = if (!nextPlayable) false else cfg.fullscreenPlayable,
+                                ),
+                            )
+                        },
+                    )
+                    if (cfg.interactiveMode) {
+                        DazuHudPill(
+                            text = if (cfg.fullscreenPlayable) "Exit Fullscreen" else "Fullscreen",
+                            active = cfg.fullscreenPlayable,
+                            onClick = { onUpdateConfig(cfg.copy(fullscreenPlayable = !cfg.fullscreenPlayable)) },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Live Playable Score HUD (no win/lose state — records hits, misses, combo, and accuracy)
+        if (cfg.interactiveMode) {
+            val total = hit300 + hit100 + hit50 + missCount
+            val acc = if (total == 0) 100.0 else ((hit300 * 300.0 + hit100 * 100.0 + hit50 * 50.0) / (total * 300.0)) * 100.0
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.Black.copy(alpha = 0.58f))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("${combo}x", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                Text("${String.format(java.util.Locale.US, "%.1f", acc)}%", color = Color(0xFF38BDF8), style = MaterialTheme.typography.labelLarge)
+                Text("300:$hit300", color = Color(0xFF38BDF8), style = MaterialTheme.typography.labelSmall)
+                Text("100:$hit100", color = Color(0xFF4ADE80), style = MaterialTheme.typography.labelSmall)
+                Text("50:$hit50", color = Color(0xFFFACC15), style = MaterialTheme.typography.labelSmall)
+                Text("Miss:$missCount", color = Color(0xFFF87171), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DazuHudPill(
+    text: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (active) Color(0xFF38BDF8).copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.52f))
+            .border(
+                width = 1.dp,
+                color = if (active) Color.White.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.20f),
+                shape = RoundedCornerShape(999.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = if (active) Color.Black else Color.White,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+        )
     }
 }
