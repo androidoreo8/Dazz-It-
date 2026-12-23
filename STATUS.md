@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.2-nightly.9: Easter-Egg Taunts & Context-Aware `BlindResultTaunts.pickContextual`
+
+- **Exact Score Easter Eggs (`AbCompareEngine.kt`):** `67%` → `"Six🫴 Seven🫳"`, `6%` → `"7️⃣"`, `68%` → `"68±"`, `69%` → `"nice"`, `42%` → `"🅾️"`.
+- **Context-Aware Taunts (`BlindResultTaunts.pickContextual`):** Factors in `EQ ON`, `Loudness Match OFF`, `PRO 7s blitz`, `HARD locked controls`, `EASY 100%`, `Dual-DAC`, and `ABX`.
+
 ## v1.0.2-nightly.8: Fix `AbCompareSheet` Compile Issues + `Bypass All EQ & DSP` + 57 Spoiler Quips & Taunts
 
 - **Fixed `.7` CI Errors (`AbCompareSheet.kt`):** Added `@OptIn(ExperimentalMaterial3Api::class)` for `HigSheet` and replaced `.background(higHairline())` with `.background(colors.separator.copy(alpha = 0.45f))`.

@@ -97,6 +97,13 @@ object BlindResultTaunts {
     )
 
     fun pickForScore(accuracyPercent: Int, trials: Int, seed: Int): String {
+        when (accuracyPercent) {
+            67 -> return "Six🫴 Seven🫳"
+            6 -> return "7️⃣"
+            68 -> return "68±"
+            69 -> return "nice"
+            42 -> return "🅾️"
+        }
         val pool = when {
             trials >= 4 && accuracyPercent == 0 -> zeroTaunts
             trials >= 4 && accuracyPercent == 100 -> perfectTaunts
@@ -105,6 +112,24 @@ object BlindResultTaunts {
             else -> lowTaunts
         }
         return pool[((seed % pool.size) + pool.size) % pool.size]
+    }
+
+    /** Context-aware taunt factoring in difficulty, AB vs ABX, Dual-DAC/Route, and settings choices. */
+    fun pickContextual(state: AbCompareState, seed: Int): String {
+        val base = pickForScore(state.accuracyPercent, state.blindTrials, seed)
+        // Exact number Easter eggs stand alone with zero extra suffix.
+        if (state.accuracyPercent in setOf(6, 42, 67, 68, 69)) return base
+        val suffix = when {
+            !state.bypassAllEq -> " (EQ was still ON — bold cheating strategy.)"
+            !state.loudnessMatchEnabled -> " (Loudness Match OFF — louder always wins, huh?)"
+            state.difficulty == AbDifficulty.PRO -> " [PRO 7s blitz — respect the adrenaline.]"
+            state.difficulty == AbDifficulty.HARD -> " [HARD mode, locked controls — no excuses.]"
+            state.difficulty == AbDifficulty.EASY && state.accuracyPercent == 100 -> " (It was Easy mode though, relax.)"
+            state.dualDacMode != DualDacMode.OFF -> " [Dual-DAC flexing detected.]"
+            state.abxEnabled -> " [ABX verified — science approved.]"
+            else -> ""
+        }
+        return base + suffix
     }
 }
 
