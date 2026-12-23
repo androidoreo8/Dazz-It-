@@ -57,7 +57,8 @@ class DazuV3Test {
         assertEquals(0f, danser.driftAmpPx, 0f)
         assertEquals(0f, danser.tremorAmpPx, 0f)
         assertEquals(477f, danser.spinnerRpm, 0f)
-        assertEquals(DazuProficiencyPreset.BEGINNER, danser.next())
+        assertEquals(DazuProficiencyPreset.PERFECT_SS_DACKER, danser.next())
+        assertEquals(DazuProficiencyPreset.BEGINNER, DazuProficiencyPreset.PERFECT_SS_DACKER.next())
     }
 
     @Test
