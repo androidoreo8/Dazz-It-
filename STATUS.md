@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.2-beta.1: New Naming Scheme, **DazzU** Adaptive A/B Sound Profile & GEQ → PEQ Converter
+
+- **New Version Scheme:** Rolled patch version cleanly to **`v1.0.2-beta.1`** (`v1.0.2-beta.1 → .9 → v1.0.3-beta.1`) so GitHub Releases and SemVer always sort newest first.
+- **DazzU Clean-Room Adaptive A/B Sound Profile (`SoundProfilePreferenceEngine.kt`, `DazzUSoundProfileScreen.kt`):** Blind A/B listening test with configurable depth (**`Quick` 6 / `Standard` 12 / `Deep` 20 rounds**), 7 psychoacoustic bands, equal-loudness gain compensation, binary-search step narrowing, neutral **"Same"** convergence, live APO preview callback, and auto negative preamp (`-maxBoostDb - 0.5 dB`). Shared across **`Daxx`** & **`Obby`**.
+- **ISO Constant-Q GEQ → PEQ Converter (`GeqToPeqConverter.kt`):** Computes standard constant-Q (`sqrt(2^(1/N)) / (2^(1/N) - 1)`), merges adjacent same-direction bands to reduce ringing, assigns low/high shelves at extremes, calculates safe negative preamp headroom, and outputs import-ready Equalizer APO text.
+
 ## v1.0.1-beta.15: Canonical Play-Count Duplicate Merging, `LibrarySortBy.PLAY_COUNT`, Updater `per_page=50` & Unit Test Fix
 
 - **Canonical Duplicate Song Matcher (`CanonicalSongMatcher.kt`):** Normalizes `(title, artist)` across case, punctuation, and release qualifiers (`(Remastered)`, `(Single Version)`, `[Live]`, etc.) to merge play counts across local files, streamed tracks, and alternate album editions while preserving isolated per-file play counts.
