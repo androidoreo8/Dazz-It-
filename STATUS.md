@@ -1,6 +1,12 @@
 # Status
 
-## v1.0.2-nightly.4 (in working tree): Monolith Refactors (−2,203 lines), Auto-Reopen After Update, HIG Standardization, Right-Side Scroll Margin & Conditional Leaderboards
+## v1.0.2-nightly.5 (in working tree): HIG **A/B Compare** Hub (Format, Route, Dual-DAC & Full Blind Mode)
+
+- **`PlayerDockAction.AB_COMPARE` (`PlayerUiConfig.kt`, `NowPlayingComponents.kt`):** Added the compact `A/B` swipebar action (also updated `"Trip"` → `"Rive"`).
+- **Clean-Room A/B Engine (`AbCompareEngine.kt`, `AbCompareEngineTest.kt`):** Matches duplicate songs across formats/bitrates/sample rates via `CanonicalSongMatcher`, supports **`DualDacMode`** (`Single DAC` | `Dual-DAC A/B` | `Dual-DAC Mirror` *clock-locked*), **`AbRouteTarget`** (`Wired` | `USB DAC` | `Bluetooth` | `Wi-Fi / Cast`), **hands-free Auto-Switch Loop** (`Manual | 4s | 8s | 16s`), and **full Blind A/B masking** across Format, Route, and Dual-DAC labels with reveal & accuracy scoring.
+- **HIG-Polished `AbCompareSheet.kt`:** Continuous squircle corners (`ContinuousRoundedShape`), obsidian grouped surfaces (`rememberHigColors()`), `0.5.dp` `higHairline()` separators, `HigType` typography, `higSnappySpring()` animated selection cards, `higPressable()` + haptics, and 5s red-shake double-tap `HigArmAndConfirmButton` blind score reset.
+
+## v1.0.2-nightly.4: Monolith Refactors (−2,203 lines), Auto-Reopen After Update, HIG Standardization, Right-Side Scroll Margin & Conditional Leaderboards
 
 - **Monolith Refactors (−2,203 lines, zero behavior change):**
   - **`SettingsScreen.kt` (`4,830 → 3,968`, −862 lines):** Extracted `SettingsDiagnosticsCards.kt` (`DiagnosticsActionRow`, `DiagnosticsOverviewCard`, `DiagnosticsLocationCard`, `DiagnosticsOperationsCard`) and `SettingsLyricsSection.kt` (`LyricsFontScaleSliderCard`, `UiSoundVolumeSliderCard`, `LyricsCustomizationSection`).

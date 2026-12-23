@@ -612,6 +612,7 @@ enum class PlayerDockAction(
     DAC_PROBE("dac_probe", "DAC Probe"),
     DAC_IT("dac_it", "Dac It"),
     TRIP_PLAYLIST("trip_playlist", "Rive"),
+    AB_COMPARE("ab_compare", "A/B"),
     SETTINGS("settings", "Settings"),
     ;
 

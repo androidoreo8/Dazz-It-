@@ -1,0 +1,404 @@
+package app.dazzit.player.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.dazzit.player.core.AbAutoSwitchInterval
+import app.dazzit.player.core.AbCompareCandidate
+import app.dazzit.player.core.AbCompareState
+import app.dazzit.player.core.AbRouteTarget
+import app.dazzit.player.core.AbSlot
+import app.dazzit.player.core.DualDacMode
+import app.dazzit.player.ui.hig.ContinuousRoundedShape
+import app.dazzit.player.ui.hig.HigArmAndConfirmButton
+import app.dazzit.player.ui.hig.HigButton
+import app.dazzit.player.ui.hig.HigRadius
+import app.dazzit.player.ui.hig.HigSegmentedControl
+import app.dazzit.player.ui.hig.HigSheet
+import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.hig.HigSwitch
+import app.dazzit.player.ui.hig.HigType
+import app.dazzit.player.ui.hig.higHairline
+import app.dazzit.player.ui.hig.higPressable
+import app.dazzit.player.ui.hig.higSnappySpring
+import app.dazzit.player.ui.hig.rememberHigColors
+import app.dazzit.player.ui.theme.MonoSmStyle
+
+/**
+ * HIG-styled A/B Comparison sheet launched from the `A/B` swipebar action.
+ * Uses continuous squircle corners, obsidian grouped surfaces, 1px hairline separators,
+ * spring press feedback, and full Blind A/B masking across Format, Dual-DAC, and Route modes.
+ */
+@Composable
+fun AbCompareSheet(
+    visible: Boolean,
+    state: AbCompareState,
+    candidates: List<AbCompareCandidate>,
+    onDismiss: () -> Unit,
+    onToggleSlot: () -> Unit,
+    onToggleBlindMode: (Boolean) -> Unit,
+    onToggleLoudnessMatch: (Boolean) -> Unit,
+    onSelectAutoSwitch: (AbAutoSwitchInterval) -> Unit = {},
+    onResetBlindScore: () -> Unit = {},
+    onSelectDualDacMode: (DualDacMode) -> Unit,
+    onSelectRouteA: (AbRouteTarget) -> Unit = {},
+    onSelectRouteB: (AbRouteTarget) -> Unit = {},
+    onToggleRouteSlot: () -> Unit = {},
+    onSubmitBlindGuess: (AbSlot) -> Unit,
+    onPickSlotB: (AbCompareCandidate) -> Unit,
+) {
+    if (!visible) return
+    val colors = rememberHigColors()
+    val haptics = LocalHapticFeedback.current
+    val cardShape = ContinuousRoundedShape(HigRadius.group)
+    val rowShape = ContinuousRoundedShape(HigRadius.control)
+
+    HigSheet(
+        onDismissRequest = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = HigSpacing.x2, vertical = HigSpacing.x1)
+                .testTag("ab_compare_sheet"),
+            verticalArrangement = Arrangement.spacedBy(HigSpacing.x2),
+        ) {
+            Text(
+                text = "A/B Compare",
+                style = HigType.title2.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.label,
+            )
+
+            // Active A / B tactile squircle cards
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+            ) {
+                listOf(AbSlot.A, AbSlot.B).forEach { slot ->
+                    val selected = state.activeSlot == slot
+                    val bg by animateColorAsState(
+                        targetValue = if (selected) colors.accent.copy(alpha = 0.18f) else colors.secondaryGroupedBackground,
+                        animationSpec = higSnappySpring(),
+                        label = "abSlotBg",
+                    )
+                    val borderCol by animateColorAsState(
+                        targetValue = if (selected) colors.accent else colors.separator.copy(alpha = 0.45f),
+                        animationSpec = higSnappySpring(),
+                        label = "abSlotBorder",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 72.dp)
+                            .higPressable(0.97f)
+                            .clip(cardShape)
+                            .background(bg)
+                            .border(width = if (selected) 1.5.dp else 0.75.dp, color = borderCol, shape = cardShape)
+                            .clickable {
+                                if (!selected) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleSlot()
+                                }
+                            }
+                            .padding(HigSpacing.x2)
+                            .testTag("ab_slot_${slot.name.lowercase()}"),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = slot.name,
+                                style = HigType.title3.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (selected) colors.accent else colors.label,
+                            )
+                            Text(
+                                text = state.displayLabelFor(slot),
+                                style = MonoSmStyle,
+                                color = colors.secondaryLabel,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Blind mode guess CTA
+            if (state.blindMode && !state.revealed) {
+                Column(verticalArrangement = Arrangement.spacedBy(HigSpacing.half)) {
+                    Text(
+                        text = "Which sounds higher quality?",
+                        style = HigType.footnote,
+                        color = colors.secondaryLabel,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+                    ) {
+                        HigButton(
+                            text = "Guess A",
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSubmitBlindGuess(AbSlot.A)
+                            },
+                            modifier = Modifier.weight(1f).testTag("ab_guess_a"),
+                        )
+                        HigButton(
+                            text = "Guess B",
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSubmitBlindGuess(AbSlot.B)
+                            },
+                            modifier = Modifier.weight(1f).testTag("ab_guess_b"),
+                        )
+                    }
+                }
+            } else if (state.blindTrials > 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Blind score · ${state.blindWins} / ${state.blindTrials} correct",
+                        style = MonoSmStyle,
+                        color = colors.accent,
+                    )
+                    HigArmAndConfirmButton(
+                        idleLabel = "Reset",
+                        armedLabel = "Tap to reset",
+                        onConfirm = onResetBlindScore,
+                        modifier = Modifier.testTag("ab_reset_score"),
+                    )
+                }
+            }
+
+            // Hands-free Auto-Switch Loop (close your eyes & listen)
+            Column(verticalArrangement = Arrangement.spacedBy(HigSpacing.half)) {
+                Text("AUTO-SWITCH LOOP", style = HigType.footnote, color = colors.secondaryLabel)
+                HigSegmentedControl(
+                    options = AbAutoSwitchInterval.entries.map { it.label },
+                    selectedIndex = state.autoSwitchInterval.ordinal,
+                    onSelect = { idx -> onSelectAutoSwitch(AbAutoSwitchInterval.entries[idx]) },
+                    modifier = Modifier.fillMaxWidth().testTag("ab_autoswitch_control"),
+                )
+            }
+
+            // Grouped HIG toggle card (Blind A/B + Loudness Match with hairline divider)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .background(colors.secondaryGroupedBackground),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp)
+                        .padding(horizontal = HigSpacing.x2, vertical = HigSpacing.x1),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Blind A/B Mode", style = HigType.body, color = colors.label)
+                        Text(
+                            "Hide format, route & DAC labels until you guess",
+                            style = HigType.caption1,
+                            color = colors.secondaryLabel,
+                        )
+                    }
+                    HigSwitch(
+                        checked = state.blindMode,
+                        onCheckedChange = onToggleBlindMode,
+                        modifier = Modifier.testTag("ab_blind_toggle"),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = HigSpacing.x2)
+                        .height(0.5.dp)
+                        .background(higHairline()),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp)
+                        .padding(horizontal = HigSpacing.x2, vertical = HigSpacing.x1),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Loudness Match", style = HigType.body, color = colors.label)
+                        Text(
+                            "Trim gain so louder masters don't bias your ear",
+                            style = HigType.caption1,
+                            color = colors.secondaryLabel,
+                        )
+                    }
+                    HigSwitch(
+                        checked = state.loudnessMatchEnabled,
+                        onCheckedChange = onToggleLoudnessMatch,
+                        modifier = Modifier.testTag("ab_loudness_toggle"),
+                    )
+                }
+            }
+
+            // Dual-DAC Output selector
+            Column(verticalArrangement = Arrangement.spacedBy(HigSpacing.half)) {
+                Text("DUAL-DAC OUTPUT", style = HigType.footnote, color = colors.secondaryLabel)
+                HigSegmentedControl(
+                    options = DualDacMode.entries.map { it.label },
+                    selectedIndex = state.dualDacMode.ordinal,
+                    onSelect = { idx -> onSelectDualDacMode(DualDacMode.entries[idx]) },
+                    modifier = Modifier.fillMaxWidth().testTag("ab_dual_dac_control"),
+                )
+                Text(
+                    text = if (state.blindMode && !state.revealed) {
+                        "${state.dualDacMode.label} · ${state.displayDacLabel()}"
+                    } else {
+                        state.dualDacMode.subtitle
+                    },
+                    style = HigType.caption1,
+                    color = colors.secondaryLabel,
+                )
+            }
+
+            // Output Route A/B (Wired / USB DAC / Bluetooth / Wi-Fi / Cast)
+            Column(verticalArrangement = Arrangement.spacedBy(HigSpacing.half)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("OUTPUT ROUTE A/B", style = HigType.footnote, color = colors.secondaryLabel)
+                    Box(
+                        modifier = Modifier
+                            .higPressable(0.95f)
+                            .clip(CircleShape)
+                            .background(colors.accent.copy(alpha = 0.16f))
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleRouteSlot()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .testTag("ab_route_swap"),
+                    ) {
+                        val currentLabel = state.displayRouteLabelFor(state.activeRouteSlot)
+                        Text(
+                            text = "Active: ${state.activeRouteSlot.name} ($currentLabel)",
+                            style = MonoSmStyle,
+                            color = colors.accent,
+                        )
+                    }
+                }
+                if (state.blindMode && !state.revealed) {
+                    Text(
+                        text = "Routes hidden until you guess — tap Active pill to switch A ↔ B.",
+                        style = HigType.caption1,
+                        color = colors.secondaryLabel,
+                    )
+                } else {
+                    Text("Route A", style = HigType.caption1, color = colors.tertiaryLabel)
+                    HigSegmentedControl(
+                        options = AbRouteTarget.entries.map { it.label },
+                        selectedIndex = state.routeA.ordinal,
+                        onSelect = { idx -> onSelectRouteA(AbRouteTarget.entries[idx]) },
+                        modifier = Modifier.fillMaxWidth().testTag("ab_route_a_control"),
+                    )
+                    Text("Route B", style = HigType.caption1, color = colors.tertiaryLabel)
+                    HigSegmentedControl(
+                        options = AbRouteTarget.entries.map { it.label },
+                        selectedIndex = state.routeB.ordinal,
+                        onSelect = { idx -> onSelectRouteB(AbRouteTarget.entries[idx]) },
+                        modifier = Modifier.fillMaxWidth().testTag("ab_route_b_control"),
+                    )
+                }
+            }
+
+            // Matched versions list
+            if (candidates.size > 1) {
+                Column(verticalArrangement = Arrangement.spacedBy(HigSpacing.half)) {
+                    Text(
+                        text = "MATCHED VERSIONS (${candidates.size})",
+                        style = HigType.footnote,
+                        color = colors.secondaryLabel,
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(rowShape)
+                            .background(colors.secondaryGroupedBackground),
+                    ) {
+                        candidates.drop(1).take(4).forEachIndexed { idx, cand ->
+                            if (idx > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = HigSpacing.x2)
+                                        .height(0.5.dp)
+                                        .background(higHairline()),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = HigSpacing.minTouch)
+                                    .higPressable(0.98f)
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onPickSlotB(cand)
+                                    }
+                                    .padding(horizontal = HigSpacing.x2, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = if (state.blindMode && !state.revealed) "Hidden Format" else cand.specLabel,
+                                    style = MonoSmStyle,
+                                    color = colors.label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "Set B",
+                                    style = HigType.subheadline.copy(fontWeight = FontWeight.Medium),
+                                    color = colors.accent,
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = "No duplicate copy found yet — add another format or stream version of this song to compare.",
+                    style = HigType.caption1,
+                    color = colors.secondaryLabel,
+                )
+            }
+
+            Spacer(Modifier.height(HigSpacing.x1))
+        }
+    }
+}
