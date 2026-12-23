@@ -1722,6 +1722,10 @@ fun SettingsScreen(
                             }
                             item(key = "adv_github_updater") {
                                 val updaterScope = androidx.compose.runtime.rememberCoroutineScope()
+                                val updaterCtx = androidx.compose.ui.platform.LocalContext.current
+                                var updateChannel by remember {
+                                    mutableStateOf(app.dazzit.player.core.GitHubReleaseUpdater.loadChannel(updaterCtx))
+                                }
                                 var checkingUpdate by remember { mutableStateOf(false) }
                                 var updateMsg by remember { mutableStateOf<String?>(null) }
                                 var pendingRelease by remember { mutableStateOf<app.dazzit.player.core.CheckedUpdateResult?>(null) }
@@ -1731,17 +1735,24 @@ fun SettingsScreen(
                                     currentVersion = app.dazzit.player.BuildConfig.VERSION_NAME,
                                     isChecking = checkingUpdate,
                                     statusMessage = updateMsg,
+                                    selectedChannel = updateChannel,
+                                    onSelectChannel = { ch ->
+                                        updateChannel = ch
+                                        app.dazzit.player.core.GitHubReleaseUpdater.saveChannel(updaterCtx, ch)
+                                        updateMsg = "Channel set to ${ch.label}"
+                                    },
                                     onSaveRepoSlug = onSetGithubUpdaterRepoSlug,
                                     onCheckNow = {
                                         val slug = settings.githubUpdaterRepoSlug
                                         checkingUpdate = true
-                                        updateMsg = "Checking GitHub Releases…"
+                                        updateMsg = "Checking ${updateChannel.label} releases…"
                                         updaterScope.launch {
                                             val res = app.dazzit.player.core.GitHubReleaseUpdater.checkLatestRelease(
                                                 repoSlug = slug,
                                                 currentVersion = app.dazzit.player.BuildConfig.VERSION_NAME,
                                                 neverRemindVersion = settings.updaterNeverRemindVersion,
                                                 snoozedUntilMs = settings.updaterSnoozedUntilMs,
+                                                channel = updateChannel,
                                             )
                                             checkingUpdate = false
                                             res.onSuccess { checked ->

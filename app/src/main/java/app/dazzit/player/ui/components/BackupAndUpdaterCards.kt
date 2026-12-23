@@ -154,6 +154,8 @@ fun GitHubUpdaterSettingsCard(
     onSaveRepoSlug: (String) -> Unit,
     onCheckNow: () -> Unit,
     modifier: Modifier = Modifier,
+    selectedChannel: app.dazzit.player.core.UpdateChannel = app.dazzit.player.core.UpdateChannel.STABLE,
+    onSelectChannel: (app.dazzit.player.core.UpdateChannel) -> Unit = {},
 ) {
     var draftSlug by remember(repoSlug) { mutableStateOf(repoSlug) }
 
@@ -184,6 +186,40 @@ fun GitHubUpdaterSettingsCard(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Update Channel",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                app.dazzit.player.core.UpdateChannel.entries.forEach { ch ->
+                    val isSelected = ch == selectedChannel
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        border = if (isSelected) {
+                            androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                        } else {
+                            null
+                        },
+                        onClick = { onSelectChannel(ch) },
+                        modifier = Modifier.testTag("updater_channel_${ch.id}"),
+                    ) {
+                        Text(
+                            text = ch.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(

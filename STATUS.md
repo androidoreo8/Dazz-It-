@@ -4,6 +4,7 @@
 
 - **Dazzer Points Breakdown Window (`DazzerPoints.kt`, `AudioCodecBadge.kt`, `NowPlayingComponents.kt`):** Enriched `DazzerPointsResult` with structured breakdown scores (`sourceScore`, `headroomScore`, `dynamicsScore`, `clippingPenalty`, technical metadata, and mastering notes). Added `DazzerPointsBreakdownDialog` with score bars, technical details, mastering notes, and inline **Off / Number / Grade / Both** display-mode chips — opened both by **tapping the Dazzer Points circle/pill** below the fidelity pill and from the new **Dazzer Points** card at the top of the player **Audio Info** (`FileInfoSheet`).
 - **Theme-Blue Toggles (`HigSwitch.kt`):** Changed `HigSwitch`'s default `onColor` from iOS green (`rememberHigColors().systemGreen`) to `MaterialTheme.colorScheme.primary` so toggles match the app's main theme blue.
+- **Update Channel Picker (`GitHubReleaseUpdater.kt`, `BackupAndUpdaterCards.kt`, `SettingsScreen.kt`):** Added **Stable / Beta / Nightly** channel selector (default **`Stable`**, persisted in `dazzit_updater_prefs`), wiring `/releases/latest` for Stable and `/releases?per_page=15` for Beta/Nightly.
 - **Unit Test Sync (`CrateDiggingAndPolishTest.kt`, `DazuV3Test.kt`, `WaveLyricsVinylReelOverhaulTest.kt`):** Updated dock action count (`19` → `21`), `DazuProficiencyPreset` cycle (`PERFECT_SS_DACKER`), and Edge Deck landscape geometry expectations.
 
 ## Beta Prep: R8 Release Compaction (`62.64 MB → 25.60 MB`), Instant Indexing, Legal Docs, Player UI Audit Fixes & `Dac It` Swipebar Action

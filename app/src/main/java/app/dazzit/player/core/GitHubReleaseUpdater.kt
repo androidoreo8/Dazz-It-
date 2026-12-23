@@ -35,13 +35,39 @@ data class CheckedUpdateResult(
     val suppressedByPreference: Boolean,
 )
 
+enum class UpdateChannel(val id: String, val label: String) {
+    STABLE("stable", "Stable"),
+    BETA("beta", "Beta"),
+    NIGHTLY("nightly", "Nightly"),
+    ;
+
+    companion object {
+        fun fromId(raw: String?): UpdateChannel =
+            entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: STABLE
+    }
+}
+
 /**
  * Fetches release tags and changelogs from the GitHub Releases REST API using a
  * configurable `owner/repo` slug. Strictly Play-compliant: opens the release page or
  * APK URL via system intent — never downloads/executes dynamic code inside the app.
  */
 object GitHubReleaseUpdater {
+    private const val PREFS_NAME = "dazzit_updater_prefs"
+    private const val KEY_CHANNEL = "update_channel"
     private val json = Json { ignoreUnknownKeys = true }
+
+    fun loadChannel(context: android.content.Context): UpdateChannel {
+        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        return UpdateChannel.fromId(prefs.getString(KEY_CHANNEL, UpdateChannel.STABLE.id))
+    }
+
+    fun saveChannel(context: android.content.Context, channel: UpdateChannel) {
+        context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CHANNEL, channel.id)
+            .apply()
+    }
 
     fun normalizeSlug(raw: String): String {
         val cleaned = raw.trim()
@@ -97,6 +123,7 @@ object GitHubReleaseUpdater {
         currentVersion: String,
         neverRemindVersion: String,
         snoozedUntilMs: Long,
+        channel: UpdateChannel = UpdateChannel.STABLE,
     ): Result<CheckedUpdateResult> = withContext(Dispatchers.IO) {
         val slug = normalizeSlug(repoSlug)
         if (slug.isEmpty()) {
@@ -105,7 +132,12 @@ object GitHubReleaseUpdater {
             )
         }
         runCatching {
-            val endpoint = URL("https://api.github.com/repos/$slug/releases/latest")
+            val endpointUrl = if (channel == UpdateChannel.STABLE) {
+                "https://api.github.com/repos/$slug/releases/latest"
+            } else {
+                "https://api.github.com/repos/$slug/releases?per_page=15"
+            }
+            val endpoint = URL(endpointUrl)
             val conn = (endpoint.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 10_000
@@ -120,7 +152,18 @@ object GitHubReleaseUpdater {
             }
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             conn.disconnect()
-            val payload = json.decodeFromString<GitHubReleasePayload>(body)
+            val payload = if (channel == UpdateChannel.STABLE) {
+                json.decodeFromString<GitHubReleasePayload>(body)
+            } else {
+                val list = json.decodeFromString<List<GitHubReleasePayload>>(body).filterNot { it.draft }
+                when (channel) {
+                    UpdateChannel.NIGHTLY -> list.firstOrNull { rel ->
+                        val t = rel.tag_name.lowercase()
+                        t.contains("nightly") || t.contains("canary") || t.contains("dev")
+                    } ?: list.firstOrNull()
+                    else -> list.firstOrNull()
+                } ?: error("No ${channel.label} releases found for $slug")
+            }
             val version = payload.tag_name.ifBlank { payload.name }.trim()
             val isNewer = compareSemver(version, currentVersion) > 0
             val suppressed = isNewer && !shouldPromptUser(
