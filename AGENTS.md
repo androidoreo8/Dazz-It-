@@ -18,3 +18,28 @@ Read `BRIEF.md` and `STATUS.md` first. Then:
 ## Interface copy
 
 Keep labels short. Use familiar icons with accessible names. Explain a complex setting in at most one simple English sentence. Share controls across protocols when the action is the same.
+
+## Apple Motion & Polish
+
+Translate Apple fluid-interface and HIG principles (`.agents/skills/apple-design/SKILL.md`, `docs/HIG-AUDIT.md`) strictly into **idiomatic Kotlin + Jetpack Compose** using Dazz It!'s existing primitives in `ui/hig/` and `ui/theme/DazzitMotion.kt`. **Never introduce web/CSS code, DOM patterns, or proprietary Apple assets/fonts.**
+
+### 1. Protected Boundaries (Do Not Touch)
+- **Audio & fidelity core:** Never modify `rust-core/`, `OutputStatus` fidelity logic (`rust-core/src/fidelity.rs`, `core/`), or audio engines (`hardware/`, `stream/`) for UI polish.
+- **Mechanical & gameplay rules:** Never alter Open Reel unmounted swipe-pause rules (`OpenReelNowPlayingScreen.kt`, `CassetteNowPlayingScreen.kt`) or `dazu!` / `dazhu` rhythm engines and visualizers.
+- **Player & Library layouts:** Preserve the visual layouts and tactile decks of all Now Playing UIs (`*NowPlaying*.kt`, `AnalogPlayerChrome.kt`, `NowPlayingComponents.kt`, `PortableWalkmanCassetteView.kt`) and custom Library view renderers (`LibraryArcViews`, `LibrarySpatialViews`, `LibraryWall3DView`, `LibraryCoverFlowView`, `LibraryCardVisuals`, `SpatialCovers`). Refer to `docs/HIG-AUDIT.md` for the full protected file list.
+
+### 2. Compose Physics & Gesture Mapping (Feel Over Redesign)
+Enhance tactile responsiveness without replacing Dazz It!'s custom decks or identity:
+- **Springs over timers:** Use `spring(dampingRatio, stiffness)` via `higSnappySpring`, `higSmoothSpring`, `higToggleSpring` (`HigMotion.kt`), or `DazzitMotionConfig` (`microSpringSpec`, `smoothSpringSpec`, `higSpringStiffness(responseSeconds, speed)`). Default to critically/tightly damped springs (`dampingRatio` `0.84f–1.0f`); reserve subtle overshoot (`~0.78f–0.82f`) only for momentum-driven flicks, throws, or toggle snaps. Avoid fixed-duration `tween` for gesture-driven motion.
+- **Interruptible state (`Animatable` / `AnchoredDraggable`):** Drive draggable sheets, panels, and multi-detent controls with `Animatable` or `AnchoredDraggable` so motion always retargets from the live presentation value with zero jump and never locks out input mid-transition. Decompose 2D motion into independent X and Y `Animatable`s.
+- **1:1 tracking & velocity handoff (`pointerInput` + `VelocityTracker`):** Respond on pointer-down (never wait for release), respect the initial grab offset, apply a small hysteresis threshold (`~10.dp`) before committing drag direction, and pass release velocity into `Animatable.animateTo(..., initialVelocity = v)`. Project flick endpoints using exponential decay `current + (v / 1000f) * d / (1f - d)` (`d ≈ 0.998f`) before choosing the nearest snap target.
+- **Rubber-band boundaries:** Resist overscroll progressively with `(overshoot * dimension * 0.55f) / (dimension + 0.55f * abs(overshoot))` instead of hard stops.
+- **Compositor-friendly transforms (`graphicsLayer`):** Animate `scaleX`/`scaleY`, `translationX`/`translationY`, `alpha`, and trigger-anchored `transformOrigin` inside `Modifier.graphicsLayer` to avoid relayout churn. Use `Modifier.higPressable` (`0.97f`) or `Modifier.applePressScale` for instant press feedback.
+- **Spatial consistency & multimodal harmony:** Enter and exit along symmetric paths, anchor menus/popovers to their trigger, and fire visual state changes, `LocalHapticFeedback`, and UI sounds (when enabled) on the same causal frame—sparingly for real commits/snaps.
+- **Reduced motion & performance:** Always honor `LocalDazzitMotion` (`!motion.enabled` → `snap()` or short opacity cross-fade, no slides/overshoot) and `LocalDeepPerformanceMode` (drop backdrop blur and continuous motion cleanly).
+
+### 3. De-Androidify App Chrome (Keep Dazz It!'s Dark Audiophile Soul)
+Across non-player navigation, settings, sheets, dialogs, menus, switches, and lists, replace rigid Material/Android defaults (stock `Switch`/`RadioButton`, boxy ripples, harsh dividers, default `ModalBottomSheet`/`AlertDialog`, fixed `tween` transitions) with `ui/hig/` primitives:
+- **Controls & containers:** Prefer `HigSheet`, `HigPopoverMenu`, `HigSwitch` (tinted with `MaterialTheme.colorScheme.primary`), `HigCheckmark`, `HigButton`, `HigListSection`/`HigListRow`/`HigToggleRow`/`HigNavigationRow`, `HigLargeTitleBar`, and `HigSegmentedControl`.
+- **Surfaces, corners & spacing:** Use `ContinuousRoundedShape(HigRadius.*)`, `Modifier.higMaterial(HigMaterial.*, ...)` (Haze frosted blur over `LocalHigHazeState` with translucent fallback, never stacking light translucent layers), 1px adaptive `higHairline()` separators, `HigSpacing` 8dp grid with `44.dp` minimum touch targets, and `HigType` (`InterFontFamily` with size-specific tracking and inverse line-height).
+- **Dark audiophile identity:** Keep dark OLED/obsidian grouped surfaces (`rememberHigColors()`), active theme accent colors (`MaterialTheme.colorScheme.primary`), high legibility over translucent chrome, and clean-room fidelity standards intact.

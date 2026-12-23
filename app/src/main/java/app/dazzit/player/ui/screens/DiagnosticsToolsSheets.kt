@@ -138,9 +138,8 @@ fun MetadataConflictsSheet(
     onMassReject: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
+    app.dazzit.player.ui.hig.HigSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -459,9 +458,8 @@ fun CoverAndMetadataRepairSheet(
         }
     }
 
-    ModalBottomSheet(
+    app.dazzit.player.ui.hig.HigSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -712,9 +710,8 @@ fun PotentialDuplicatesSheet(
     onMassReject: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
+    app.dazzit.player.ui.hig.HigSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -1019,9 +1016,8 @@ fun BatchEnrichSheet(
     var includeMetadata by remember { mutableStateOf(true) }
     var skipExisting by remember { mutableStateOf(true) }
 
-    ModalBottomSheet(
+    app.dazzit.player.ui.hig.HigSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier

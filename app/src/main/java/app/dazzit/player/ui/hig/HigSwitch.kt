@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -21,6 +20,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
@@ -48,6 +51,8 @@ fun HigSwitch(
     onColor: Color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
 ) {
     val colors = rememberHigColors()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
@@ -72,7 +77,7 @@ fun HigSwitch(
     )
 
     val stretchExtraDp = (thumbWidth.value - HigSwitchMetrics.ThumbDiameterDp) * if (checked) 1f else 0f
-    val thumbOffsetX = (higSwitchThumbOffsetDp(slideFraction) - stretchExtraDp).dp
+    val thumbOffsetXPx = with(density) { (higSwitchThumbOffsetDp(slideFraction) - stretchExtraDp).dp.toPx() }
 
     val toggleModifier = if (onCheckedChange != null) {
         Modifier
@@ -83,7 +88,10 @@ fun HigSwitch(
                 role = Role.Switch,
                 interactionSource = interactionSource,
                 indication = null,
-                onValueChange = onCheckedChange,
+                onValueChange = { next ->
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCheckedChange(next)
+                },
             )
     } else {
         Modifier
@@ -103,7 +111,7 @@ fun HigSwitch(
     ) {
         Box(
             modifier = Modifier
-                .offset(x = thumbOffsetX)
+                .graphicsLayer { translationX = thumbOffsetXPx }
                 .size(width = thumbWidth, height = HigSwitchMetrics.ThumbDiameterDp.dp)
                 .shadow(elevation = 1.5.dp, shape = CircleShape, clip = false)
                 .background(Color.White, CircleShape),

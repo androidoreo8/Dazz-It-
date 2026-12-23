@@ -99,6 +99,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
@@ -841,15 +844,12 @@ fun rememberPlayerArtworkSharedModifier(
             )
         }
     }
-    val enterFadeMs = if (motion.enabled) (140f / motion.clampedSpeed).roundToInt().coerceIn(70, 220) else 1
-    val exitFadeMs = if (motion.enabled) (110f / motion.clampedSpeed).roundToInt().coerceIn(50, 180) else 1
-
     return with(sharedCtx.sharedTransitionScope) {
         Modifier.sharedBounds(
             sharedContentState = rememberSharedContentState(key = "player_artwork"),
             animatedVisibilityScope = animatedVisibilityScope,
-            enter = fadeIn(tween(enterFadeMs)),
-            exit = fadeOut(tween(exitFadeMs)),
+            enter = fadeIn(motion.microSpringSpec()),
+            exit = fadeOut(motion.microSpringSpec()),
             boundsTransform = { _, _ -> boundsSpec },
             resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(
                 contentScale = ContentScale.Crop,
@@ -931,6 +931,7 @@ fun StitchMiniplayerCard(
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalDazzitMotion.current
+    val haptic = LocalHapticFeedback.current
     val adaptive = LocalDazzitAdaptive.current
     val sharedCtx = LocalSharedPlayerTransition.current
     val isMini = adaptive.miniplayerMinHeight < 58.dp
@@ -968,14 +969,13 @@ fun StitchMiniplayerCard(
                 )
             }
         }
-        val containerFadeMs = if (motion.enabled) (180f / motion.clampedSpeed).roundToInt().coerceIn(80, 260) else 1
         val containerSharedMod = if (canShareMorph && animatedVisibilityScope != null) {
             with(sharedCtx.sharedTransitionScope) {
                 Modifier.sharedBounds(
                     sharedContentState = rememberSharedContentState(key = "player_container"),
                     animatedVisibilityScope = animatedVisibilityScope,
-                    enter = fadeIn(tween(containerFadeMs)),
-                    exit = fadeOut(tween(containerFadeMs)),
+                    enter = fadeIn(motion.microSpringSpec()),
+                    exit = fadeOut(motion.microSpringSpec()),
                     boundsTransform = { _, _ -> containerBoundsSpec },
                     clipInOverlayDuringTransition = OverlayClip(cardShape),
                 )
@@ -1012,11 +1012,14 @@ fun StitchMiniplayerCard(
                         detectTapGestures(onTap = { latestOpen() })
                     }
                     .pointerInput(Unit) {
+                        val tracker = VelocityTracker()
                         var dragX = 0f
                         var dragY = 0f
                         var scrubbing = false
+                        val slopPx = 10.dp.toPx()
                         detectDragGestures(
                             onDragStart = {
+                                tracker.resetTracking()
                                 dragX = 0f
                                 dragY = 0f
                                 scrubbing = false
@@ -1029,10 +1032,11 @@ fun StitchMiniplayerCard(
                             },
                             onDrag = { change, drag ->
                                 change.consume()
+                                tracker.addPosition(change.uptimeMillis, change.position)
                                 dragX += drag.x
                                 dragY += drag.y
                                 val dur = latestDurationMs
-                                if (dur > 0L && size.width > 0 && (scrubbing || (abs(dragX) > 10f && abs(dragX) >= abs(dragY)))) {
+                                if (dur > 0L && size.width > 0 && (scrubbing || (abs(dragX) > slopPx && abs(dragX) >= abs(dragY)))) {
                                     scrubbing = true
                                     val ratio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
                                     scrubProgressState.value = ratio
@@ -1040,7 +1044,9 @@ fun StitchMiniplayerCard(
                                 }
                             },
                             onDragEnd = {
-                                if (!scrubbing && abs(dragY) > abs(dragX) && dragY < -36f) {
+                                val vy = tracker.calculateVelocity().y
+                                if (!scrubbing && abs(dragY) > abs(dragX) && (dragY < -36f || vy < -700f)) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     latestDismiss()
                                 }
                                 scrubbing = false
@@ -1147,17 +1153,31 @@ fun StitchMiniplayerCard(
                         detectTapGestures(onTap = { latestShuffle() })
                     }
                     .pointerInput(Unit) {
+                        val tracker = VelocityTracker()
                         var dragX = 0f
                         detectDragGestures(
-                            onDragStart = { dragX = 0f },
+                            onDragStart = {
+                                tracker.resetTracking()
+                                dragX = 0f
+                            },
                             onDragCancel = { dragX = 0f },
                             onDrag = { change, drag ->
                                 change.consume()
+                                tracker.addPosition(change.uptimeMillis, change.position)
                                 dragX += drag.x
                             },
                             onDragEnd = {
-                                if (dragX < -24f) latestPrev()
-                                else if (dragX > 24f) latestNext()
+                                val vx = tracker.calculateVelocity().x
+                                when {
+                                    dragX < -24f || vx < -500f -> {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        latestPrev()
+                                    }
+                                    dragX > 24f || vx > 500f -> {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        latestNext()
+                                    }
+                                }
                                 dragX = 0f
                             },
                         )
@@ -1183,17 +1203,31 @@ fun StitchMiniplayerCard(
                         detectTapGestures(onTap = { latestToggle() })
                     }
                     .pointerInput(Unit) {
+                        val tracker = VelocityTracker()
                         var dragX = 0f
                         detectDragGestures(
-                            onDragStart = { dragX = 0f },
+                            onDragStart = {
+                                tracker.resetTracking()
+                                dragX = 0f
+                            },
                             onDragCancel = { dragX = 0f },
                             onDrag = { change, drag ->
                                 change.consume()
+                                tracker.addPosition(change.uptimeMillis, change.position)
                                 dragX += drag.x
                             },
                             onDragEnd = {
-                                if (dragX < -24f) latestPrev()
-                                else if (dragX > 24f) latestNext()
+                                val vx = tracker.calculateVelocity().x
+                                when {
+                                    dragX < -24f || vx < -500f -> {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        latestPrev()
+                                    }
+                                    dragX > 24f || vx > 500f -> {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        latestNext()
+                                    }
+                                }
                                 dragX = 0f
                             },
                         )
@@ -1224,11 +1258,10 @@ fun StitchMiniplayerCard(
     }
 
     if (canShareMorph) {
-        val miniVisMs = if (motion.enabled) (190f / motion.clampedSpeed).roundToInt().coerceIn(80, 280) else 1
         AnimatedVisibility(
             visible = !sharedCtx.isExpanded,
-            enter = fadeIn(tween(miniVisMs)),
-            exit = fadeOut(tween(miniVisMs)),
+            enter = fadeIn(motion.microSpringSpec()),
+            exit = fadeOut(motion.microSpringSpec()),
         ) {
             MiniplayerCardBody(animatedVisibilityScope = this)
         }
@@ -1443,6 +1476,7 @@ fun StitchPrimaryNavBar(
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalDazzitMotion.current
+    val haptic = LocalHapticFeedback.current
     val adaptive = LocalDazzitAdaptive.current
     val density = LocalDensity.current
     val sharedCtx = LocalSharedPlayerTransition.current
@@ -1738,14 +1772,13 @@ private fun StitchCompactNavMiniplayer(
             )
         }
     }
-    val navContainerFadeMs = if (motion.enabled) (180f / motion.clampedSpeed).roundToInt().coerceIn(80, 260) else 1
     val containerSharedMod = if (sharedCtx != null && animatedVisibilityScope != null) {
         with(sharedCtx.sharedTransitionScope) {
             Modifier.sharedBounds(
                 sharedContentState = rememberSharedContentState(key = "player_container"),
                 animatedVisibilityScope = animatedVisibilityScope,
-                enter = fadeIn(tween(navContainerFadeMs)),
-                exit = fadeOut(tween(navContainerFadeMs)),
+                enter = fadeIn(motion.microSpringSpec()),
+                exit = fadeOut(motion.microSpringSpec()),
                 boundsTransform = { _, _ -> navContainerBoundsSpec },
                 clipInOverlayDuringTransition = OverlayClip(cardShape),
             )

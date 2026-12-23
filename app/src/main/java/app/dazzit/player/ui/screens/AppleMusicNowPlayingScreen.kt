@@ -449,10 +449,10 @@ fun AppleMusicNowPlayingScreen(
                             } else {
                                 (slideInVertically(
                                     spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow),
-                                ) { (it * 0.55f).toInt() } + fadeIn(tween(280))) togetherWith
+                                ) { (it * 0.55f).toInt() } + fadeIn(motion.microSpringSpec())) togetherWith
                                     (slideOutVertically(
                                         spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium),
-                                    ) { (-it * 0.45f).toInt() } + fadeOut(tween(200)))
+                                    ) { (-it * 0.45f).toInt() } + fadeOut(motion.microSpringSpec()))
                             }
                         },
                         label = "dazzleAppleLyrics",

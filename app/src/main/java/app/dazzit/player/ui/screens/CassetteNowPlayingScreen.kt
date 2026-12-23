@@ -768,13 +768,13 @@ fun CassetteNowPlayingScreen(
                 val outTarget = if (dir > 0) -1.22f else 1.22f
                 val outTilt = if (dir > 0) -3f else 3f
                 val exitJob = launch {
-                    swapSlideRatio.animateTo(outTarget, tween(motion.duration(290), easing = FastOutLinearInEasing))
+                    swapSlideRatio.animateTo(outTarget, motion.smoothSpringSpec())
                 }
                 val alphaOutJob = launch {
-                    swapAlpha.animateTo(0f, tween(motion.duration(240), easing = FastOutLinearInEasing))
+                    swapAlpha.animateTo(0f, motion.microSpringSpec())
                 }
                 val tiltOutJob = launch {
-                    swapTiltDeg.animateTo(outTilt, tween(motion.duration(240)))
+                    swapTiltDeg.animateTo(outTilt, motion.smoothSpringSpec())
                 }
                 exitJob.join()
                 alphaOutJob.join()
@@ -790,16 +790,16 @@ fun CassetteNowPlayingScreen(
 
                 emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_SLIDE)
                 val enterSlideJob = launch {
-                    swapSlideRatio.animateTo(0f, tween(motion.duration(300), easing = FastOutSlowInEasing))
+                    swapSlideRatio.animateTo(0f, motion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.34f))
                 }
                 val enterAlphaJob = launch {
-                    swapAlpha.animateTo(1f, tween(motion.duration(220), easing = FastOutSlowInEasing))
+                    swapAlpha.animateTo(1f, motion.microSpringSpec())
                 }
                 val enterTiltJob = launch {
-                    swapTiltDeg.animateTo(0f, tween(motion.duration(280), easing = FastOutSlowInEasing))
+                    swapTiltDeg.animateTo(0f, motion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.32f))
                 }
                 val enterScaleJob = launch {
-                    swapScale.animateTo(1.015f, tween(motion.duration(280), easing = FastOutSlowInEasing))
+                    swapScale.animateTo(1.015f, motion.smoothSpringSpec())
                 }
                 enterSlideJob.join()
                 enterAlphaJob.join()

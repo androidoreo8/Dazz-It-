@@ -102,7 +102,7 @@ fun GraphicEqDeckCard(
             ) {
                 Text("Reset Flat")
             }
-            Switch(
+            app.dazzit.player.ui.hig.HigSwitch(
                 checked = enabled,
                 onCheckedChange = onToggle,
                 modifier = Modifier.testTag("geq_enable_switch"),
@@ -293,7 +293,7 @@ fun ToneAndDitherCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = toneEnabled,
                     onCheckedChange = onToggleTone,
                     modifier = Modifier.testTag("tone_enable_switch"),
@@ -415,7 +415,7 @@ fun DitherCustomizableCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(
+            app.dazzit.player.ui.hig.HigSwitch(
                 checked = settings.enabled,
                 onCheckedChange = { onUpdate(settings.copy(enabled = it)) },
                 modifier = Modifier.testTag("dither_enable_switch"),
@@ -532,7 +532,7 @@ fun Tuning432Card(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(
+            app.dazzit.player.ui.hig.HigSwitch(
                 checked = settings.enabled,
                 onCheckedChange = { onUpdate(settings.copy(enabled = it)) },
                 modifier = Modifier.testTag("tuning_432_enable_switch"),
@@ -563,7 +563,7 @@ fun Tuning432Card(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(
+            app.dazzit.player.ui.hig.HigSwitch(
                 checked = settings.speedChangeEnabled,
                 onCheckedChange = { onUpdate(settings.copy(speedChangeEnabled = it)) },
                 modifier = Modifier.testTag("tuning_432_speed_change_switch"),
@@ -605,7 +605,7 @@ fun TubeAmpSimulatorCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(
+            app.dazzit.player.ui.hig.HigSwitch(
                 checked = settings.enabled,
                 onCheckedChange = { onUpdate(settings.copy(enabled = it)) },
                 modifier = Modifier.testTag("tube_amp_enable_switch"),
@@ -732,7 +732,7 @@ fun R2rDacSimulatorCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(
+            app.dazzit.player.ui.hig.HigSwitch(
                 checked = settings.enabled,
                 onCheckedChange = { onUpdate(settings.copy(enabled = it)) },
                 modifier = Modifier.testTag("r2r_dac_enable_switch"),

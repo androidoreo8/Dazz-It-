@@ -1,8 +1,6 @@
 package app.dazzit.player.ui.hig
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -38,14 +36,9 @@ fun HigCheckmark(
     color: Color = rememberHigColors().accent,
     size: Dp = 14.dp,
 ) {
-    val motion = LocalDazzitMotion.current
     val progress by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = if (!motion.enabled) {
-            snap()
-        } else {
-            tween(durationMillis = motion.duration(260), easing = HigEase)
-        },
+        animationSpec = higSnappySpring(),
         label = "higCheckmarkProgress",
     )
 

@@ -1854,7 +1854,7 @@ internal fun StreamingSettings(
                     .clickable { vm.streamOptions(options.copy(mode = mode)) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RadioButton(options.mode == mode, null)
+                app.dazzit.player.ui.hig.HigCheckmark(visible = options.mode == mode, size = 18.dp)
                 Column(Modifier.padding(12.dp)) {
                     Text(mode.label)
                     Text(
@@ -1873,7 +1873,7 @@ internal fun StreamingSettings(
                     .clickable { vm.streamOptions(options.copy(preferred = resolver)) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RadioButton(options.preferred == resolver, null)
+                app.dazzit.player.ui.hig.HigCheckmark(visible = options.preferred == resolver, size = 18.dp)
                 Text(resolver.name, Modifier.padding(12.dp))
             }
         }
@@ -1881,7 +1881,7 @@ internal fun StreamingSettings(
         fun setting(label: String, enabled: Boolean, change: (Boolean) -> StreamSettings) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, Modifier.weight(1f))
-                Switch(enabled, { vm.streamOptions(change(it)) })
+                app.dazzit.player.ui.hig.HigSwitch(enabled, { vm.streamOptions(change(it)) })
             }
         }
         setting("Auto Fallback", options.fallback) { options.copy(fallback = it) }
@@ -1970,7 +1970,7 @@ private fun AddonSourcesCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = webModulesEnabled,
                     onCheckedChange = vm::setWebModulesEnabled,
                     modifier = Modifier.testTag("web_modules_master_toggle"),
@@ -2090,7 +2090,7 @@ private fun AddonSourcesCard(
                             }
                         }
 
-                        Switch(
+                        app.dazzit.player.ui.hig.HigSwitch(
                             checked = entry.enabled,
                             onCheckedChange = { vm.toggleAddonSource(entry.id, it) },
                             modifier = Modifier.testTag("addon_source_toggle_${entry.id}"),
@@ -2187,7 +2187,7 @@ private fun AddonSourcesCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = uiState.settings.allowLocalHttpForModules,
                     onCheckedChange = vm::setAllowLocalHttpForModules,
                     modifier = Modifier.testTag("streaming_allow_local_http_toggle"),
@@ -2417,7 +2417,7 @@ private fun ScrobblingCard(vm: DazzitViewModel) {
                             Text("Connect")
                         }
                     }
-                    Switch(
+                    app.dazzit.player.ui.hig.HigSwitch(
                         checked = enabled,
                         onCheckedChange = { checked ->
                             val next = when (service) {
@@ -2441,7 +2441,7 @@ private fun ScrobblingCard(vm: DazzitViewModel) {
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = config.sendNowPlaying,
                     onCheckedChange = { vm.setScrobbleConfig(config.copy(sendNowPlaying = it)) },
                     modifier = Modifier.testTag("scrobble_now_playing_toggle"),
@@ -2657,7 +2657,7 @@ private fun DiscordRichPresenceCard(vm: DazzitViewModel) {
                         },
                     )
                 }
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = config.enabled,
                     onCheckedChange = { vm.setDiscordPresenceConfig(config.copy(enabled = it)) },
                     modifier = Modifier.testTag("discord_rp_toggle"),
@@ -2818,21 +2818,21 @@ private fun DiscordRichPresenceCard(vm: DazzitViewModel) {
 
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text("Show Track Timestamps", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = config.showTimestamps,
                     onCheckedChange = { vm.setDiscordPresenceConfig(config.copy(showTimestamps = it)) },
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text("Show Codec / Hi-Res Badge", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = config.showCodecBadge,
                     onCheckedChange = { vm.setDiscordPresenceConfig(config.copy(showCodecBadge = it)) },
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text("Clear Activity When Paused", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = config.clearActivityOnPause,
                     onCheckedChange = { vm.setDiscordPresenceConfig(config.copy(clearActivityOnPause = it)) },
                 )
@@ -3061,7 +3061,7 @@ private fun SpotifyConnectCard(
                         modifier = Modifier.testTag("spotify_unofficial_label"),
                     )
                 }
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = settings.spotifyUnofficialEnabled,
                     onCheckedChange = vm::setSpotifyUnofficialEnabled,
                     modifier = Modifier.testTag("spotify_unofficial_master_toggle"),
@@ -3222,7 +3222,7 @@ private fun SpotifyConnectCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = settings.spotifyAutoSyncPlaylists,
                     onCheckedChange = vm::setSpotifyAutoSyncPlaylists,
                     modifier = Modifier.testTag("spotify_auto_sync_toggle"),
@@ -3241,7 +3241,7 @@ private fun SpotifyConnectCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = settings.spotifyCanvasEnabled,
                     onCheckedChange = vm::setSpotifyCanvasEnabled,
                     modifier = Modifier.testTag("spotify_canvas_toggle"),
@@ -3260,7 +3260,7 @@ private fun SpotifyConnectCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = settings.spotifyCanvasMatchAllTracks,
                     onCheckedChange = vm::setSpotifyCanvasMatchAllTracks,
                     enabled = settings.spotifyCanvasEnabled,
@@ -3280,7 +3280,7 @@ private fun SpotifyConnectCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = settings.canvasOnNowPlayingPoster,
                     onCheckedChange = vm::setCanvasOnNowPlayingPoster,
                     modifier = Modifier.testTag("canvas_now_playing_poster_toggle"),
@@ -3299,7 +3299,7 @@ private fun SpotifyConnectCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = settings.canvasOnHomeHero,
                     onCheckedChange = vm::setCanvasOnHomeHero,
                     modifier = Modifier.testTag("canvas_home_hero_toggle"),

@@ -1,8 +1,9 @@
 package app.dazzit.player.ui.hig
 
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,14 +13,18 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +32,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -34,8 +44,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.theme.LocalDazzitMotion
+import app.dazzit.player.ui.theme.projectMomentumPx
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Pure alpha calculation for large-to-inline title crossfade:
@@ -147,7 +161,12 @@ fun HigSegmentedControl(
 ) {
     if (options.isEmpty()) return
     val colors = rememberHigColors()
+    val motion = LocalDazzitMotion.current
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
+    val latestOnSelect by rememberUpdatedState(onSelect)
     val trackShape = remember { ContinuousRoundedShape(9.dp) }
     val thumbShape = remember { ContinuousRoundedShape(7.dp) }
     val thumbColor = if (colors.isDark) Color(0xFF636366) else Color.White
@@ -161,49 +180,113 @@ fun HigSegmentedControl(
             .padding(2.dp),
     ) {
         val segmentWidth = maxWidth / options.size
-        val thumbOffsetX by animateDpAsState(
-            targetValue = segmentWidth * safeIndex,
-            animationSpec = higSmoothSpring(),
-            label = "higSegmentedThumbX",
-        )
+        val segmentWidthPx = with(density) { segmentWidth.toPx() }.coerceAtLeast(1f)
+        val maxOffsetPx = segmentWidthPx * options.lastIndex
+        val thumbOffsetX = remember { Animatable(safeIndex * segmentWidthPx) }
+        var lastScrubIndex by remember { mutableIntStateOf(safeIndex) }
+
+        LaunchedEffect(safeIndex, segmentWidthPx) {
+            lastScrubIndex = safeIndex
+            val targetPx = safeIndex * segmentWidthPx
+            if (motion.enabled) {
+                thumbOffsetX.animateTo(targetPx, motion.smoothSpringSpec())
+            } else {
+                thumbOffsetX.snapTo(targetPx)
+            }
+        }
 
         Box(
             modifier = Modifier
-                .offset(x = thumbOffsetX)
-                .width(segmentWidth)
-                .fillMaxHeight()
-                .shadow(elevation = 1.dp, shape = thumbShape, clip = false)
-                .background(color = thumbColor, shape = thumbShape),
-        )
-
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Start,
-        ) {
-            options.forEachIndexed { index, label ->
-                val isSelected = index == safeIndex
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(thumbShape)
-                        .semantics { selected = isSelected }
-                        .clickable(
-                            role = Role.Tab,
-                            onClick = { onSelect(index) },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = HigType.subheadline.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        ),
-                        color = colors.label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                .fillMaxSize()
+                .pointerInput(options.size, segmentWidthPx) {
+                    val tracker = VelocityTracker()
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            tracker.resetTracking()
+                            lastScrubIndex = (thumbOffsetX.value / segmentWidthPx).roundToInt().coerceIn(0, options.lastIndex)
+                            scope.launch { thumbOffsetX.stop() }
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            val nextPx = (thumbOffsetX.value + dragAmount).coerceIn(0f, maxOffsetPx)
+                            scope.launch { thumbOffsetX.snapTo(nextPx) }
+                            val hoverIdx = (nextPx / segmentWidthPx).roundToInt().coerceIn(0, options.lastIndex)
+                            if (hoverIdx != lastScrubIndex) {
+                                lastScrubIndex = hoverIdx
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        },
+                        onDragEnd = {
+                            val vx = tracker.calculateVelocity().x
+                            val projected = thumbOffsetX.value + projectMomentumPx(vx, decelerationRate = 0.992f)
+                            val targetIdx = (projected / segmentWidthPx).roundToInt().coerceIn(0, options.lastIndex)
+                            if (targetIdx != safeIndex) {
+                                latestOnSelect(targetIdx)
+                            }
+                            scope.launch {
+                                if (motion.enabled) {
+                                    thumbOffsetX.animateTo(
+                                        targetValue = targetIdx * segmentWidthPx,
+                                        animationSpec = motion.momentumSpringSpec(),
+                                        initialVelocity = vx,
+                                    )
+                                } else {
+                                    thumbOffsetX.snapTo(targetIdx * segmentWidthPx)
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch {
+                                thumbOffsetX.animateTo(safeIndex * segmentWidthPx, motion.smoothSpringSpec())
+                            }
+                        },
                     )
+                },
+        ) {
+            Box(
+                modifier = Modifier
+                    .graphicsLayer { translationX = thumbOffsetX.value }
+                    .width(segmentWidth)
+                    .fillMaxHeight()
+                    .shadow(elevation = 1.dp, shape = thumbShape, clip = false)
+                    .background(color = thumbColor, shape = thumbShape),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Start,
+            ) {
+                options.forEachIndexed { index, label ->
+                    val isSelected = index == safeIndex
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(thumbShape)
+                            .semantics { selected = isSelected }
+                            .clickable(
+                                role = Role.Tab,
+                                onClick = {
+                                    if (!isSelected) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    onSelect(index)
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = HigType.subheadline.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            ),
+                            color = colors.label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

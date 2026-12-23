@@ -62,24 +62,24 @@ internal fun OfflinePanel(state: DazzitUiState, vm: DazzitViewModel) {
             if (!host) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Low-bandwidth audio")
-                    Switch(light, { light = it; roomPrefs.edit().putBoolean("light", it).apply() })
+                    app.dazzit.player.ui.hig.HigSwitch(light, { light = it; roomPrefs.edit().putBoolean("light", it).apply() })
                 }
                 if (light) Text("Host audio uses 96 kbps Opus to reduce network delays.", style = MaterialTheme.typography.bodySmall)
             }
             if (host) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Approve requests")
-                Switch(approve, { approve = it })
+                app.dazzit.player.ui.hig.HigSwitch(approve, { approve = it })
             }
         }
         if (host || (active && state.guestControl)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Mute host")
-            Switch(if (active) state.muteHost else muted, {
+            app.dazzit.player.ui.hig.HigSwitch(if (active) state.muteHost else muted, {
                 if (!active) muted = it else if (host) vm.setOfflineControls(it, state.guestControl) else vm.guestMute(it)
             })
         }
         if (host) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Allow guest control")
-            Switch(if (active) state.guestControl else allow, {
+            app.dazzit.player.ui.hig.HigSwitch(if (active) state.guestControl else allow, {
                 if (active) vm.setOfflineControls(state.muteHost, it) else allow = it
             })
         }

@@ -1179,6 +1179,7 @@ private fun MultiLineLyricsListViewport(
     }
 
     val hasActiveLock = lyrics.isSynced && activeLineIdx >= 0
+    val motion = LocalDazzitMotion.current
 
     LazyColumn(
         state = listState,
@@ -1223,8 +1224,8 @@ private fun MultiLineLyricsListViewport(
 
             AnimatedVisibility(
                 visible = !(hidePast && isPast),
-                enter = fadeIn(tween(260)) + expandVertically(tween(260)),
-                exit = fadeOut(tween(280)) + shrinkVertically(tween(280)),
+                enter = fadeIn(motion.microSpringSpec()) + expandVertically(motion.smoothSpringSpec()),
+                exit = fadeOut(motion.microSpringSpec()) + shrinkVertically(motion.smoothSpringSpec()),
             ) {
                 StyledLyricRow(
                     line = line,
@@ -1856,7 +1857,7 @@ private fun CinemaLyricsViewport(
                 if (!motion.enabled) {
                     fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                 } else {
-                    fadeIn(tween(340)) togetherWith fadeOut(tween(240))
+                    fadeIn(motion.smoothSpringSpec()) togetherWith fadeOut(motion.microSpringSpec())
                 }
             },
             label = "cinemaSubtitleLine",
@@ -1952,8 +1953,8 @@ private fun MinimalSingleLineViewport(
                 if (!motion.enabled) {
                     fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                 } else {
-                    (fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 4 }) togetherWith
-                        (fadeOut(tween(200)) + slideOutVertically(tween(200)) { -it / 4 })
+                    (fadeIn(motion.microSpringSpec()) + slideInVertically(motion.smoothSpringSpec()) { it / 4 }) togetherWith
+                        (fadeOut(motion.microSpringSpec()) + slideOutVertically(motion.smoothSpringSpec()) { -it / 4 })
                 }
             },
             label = "minimalSingleLine",

@@ -160,10 +160,9 @@ fun OutputCastWidditSheet(
         castRoutes = controller.listCastRoutes()
     }
 
-    ModalBottomSheet(
+    app.dazzit.player.ui.hig.HigSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.testTag("output_cast_widdit_sheet"),
     ) {
         Column(

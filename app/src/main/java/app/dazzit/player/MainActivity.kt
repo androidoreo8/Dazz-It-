@@ -88,6 +88,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalContext
 import app.dazzit.player.data.AppleMusicPlayerConfig
 import app.dazzit.player.data.AttachFrameMetricsTelemetry
+import app.dazzit.player.ui.hig.HigSimpleAlertDialog
+import app.dazzit.player.ui.hig.LocalHigHazeState
+import app.dazzit.player.ui.hig.higBlurSource
+import app.dazzit.player.ui.theme.projectMomentumPx
+import app.dazzit.player.ui.theme.rubberBandPx
+import dev.chrisbanes.haze.HazeState
 import app.dazzit.player.data.DisplayRefreshRateTarget
 import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.data.LibraryTheme
@@ -569,18 +575,13 @@ class MainActivity : ComponentActivity() {
                 ) {
                 if (showDapApps.value) DapApps { showDapApps.value = false }
                 if (uiState.nativePrompt) {
-                    androidx.compose.material3.AlertDialog(
+                    HigSimpleAlertDialog(
+                        title = "Exclusive USB",
+                        message = "Lower your DAC volume first. Native DSD bypasses app volume and EQ. Allow for this connection?",
+                        confirmLabel = "Allow",
+                        dismissLabel = "Cancel",
+                        onConfirm = { vm.confirmNative(true) },
                         onDismissRequest = { vm.confirmNative(false) },
-                        title = { Text("Exclusive USB") },
-                        text = { Text("Lower your DAC volume first. Native DSD bypasses app volume and EQ. Allow for this connection?") },
-                        confirmButton = {
-                            androidx.compose.material3.TextButton(onClick = { vm.confirmNative(true) }) {
-                                Text("Allow")
-                            }
-                        },
-                        dismissButton = {
-                            androidx.compose.material3.TextButton(onClick = { vm.confirmNative(false) }) { Text("Cancel") }
-                        },
                     )
                 }
                 AttachFrameMetricsTelemetry(
@@ -828,7 +829,9 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    val rootHazeState = remember { HazeState() }
                     CompositionLocalProvider(
+                        LocalHigHazeState provides rootHazeState,
                         LocalPlayerExtraActions provides playerExtraActions,
                         LocalSharedPlayerTransition provides SharedPlayerTransitionContext(
                             sharedTransitionScope = this@SharedTransitionLayout,
@@ -856,7 +859,8 @@ class MainActivity : ComponentActivity() {
                                 scaleY = backgroundScale
                                 alpha = splashContentAlpha
                             }
-                            .clip(RoundedCornerShape(backgroundCornerDp)),
+                            .clip(RoundedCornerShape(backgroundCornerDp))
+                            .higBlurSource(rootHazeState),
                     ) {
                     NavHost(
                         navController = navController,
@@ -865,8 +869,11 @@ class MainActivity : ComponentActivity() {
                             val from = tabOrder(initialState.destination)
                             val to = tabOrder(targetState.destination)
                             if (from >= 0 && to >= 0) {
-                                if (motion.enabled) androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220))
-                                else androidx.compose.animation.EnterTransition.None
+                                if (motion.enabled) {
+                                    val dir = if (to >= from) 1 else -1
+                                    fadeIn(motion.microSpringSpec()) +
+                                        androidx.compose.animation.slideInHorizontally(motion.smoothSpringSpec()) { (it * 0.04f * dir).roundToInt() }
+                                } else androidx.compose.animation.EnterTransition.None
                             } else {
                                 motion.tabEnter(1)
                             }
@@ -875,8 +882,11 @@ class MainActivity : ComponentActivity() {
                             val from = tabOrder(initialState.destination)
                             val to = tabOrder(targetState.destination)
                             if (from >= 0 && to >= 0) {
-                                if (motion.enabled) androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180))
-                                else androidx.compose.animation.ExitTransition.None
+                                if (motion.enabled) {
+                                    val dir = if (to >= from) -1 else 1
+                                    fadeOut(motion.microSpringSpec()) +
+                                        androidx.compose.animation.slideOutHorizontally(motion.smoothSpringSpec()) { (it * 0.03f * dir).roundToInt() }
+                                } else androidx.compose.animation.ExitTransition.None
                             } else {
                                 motion.tabExit(-1)
                             }
@@ -885,8 +895,11 @@ class MainActivity : ComponentActivity() {
                             val from = tabOrder(initialState.destination)
                             val to = tabOrder(targetState.destination)
                             if (from >= 0 && to >= 0) {
-                                if (motion.enabled) androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220))
-                                else androidx.compose.animation.EnterTransition.None
+                                if (motion.enabled) {
+                                    val dir = if (to >= from) 1 else -1
+                                    fadeIn(motion.microSpringSpec()) +
+                                        androidx.compose.animation.slideInHorizontally(motion.smoothSpringSpec()) { (it * 0.04f * dir).roundToInt() }
+                                } else androidx.compose.animation.EnterTransition.None
                             } else {
                                 motion.tabEnter(-1)
                             }
@@ -895,8 +908,11 @@ class MainActivity : ComponentActivity() {
                             val from = tabOrder(initialState.destination)
                             val to = tabOrder(targetState.destination)
                             if (from >= 0 && to >= 0) {
-                                if (motion.enabled) androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180))
-                                else androidx.compose.animation.ExitTransition.None
+                                if (motion.enabled) {
+                                    val dir = if (to >= from) -1 else 1
+                                    fadeOut(motion.microSpringSpec()) +
+                                        androidx.compose.animation.slideOutHorizontally(motion.smoothSpringSpec()) { (it * 0.03f * dir).roundToInt() }
+                                } else androidx.compose.animation.ExitTransition.None
                             } else {
                                 motion.tabExit(1)
                             }
@@ -1969,11 +1985,9 @@ class MainActivity : ComponentActivity() {
                     }
 
                     // Full-screen Now Playing shared-element overlay with finger-tracked drag-to-dismiss
-                    val playerVisEnterMs = if (motion.enabled) (200f / motion.clampedSpeed).roundToInt().coerceIn(90, 280) else 1
-                    val playerVisExitMs = if (motion.enabled) (170f / motion.clampedSpeed).roundToInt().coerceIn(80, 240) else 1
                     val playerContainerBoundsSpec = remember(motion.enabled, motion.clampedSpeed) {
                         if (!motion.enabled) {
-                            androidx.compose.animation.core.tween<androidx.compose.ui.geometry.Rect>(1)
+                            androidx.compose.animation.core.snap<androidx.compose.ui.geometry.Rect>()
                         } else {
                             val speed = motion.clampedSpeed
                             androidx.compose.animation.core.spring(
@@ -1985,8 +1999,8 @@ class MainActivity : ComponentActivity() {
                     }
                     AnimatedVisibility(
                         visible = isPlayerExpanded,
-                        enter = if (!motion.enabled) EnterTransition.None else fadeIn(androidx.compose.animation.core.tween(playerVisEnterMs)),
-                        exit = if (!motion.enabled) ExitTransition.None else fadeOut(androidx.compose.animation.core.tween(playerVisExitMs)),
+                        enter = if (!motion.enabled) EnterTransition.None else fadeIn(motion.microSpringSpec()),
+                        exit = if (!motion.enabled) ExitTransition.None else fadeOut(motion.microSpringSpec()),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         val sheetRadiusDp = lerp(0f, 28f, dismissProgress).dp
@@ -1997,8 +2011,8 @@ class MainActivity : ComponentActivity() {
                                 Modifier.sharedBounds(
                                     sharedContentState = rememberSharedContentState(key = "player_container"),
                                     animatedVisibilityScope = this@AnimatedVisibility,
-                                    enter = fadeIn(androidx.compose.animation.core.tween(playerVisEnterMs)),
-                                    exit = fadeOut(androidx.compose.animation.core.tween(playerVisExitMs)),
+                                    enter = fadeIn(motion.microSpringSpec()),
+                                    exit = fadeOut(motion.microSpringSpec()),
                                     boundsTransform = { _, _ -> playerContainerBoundsSpec },
                                     clipInOverlayDuringTransition = OverlayClip(sheetShape),
                                 )
@@ -2031,15 +2045,26 @@ class MainActivity : ComponentActivity() {
                         ) {
                             val handleSheetDragDelta: (Float) -> Unit = { dy ->
                                 coroutineScope.launch {
-                                    sheetDragOffsetY.snapTo((sheetDragOffsetY.value + dy).coerceAtLeast(0f))
+                                    val candidate = sheetDragOffsetY.value + dy
+                                    val next = if (candidate < 0f) {
+                                        rubberBandPx(candidate, maxHeightPx * 0.28f, constant = 0.45f)
+                                    } else {
+                                        candidate
+                                    }
+                                    sheetDragOffsetY.snapTo(next)
                                 }
                             }
                             val handleSheetDragEnd: (Float) -> Unit = { vy ->
-                                if (vy > 900f || sheetDragOffsetY.value > maxHeightPx * 0.22f) {
+                                val projectedY = sheetDragOffsetY.value + projectMomentumPx(vy, decelerationRate = 0.996f)
+                                if (vy > 850f || projectedY > maxHeightPx * 0.24f) {
                                     isPlayerExpanded = false
                                 } else {
                                     coroutineScope.launch {
-                                        sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
+                                        sheetDragOffsetY.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = motion.momentumSpringSpec(),
+                                            initialVelocity = vy,
+                                        )
                                     }
                                 }
                             }
@@ -2649,14 +2674,13 @@ class MainActivity : ComponentActivity() {
                     )
                     val requests = vm.roster.requests.collectAsState()
                     requests.value.firstOrNull()?.let { guest ->
-                        androidx.compose.material3.AlertDialog(
+                        HigSimpleAlertDialog(
+                            title = "Join Widdit?",
+                            message = guest.name,
+                            confirmLabel = "Allow",
+                            dismissLabel = "Decline",
+                            onConfirm = { vm.roster.decide(guest.id, true) },
                             onDismissRequest = { vm.roster.decide(guest.id, false) },
-                            title = { androidx.compose.material3.Text("Join Widdit?") },
-                            text = { androidx.compose.material3.Text(guest.name) },
-                            confirmButton = { androidx.compose.material3.TextButton({ vm.roster.decide(guest.id, true) }) {
-                                androidx.compose.material3.Text("Allow") } },
-                            dismissButton = { androidx.compose.material3.TextButton({ vm.roster.decide(guest.id, false) }) {
-                                androidx.compose.material3.Text("Decline") } },
                         )
                     }
                     if (showOutputHubSheet) {

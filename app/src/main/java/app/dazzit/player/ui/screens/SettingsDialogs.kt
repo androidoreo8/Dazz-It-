@@ -35,11 +35,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
+import app.dazzit.player.ui.hig.HigCheckmark
+import app.dazzit.player.ui.hig.HigSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -98,9 +97,8 @@ fun GesturePickerSheet(
         GestureSlot.MODE_LEFT -> "Mode · Left"
         GestureSlot.MODE_RIGHT -> "Mode · Right"
     }
-    ModalBottomSheet(
+    HigSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -171,9 +169,8 @@ fun FadeSecondsSheet(
     var inputText by remember(slot, currentSeconds) { mutableStateOf(currentSeconds.toString()) }
     val parsedSeconds = inputText.toIntOrNull()?.coerceIn(0, 300) ?: currentSeconds
 
-    ModalBottomSheet(
+    HigSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -327,10 +324,10 @@ private fun GestureOptionRow(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
-        RadioButton(
-            selected = selected,
-            onClick = onSelect,
-            colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary),
+        HigCheckmark(
+            visible = selected,
+            color = MaterialTheme.colorScheme.primary,
+            size = 18.dp,
         )
     }
 }
@@ -352,9 +349,8 @@ fun LibraryImportSheet(
 ) {
     var selectedDepth by remember { mutableStateOf(LibraryScanDepth.QUICK) }
 
-    ModalBottomSheet(
+    HigSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -629,9 +625,8 @@ fun RescanIntervalSheet(
         Triple(1, RescanIntervalUnit.WEEKS, "1w"),
     )
 
-    ModalBottomSheet(
+    HigSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -818,9 +813,8 @@ fun RecentlyAddedLimitSheet(
     var inputText by remember(title, currentLimit) { mutableStateOf(currentLimit.toString()) }
     val parsedLimit = (inputText.toIntOrNull() ?: currentLimit).coerceIn(10, 500)
 
-    ModalBottomSheet(
+    HigSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -947,9 +941,8 @@ fun ExportPlaylistFormatSheet(
     onSelectFormat: (PlaylistFormat) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
+    HigSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier

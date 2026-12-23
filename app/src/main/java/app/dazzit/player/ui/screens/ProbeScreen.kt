@@ -362,7 +362,7 @@ fun ProbeScreen(
                                         Text("Allow DoP fallback")
                                         Text("DAC must support DoP.", style = MaterialTheme.typography.bodySmall)
                                     }
-                                    Switch(checked = uiState.allowDopFallback, onCheckedChange = onAllowDopFallback)
+                                    app.dazzit.player.ui.hig.HigSwitch(checked = uiState.allowDopFallback, onCheckedChange = onAllowDopFallback)
                                 }
                             }
                             Row(
@@ -381,7 +381,7 @@ fun ProbeScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                Switch(
+                                app.dazzit.player.ui.hig.HigSwitch(
                                     checked = uiState.usbTakeoverEnabled,
                                     onCheckedChange = onSetUsbTakeoverEnabled,
                                     modifier = Modifier.testTag("probe_usb_takeover_switch"),
@@ -421,7 +421,7 @@ fun ProbeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Text("Mute", style = MaterialTheme.typography.bodyMedium)
-                                    Switch(
+                                    app.dazzit.player.ui.hig.HigSwitch(
                                         checked = uiState.usbHardwareMuted,
                                         onCheckedChange = onSetUsbHardwareMute,
                                         enabled = hasRealUsbConnected && (dacInfo?.hasHardwareMute != false),
@@ -486,7 +486,7 @@ fun ProbeScreen(
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                             }
-                            Switch(
+                            app.dazzit.player.ui.hig.HigSwitch(
                                 checked = feedbackPacing,
                                 onCheckedChange = { feedbackPacing = it },
                                 modifier = Modifier.testTag("probe_tone_feedback_switch"),

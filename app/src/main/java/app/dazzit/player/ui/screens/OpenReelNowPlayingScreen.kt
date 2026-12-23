@@ -224,6 +224,7 @@ internal fun OpenReelDeckStage(
         }
     }
 
+    val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
     val playSfx: (PlayerUiSfx) -> Unit = { sfx ->
         if (config.uiSoundsEnabled) {
             UiSoundEngine.playPlayerSfx(
@@ -314,13 +315,13 @@ internal fun OpenReelDeckStage(
                 rightReelMounted = false
                 playSfx(PlayerUiSfx.REEL_REWIND)
                 val outTarget = if (dir > 0) -1.1f else 1.1f
-                launch { swapAlpha.animateTo(0f, tween(200, easing = FastOutLinearInEasing)) }
-                swapSlideRatio.animateTo(outTarget, tween(250, easing = FastOutLinearInEasing))
+                launch { swapAlpha.animateTo(0f, motion.microSpringSpec()) }
+                swapSlideRatio.animateTo(outTarget, motion.smoothSpringSpec())
                 swapSlideRatio.snapTo(if (dir > 0) 1.1f else -1.1f)
                 delay(24L)
                 playSfx(PlayerUiSfx.REEL_MOUNT)
-                launch { swapAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing)) }
-                swapSlideRatio.animateTo(0f, tween(270, easing = FastOutSlowInEasing))
+                launch { swapAlpha.animateTo(1f, motion.microSpringSpec()) }
+                swapSlideRatio.animateTo(0f, motion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.34f))
                 if (autoMountAndThread) {
                     leftReelMounted = true
                     rightReelMounted = true

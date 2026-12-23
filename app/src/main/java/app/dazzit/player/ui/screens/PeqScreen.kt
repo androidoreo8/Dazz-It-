@@ -265,7 +265,7 @@ fun PeqScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Switch(
+                            app.dazzit.player.ui.hig.HigSwitch(
                                 checked = uiState.settings.autoSwitchEqByDevice,
                                 onCheckedChange = onToggleAutoSwitchDeviceEq,
                                 modifier = Modifier.testTag("eq_autoswitch_switch"),
@@ -370,7 +370,7 @@ fun PeqScreen(
                                     color = if (peqActive || otherDspSummary.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Switch(
+                            app.dazzit.player.ui.hig.HigSwitch(
                                 checked = uiState.eqEnabled,
                                 onCheckedChange = onToggleEq,
                                 modifier = Modifier.testTag("eq_enable_switch"),
@@ -745,7 +745,7 @@ private fun PeqBandCard(
                 modifier = Modifier.weight(1f),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = band.enabled,
                     onCheckedChange = { onUpdate(band.copy(enabled = it)) },
                     modifier = Modifier.testTag("peq_band_${index}_enable"),

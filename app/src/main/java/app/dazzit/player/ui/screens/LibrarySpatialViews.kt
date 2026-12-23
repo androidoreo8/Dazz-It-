@@ -304,11 +304,7 @@ fun CardDeckLibraryStage(
                                         if (latestMotion.enabled && abs(dx) > 0.5f) {
                                             dragAnim.animateTo(
                                                 targetValue = 0f,
-                                                animationSpec = latestMotion.iceGlideKeyframes(
-                                                    from = dx,
-                                                    to = 0f,
-                                                    baseMs = 340,
-                                                ),
+                                                animationSpec = latestMotion.momentumSpringSpec(dampingRatio = 0.82f, responseSeconds = 0.30f),
                                             )
                                         } else {
                                             dragAnim.snapTo(0f)
@@ -322,11 +318,7 @@ fun CardDeckLibraryStage(
                                     if (latestMotion.enabled && abs(dx) > 0.5f) {
                                         dragAnim.animateTo(
                                             targetValue = 0f,
-                                            animationSpec = latestMotion.iceGlideKeyframes(
-                                                from = dx,
-                                                to = 0f,
-                                                baseMs = 340,
-                                            ),
+                                            animationSpec = latestMotion.momentumSpringSpec(dampingRatio = 0.82f, responseSeconds = 0.30f),
                                         )
                                     } else {
                                         dragAnim.snapTo(0f)
@@ -342,11 +334,7 @@ fun CardDeckLibraryStage(
                                 if (latestMotion.enabled && abs(curDrag) > 0.5f) {
                                     dragAnim.animateTo(
                                         targetValue = 0f,
-                                        animationSpec = latestMotion.iceGlideKeyframes(
-                                            from = curDrag,
-                                            to = 0f,
-                                            baseMs = 340,
-                                        ),
+                                        animationSpec = latestMotion.momentumSpringSpec(dampingRatio = 0.82f, responseSeconds = 0.30f),
                                     )
                                 } else {
                                     dragAnim.snapTo(0f)
@@ -618,10 +606,8 @@ fun ClusterHoneycombStage(
                 coastJob?.cancel()
                 val targetPos = hexToPixel(coords[activeIndex].first, coords[activeIndex].second)
                 if (latestMotion.enabled) {
-                    val curX = panXAnim.value
-                    val curY = panYAnim.value
-                    launch { panXAnim.animateTo(-targetPos.x, latestMotion.iceGlideKeyframes(curX, -targetPos.x, 480)) }
-                    launch { panYAnim.animateTo(-targetPos.y, latestMotion.iceGlideKeyframes(curY, -targetPos.y, 480)) }
+                    launch { panXAnim.animateTo(-targetPos.x, latestMotion.smoothSpringSpec()) }
+                    launch { panYAnim.animateTo(-targetPos.y, latestMotion.smoothSpringSpec()) }
                 } else {
                     launch { panXAnim.snapTo(-targetPos.x) }
                     launch { panYAnim.snapTo(-targetPos.y) }
@@ -815,13 +801,11 @@ fun ClusterHoneycombStage(
                                 onActiveIndexChange(snapIdx)
                             }
                             if (latestMotion.enabled) {
-                                val sx = panXAnim.value
-                                val sy = panYAnim.value
                                 val jx = launch {
-                                    panXAnim.animateTo(-targetPos.x, latestMotion.iceGlideKeyframes(sx, -targetPos.x, 420))
+                                    panXAnim.animateTo(-targetPos.x, latestMotion.smoothSpringSpec())
                                 }
                                 val jy = launch {
-                                    panYAnim.animateTo(-targetPos.y, latestMotion.iceGlideKeyframes(sy, -targetPos.y, 420))
+                                    panYAnim.animateTo(-targetPos.y, latestMotion.smoothSpringSpec())
                                 }
                                 jx.join()
                                 jy.join()
@@ -939,13 +923,11 @@ fun ClusterHoneycombStage(
                                         onActiveIndexChange(nodeIdx)
                                         coastJob = scope.launch {
                                             if (motion.enabled) {
-                                                val sx = panXAnim.value
-                                                val sy = panYAnim.value
                                                 val jx = launch {
-                                                    panXAnim.animateTo(-basePos.x, motion.iceGlideKeyframes(sx, -basePos.x, 460))
+                                                    panXAnim.animateTo(-basePos.x, motion.smoothSpringSpec())
                                                 }
                                                 val jy = launch {
-                                                    panYAnim.animateTo(-basePos.y, motion.iceGlideKeyframes(sy, -basePos.y, 460))
+                                                    panYAnim.animateTo(-basePos.y, motion.smoothSpringSpec())
                                                 }
                                                 jx.join()
                                                 jy.join()
@@ -1260,11 +1242,7 @@ fun DoorFlipLibraryStage(
                             if (latestMotion.enabled) {
                                 doorPos.animateTo(
                                     targetValue = targetSlot.toFloat(),
-                                    animationSpec = latestMotion.iceGlideKeyframes(
-                                        from = curPos,
-                                        to = targetSlot.toFloat(),
-                                        baseMs = durMs,
-                                    ),
+                                    animationSpec = latestMotion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.36f),
                                 )
                             } else {
                                 doorPos.snapTo(targetSlot.toFloat())
@@ -1283,11 +1261,7 @@ fun DoorFlipLibraryStage(
                             if (latestMotion.enabled) {
                                 doorPos.animateTo(
                                     targetValue = baseSlot.toFloat(),
-                                    animationSpec = latestMotion.iceGlideKeyframes(
-                                        from = curPos,
-                                        to = baseSlot.toFloat(),
-                                        baseMs = 360,
-                                    ),
+                                    animationSpec = latestMotion.smoothSpringSpec(),
                                 )
                             } else {
                                 doorPos.snapTo(baseSlot.toFloat())

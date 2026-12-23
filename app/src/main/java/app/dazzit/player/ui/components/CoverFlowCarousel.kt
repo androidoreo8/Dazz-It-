@@ -178,14 +178,22 @@ fun CoverFlowCarousel(
                                 LibraryScrollMode.EXPONENTIAL -> {
                                     val mag = abs(sensDrag)
                                     val boost = 1f + (mag / 48f).coerceIn(0f, 1.4f)
-                                    (liveDragPos - (sensDrag * boost) / stepPx)
-                                        .coerceIn(-0.35f, last + 0.35f)
+                                    val raw = liveDragPos - (sensDrag * boost) / stepPx
+                                    when {
+                                        raw < 0f -> -app.dazzit.player.ui.theme.rubberBandPx(-raw, 0.72f, 0.55f)
+                                        raw > last -> last + app.dazzit.player.ui.theme.rubberBandPx(raw - last, 0.72f, 0.55f)
+                                        else -> raw
+                                    }
                                 }
                                 LibraryScrollMode.LINEAR,
                                 LibraryScrollMode.FIXED,
                                 -> {
-                                    (liveDragPos - sensDrag / stepPx)
-                                        .coerceIn(-0.35f, last + 0.35f)
+                                    val raw = liveDragPos - sensDrag / stepPx
+                                    when {
+                                        raw < 0f -> -app.dazzit.player.ui.theme.rubberBandPx(-raw, 0.72f, 0.55f)
+                                        raw > last -> last + app.dazzit.player.ui.theme.rubberBandPx(raw - last, 0.72f, 0.55f)
+                                        else -> raw
+                                    }
                                 }
                             }
                         },
@@ -224,17 +232,14 @@ fun CoverFlowCarousel(
                             settlingTarget = target
                             isDragging = false
                             latestOnChange(target)
-                            val settleMs = (440 + (abs(target - fromPos) * 70f).roundToInt()).coerceIn(420, 780)
+                            val initialSlotVel = (-vx / stepPx).coerceIn(-18f, 18f)
                             scope.launch {
                                 animIdx.snapTo(fromPos)
                                 if (latestMotion.enabled) {
                                     animIdx.animateTo(
                                         targetValue = target.toFloat(),
-                                        animationSpec = latestMotion.iceGlideKeyframes(
-                                            from = fromPos,
-                                            to = target.toFloat(),
-                                            baseMs = settleMs,
-                                        ),
+                                        animationSpec = latestMotion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.36f),
+                                        initialVelocity = initialSlotVel,
                                     )
                                 } else {
                                     animIdx.snapTo(target.toFloat())
@@ -253,11 +258,7 @@ fun CoverFlowCarousel(
                                 if (latestMotion.enabled) {
                                     animIdx.animateTo(
                                         targetValue = target.toFloat(),
-                                        animationSpec = latestMotion.iceGlideKeyframes(
-                                            from = fromPos,
-                                            to = target.toFloat(),
-                                            baseMs = 380,
-                                        ),
+                                        animationSpec = latestMotion.smoothSpringSpec(),
                                     )
                                 } else {
                                     animIdx.snapTo(target.toFloat())

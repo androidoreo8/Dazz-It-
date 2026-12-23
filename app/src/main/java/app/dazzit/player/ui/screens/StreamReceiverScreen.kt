@@ -553,7 +553,7 @@ private fun StreamSendCard(
                     run {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Continue queue", Modifier.weight(1f))
-                            Switch(checked = queue, onCheckedChange = { queue = it })
+                            app.dazzit.player.ui.hig.HigSwitch(checked = queue, onCheckedChange = { queue = it })
                         }
                     }
                     if (!usb) {

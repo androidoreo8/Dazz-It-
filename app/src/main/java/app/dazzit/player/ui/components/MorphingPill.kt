@@ -104,12 +104,13 @@ fun MorphingPill(
     testTag: String? = null,
 ) {
     val perfMode = LocalDeepPerformanceMode.current
+    val pillMotion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
     val animatedContainer by if (perfMode) {
         androidx.compose.runtime.rememberUpdatedState(containerColor)
     } else {
         animateColorAsState(
             targetValue = containerColor,
-            animationSpec = tween(durationMillis = 220),
+            animationSpec = pillMotion.microSpringSpec(),
             label = "morph_pill_bg",
         )
     }
@@ -118,7 +119,7 @@ fun MorphingPill(
     } else {
         animateColorAsState(
             targetValue = contentColor,
-            animationSpec = tween(durationMillis = 220),
+            animationSpec = pillMotion.microSpringSpec(),
             label = "morph_pill_fg",
         )
     }
@@ -161,8 +162,8 @@ fun MorphingPill(
                 AnimatedContent(
                     targetState = label,
                     transitionSpec = {
-                        fadeIn(animationSpec = tween(160)) togetherWith
-                            fadeOut(animationSpec = tween(120))
+                        fadeIn(animationSpec = pillMotion.microSpringSpec()) togetherWith
+                            fadeOut(animationSpec = pillMotion.microSpringSpec())
                     },
                     label = "morph_pill_text",
                 ) { text ->

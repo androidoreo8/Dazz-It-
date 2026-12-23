@@ -30,7 +30,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -156,6 +158,7 @@ fun HigMenuItem(
     showDivider: Boolean = true,
 ) {
     val colors = rememberHigColors()
+    val haptic = LocalHapticFeedback.current
     val tint = if (destructive) colors.systemRed else colors.label
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -164,7 +167,10 @@ fun HigMenuItem(
                 .fillMaxWidth()
                 .heightIn(min = HigSpacing.minTouch)
                 .higPressable(
-                    onClick = onClick,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    },
                     role = Role.Button,
                     pressedScale = 0.985f,
                 )

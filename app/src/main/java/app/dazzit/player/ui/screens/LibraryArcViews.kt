@@ -313,7 +313,13 @@ private fun VerticalArcLibraryStage(
                                     val stepDelta = computeSlotDragStep(sensDelta, slotStepPx, latestScrollMode)
                                     val candidate = scrollAnim.value + stepDelta
                                     val clamped = if (latestScrollMode == LibraryScrollMode.ONE_STEP) {
-                                        candidate.coerceIn(startSlot - 1.1f, startSlot + 1.1f)
+                                        val rel = candidate - startSlot
+                                        if (abs(rel) > 0.72f) {
+                                            val signDir = if (rel > 0f) 1f else -1f
+                                            startSlot + signDir * (0.72f + app.dazzit.player.ui.theme.rubberBandPx(abs(rel) - 0.72f, 0.75f, 0.55f))
+                                        } else {
+                                            candidate
+                                        }
                                     } else {
                                         candidate
                                     }
@@ -335,16 +341,13 @@ private fun VerticalArcLibraryStage(
                                     )
                                     val targetIdx = wrapIndex(snappedSlot, latestSize)
                                     latestOnIndex(targetIdx)
-                                    val settleMs = (420 + (abs(snappedSlot - fromPos) * 75f).roundToInt()).coerceIn(400, 760)
+                                    val initialSlotVel = (computeSlotDragStep(vy, slotStepPx, latestScrollMode)).coerceIn(-18f, 18f)
                                     scope.launch {
                                         if (latestMotion.enabled) {
                                             scrollAnim.animateTo(
                                                 targetValue = snappedSlot.toFloat(),
-                                                animationSpec = latestMotion.iceGlideKeyframes(
-                                                    from = fromPos,
-                                                    to = snappedSlot.toFloat(),
-                                                    baseMs = settleMs,
-                                                ),
+                                                animationSpec = latestMotion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.36f),
+                                                initialVelocity = initialSlotVel,
                                             )
                                         } else {
                                             scrollAnim.snapTo(snappedSlot.toFloat())
@@ -625,7 +628,13 @@ private fun HorizontalArcLibraryStage(
                                     val stepDelta = computeSlotDragStep(sensDelta, slotStepPx, latestScrollMode)
                                     val candidate = scrollAnim.value + stepDelta
                                     val clamped = if (latestScrollMode == LibraryScrollMode.ONE_STEP) {
-                                        candidate.coerceIn(startSlot - 1.1f, startSlot + 1.1f)
+                                        val rel = candidate - startSlot
+                                        if (abs(rel) > 0.72f) {
+                                            val signDir = if (rel > 0f) 1f else -1f
+                                            startSlot + signDir * (0.72f + app.dazzit.player.ui.theme.rubberBandPx(abs(rel) - 0.72f, 0.75f, 0.55f))
+                                        } else {
+                                            candidate
+                                        }
                                     } else {
                                         candidate
                                     }
@@ -647,16 +656,13 @@ private fun HorizontalArcLibraryStage(
                                     )
                                     val targetIdx = wrapIndex(snappedSlot, latestSize)
                                     latestOnIndex(targetIdx)
-                                    val settleMs = (420 + (abs(snappedSlot - fromPos) * 75f).roundToInt()).coerceIn(400, 760)
+                                    val initialSlotVel = (computeSlotDragStep(vx, slotStepPx, latestScrollMode)).coerceIn(-18f, 18f)
                                     scope.launch {
                                         if (latestMotion.enabled) {
                                             scrollAnim.animateTo(
                                                 targetValue = snappedSlot.toFloat(),
-                                                animationSpec = latestMotion.iceGlideKeyframes(
-                                                    from = fromPos,
-                                                    to = snappedSlot.toFloat(),
-                                                    baseMs = settleMs,
-                                                ),
+                                                animationSpec = latestMotion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.36f),
+                                                initialVelocity = initialSlotVel,
                                             )
                                         } else {
                                             scrollAnim.snapTo(snappedSlot.toFloat())
@@ -934,7 +940,13 @@ private fun PovCylinderLibraryStage(
                                 val stepDelta = computeSlotDragStep(delta, slotStepPx, latestScrollMode)
                                 val candidate = slotAnim.value + stepDelta
                                 val clamped = if (latestScrollMode == LibraryScrollMode.ONE_STEP) {
-                                    candidate.coerceIn(startSlot - 1.1f, startSlot + 1.1f)
+                                    val rel = candidate - startSlot
+                                    if (abs(rel) > 0.72f) {
+                                        val signDir = if (rel > 0f) 1f else -1f
+                                        startSlot + signDir * (0.72f + app.dazzit.player.ui.theme.rubberBandPx(abs(rel) - 0.72f, 0.75f, 0.55f))
+                                    } else {
+                                        candidate
+                                    }
                                 } else {
                                     candidate
                                 }
@@ -957,16 +969,13 @@ private fun PovCylinderLibraryStage(
                                     mode = latestScrollMode,
                                 )
                                 onActiveIndexChange(wrapIndex(snappedSlot, list.size))
-                                val settleMs = (420 + (abs(snappedSlot - fromPos) * 75f).roundToInt()).coerceIn(400, 760)
+                                val initialSlotVel = (computeSlotDragStep(vel, slotStepPx, latestScrollMode)).coerceIn(-18f, 18f)
                                 scope.launch {
                                     if (latestMotion.enabled) {
                                         slotAnim.animateTo(
                                             targetValue = snappedSlot.toFloat(),
-                                            animationSpec = latestMotion.iceGlideKeyframes(
-                                                from = fromPos,
-                                                to = snappedSlot.toFloat(),
-                                                baseMs = settleMs,
-                                            ),
+                                            animationSpec = latestMotion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.36f),
+                                            initialVelocity = initialSlotVel,
                                         )
                                     } else {
                                         slotAnim.snapTo(snappedSlot.toFloat())

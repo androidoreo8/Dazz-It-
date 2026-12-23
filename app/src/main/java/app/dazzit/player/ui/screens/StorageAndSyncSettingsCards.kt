@@ -373,7 +373,7 @@ private fun DownloadBundleToggleRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(
+        app.dazzit.player.ui.hig.HigSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             modifier = Modifier.testTag(tag),
@@ -517,7 +517,7 @@ internal fun YoutubeMusicPlaylistSyncCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = settings.youtubeMusicAutoSyncPlaylists,
                     onCheckedChange = vm::setYoutubeMusicAutoSyncPlaylists,
                     modifier = Modifier.testTag("ytm_auto_sync_toggle"),

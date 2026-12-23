@@ -106,7 +106,7 @@ fun SmartLyricSyncSettingsCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = enabled,
                     onCheckedChange = onToggleEnabled,
                     modifier = Modifier.testTag("smart_lyric_sync_master_toggle"),

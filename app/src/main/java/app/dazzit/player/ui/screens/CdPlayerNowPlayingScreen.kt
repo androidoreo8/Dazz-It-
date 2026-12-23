@@ -523,9 +523,9 @@ fun CdPlayerNowPlayingScreen(
                 emitPlayerSfx(PlayerUiSfx.CD_DISC_SLIDE)
                 val outTarget = if (dir > 0) -1.25f else 1.25f
                 val outTilt = if (dir > 0) -6f else 6f
-                val exitSlide = launch { swapSlideRatio.animateTo(outTarget, tween(motion.duration(300), easing = FastOutLinearInEasing)) }
-                val exitAlpha = launch { swapAlpha.animateTo(0f, tween(motion.duration(240), easing = FastOutLinearInEasing)) }
-                val exitTilt = launch { swapTiltDeg.animateTo(outTilt, tween(motion.duration(260))) }
+                val exitSlide = launch { swapSlideRatio.animateTo(outTarget, motion.smoothSpringSpec()) }
+                val exitAlpha = launch { swapAlpha.animateTo(0f, motion.microSpringSpec()) }
+                val exitTilt = launch { swapTiltDeg.animateTo(outTilt, motion.smoothSpringSpec()) }
                 exitSlide.join()
                 exitAlpha.join()
                 exitTilt.join()
@@ -539,10 +539,10 @@ fun CdPlayerNowPlayingScreen(
                 delay(32L)
 
                 emitPlayerSfx(PlayerUiSfx.CD_DISC_SLIDE)
-                val enterSlide = launch { swapSlideRatio.animateTo(0f, tween(motion.duration(320), easing = FastOutSlowInEasing)) }
-                val enterAlpha = launch { swapAlpha.animateTo(1f, tween(motion.duration(220), easing = FastOutSlowInEasing)) }
-                val enterTilt = launch { swapTiltDeg.animateTo(0f, tween(motion.duration(300), easing = FastOutSlowInEasing)) }
-                val enterScale = launch { swapScale.animateTo(1.02f, tween(motion.duration(300), easing = FastOutSlowInEasing)) }
+                val enterSlide = launch { swapSlideRatio.animateTo(0f, motion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.36f)) }
+                val enterAlpha = launch { swapAlpha.animateTo(1f, motion.microSpringSpec()) }
+                val enterTilt = launch { swapTiltDeg.animateTo(0f, motion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.34f)) }
+                val enterScale = launch { swapScale.animateTo(1.02f, motion.smoothSpringSpec()) }
                 enterSlide.join()
                 enterAlpha.join()
                 enterTilt.join()

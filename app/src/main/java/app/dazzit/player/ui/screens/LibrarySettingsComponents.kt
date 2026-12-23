@@ -1017,7 +1017,7 @@ private fun CompactToggleRow(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Switch(checked = checked, onCheckedChange = onToggle)
+        app.dazzit.player.ui.hig.HigSwitch(checked = checked, onCheckedChange = onToggle)
     }
 }
 

@@ -35,9 +35,27 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.roundToInt
+
+/**
+ * Apple exponential-decay momentum projection (Designing Fluid Interfaces, WWDC 2018).
+ * Use before snapping to choose the resting target where a flick is actually going.
+ */
+fun projectMomentumPx(initialVelocityPxPerSec: Float, decelerationRate: Float = 0.998f): Float {
+    val d = decelerationRate.coerceIn(0.90f, 0.9999f)
+    return (initialVelocityPxPerSec / 1000f) * d / (1f - d)
+}
+
+/**
+ * Progressive rubber-band resistance for overscrolling past a boundary instead of a hard stop.
+ */
+fun rubberBandPx(overshootPx: Float, dimensionPx: Float, constant: Float = 0.55f): Float {
+    val safeDim = dimensionPx.coerceAtLeast(1f)
+    return (overshootPx * safeDim * constant) / (safeDim + constant * abs(overshootPx))
+}
 
 // HIG timing & exponential settle curves kept only for scroll coast telemetry helpers.
 val AppleEase: Easing = CubicBezierEasing(0.20f, 0.90f, 0.16f, 1.0f)
@@ -111,6 +129,22 @@ data class DazzitMotionConfig(
         return spring(
             dampingRatio = 0.86f,
             stiffness = higSpringStiffness(0.34f, clampedSpeed),
+            visibilityThreshold = visibilityThreshold,
+        )
+    }
+
+    /**
+     * Momentum-driven spring (response: 0.34s, damping: 0.82) for flick/throw releases carrying finger velocity.
+     */
+    fun <T> momentumSpringSpec(
+        dampingRatio: Float = 0.82f,
+        responseSeconds: Float = 0.34f,
+        visibilityThreshold: T? = null,
+    ): FiniteAnimationSpec<T> {
+        if (!enabled) return snap()
+        return spring(
+            dampingRatio = dampingRatio.coerceIn(0.76f, 1.0f),
+            stiffness = higSpringStiffness(responseSeconds, clampedSpeed),
             visibilityThreshold = visibilityThreshold,
         )
     }

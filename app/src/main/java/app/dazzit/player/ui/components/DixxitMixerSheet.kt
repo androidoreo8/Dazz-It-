@@ -125,10 +125,9 @@ fun DixxitMixerSheet(
         }
     }
 
-    ModalBottomSheet(
+    app.dazzit.player.ui.hig.HigSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.testTag("dixxit_mixer_sheet"),
     ) {
         Column(

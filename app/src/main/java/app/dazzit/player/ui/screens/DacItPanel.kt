@@ -305,7 +305,7 @@ internal fun DacItPanel(
 internal fun Option(label: String, checked: Boolean, change: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        Switch(checked, change)
+        app.dazzit.player.ui.hig.HigSwitch(checked, change)
     }
 }
 

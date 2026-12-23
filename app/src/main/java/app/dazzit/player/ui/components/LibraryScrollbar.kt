@@ -18,9 +18,11 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -200,6 +202,14 @@ fun LibraryWrapScrollbar(
     val latestCount by rememberUpdatedState(itemCount)
     val latestJump by rememberUpdatedState(onJumpToIndex)
     val density = LocalDensity.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    var lastHapticIdx by remember { androidx.compose.runtime.mutableIntStateOf(-1) }
+    var isScrubbing by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val thumbScaleX by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isScrubbing) 1.45f else 1f,
+        animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
+        label = "scrollbarThumbScaleX",
+    )
 
     BoxWithConstraints(
         modifier = modifier
@@ -219,6 +229,10 @@ fun LibraryWrapScrollbar(
         fun dispatchAtY(yPx: Float) {
             val f = ((yPx - thumbHeightPx * 0.5f) / travelPx).coerceIn(0f, 1f)
             val targetIdx = (f * (latestCount - 1)).roundToInt().coerceIn(0, latestCount - 1)
+            if (targetIdx != lastHapticIdx) {
+                lastHapticIdx = targetIdx
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+            }
             latestJump(targetIdx)
         }
 
@@ -227,10 +241,21 @@ fun LibraryWrapScrollbar(
                 .fillMaxHeight()
                 .width(26.dp)
                 .pointerInput(Unit) {
-                    detectTapGestures { offset -> dispatchAtY(offset.y) }
+                    detectTapGestures { offset ->
+                        isScrubbing = true
+                        dispatchAtY(offset.y)
+                        isScrubbing = false
+                    }
                 }
                 .pointerInput(Unit) {
-                    detectVerticalDragGestures { change, _ ->
+                    detectVerticalDragGestures(
+                        onDragStart = { offset ->
+                            isScrubbing = true
+                            dispatchAtY(offset.y)
+                        },
+                        onDragEnd = { isScrubbing = false },
+                        onDragCancel = { isScrubbing = false },
+                    ) { change, _ ->
                         change.consume()
                         dispatchAtY(change.position.y)
                     }
@@ -246,11 +271,14 @@ fun LibraryWrapScrollbar(
             )
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(0, offsetY) }
+                    .graphicsLayer {
+                        translationY = offsetY.toFloat()
+                        scaleX = thumbScaleX
+                    }
                     .width(6.dp)
                     .height(thumbHeightDp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.88f)),
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = if (isScrubbing) 1f else 0.88f)),
             )
         }
     }
