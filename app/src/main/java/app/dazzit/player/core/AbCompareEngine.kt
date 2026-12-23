@@ -1,9 +1,20 @@
 package app.dazzit.player.core
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import app.dazzit.player.ui.LibraryTrack
 import kotlin.random.Random
 
 enum class AbSlot { A, B }
+
+/**
+ * Process-wide live flag read by Lyrics, Audio Info, and Pipeline sheets
+ * to hide specs behind a cheeky [BlindSpoilerMessages] quip during Blind A/B testing.
+ */
+object AbCompareSessionBus {
+    var maskSpoilers: Boolean by androidx.compose.runtime.mutableStateOf(false)
+    var spoilerSeed: Int by androidx.compose.runtime.mutableIntStateOf(0)
+}
 
 enum class AbxChoice { A, B, X }
 

@@ -548,6 +548,12 @@ fun AbCompareSheetHost(
     }
     var showResults by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
+    // Publish live spoiler-shield state to Lyrics, Audio Info & Pipeline sheets.
+    androidx.compose.runtime.LaunchedEffect(abState.shouldMaskAudioSpoilers, abState.blindTrials) {
+        app.dazzit.player.core.AbCompareSessionBus.maskSpoilers = abState.shouldMaskAudioSpoilers
+        app.dazzit.player.core.AbCompareSessionBus.spoilerSeed = abState.blindTrials + track.id.hashCode()
+    }
+
     if (showResults) {
         androidx.compose.ui.window.Dialog(onDismissRequest = { showResults = false }) {
             AbCompareResultsCard(

@@ -476,6 +476,32 @@ fun XmbAudioPipelineSheet(
     onOpenEq: () -> Unit,
     onOpenProbe: () -> Unit,
 ) {
+    if (app.dazzit.player.core.AbCompareSessionBus.maskSpoilers) {
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "PIPELINE HIDDEN",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = app.dazzit.player.core.BlindSpoilerMessages.pick(
+                        app.dazzit.player.core.AbCompareSessionBus.spoilerSeed,
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                TextButton(onClick = onDismiss) { Text("Back to listening") }
+            }
+        }
+        return
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val motion = LocalDazzitMotion.current
     var showFullAnalysis by remember { mutableStateOf(false) }

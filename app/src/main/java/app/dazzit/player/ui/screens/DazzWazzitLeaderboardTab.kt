@@ -278,6 +278,73 @@ internal fun DazzWazzitLeaderboardTab(
         }
 
         val packCtx = LocalContext.current
+        var showImportPackDialog by remember { mutableStateOf(false) }
+        var importPackText by remember { mutableStateOf("") }
+        if (showImportPackDialog) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showImportPackDialog = false },
+                title = { Text("Import Group Pack") },
+                text = {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = importPackText,
+                        onValueChange = { importPackText = it },
+                        label = { Text("Paste DAZZC1: or DAZZL1: code") },
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            val decoded = app.dazzit.player.core.LeaderboardPackCodec.decode(importPackText)
+                            decoded.forEach { e ->
+                                val code = app.dazzit.player.core.RecapLeaderboardCode.encode(
+                                    app.dazzit.player.core.RecapLeaderboardEntry(
+                                        handle = e.handle,
+                                        totalMinutes = e.totalMinutes,
+                                        streakDays = e.streakDays,
+                                        losslessPct = e.losslessPct,
+                                        topArtist = "—",
+                                        topTrack = "—",
+                                    ),
+                                )
+                                RecapLeaderboardStore.addCode(packCtx, code)
+                                if (e.abxBestPct > 0) {
+                                    RecapLeaderboardStore.recordAbxScore(packCtx, e.handle, e.abxBestPct)
+                                }
+                            }
+                            Toast.makeText(
+                                packCtx,
+                                if (decoded.isNotEmpty()) "Merged ${decoded.size} friend(s)!" else "Invalid DAZZC1/DAZZL1 code",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            importPackText = ""
+                            showImportPackDialog = false
+                        },
+                    ) { Text("Merge") }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { showImportPackDialog = false }) { Text("Noddit") }
+                },
+            )
+        }
+        Surface(
+            onClick = { showImportPackDialog = true },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier
+                .defaultMinSize(minHeight = 48.dp)
+                .fillMaxWidth()
+                .testTag("leaderboard_import_group_pack"),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 12.dp)) {
+                Text(
+                    text = "Import Group Pack (DAZZC1 / DAZZL1)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
         Surface(
             onClick = {
                 val packEntries = ranked.map {

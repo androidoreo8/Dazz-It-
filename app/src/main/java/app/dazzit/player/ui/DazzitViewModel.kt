@@ -3079,9 +3079,16 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             stopAndReset()
             _uiState.update { it.copy(transientStatus = "Native DSD stopped. Use DAC volume.") }
         }
+        val prevVol = state.volume
         val clamped = volume01.coerceIn(0f, 1f)
         localEngine.setVolume(clamped)
         _uiState.update { it.copy(volume = clamped) }
+        val autoRules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())
+        if (autoRules.pauseOnVolumeZero && clamped <= 0.001f && state.isPlaying) {
+            togglePlayPause()
+        } else if (autoRules.resumeOnVolumeUpFromZero && prevVol <= 0.001f && clamped > 0.001f && !state.isPlaying && state.activeTrack != null) {
+            togglePlayPause()
+        }
     }
 
     fun cyclePlaybackMode(direction: Int = 1) {

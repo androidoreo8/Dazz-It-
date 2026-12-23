@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.3-nightly.7: Live `PlaybackAutoRules` Volume `0%`/`>0%`, `AbCompareSessionBus` Spoiler Shield & `DAZZC1/DAZZL1` Import Dialog
+
+- **Live Auto Pause/Resume on Volume (`DazzitViewModel.kt`):** `setVolume(...)` now executes `PlaybackAutoRulesPrefs.pauseOnVolumeZero` and `resumeOnVolumeUpFromZero` live.
+- **Live Spoiler Shield (`AbCompareSessionBus` in `AbCompareEngine.kt`, `AbCompareSheet.kt`, `XmbAudioPipeline.kt`):** `XmbAudioPipelineSheet` hides the pipeline behind a random `BlindSpoilerMessages` quip while Blind A/B is active and unrevealed.
+- **Group Leaderboard Import UI (`DazzWazzitLeaderboardTab.kt`):** Added **`Import Group Pack (DAZZC1 / DAZZL1)`** paste & CRDT merge dialog (merges both `Dazz Wazzit!` stats and `ABX %`).
+
 ## v1.0.3-nightly.6: Strip Decorative `"New"`/Style Badges, Wire `PlaybackAutoRulesCard`, `Share Group Leaderboard (DAZZC1)` & Clarify Play Swipe Default
 
 - **Removed Decorative Badges (`LyricsConfig.kt`, `SettingsRepository.kt`, `SettingsLyricsSection.kt`):** Stripped `"New"`, `"Default"`, `"Contrast"`, `"Editorial"`, `"Stage"`, `"Widescreen"`, `"Zen"`, `"Crisp"`, `"Glass"`, `"Soft"`, and `"Color"` tags from Lyrics, Mini-Lyrics, and Seekbar cards.
