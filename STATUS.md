@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.2-nightly.7: Fix `Dazz Wazzit!` Test Assertion + Passive-Aggressive `BlindResultTaunts` & `0%` `zeroTaunts`
+
+- **Fixed `ExperienceOverhaulTests`:** Updated 3 assertions from `"Dazz wazz it!"` → **`"Dazz Wazzit!"`** (the only failure out of 302 tests in `.4` CI).
+- **Added `BlindResultTaunts` & `zeroTaunts` (`AbCompareEngine.kt`):** Added `"Graphs won't help you now."`, passive-aggressive score-tiered win/loss taunts (including playful cheating accusations on `100%` scores), and a dedicated **`0%` tier** (*"0%? Uninstall the app lmaoo."*, *"Stick to streaming."*, etc.).
+
 ## v1.0.2-nightly.6: Scientific & Gamified **A/B / ABX Compare** Hub (Fixes `.5` Build, Spoiler Shield, Binomial p-Value, Difficulty Tiers, XP/Ranks & Lives)
 
 - **Fixed `.5` CI compile issues (`AbCompareSheet.kt`, `NowPlayingComponents.kt`):** Corrected `Modifier.higPressable(onClick = ..., pressedScale = ...)` and swapped `CompareArrows` → `Icons.Outlined.GraphicEq`.

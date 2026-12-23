@@ -568,7 +568,7 @@ class ExperienceOverhaulTests {
             activeLocalTrack = localPool.first(),
         )
         assertTrue(mixedSlides[0].isYouTubeRewind)
-        assertEquals("Dazz wazz it!", mixedSlides[1].title)
+        assertEquals("Dazz Wazzit!", mixedSlides[1].title)
         assertTrue(mixedSlides[1].isDazzWazzIt)
         assertEquals(1, mixedSlides.count { it.isYouTubeRewind })
 
@@ -579,7 +579,7 @@ class ExperienceOverhaulTests {
             localPages = batch0,
             activeLocalTrack = localPool.first(),
         )
-        assertEquals("Dazz wazz it!", mixedNoRewind[0].title)
+        assertEquals("Dazz Wazzit!", mixedNoRewind[0].title)
         assertTrue(mixedNoRewind[0].isDazzWazzIt)
 
         val localOnly = RecommendationEngine.assembleHomeRecommendationSlides(
@@ -589,7 +589,7 @@ class ExperienceOverhaulTests {
             localPages = batch0,
             activeLocalTrack = localPool.first(),
         )
-        assertEquals("Dazz wazz it!", localOnly[0].title)
+        assertEquals("Dazz Wazzit!", localOnly[0].title)
         assertFalse(localOnly.any { it.isYouTubeRewind || it.id == "yt_picks" })
 
         val onlineOnly = RecommendationEngine.assembleHomeRecommendationSlides(

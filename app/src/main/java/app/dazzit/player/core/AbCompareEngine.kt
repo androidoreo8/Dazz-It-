@@ -27,9 +27,61 @@ object BlindSpoilerMessages {
         "Put down the spectrum analyzer and actually listen.",
         "Shhh — even the lyrics signed an NDA.",
         "Bitrate peeking detected. Confidence -10%.",
+        "Graphs won't help you now.",
     )
 
     fun pick(seed: Int): String = quips[((seed % quips.size) + quips.size) % quips.size]
+}
+
+/**
+ * Passive-aggressive end-of-trial & end-of-session taunts tailored to score tier.
+ * Even perfect scores get playfully accused of cheating.
+ */
+object BlindResultTaunts {
+    private val perfectTaunts = listOf(
+        "100%? Sure. Totally didn't peek at the cable, right?",
+        "Statistically suspicious. Should we check for a hidden spectrum analyzer?",
+        "Okay golden ears, calm down. We're keeping an eye on you.",
+        "Flawless score. Either you're a legend or you guessed the seed.",
+    )
+    private val highTaunts = listOf(
+        "Not terrible. Your expensive gear finally feels slightly justified.",
+        "Congrats, you actually listened instead of reading spec sheets.",
+        "Impressive. Only mildly embarrassing that you missed one.",
+    )
+    private val midTaunts = listOf(
+        "Respectable coin flipping. Maybe try opening your other ear.",
+        "Half right! Honestly, that's better than expected.",
+        "Statistically indistinguishable from vibing with your eyes closed.",
+    )
+    private val lowTaunts = listOf(
+        "Yikes. At least the placebo effect is free.",
+        "Maybe stick to Bluetooth. Your wallet will thank you.",
+        "Graphs won't help you now, and apparently neither did your ears.",
+        "We literally played it twice and you still picked the other one.",
+    )
+
+    private val zeroTaunts = listOf(
+        "0%? Uninstall the app lmaoo.",
+        "Stick to streaming. We won't tell anyone.",
+        "A literal potato with headphones would have guessed one by accident.",
+        "Zero out of all of them? That actually takes talent.",
+        "Please return your DAC and buy yourself a nice lunch instead.",
+        "Congrats, you unlocked the 'Earplugs Installed' achievement.",
+        "Honestly, mute mode sounds the same to you anyway.",
+        "We're downgrading your library to 64kbps mono out of mercy.",
+    )
+
+    fun pickForScore(accuracyPercent: Int, trials: Int, seed: Int): String {
+        val pool = when {
+            trials >= 4 && accuracyPercent == 0 -> zeroTaunts
+            trials >= 4 && accuracyPercent == 100 -> perfectTaunts
+            accuracyPercent >= 75 -> highTaunts
+            accuracyPercent >= 50 -> midTaunts
+            else -> lowTaunts
+        }
+        return pool[((seed % pool.size) + pool.size) % pool.size]
+    }
 }
 
 enum class AbRouteTarget(val label: String) {
