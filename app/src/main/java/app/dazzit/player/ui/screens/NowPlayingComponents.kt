@@ -1064,9 +1064,9 @@ fun FileInfoSheet(
         var showDazzerBreakdown by remember { mutableStateOf(false) }
         if (dazzerResult != null) {
             val accent = when {
-                dazzerResult.score >= 90 -> Color(0xFFF5C542)
+                dazzerResult.score >= 90 -> androidx.compose.ui.graphics.Color(0xFFF5C542)
                 dazzerResult.score >= 76 -> MaterialTheme.colorScheme.primary
-                else -> Color(0xFF94A3B8)
+                else -> androidx.compose.ui.graphics.Color(0xFF94A3B8)
             }
             Surface(
                 modifier = Modifier

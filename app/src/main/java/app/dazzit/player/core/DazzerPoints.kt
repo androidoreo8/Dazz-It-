@@ -169,7 +169,7 @@ object DazzerPointsEngine {
                     when {
                         dynamicRangeDb >= 11f -> "Wide dynamic range (DR${dynamicRangeDb.roundToInt()}) — breathable, uncrowded master."
                         dynamicRangeDb >= 8f -> "Balanced dynamic range (DR${dynamicRangeDb.roundToInt()}) — typical modern master."
-                        else -> "Compressed dynamic range (DR${dynamicRangeDb.roundToInt()}) — heavily limited/loud master.",
+                        else -> "Compressed dynamic range (DR${dynamicRangeDb.roundToInt()}) — heavily limited/loud master."
                     },
                 )
             } else {
