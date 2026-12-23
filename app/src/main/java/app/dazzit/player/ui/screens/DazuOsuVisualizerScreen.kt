@@ -586,14 +586,23 @@ private fun DazuPlayfieldStage(
         else runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, hitSoundVolumePct) }.getOrNull()
     }
     val hitSoundExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
-    val playHitSound: (Int) -> Unit = remember(hitSoundGen, hitSoundExecutor) {
-        { durationMs ->
-            if (hitSoundGen != null) {
-                runCatching {
-                    hitSoundExecutor.execute {
-                        runCatching { hitSoundGen.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, durationMs) }
-                    }
-                }
+    val playHitSound: (Int) -> Unit = remember(cfg.soundMode, cfg.hitSoundVolume) {
+        { _: Int ->
+            val mode = cfg.soundMode
+            if (mode == app.dazzit.player.data.DazuFeedbackSoundMode.BOTH ||
+                mode == app.dazzit.player.data.DazuFeedbackSoundMode.HIT_ONLY
+            ) {
+                DazuSoundSynth.playHit(cfg.hitSoundVolume)
+            }
+        }
+    }
+    val playMissSound: () -> Unit = remember(cfg.soundMode, cfg.hitSoundVolume) {
+        {
+            val mode = cfg.soundMode
+            if (mode == app.dazzit.player.data.DazuFeedbackSoundMode.BOTH ||
+                mode == app.dazzit.player.data.DazuFeedbackSoundMode.MISS_ONLY
+            ) {
+                DazuSoundSynth.playMiss(cfg.hitSoundVolume)
             }
         }
     }
@@ -826,19 +835,19 @@ private fun DazuPlayfieldStage(
                                 deltaMs <= hw300 -> {
                                     hit300++
                                     if (cfg.hpDrainEnabled) hp = (hp + 0.050f).coerceIn(0f, 1f)
-                                    if (cfg.hitSoundsEnabled) playHitSound(22)
+                                    if (deltaMs <= hw300) playHitSound(22)
                                     "300" to if (cfg.skin == app.dazzit.player.data.DazuSkin.LUMINOUS) Color(0xFFFACC15) else Color(0xFF38BDF8)
                                 }
                                 deltaMs <= hw100 -> {
                                     hit100++
                                     if (cfg.hpDrainEnabled) hp = (hp + 0.020f).coerceIn(0f, 1f)
-                                    if (cfg.hitSoundsEnabled) playHitSound(18)
+                                    if (deltaMs <= hw100) playHitSound(18)
                                     "100" to Color(0xFF4ADE80)
                                 }
                                 deltaMs <= hw50 -> {
                                     hit50++
                                     if (cfg.hpDrainEnabled) hp = (hp + 0.003f).coerceIn(0f, 1f)
-                                    if (cfg.hitSoundsEnabled) playHitSound(14)
+                                    if (deltaMs <= hw50) playHitSound(14)
                                     "50" to Color(0xFFFACC15)
                                 }
                                 else -> {
@@ -848,6 +857,7 @@ private fun DazuPlayfieldStage(
                                         hp = (hp - (0.045f + hpLevel * 0.010f)).coerceIn(0f, 1f)
                                         if (hp <= 0f) hasFailedInRun = true
                                     }
+                                    playMissSound()
                                     "MISS" to Color(0xFFF87171)
                                 }
                             }
@@ -864,6 +874,7 @@ private fun DazuPlayfieldStage(
                                 if (hp <= 0f) hasFailedInRun = true
                             }
                             feedbacks.add(DazuHitFeedback("MISS", Color(0xFFF87171), (px / OsuBeatmapConstants.PLAYFIELD_WIDTH).coerceIn(0f, 1f), (py / OsuBeatmapConstants.PLAYFIELD_HEIGHT).coerceIn(0f, 1f), now))
+                            playMissSound()
                         }
                     }
                 },
@@ -902,8 +913,10 @@ private fun DazuPlayfieldStage(
                         deltaMs <= 145f -> "50" to Color(0xFFFBBF24)
                         else -> "MISS" to Color(0xFFF87171)
                     }
-                    if (cfg.hitSoundsEnabled && label != "MISS") {
+                    if (label != "MISS") {
                         playHitSound(18)
+                    } else {
+                        playMissSound()
                     }
                     if (label != "300" || prof.missProb > 0f || prof.lateTimingBiasMs > 0f) {
                         feedbacks.add(
@@ -1189,23 +1202,58 @@ private fun DazuPlayfieldStage(
             val nowEff = smoothPosMs + cfg.visualOffsetMs.toLong()
             judgementPaint.textSize = (baseR * 0.58f).coerceIn(14f, 30f)
             feedbacks.forEach { fb ->
-                val age = ((nowEff - fb.createdAtMs) / 520f).coerceIn(0f, 1f)
-                val pt = Offset(sx(fb.nx * OsuBeatmapConstants.PLAYFIELD_WIDTH), sy(fb.ny * OsuBeatmapConstants.PLAYFIELD_HEIGHT) - age * 22.dp.toPx())
-                drawCircle(
-                    color = fb.color.copy(alpha = (1f - age) * 0.78f),
-                    radius = baseR * (0.75f + age * 0.85f),
-                    center = pt,
-                    style = Stroke(2.4.dp.toPx()),
+                val isMiss = fb.label == "MISS"
+                val age = ((nowEff - fb.createdAtMs) / (if (isMiss) 560f else 520f)).coerceIn(0f, 1f)
+                val basePt = Offset(
+                    sx(fb.nx * OsuBeatmapConstants.PLAYFIELD_WIDTH),
+                    sy(fb.ny * OsuBeatmapConstants.PLAYFIELD_HEIGHT),
                 )
-                drawIntoCanvas { canvas ->
-                    val argb = android.graphics.Color.argb(
-                        ((1f - age) * 255f).toInt().coerceIn(0, 255),
-                        (fb.color.red * 255f).toInt(),
-                        (fb.color.green * 255f).toInt(),
-                        (fb.color.blue * 255f).toInt(),
+                if (isMiss) {
+                    val dropY = age * age * 26.dp.toPx()
+                    val tilt = sin(age * PI.toFloat() * 3f) * (1f - age) * 4.dp.toPx()
+                    val pt = Offset(basePt.x + tilt, basePt.y + dropY)
+                    val xHalf = baseR * (0.48f + (1f - age) * 0.16f)
+                    val alpha = (1f - age).coerceIn(0f, 1f)
+                    val strokeW = 4.2.dp.toPx()
+                    drawLine(
+                        color = fb.color.copy(alpha = alpha),
+                        start = Offset(pt.x - xHalf, pt.y - xHalf),
+                        end = Offset(pt.x + xHalf, pt.y + xHalf),
+                        strokeWidth = strokeW,
+                        cap = StrokeCap.Round,
                     )
-                    judgementPaint.color = argb
-                    canvas.nativeCanvas.drawText(fb.label, pt.x, pt.y + judgementPaint.textSize * 0.35f, judgementPaint)
+                    drawLine(
+                        color = fb.color.copy(alpha = alpha),
+                        start = Offset(pt.x + xHalf, pt.y - xHalf),
+                        end = Offset(pt.x - xHalf, pt.y + xHalf),
+                        strokeWidth = strokeW,
+                        cap = StrokeCap.Round,
+                    )
+                } else {
+                    val pt = Offset(basePt.x, basePt.y - age * 22.dp.toPx())
+                    // Punchy double hit-burst rings
+                    drawCircle(
+                        color = fb.color.copy(alpha = (1f - age) * 0.82f),
+                        radius = baseR * (0.72f + age * 0.92f),
+                        center = pt,
+                        style = Stroke(2.6.dp.toPx()),
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = (1f - age) * (1f - age) * 0.55f),
+                        radius = baseR * (0.55f + age * 1.25f),
+                        center = pt,
+                        style = Stroke(1.4.dp.toPx()),
+                    )
+                    drawIntoCanvas { canvas ->
+                        val argb = android.graphics.Color.argb(
+                            ((1f - age) * 255f).toInt().coerceIn(0, 255),
+                            (fb.color.red * 255f).toInt(),
+                            (fb.color.green * 255f).toInt(),
+                            (fb.color.blue * 255f).toInt(),
+                        )
+                        judgementPaint.color = argb
+                        canvas.nativeCanvas.drawText(fb.label, pt.x, pt.y + judgementPaint.textSize * 0.35f, judgementPaint)
+                    }
                 }
             }
         }

@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.1-beta.7: `dazu!` Game Sounds (`Both/Hit/Miss/Off`), Miss `X` & Burst Animations, and `PCM → DSD64` Settings Toggle
+
+- **Clean-Room `dazu!` Sound Synth (`DazuSoundSynth.kt`, `PlayerUiConfig.kt`, `PlayerUiStudioScreen.kt`, `DazuOsuVisualizerScreen.kt`):** Replaced `ToneGenerator` beep with off-thread synthesized PCM hit click + soft descending miss thud (100% original clean-room audio). Renamed **"Hit Sounds"** to **"Game Sounds"** with a 4-way draggable `HigSegmentedControl` (**`Both` / `Hit` / `Miss` / `Off`**).
+- **`dazu!` Visual Hit/Miss Animations (`DazuOsuVisualizerScreen.kt`):** Added animated falling/shaking red **`X`** miss indicator and punchy double hit-burst rings for manual & autoplay feedback.
+- **PCM → DSD64 Settings Toggle (`SettingsScreen.kt`, `PcmToDsdModulator.kt`):** Added an off-by-default **`PCM → DSD64`** toggle inside **Settings → DAC / Audio Output → DSD Output Mode** (honestly labeled `Processing`; `rust-core/src/fidelity.rs` untouched). *Owner hardware note: DSD up to **DSD512** is confirmed supported, with possible support up to **DSD1024** (`PcmToDsdModulator.oversamplingRatio` is already parameterized).*
+
 ## v1.0.1-beta.6: `dazu!` Fitts's-Law Aim Mistakes & Autoplay Scoring, Segmented Discord Status & Roadmap Sync
 
 - **`dazu!` Auto-Cursor Aim & Timing (`PlayerUiConfig.kt`, `OsuBeatmapEngine.kt`, `DazuOsuVisualizerScreen.kt`):** Added deterministic Fitts's-Law **overshoot**, **undershoot**, **lateral arc drift**, visible **miss pull-off** outside the circle radius on lower tiers, and `autoCursorHitTimingDeltaMs(...)` wired directly into autoplay **`300 / 100 / 50 / MISS`** popups. **Pro** stays 95–100% accurate with subtle late-click bias; **Danser** & **Dacker** stay 100% SS autoplay.

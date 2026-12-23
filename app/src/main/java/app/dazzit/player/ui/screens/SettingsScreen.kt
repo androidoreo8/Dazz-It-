@@ -1540,6 +1540,38 @@ fun SettingsScreen(
                                             onClick = { onSetDsdOutputMode(mode) },
                                         )
                                     }
+                                    val dsdModCtx = androidx.compose.ui.platform.LocalContext.current
+                                    val dsdModPrefs = remember { dsdModCtx.getSharedPreferences("dazzit_dsd_mod", android.content.Context.MODE_PRIVATE) }
+                                    val dsdRatios = listOf(0, 64, 128, 256, 512, 1024)
+                                    val dsdLabels = listOf("Off", "64", "128", "256", "512", "1024")
+                                    var pcmToDsdRatio by remember { mutableIntStateOf(dsdModPrefs.getInt("pcm_to_dsd_ratio", 0)) }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = "PCM → DSD Modulator (Processing)",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        app.dazzit.player.ui.hig.HigSegmentedControl(
+                                            options = dsdLabels,
+                                            selectedIndex = dsdRatios.indexOf(pcmToDsdRatio).coerceAtLeast(0),
+                                            onSelect = { idx ->
+                                                val ratio = dsdRatios.getOrNull(idx) ?: 0
+                                                pcmToDsdRatio = ratio
+                                                dsdModPrefs.edit()
+                                                    .putInt("pcm_to_dsd_ratio", ratio)
+                                                    .putBoolean("pcm_to_dsd64", ratio > 0)
+                                                    .apply()
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("settings_pcm_to_dsd_segmented"),
+                                        )
+                                    }
                                 }
                             }
                             item(key = "grp_hw_facts") {

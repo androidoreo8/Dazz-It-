@@ -1077,15 +1077,37 @@ fun PlayerUiStudioScreen(
                                     tag = "dazu_fail_enabled_toggle",
                                     onToggle = { onUpdateDazuVisualizerConfig(cfg.copy(failEnabled = it)) },
                                 )
-                                SettingsSwitchRow(
-                                    icon = Icons.Outlined.VolumeUp,
-                                    title = "Hit Sounds",
-                                    checked = cfg.hitSoundsEnabled,
-                                    tag = "dazu_hit_sounds_toggle",
-                                    onToggle = { onUpdateDazuVisualizerConfig(cfg.copy(hitSoundsEnabled = it)) },
-                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = "Game Sounds",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    app.dazzit.player.ui.hig.HigSegmentedControl(
+                                        options = app.dazzit.player.data.DazuFeedbackSoundMode.entries.map { it.label },
+                                        selectedIndex = app.dazzit.player.data.DazuFeedbackSoundMode.entries.indexOf(cfg.soundMode).coerceAtLeast(0),
+                                        onSelect = { idx ->
+                                            val next = app.dazzit.player.data.DazuFeedbackSoundMode.entries.getOrNull(idx) ?: return@HigSegmentedControl
+                                            onUpdateDazuVisualizerConfig(
+                                                cfg.copy(
+                                                    soundMode = next,
+                                                    hitSoundsEnabled = next == app.dazzit.player.data.DazuFeedbackSoundMode.BOTH ||
+                                                        next == app.dazzit.player.data.DazuFeedbackSoundMode.HIT_ONLY,
+                                                ),
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("dazu_game_sounds_segmented"),
+                                    )
+                                }
                                 StudioSliderCard(
-                                    title = "Hit Sounds Volume",
+                                    title = "Game Sounds Volume",
                                     valueText = "${(cfg.hitSoundVolume * 100f).roundToInt()}%",
                                     value = cfg.hitSoundVolume,
                                     range = 0f..1f,

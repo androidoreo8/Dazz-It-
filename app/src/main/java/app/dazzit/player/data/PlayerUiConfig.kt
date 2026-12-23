@@ -474,6 +474,14 @@ enum class DazuSkin(val title: String) {
 }
 
 @Serializable
+enum class DazuFeedbackSoundMode(val label: String) {
+    BOTH("Both"),
+    HIT_ONLY("Hit"),
+    MISS_ONLY("Miss"),
+    OFF("Off"),
+}
+
+@Serializable
 data class DazuVisualizerConfig(
     val autoBlurOnSongStart: Boolean = true,
     val blurStrengthDp: Float = 16f,
@@ -485,6 +493,7 @@ data class DazuVisualizerConfig(
     val failEnabled: Boolean = false,
     val hitSoundsEnabled: Boolean = false,
     val hitSoundVolume: Float = 0.35f,
+    val soundMode: DazuFeedbackSoundMode = if (hitSoundsEnabled) DazuFeedbackSoundMode.BOTH else DazuFeedbackSoundMode.OFF,
     val skin: DazuSkin = DazuSkin.DEFAULT,
     val difficultyTier: DazuDifficultyTier = DazuDifficultyTier.HARD,
     val proficiencyPreset: DazuProficiencyPreset = DazuProficiencyPreset.PERFECT_SS_HUMAN,
