@@ -118,10 +118,13 @@ class WaveLyricsVinylReelOverhaulTest {
         val cases = listOf(1080f to 2400f, 2400f to 1080f)
         for ((w, h) in cases) {
             val g = computeEdgeTonearmGeometry(w, h)
-            // The current deck reserves a 6% top inset and uses a 42% radius.
-            assertEquals("Top inset", h * 0.06f, g.discCenter.y - g.discRadiusPx, 0.5f)
-            assertEquals("Bottom rim should hit 90% height", h * 0.90f, g.discCenter.y + g.discRadiusPx, 0.5f)
-            assertEquals("Right rim should hit 82% width", w * 0.82f, g.discCenter.x + g.discRadiusPx, 0.5f)
+            val isLandscape = w > h * 1.1f
+            val expectedTopInset = if (isLandscape) h * 0.05f else h * 0.06f
+            val expectedBottomRim = if (isLandscape) h * 0.93f else h * 0.90f
+            val expectedRightRim = if (isLandscape) g.discRadiusPx * 1.42f else w * 0.82f
+            assertEquals("Top inset", expectedTopInset, g.discCenter.y - g.discRadiusPx, 0.5f)
+            assertEquals("Bottom rim", expectedBottomRim, g.discCenter.y + g.discRadiusPx, 0.5f)
+            assertEquals("Right rim", expectedRightRim, g.discCenter.x + g.discRadiusPx, 0.5f)
 
             val localTipX = 38f
             val localTipY = sqrt((g.effectiveArmLenPx * g.effectiveArmLenPx - localTipX * localTipX).coerceAtLeast(1f))

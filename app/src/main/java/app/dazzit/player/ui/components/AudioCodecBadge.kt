@@ -24,7 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -199,6 +201,192 @@ fun resolveAudioCodecBadge(track: LibraryTrack?): AudioCodecBadgeSpec? {
 }
 
 /**
+ * Detailed breakdown dialog for Dazzer Points, reachable both by tapping the
+ * Dazzer Points circle/pill badge and from the player Audio Info sheet.
+ */
+@Composable
+fun DazzerPointsBreakdownDialog(
+    track: LibraryTrack?,
+    result: app.dazzit.player.core.DazzerPointsResult,
+    onDismiss: () -> Unit,
+) {
+    val activeMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsState()
+    val accent = when {
+        result.score >= 90 -> Color(0xFFF5C542)
+        result.score >= 76 -> MaterialTheme.colorScheme.primary
+        else -> Color(0xFF94A3B8)
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("dazzer_points_breakdown_dialog"),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                androidx.compose.material3.Surface(
+                    shape = CircleShape,
+                    color = accent.copy(alpha = 0.16f),
+                    border = androidx.compose.foundation.BorderStroke(1.5.dp, accent.copy(alpha = 0.8f)),
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = result.grade,
+                            color = accent,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = "Dazzer Points · ${result.score}/100",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    )
+                    Text(
+                        text = track?.title?.ifBlank { "Untitled" } ?: result.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = result.summary,
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                DazzerScoreBar("Source Fidelity", result.sourceScore, result.sourceMax, accent)
+                DazzerScoreBar("Sample Rate & Bit Depth", result.headroomScore, result.headroomMax, accent)
+                DazzerScoreBar("Waveform Dynamics", result.dynamicsScore, result.dynamicsMax, accent)
+                if (result.clippingPenalty > 0) {
+                    Text(
+                        text = "Clipping penalty: −${result.clippingPenalty} pts",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                val techLine = buildString {
+                    append(if (result.isLossless) "Lossless" else "Lossy")
+                    if (result.codecLabel.isNotBlank()) append(" (${result.codecLabel})")
+                    result.bitrateKbps?.let { append(" · ${it} kbps") }
+                    result.dynamicRangeDb?.takeIf { it > 0f }?.let {
+                        append(" · DR${String.format(Locale.US, "%.1f", it)} dB")
+                    }
+                }
+                Text(
+                    text = techLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (result.masteringNotes.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Mastering & Quality Notes",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        result.masteringNotes.forEach { note ->
+                            Text(
+                                text = "• $note",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Badge Display",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        app.dazzit.player.core.DazzerPointsDisplayMode.entries.forEach { mode ->
+                            val selected = mode == activeMode
+                            androidx.compose.material3.Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                border = if (selected) {
+                                    androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier.clickable {
+                                    app.dazzit.player.core.DazzerPointsState.setDisplayMode(mode)
+                                },
+                            ) {
+                                Text(
+                                    text = mode.title,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        },
+    )
+}
+
+@Composable
+private fun DazzerScoreBar(
+    label: String,
+    score: Int,
+    maxScore: Int,
+    accent: Color,
+) {
+    val fraction = if (maxScore > 0) (score.toFloat() / maxScore.toFloat()).coerceIn(0f, 1f) else 0f
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.width(260.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = "$score / $maxScore",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .width(260.dp)
+                .height(6.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width((260f * fraction).dp)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(accent),
+            )
+        }
+    }
+}
+
+/**
  * Renders [FidelityStatusPill] stacked cleanly above the optional authentic [AudioCodecLogoBadge].
  */
 @Composable
@@ -228,6 +416,7 @@ fun FidelityStatusWithCodecBadge(
             app.dazzit.player.core.DazzerPointsEngine.scoreTrack(track)
         }
         if (dazzerMode != app.dazzit.player.core.DazzerPointsDisplayMode.OFF && dazzerResult != null) {
+            var showDazzerBreakdown by remember { mutableStateOf(false) }
             val badgeAccent = when {
                 dazzerResult.score >= 90 -> Color(0xFFF5C542)
                 dazzerResult.score >= 76 -> Color(0xFF38BDF8)
@@ -241,7 +430,7 @@ fun FidelityStatusWithCodecBadge(
                 border = androidx.compose.foundation.BorderStroke(1.dp, badgeAccent.copy(alpha = 0.65f)),
                 modifier = Modifier
                     .then(if (isCircle) Modifier.size(30.dp) else Modifier)
-                    .clickable { app.dazzit.player.core.DazzerPointsState.cycle() }
+                    .clickable { showDazzerBreakdown = true }
                     .testTag("dazzer_points_badge"),
             ) {
                 Box(
@@ -263,6 +452,13 @@ fun FidelityStatusWithCodecBadge(
                         maxLines = 1,
                     )
                 }
+            }
+            if (showDazzerBreakdown) {
+                DazzerPointsBreakdownDialog(
+                    track = track,
+                    result = dazzerResult,
+                    onDismiss = { showDazzerBreakdown = false },
+                )
             }
         }
         PidazzingStatusPill()

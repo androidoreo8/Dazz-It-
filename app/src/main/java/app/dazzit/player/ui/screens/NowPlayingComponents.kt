@@ -1058,6 +1058,71 @@ fun FileInfoSheet(
             }
         }
 
+        val dazzerResult = remember(track?.id, track?.codec, track?.format, track?.bitrateKbps) {
+            app.dazzit.player.core.DazzerPointsEngine.scoreTrack(track)
+        }
+        var showDazzerBreakdown by remember { mutableStateOf(false) }
+        if (dazzerResult != null) {
+            val accent = when {
+                dazzerResult.score >= 90 -> Color(0xFFF5C542)
+                dazzerResult.score >= 76 -> MaterialTheme.colorScheme.primary
+                else -> Color(0xFF94A3B8)
+            }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { showDazzerBreakdown = true }
+                    .testTag("stream_info_dazzer_points_card"),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = accent.copy(alpha = 0.16f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = dazzerResult.grade,
+                                color = accent,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Dazzer Points · ${dazzerResult.score}/100",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "${dazzerResult.summary} · Tap for breakdown",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            if (showDazzerBreakdown) {
+                app.dazzit.player.ui.components.DazzerPointsBreakdownDialog(
+                    track = track,
+                    result = dazzerResult,
+                    onDismiss = { showDazzerBreakdown = false },
+                )
+            }
+        }
+
         // 1. Stream & File (Title, Artist, Album, Location clickable + expandable remainder)
         ExpandableAnalysisSectionCard(
             title = "Stream & File",

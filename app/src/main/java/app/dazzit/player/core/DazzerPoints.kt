@@ -24,6 +24,21 @@ data class DazzerPointsResult(
     val score: Int,
     val grade: String,
     val summary: String,
+    val sourceScore: Int = 0,
+    val sourceMax: Int = 45,
+    val headroomScore: Int = 0,
+    val headroomMax: Int = 25,
+    val dynamicsScore: Int = 0,
+    val dynamicsMax: Int = 30,
+    val clippingPenalty: Int = 0,
+    val isLossless: Boolean = false,
+    val codecLabel: String = "",
+    val sampleRateHz: Int = 0,
+    val bitDepth: Int = 0,
+    val bitrateKbps: Int? = null,
+    val dynamicRangeDb: Float? = null,
+    val hasClipping: Boolean = false,
+    val masteringNotes: List<String> = emptyList(),
 )
 
 object DazzerPointsState {
@@ -65,9 +80,7 @@ object DazzerPointsEngine {
         val sr = track.format.sampleRate.coerceAtLeast(8_000)
         val bits = track.format.bitDepth.coerceAtLeast(1)
 
-        var points = 0f
-        // 1. Source fidelity (max 45)
-        points += if (isLossless) {
+        val sourcePoints = if (isLossless) {
             when {
                 track.codec.isDsd() -> 45f
                 bits >= 24 && sr >= 88_200 -> 44f
@@ -87,20 +100,21 @@ object DazzerPointsEngine {
         }
 
         // 2. Sample rate & bit-depth headroom (max 25)
-        points += when {
+        val srPoints = when {
             sr >= 176_400 -> 15f
             sr >= 88_200 -> 13f
             sr >= 48_000 -> 10f
             sr >= 44_100 -> 8f
             else -> 3f
         }
-        points += when {
+        val bitPoints = when {
             track.codec.isDsd() -> 10f
             bits >= 32 -> 10f
             bits >= 24 -> 9f
             bits >= 16 -> 6f
             else -> 2f
         }
+        val headroomPoints = srPoints + bitPoints
 
         // 3. Waveform dynamics (max 30) — rewards open dynamics, never brickwalled loudness
         val drScore = if (dynamicRangeDb != null && dynamicRangeDb > 0f) {
@@ -115,9 +129,8 @@ object DazzerPointsEngine {
             // Honest neutral baseline when full waveform scan isn't available yet
             if (isLossless) 22f else 18f
         }
-        points += drScore
-
-        if (hasClipping) points -= 8f
+        val clipPenalty = if (hasClipping) 8f else 0f
+        val points = sourcePoints + headroomPoints + drScore - clipPenalty
 
         val finalScore = points.roundToInt().coerceIn(0, 100)
         val grade = when {
@@ -138,6 +151,51 @@ object DazzerPointsEngine {
             }
             if (hasClipping) append(" · Clipped")
         }
-        return DazzerPointsResult(score = finalScore, grade = grade, summary = summary)
+        val notes = buildList {
+            if (isLossless) {
+                add("Lossless container preserves full studio PCM/DSD data without perceptual compression.")
+            } else {
+                val kbps = track.bitrateKbps
+                add(
+                    if (kbps != null && kbps >= 256) "High-bitrate lossy stream (${kbps} kbps) — transparent for most listeners."
+                    else "Lossy compression discards high-frequency/quiet detail to reduce file size.",
+                )
+            }
+            if (track.codec.isDsd() || bits >= 24) {
+                add("Extended bit-depth headroom keeps quantization noise well below the audible floor.")
+            }
+            if (dynamicRangeDb != null && dynamicRangeDb > 0f) {
+                add(
+                    when {
+                        dynamicRangeDb >= 11f -> "Wide dynamic range (DR${dynamicRangeDb.roundToInt()}) — breathable, uncrowded master."
+                        dynamicRangeDb >= 8f -> "Balanced dynamic range (DR${dynamicRangeDb.roundToInt()}) — typical modern master."
+                        else -> "Compressed dynamic range (DR${dynamicRangeDb.roundToInt()}) — heavily limited/loud master.",
+                    },
+                )
+            } else {
+                add("Using neutral baseline for waveform dynamics until a full DR scan runs.")
+            }
+            if (hasClipping) add("Digital clipping detected (−8 pts penalty).")
+        }
+        return DazzerPointsResult(
+            score = finalScore,
+            grade = grade,
+            summary = summary,
+            sourceScore = sourcePoints.roundToInt(),
+            sourceMax = 45,
+            headroomScore = headroomPoints.roundToInt(),
+            headroomMax = 25,
+            dynamicsScore = drScore.roundToInt(),
+            dynamicsMax = 30,
+            clippingPenalty = clipPenalty.roundToInt(),
+            isLossless = isLossless,
+            codecLabel = track.codec.name,
+            sampleRateHz = sr,
+            bitDepth = bits,
+            bitrateKbps = track.bitrateKbps?.takeIf { it > 0 },
+            dynamicRangeDb = dynamicRangeDb,
+            hasClipping = hasClipping,
+            masteringNotes = notes,
+        )
     }
 }

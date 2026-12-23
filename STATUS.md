@@ -1,5 +1,11 @@
 # Status
 
+## Beta 1 Patch: Dazzer Points Breakdown Window, Theme-Blue Toggles & Unit Test Sync
+
+- **Dazzer Points Breakdown Window (`DazzerPoints.kt`, `AudioCodecBadge.kt`, `NowPlayingComponents.kt`):** Enriched `DazzerPointsResult` with structured breakdown scores (`sourceScore`, `headroomScore`, `dynamicsScore`, `clippingPenalty`, technical metadata, and mastering notes). Added `DazzerPointsBreakdownDialog` with score bars, technical details, mastering notes, and inline **Off / Number / Grade / Both** display-mode chips — opened both by **tapping the Dazzer Points circle/pill** below the fidelity pill and from the new **Dazzer Points** card at the top of the player **Audio Info** (`FileInfoSheet`).
+- **Theme-Blue Toggles (`HigSwitch.kt`):** Changed `HigSwitch`'s default `onColor` from iOS green (`rememberHigColors().systemGreen`) to `MaterialTheme.colorScheme.primary` so toggles match the app's main theme blue.
+- **Unit Test Sync (`CrateDiggingAndPolishTest.kt`, `DazuV3Test.kt`, `WaveLyricsVinylReelOverhaulTest.kt`):** Updated dock action count (`19` → `21`), `DazuProficiencyPreset` cycle (`PERFECT_SS_DACKER`), and Edge Deck landscape geometry expectations.
+
 ## Beta Prep: R8 Release Compaction (`62.64 MB → 25.60 MB`), Instant Indexing, Legal Docs, Player UI Audit Fixes & `Dac It` Swipebar Action
 
 - **R8 Release APK Compaction (`app/proguard-rules.pro`, `app/build.gradle.kts`, `gradle.properties`):** Enabled `isMinifyEnabled = true` and `isShrinkResources = true` (keeping all ABIs/features and `-dontobfuscate` for readable beta stacks), added keep rules for UniFFI/JNA, `kotlinx.serialization`, Discord AIDL `com.discord.socialsdk.rpc.**`, Firebase, NewPipe/Rhino, Kuromoji, Coil, and MediaSession, excluded redundant META-INF/proto files, removed unused `img_splash_logo_1797308624502.jpg`, and converted the 2 largest drawables to WebP (`img_dac_artwork_1797111307415` 580 KB → 43.6 KB, `ic_dazzit_foreground` lossless 213 KB → 116.6 KB). Result: **`app-debug.apk` 62.64 MB → `app-release.apk` 25.60 MB (−37.04 MB / −59.1%)**.

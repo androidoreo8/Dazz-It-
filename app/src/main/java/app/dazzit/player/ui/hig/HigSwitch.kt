@@ -45,7 +45,7 @@ fun HigSwitch(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    onColor: Color = rememberHigColors().systemGreen,
+    onColor: Color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
 ) {
     val colors = rememberHigColors()
     val interactionSource = remember { MutableInteractionSource() }
