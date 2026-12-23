@@ -10,6 +10,7 @@ enum class LeaderboardMetric(val label: String) {
     MINUTES("Minutes"),
     STREAK("Streak"),
     LOSSLESS("Lossless %"),
+    ABX_ACCURACY("ABX %"),
 }
 
 /**
@@ -101,13 +102,31 @@ object RecapLeaderboardStore {
         LeaderboardMetric.MINUTES -> entry.totalMinutes
         LeaderboardMetric.STREAK -> entry.streakDays
         LeaderboardMetric.LOSSLESS -> entry.losslessPct
+        LeaderboardMetric.ABX_ACCURACY -> loadAbxBestPct(entry.handle)
     }
 
     fun formatMetricValue(entry: RecapLeaderboardEntry, metric: LeaderboardMetric): String = when (metric) {
         LeaderboardMetric.MINUTES -> "${entry.totalMinutes} min"
         LeaderboardMetric.STREAK -> "${entry.streakDays}d"
         LeaderboardMetric.LOSSLESS -> "${entry.losslessPct}%"
+        LeaderboardMetric.ABX_ACCURACY -> "${loadAbxBestPct(entry.handle)}%"
     }
+
+    private val cachedAbxScores = mutableMapOf<String, Int>()
+
+    fun recordAbxScore(context: Context, handle: String, accuracyPercent: Int) {
+        val key = handle.trim().lowercase().ifBlank { "you" }
+        val prev = cachedAbxScores[key] ?: context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt("abx_best_$key", 0)
+        val best = maxOf(prev, accuracyPercent.coerceIn(0, 100))
+        cachedAbxScores[key] = best
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            putInt("abx_best_$key", best)
+        }
+    }
+
+    fun loadAbxBestPct(handle: String): Int =
+        cachedAbxScores[handle.trim().lowercase().ifBlank { "you" }] ?: 0
 
     fun ranked(
         self: RecapLeaderboardEntry,

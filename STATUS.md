@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.3-nightly.1: Rolled Patch After `.9`, Shareable A/B Results Card, `ABX %` Leaderboard & `DAZZL1:` Group QR Pack
+
+- **Patch Roll (`AGENTS.md` scheme):** Rolled `v1.0.2-nightly.9` → **`v1.0.3-nightly.1`** (`versionCode = 26`).
+- **Shareable A/B & ABX Results Card (`AbCompareResultsCard.kt`):** HIG squircle report card with accuracy `%`, animated `HigProgressArc`, Rank Title & XP, exact binomial p-value & verdict, `BlindResultTaunts.pickContextual(...)`, and gallery **Save / Share** buttons reusing `ShareStatCardExporter`.
+- **Unified `Dazz Wazzit!` + `ABX %` Leaderboard (`RecapLeaderboardStore.kt`):** Added `LeaderboardMetric.ABX_ACCURACY("ABX %")` and local best-score persistence.
+- **Serverless Group-Leaderboard QR Codec (`LeaderboardPackCodec.kt`):** Compact deflated `DAZZL1:` format carrying up to 40 friends across **`Dazz Wazzit!`**, **`A/B & ABX`**, **`dazu!`**, and **`dazhu`** with order-independent CRDT max-merge.
+
 ## v1.0.2-nightly.9: Easter-Egg Taunts & Context-Aware `BlindResultTaunts.pickContextual`
 
 - **Exact Score Easter Eggs (`AbCompareEngine.kt`):** `67%` → `"Six🫴 Seven🫳"`, `6%` → `"7️⃣"`, `68%` → `"68±"`, `69%` → `"nice"`, `42%` → `"🅾️"`.
