@@ -315,12 +315,32 @@ enum class SeekbarStyle(
     val badge: String? = null,
 ) {
     CENTERED_WAVE(
-        title = "Centered Playhead",
-        subtitle = "Scrolling waveform",
+        title = "Waveform",
+        subtitle = "Bar waveform track",
     ),
     CLASSIC_LINEAR(
-        title = "Classic Linear",
-        subtitle = "Moving playhead",
+        title = "Capsule",
+        subtitle = "Smooth minimal bar",
+    ),
+    GLOW_BEAM(
+        title = "Glow Beam",
+        subtitle = "Luminous gradient line",
+        badge = "New",
+    ),
+    TAPE_SPOOL(
+        title = "Tape Ruler",
+        subtitle = "Analog tick marks",
+        badge = "New",
+    ),
+    DOT_MATRIX(
+        title = "Dot Matrix",
+        subtitle = "Minimal LED dots",
+        badge = "New",
+    ),
+    ARC_RIBBON(
+        title = "Curve Arc",
+        subtitle = "Gentle curved arc",
+        badge = "New",
     ),
 }
 
@@ -688,6 +708,7 @@ data class UserSettings(
     val canvasOnHomeHero: Boolean = false,
     val trackArtworkVideoEnabled: Boolean = false,
     val playAlongsideOtherApps: Boolean = false,
+    val seekbarFollowPlayhead: Boolean = true,
     val streamQualityWifi: StreamQuality = StreamQuality.HIGH,
     val streamQualityCellular: StreamQuality = StreamQuality.STANDARD,
     val spotifyAutoSyncPlaylists: Boolean = false,
@@ -880,6 +901,7 @@ class SettingsRepository(private val context: Context) {
         val CANVAS_ON_HOME_HERO = booleanPreferencesKey("canvas_on_home_hero")
         val TRACK_ARTWORK_VIDEO_ENABLED = booleanPreferencesKey("track_artwork_video_enabled")
         val PLAY_ALONGSIDE_OTHER_APPS = booleanPreferencesKey("play_alongside_other_apps")
+        val SEEKBAR_FOLLOW_PLAYHEAD = booleanPreferencesKey("seekbar_follow_playhead")
         val STREAM_QUALITY_WIFI = stringPreferencesKey("stream_quality_wifi")
         val STREAM_QUALITY_CELLULAR = stringPreferencesKey("stream_quality_cellular")
         val DAZU_VISUALIZER_CONFIG_JSON = stringPreferencesKey("dazu_visualizer_config_json")
@@ -1095,6 +1117,7 @@ class SettingsRepository(private val context: Context) {
             canvasOnHomeHero = prefs[Keys.CANVAS_ON_HOME_HERO] ?: false,
             trackArtworkVideoEnabled = prefs[Keys.TRACK_ARTWORK_VIDEO_ENABLED] ?: false,
             playAlongsideOtherApps = prefs[Keys.PLAY_ALONGSIDE_OTHER_APPS] ?: false,
+            seekbarFollowPlayhead = prefs[Keys.SEEKBAR_FOLLOW_PLAYHEAD] ?: true,
             streamQualityWifi = prefs[Keys.STREAM_QUALITY_WIFI]?.let { StreamQuality.fromStoredName(it) } ?: StreamQuality.HIGH,
             streamQualityCellular = prefs[Keys.STREAM_QUALITY_CELLULAR]?.let { StreamQuality.fromStoredName(it) } ?: StreamQuality.STANDARD,
             spotifyAutoSyncPlaylists = prefs[Keys.SPOTIFY_AUTO_SYNC_PLAYLISTS] ?: false,
@@ -1846,6 +1869,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setPlayAlongsideOtherApps(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAY_ALONGSIDE_OTHER_APPS] = enabled }
+    }
+
+    suspend fun setSeekbarFollowPlayhead(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.SEEKBAR_FOLLOW_PLAYHEAD] = enabled }
     }
 
     suspend fun setStreamQualityWifi(quality: StreamQuality) {

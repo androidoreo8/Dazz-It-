@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.screens
 
+import androidx.compose.ui.graphics.StrokeCap
+
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
@@ -462,8 +464,8 @@ fun SeekbarWithVolumeHud(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (seekbarStyle == SeekbarStyle.CENTERED_WAVE) {
-                CenteredPlayheadSeekbar(
+            when (seekbarStyle) {
+                SeekbarStyle.CENTERED_WAVE -> CenteredPlayheadSeekbar(
                     progress = progress,
                     durationMs = durationMs,
                     volume = volume,
@@ -476,8 +478,7 @@ fun SeekbarWithVolumeHud(
                     },
                     onSeekScrubEnd = onSeekScrubEnd,
                 )
-            } else {
-                ClassicLinearSeekbar(
+                SeekbarStyle.CLASSIC_LINEAR -> ClassicLinearSeekbar(
                     progress = progress,
                     durationMs = durationMs,
                     volume = volume,
@@ -488,6 +489,16 @@ fun SeekbarWithVolumeHud(
                         onSeekScrubStep?.invoke(targetMs, dx) ?: emitPlayerSfx(PlayerUiSfx.UI_TICK)
                     },
                     onSeekScrubEnd = onSeekScrubEnd,
+                )
+                SeekbarStyle.GLOW_BEAM,
+                SeekbarStyle.TAPE_SPOOL,
+                SeekbarStyle.DOT_MATRIX,
+                SeekbarStyle.ARC_RIBBON,
+                -> StyledAudiophileSeekbar(
+                    style = seekbarStyle,
+                    progress = progress,
+                    durationMs = durationMs,
+                    onSeekTo = onSeekTo,
                 )
             }
 
@@ -2515,6 +2526,168 @@ fun AddToPlaylistSheet(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Four additional Apple-polished seekbar styles sharing 1:1 tap/drag seeking:
+ * - [SeekbarStyle.GLOW_BEAM]: Luminous gradient line with trailing ambient glow
+ * - [SeekbarStyle.TAPE_SPOOL]: Analog graduated ruler tick marks + crisp marker needle
+ * - [SeekbarStyle.DOT_MATRIX]: Minimal LED dot progress array
+ * - [SeekbarStyle.ARC_RIBBON]: Gentle U-curve arc separator progress bar
+ */
+@Composable
+private fun StyledAudiophileSeekbar(
+    style: SeekbarStyle,
+    progress: Float,
+    durationMs: Long,
+    onSeekTo: (Long) -> Unit,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val trackMuted = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)
+    val clamped = progress.coerceIn(0f, 1f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .pointerInput(durationMs) {
+                detectTapGestures { offset ->
+                    if (durationMs > 0L && size.width > 0) {
+                        val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        onSeekTo((frac * durationMs).toLong())
+                    }
+                }
+            }
+            .pointerInput(durationMs) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    if (durationMs > 0L && size.width > 0) {
+                        val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        onSeekTo((frac * durationMs).toLong())
+                    }
+                }
+            }
+            .testTag("styled_seekbar_${style.name.lowercase()}"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val midY = size.height * 0.5f
+            val w = size.width
+            val padX = 6.dp.toPx()
+            val span = (w - padX * 2).coerceAtLeast(1f)
+            val fillX = padX + span * clamped
+
+            when (style) {
+                SeekbarStyle.GLOW_BEAM -> {
+                    drawLine(
+                        color = trackMuted,
+                        start = Offset(padX, midY),
+                        end = Offset(w - padX, midY),
+                        strokeWidth = 3.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                    if (clamped > 0.005f) {
+                        drawLine(
+                            color = accent.copy(alpha = 0.28f),
+                            start = Offset(padX, midY),
+                            end = Offset(fillX, midY),
+                            strokeWidth = 9.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                        drawLine(
+                            color = accent,
+                            start = Offset(padX, midY),
+                            end = Offset(fillX, midY),
+                            strokeWidth = 3.2.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                    drawCircle(
+                        color = androidx.compose.ui.graphics.Color.White,
+                        radius = 4.5.dp.toPx(),
+                        center = Offset(fillX, midY),
+                    )
+                }
+
+                SeekbarStyle.TAPE_SPOOL -> {
+                    val ticks = 42
+                    for (i in 0 until ticks) {
+                        val frac = i / (ticks - 1).toFloat()
+                        val x = padX + span * frac
+                        val tall = (i % 5 == 0)
+                        val halfH = if (tall) 7.5.dp.toPx() else 3.8.dp.toPx()
+                        drawLine(
+                            color = if (frac <= clamped) accent else trackMuted,
+                            start = Offset(x, midY - halfH),
+                            end = Offset(x, midY + halfH),
+                            strokeWidth = if (tall) 1.8.dp.toPx() else 1.2.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                    drawLine(
+                        color = androidx.compose.ui.graphics.Color.White,
+                        start = Offset(fillX, midY - 11.dp.toPx()),
+                        end = Offset(fillX, midY + 11.dp.toPx()),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+
+                SeekbarStyle.DOT_MATRIX -> {
+                    val dots = 32
+                    for (i in 0 until dots) {
+                        val frac = i / (dots - 1).toFloat()
+                        val x = padX + span * frac
+                        val active = frac <= clamped
+                        drawCircle(
+                            color = if (active) accent else trackMuted,
+                            radius = if (active) 3.1.dp.toPx() else 2.2.dp.toPx(),
+                            center = Offset(x, midY),
+                        )
+                    }
+                }
+
+                SeekbarStyle.ARC_RIBBON -> {
+                    val sag = 8.dp.toPx()
+                    val trackPath = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(padX, midY - sag * 0.4f)
+                        quadraticTo(w * 0.5f, midY + sag, w - padX, midY - sag * 0.4f)
+                    }
+                    drawPath(
+                        path = trackPath,
+                        color = trackMuted,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 3.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        ),
+                    )
+                    val steps = 40
+                    val activeSteps = (steps * clamped).toInt().coerceAtLeast(1)
+                    if (clamped > 0.005f) {
+                        val progPath = androidx.compose.ui.graphics.Path().apply {
+                            for (i in 0..activeSteps) {
+                                val t = (i / steps.toFloat()).coerceIn(0f, clamped)
+                                val inv = 1f - t
+                                val x = inv * inv * padX + 2 * inv * t * (w * 0.5f) + t * t * (w - padX)
+                                val y = inv * inv * (midY - sag * 0.4f) + 2 * inv * t * (midY + sag) + t * t * (midY - sag * 0.4f)
+                                if (i == 0) moveTo(x, y) else lineTo(x, y)
+                            }
+                        }
+                        drawPath(
+                            path = progPath,
+                            color = accent,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = 3.4.dp.toPx(),
+                                cap = StrokeCap.Round,
+                            ),
+                        )
+                    }
+                }
+
+                else -> Unit
             }
         }
     }

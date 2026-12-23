@@ -1,6 +1,12 @@
 # Status
 
-## v1.0.2-nightly.2 (in working tree — not pushed): Play Alongside Other Apps & Nightly Channel Default
+## v1.0.2-nightly.3 (in working tree): 4 New Seekbar Styles & `seekbarFollowPlayhead` Toggle
+
+- **4 New Audiophile Seekbar Styles (`SettingsRepository.kt`, `NowPlayingComponents.kt`, `PlayerUiStudioScreen.kt`):** Added **`Glow Beam`** (luminous gradient line + halo), **`Tape Ruler`** (analog tick marks + marker needle), **`Dot Matrix`** (LED dot array), and **`Curve Arc`** (gentle U-curve ribbon), all with 1:1 tap/drag seeking.
+- **`Follow Playhead` Toggle (`SettingsRepository.kt`, `DazzitViewModel.kt`):** Added independent `seekbarFollowPlayhead` preference (default `true`) so any seekbar style can be paired with either scrolling or fixed playhead behavior.
+- **PEQ → GEQ Converter & Compatibility Rounding (`PeqToGeqConverter.kt`):** Samples summed `Biquad` magnitude response at ISO 10-band octave or 31-band 1/3-octave centers with auto-preamp and rounded `GraphicEQ:` / APO export (default 1 decimal).
+
+## v1.0.2-nightly.2: Play Alongside Other Apps, Upgraded Widgets + Volume/Rive, `HigArmAndConfirmButton` & Pipeline Pulse
 
 - **Play Alongside Other Apps (`PlaybackService.kt`, `SettingsRepository.kt`, `DazzitViewModel.kt`, `SettingsScreen.kt`, `MainActivity.kt`):** Off-by-default toggle that abandons/skips exclusive `AudioFocusRequest` so Dazz It! keeps playing without pausing or ducking when other apps play audio.
 - **Nightly Updater Default (`GitHubReleaseUpdater.kt`):** Auto-defaults `loadChannel(...)` to `UpdateChannel.NIGHTLY` when `BuildConfig.VERSION_NAME` contains `"nightly"`.
@@ -56,7 +62,7 @@
 - **Seamless Navigation & Liquid Morphing Pill (`MainActivity.kt`, `ObbyShellChrome.kt`, `StitchChrome.kt`):** Added `saveState = true` + `restoreState = true` to `navigateTopLevel(...)` so tab switching preserves scroll/state. Upgraded Home / Library / Settings transitions to directional spring glide (`±6%` / `∓5%`) + subtle depth scale (`0.985f → 1f`). Added a **dual-edge liquid morphing selection capsule** to both `ObbyFloatingIconNavBar` and `StitchPrimaryNavBar` and removed the boxy Android ripple from `Daxx`.
 - **Track Artwork Video Playback (default OFF) (`SpotifyCanvasLayer.kt`, `SettingsRepository.kt`, `SettingsScreen.kt`):** Added `trackArtworkVideoEnabled` (default `false`) supporting local `.mp4` `content://` / `file://` loops, Spotify Canvas (`canvaz-cache`), and muted YouTube Music fallback URLs.
 - **Streaming Quality Pickers (`SettingsRepository.kt`, `DazzitViewModel.kt`, `SettingsScreen.kt`):** Added separate **Wi-Fi** (`High` default) and **Cellular** (`Med` default) `StreamQuality` pickers (`Auto / Low / Med / High / Best`) using draggable `HigSegmentedControl`.
-- **Dazz Wazz It! ("That's what's it!") Overhaul (`DazzWazzItScreen.kt`, `ShareStatCardExporter.kt`):** Animated breathing/drifting hero cover (correlated strictly by `title` + `artist` to the featured track, never mismatched artwork/names) with `Obby` OLED `#000000` parity, draggable `HigSegmentedControl` tab switcher, **All-Time vs Last 30 Days** compare toggle, expanded **4 → 10 story slides** (Discovery vs Loyalty, 24h Rhythm & Streak, Sonic Archetype, Top Genres, Artist Sprint, Collector's Card), and one-tap **Save Image** (`Pictures/DazzIt`) + **Share Screenshot** of any page!
+- **Dazz Wazz It! ("That's was it!") Overhaul (`DazzWazzItScreen.kt`, `ShareStatCardExporter.kt`):** Animated breathing/drifting hero cover (correlated strictly by `title` + `artist` to the featured track, never mismatched artwork/names) with `Obby` OLED `#000000` parity, draggable `HigSegmentedControl` tab switcher, **All-Time vs Last 30 Days** compare toggle, expanded **4 → 10 story slides** (Discovery vs Loyalty, 24h Rhythm & Streak, Sonic Archetype, Top Genres, Artist Sprint, Collector's Card), and one-tap **Save Image** (`Pictures/DazzIt`) + **Share Screenshot** of any page!
 
 ## v1.0.1-beta.9: Persistent Update Download Tracker, Apple `HigProgressBar` / `HigProgressArc` & Refactoring Pass
 

@@ -1413,13 +1413,13 @@ fun PlayerUiStudioScreen(
                         )
                         SeekbarStyle.entries.forEach { sbStyle ->
                             SelectableOptionCard(
-                                icon = if (sbStyle == SeekbarStyle.CENTERED_WAVE) {
-                                    Icons.Outlined.GraphicEq
-                                } else {
-                                    Icons.Outlined.LinearScale
+                                icon = when (sbStyle) {
+                                    SeekbarStyle.CENTERED_WAVE -> Icons.Outlined.GraphicEq
+                                    SeekbarStyle.DOT_MATRIX -> Icons.Outlined.BlurOn
+                                    else -> Icons.Outlined.LinearScale
                                 },
                                 title = sbStyle.title,
-                                badge = null,
+                                badge = sbStyle.badge,
                                 selected = settings.seekbarStyle == sbStyle,
                                 tag = "player_studio_seekbar_${sbStyle.name.lowercase()}",
                                 onClick = { onSelectSeekbarStyle(sbStyle) },
