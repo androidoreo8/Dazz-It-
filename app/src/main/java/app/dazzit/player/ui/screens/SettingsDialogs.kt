@@ -72,6 +72,10 @@ enum class GestureSlot {
     PLAY_DOWN,
     MODE_LEFT,
     MODE_RIGHT,
+    QUEUE_UP,
+    QUEUE_DOWN,
+    QUEUE_LEFT,
+    QUEUE_RIGHT,
 }
 
 enum class FadeTimerSlot(val title: String, val defaultSeconds: Int) {
@@ -89,6 +93,10 @@ fun GesturePickerSheet(
     onSelectPlaySwipeDown: (PlaySwipeAction) -> Unit,
     onSelectModeSwipeLeft: (ModeSwipeAction) -> Unit,
     onSelectModeSwipeRight: (ModeSwipeAction) -> Unit,
+    onSelectQueueSwipeUp: (app.dazzit.player.data.QueueSwipeAction) -> Unit = {},
+    onSelectQueueSwipeDown: (app.dazzit.player.data.QueueSwipeAction) -> Unit = {},
+    onSelectQueueSwipeLeft: (app.dazzit.player.data.QueueSwipeAction) -> Unit = {},
+    onSelectQueueSwipeRight: (app.dazzit.player.data.QueueSwipeAction) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val sheetTitle = when (slot) {
@@ -96,6 +104,10 @@ fun GesturePickerSheet(
         GestureSlot.PLAY_DOWN -> "Play · Down"
         GestureSlot.MODE_LEFT -> "Mode · Left"
         GestureSlot.MODE_RIGHT -> "Mode · Right"
+        GestureSlot.QUEUE_UP -> "Queue · Up"
+        GestureSlot.QUEUE_DOWN -> "Queue · Down"
+        GestureSlot.QUEUE_LEFT -> "Queue · Left"
+        GestureSlot.QUEUE_RIGHT -> "Queue · Right"
     }
     HigSheet(
         onDismissRequest = onDismiss,
@@ -134,7 +146,7 @@ fun GesturePickerSheet(
                         },
                     )
                 }
-            } else {
+            } else if (slot == GestureSlot.MODE_LEFT || slot == GestureSlot.MODE_RIGHT) {
                 val isLeft = slot == GestureSlot.MODE_LEFT
                 val currentAction = if (isLeft) {
                     uiState.settings.modeSwipeLeftAction
@@ -149,6 +161,30 @@ fun GesturePickerSheet(
                         tag = "gesture_option_${slot.name.lowercase()}_${action.name.lowercase()}",
                         onSelect = {
                             if (isLeft) onSelectModeSwipeLeft(action) else onSelectModeSwipeRight(action)
+                            onDismiss()
+                        },
+                    )
+                }
+            } else {
+                val currentAction = when (slot) {
+                    GestureSlot.QUEUE_UP -> uiState.settings.queueSwipeUpAction
+                    GestureSlot.QUEUE_DOWN -> uiState.settings.queueSwipeDownAction
+                    GestureSlot.QUEUE_LEFT -> uiState.settings.queueSwipeLeftAction
+                    else -> uiState.settings.queueSwipeRightAction
+                }
+                app.dazzit.player.data.QueueSwipeAction.entries.forEach { action ->
+                    GestureOptionRow(
+                        title = action.title,
+                        selected = action == currentAction,
+                        isDefault = action == app.dazzit.player.data.QueueSwipeAction.UNASSIGNED,
+                        tag = "gesture_option_${slot.name.lowercase()}_${action.name.lowercase()}",
+                        onSelect = {
+                            when (slot) {
+                                GestureSlot.QUEUE_UP -> onSelectQueueSwipeUp(action)
+                                GestureSlot.QUEUE_DOWN -> onSelectQueueSwipeDown(action)
+                                GestureSlot.QUEUE_LEFT -> onSelectQueueSwipeLeft(action)
+                                else -> onSelectQueueSwipeRight(action)
+                            }
                             onDismiss()
                         },
                     )

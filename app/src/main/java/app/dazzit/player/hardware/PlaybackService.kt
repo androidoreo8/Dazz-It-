@@ -40,6 +40,7 @@ interface PlaybackSessionTransport {
     fun onSeekToFromSession(positionMs: Long)
     fun onStopFromSession()
     fun onFocusLost() {}
+    fun onFocusGained() {}
     fun onAudioFocusDuck(duck: Boolean)
     fun onBecomingNoisy()
     fun onPersistPlaybackState() {}
@@ -214,9 +215,13 @@ class PlaybackService : Service() {
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasAudioFocus = true
                 transport.onAudioFocusDuck(false)
-                if (resumeOnFocusGain) {
+                transport.onFocusGained()
+                val autoRules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(this)
+                if (resumeOnFocusGain && autoRules.resumeOnOtherMediaStop) {
                     resumeOnFocusGain = false
                     transport.onPlayFromSession()
+                } else {
+                    resumeOnFocusGain = false
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {

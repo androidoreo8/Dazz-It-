@@ -1035,6 +1035,34 @@ fun SettingsScreen(
                                         onClick = { editingSlot = GestureSlot.MODE_RIGHT },
                                         tag = "settings_mode_swipe_right",
                                     )
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.ArrowUpward,
+                                        title = "Queue · Up",
+                                        value = settings.queueSwipeUpAction.title,
+                                        onClick = { editingSlot = GestureSlot.QUEUE_UP },
+                                        tag = "settings_queue_swipe_up",
+                                    )
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.ArrowDownward,
+                                        title = "Queue · Down",
+                                        value = settings.queueSwipeDownAction.title,
+                                        onClick = { editingSlot = GestureSlot.QUEUE_DOWN },
+                                        tag = "settings_queue_swipe_down",
+                                    )
+                                    SettingsNavRow(
+                                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                                        title = "Queue · Left",
+                                        value = settings.queueSwipeLeftAction.title,
+                                        onClick = { editingSlot = GestureSlot.QUEUE_LEFT },
+                                        tag = "settings_queue_swipe_left",
+                                    )
+                                    SettingsNavRow(
+                                        icon = Icons.AutoMirrored.Outlined.ArrowForward,
+                                        title = "Queue · Right",
+                                        value = settings.queueSwipeRightAction.title,
+                                        onClick = { editingSlot = GestureSlot.QUEUE_RIGHT },
+                                        tag = "settings_queue_swipe_right",
+                                    )
                                 }
                             }
 
@@ -2797,6 +2825,11 @@ fun SettingsScreen(
 
     val gestureSlot = editingSlot
     if (gestureSlot != null) {
+        val queueRepoCtx = androidx.compose.ui.platform.LocalContext.current
+        val queueScope = androidx.compose.runtime.rememberCoroutineScope()
+        val queueSettingsRepo = androidx.compose.runtime.remember(queueRepoCtx) {
+            app.dazzit.player.data.SettingsRepository(queueRepoCtx)
+        }
         GesturePickerSheet(
             slot = gestureSlot,
             uiState = uiState,
@@ -2804,6 +2837,10 @@ fun SettingsScreen(
             onSelectPlaySwipeDown = onSelectPlaySwipeDown,
             onSelectModeSwipeLeft = onSelectModeSwipeLeft,
             onSelectModeSwipeRight = onSelectModeSwipeRight,
+            onSelectQueueSwipeUp = { a -> queueScope.launch { queueSettingsRepo.setQueueSwipeUpAction(a) } },
+            onSelectQueueSwipeDown = { a -> queueScope.launch { queueSettingsRepo.setQueueSwipeDownAction(a) } },
+            onSelectQueueSwipeLeft = { a -> queueScope.launch { queueSettingsRepo.setQueueSwipeLeftAction(a) } },
+            onSelectQueueSwipeRight = { a -> queueScope.launch { queueSettingsRepo.setQueueSwipeRightAction(a) } },
             onDismiss = { editingSlot = null },
         )
     }

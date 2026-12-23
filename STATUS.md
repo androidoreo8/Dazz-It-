@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.4-nightly.4: All 10/10 `PlaybackAutoRules` Live, Built-In Cloudflare Leaderboard URL & Full `Queue · Up/Down/Left/Right` Settings UI
+
+- **All 10/10 `PlaybackAutoRules` Live (`PlaybackService.kt`):** Added `onFocusGained()` + `autoRules.resumeOnOtherMediaStop` guard on `resumeOnFocusGain`.
+- **Zero-Setup Global Leaderboards (`CloudflareLeaderboardClient.kt`, `leaderboard-worker/wrangler.toml`):** Deployed live Cloudflare Worker + D1 database (`b9cf6fcc-a169-486f-b631-f48fbb78da0c`) and set `https://dazzit-leaderboards.jjjbal123-323.workers.dev` as the built-in default endpoint.
+- **Full `Queue · Up / Down / Left / Right` Remapping UI (`SettingsDialogs.kt`, `SettingsScreen.kt`, `PlayerSettingsModel.kt`):** Extended `GestureSlot` & `GesturePickerSheet` with all 4 `QueueSwipeAction` directions and added all 4 rows in Settings → Transport Gestures.
+
 ## v1.0.4-nightly.3: Fix `AbCompareCandidate.track` Unwrap in `AbCompareSheetHost`
 
 - **Fixed `.2` CI Error (`AbCompareSheet.kt`):** Unwrapped `?.track` on `AbCompareCandidate` before calling `AbCompareSessionBus.onSwapTrackAtPosition`. (Only error across `.9`, `.1`, and `.2`!)

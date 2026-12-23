@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit
  * Worker URL is configured or the device is offline.
  */
 object CloudflareLeaderboardClient {
+    const val DEFAULT_ENDPOINT_URL = "https://dazzit-leaderboards.jjjbal123-323.workers.dev"
     private const val PREFS = "dazzit_cf_leaderboard"
     private const val KEY_ENDPOINT = "worker_endpoint_url"
     private const val KEY_DEVICE_ID = "anonymous_device_id"
@@ -42,10 +43,11 @@ object CloudflareLeaderboardClient {
 
     fun getEndpointUrl(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_ENDPOINT, "")
+            .getString(KEY_ENDPOINT, DEFAULT_ENDPOINT_URL)
             ?.trim()
             ?.trimEnd('/')
-            .orEmpty()
+            ?.ifBlank { DEFAULT_ENDPOINT_URL }
+            ?: DEFAULT_ENDPOINT_URL
 
     fun setEndpointUrl(context: Context, url: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {

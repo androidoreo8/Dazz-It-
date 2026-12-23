@@ -63,6 +63,22 @@ abstract class PlayerSettingsModel(application: Application) : AndroidViewModel(
         viewModelScope.launch { settingsRepo.setModeSwipeRightAction(action) }
     }
 
+    fun setQueueSwipeUpAction(action: app.dazzit.player.data.QueueSwipeAction) {
+        viewModelScope.launch { settingsRepo.setQueueSwipeUpAction(action) }
+    }
+
+    fun setQueueSwipeDownAction(action: app.dazzit.player.data.QueueSwipeAction) {
+        viewModelScope.launch { settingsRepo.setQueueSwipeDownAction(action) }
+    }
+
+    fun setQueueSwipeLeftAction(action: app.dazzit.player.data.QueueSwipeAction) {
+        viewModelScope.launch { settingsRepo.setQueueSwipeLeftAction(action) }
+    }
+
+    fun setQueueSwipeRightAction(action: app.dazzit.player.data.QueueSwipeAction) {
+        viewModelScope.launch { settingsRepo.setQueueSwipeRightAction(action) }
+    }
+
     fun setControlsFadeSeconds(seconds: Int) {
         viewModelScope.launch { settingsRepo.setControlsFadeSeconds(seconds) }
     }
