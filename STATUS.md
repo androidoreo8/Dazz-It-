@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.3-nightly.5: Fix `setValue` Import in `AbCompareSheet.kt`
+
+- **Fixed `.4` CI Error:** Added `import androidx.compose.runtime.setValue` for `AbCompareSheetHost` delegated state properties.
+
 ## v1.0.3-nightly.4: Fix Interactive **`A/B`** Button Across All Decks & Default Next to `Info`
 
 - **Default Placement (`PlayerUiConfig.kt`):** Moved `PlayerDockAction.AB_COMPARE` right next to `INFO` inside `DEFAULT_IDS` (`8 → 9` default actions; updated `CrateDiggingAndPolishTest.kt`).
