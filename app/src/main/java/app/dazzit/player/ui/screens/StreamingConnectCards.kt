@@ -282,6 +282,7 @@ internal fun MuzoConnectCard(muzo: MuzoConnect) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun SpotifyConnectCard(
     vm: DazzitViewModel,
@@ -632,58 +633,67 @@ internal fun SpotifyConnectCard(
     }
 
     if (showPasteSpDcDialog && settings.spotifyUnofficialEnabled) {
-        AlertDialog(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showPasteSpDcDialog = false },
-            title = { Text("Connect Spotify with sp_dc") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Paste your Spotify sp_dc cookie value (or full Cookie header from open.spotify.com). It is stored locally with AES-256 encryption.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = spDcDraft,
-                        onValueChange = {
-                            spDcDraft = it
-                            spDcValidationError = null
-                        },
-                        label = { Text("sp_dc cookie") },
-                        placeholder = { Text("sp_dc=AQ...") },
-                        singleLine = true,
-                        isError = spDcValidationError != null,
-                        supportingText = spDcValidationError?.let { msg ->
-                            { Text(msg, color = MaterialTheme.colorScheme.error) }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("spotify_sp_dc_input"),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val ok = vm.completeSpotifySignIn(spDcDraft)
-                        if (ok) {
-                            showPasteSpDcDialog = false
-                        } else {
-                            spDcValidationError = spotify.error ?: "Invalid sp_dc cookie"
-                        }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Connect Spotify with sp_dc", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "Paste your Spotify sp_dc cookie value (or full Cookie header from open.spotify.com). It is stored locally with AES-256 encryption.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = spDcDraft,
+                    onValueChange = {
+                        spDcDraft = it
+                        spDcValidationError = null
                     },
-                    modifier = Modifier.testTag("spotify_sp_dc_confirm_button"),
+                    label = { Text("sp_dc cookie") },
+                    placeholder = { Text("sp_dc=AQ...") },
+                    singleLine = true,
+                    isError = spDcValidationError != null,
+                    supportingText = spDcValidationError?.let { msg ->
+                        { Text(msg, color = MaterialTheme.colorScheme.error) }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("spotify_sp_dc_input"),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Connect")
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Cancel",
+                        onClick = { showPasteSpDcDialog = false },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("spotify_sp_dc_cancel_button"),
+                    )
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Connect",
+                        onClick = {
+                            val ok = vm.completeSpotifySignIn(spDcDraft)
+                            if (ok) {
+                                showPasteSpDcDialog = false
+                            } else {
+                                spDcValidationError = spotify.error ?: "Invalid sp_dc cookie"
+                            }
+                        },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("spotify_sp_dc_confirm_button"),
+                    )
                 }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showPasteSpDcDialog = false },
-                    modifier = Modifier.testTag("spotify_sp_dc_cancel_button"),
-                ) {
-                    Text("Cancel")
-                }
-            },
-        )
+            }
+        }
     }
 }

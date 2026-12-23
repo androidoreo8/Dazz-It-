@@ -176,6 +176,7 @@ import java.io.File
 import kotlin.math.roundToInt
 
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun DiscordRichPresenceCard(vm: DazzitViewModel) {
     val uiState by vm.uiState.collectAsStateWithLifecycle()
@@ -470,43 +471,52 @@ internal fun DiscordRichPresenceCard(vm: DazzitViewModel) {
     }
 
     if (showTokenDialog) {
-        AlertDialog(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showTokenDialog = false },
-            title = { Text("Discord Gateway Token") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Stored hardware-encrypted on this device and used only for Discord Gateway v10 presence updates.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = tokenDraft,
-                        onValueChange = { tokenDraft = it },
-                        label = { Text("Gateway Token") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("discord_token_dialog_input"),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        vm.setDiscordGatewayToken(tokenDraft)
-                        showTokenDialog = false
-                    },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Discord Gateway Token", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "Stored hardware-encrypted on this device and used only for Discord Gateway v10 presence updates.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = tokenDraft,
+                    onValueChange = { tokenDraft = it },
+                    label = { Text("Gateway Token") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("discord_token_dialog_input"),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Save")
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Cancel",
+                        onClick = { showTokenDialog = false },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                        modifier = Modifier.weight(1f),
+                    )
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Save",
+                        onClick = {
+                            vm.setDiscordGatewayToken(tokenDraft)
+                            showTokenDialog = false
+                        },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showTokenDialog = false }) {
-                    Text("Cancel")
-                }
-            },
-        )
+            }
+        }
     }
 }

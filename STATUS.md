@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.4-nightly.6: More `AlertDialog` → `HigSheet` Migrations (`StreamingDiscordCard`, `StreamingConnectCards`)
+
+- **Migrated 2 More Stock `AlertDialog`s to `HigSheet` + `HigButton`:** Converted **Discord Gateway Token** (`StreamingDiscordCard.kt`) and **Connect Spotify with `sp_dc`** (`StreamingConnectCards.kt`). (Drops remaining `AlertDialog(` count from `24` → **`20`** including `.5`'s two in `DazzWazzitLeaderboardTab`.)
+
 ## v1.0.4-nightly.5: HIG Sheet Migration on `DazzWazzitLeaderboardTab` (Zero Stock `AlertDialog` / `TextButton` in Leaderboards)
 
 - **Replaced Both Stock `AlertDialog(`s (`DazzWazzitLeaderboardTab.kt`):** Converted **Import Group Pack** and **Global Leaderboard Server** dialogs to **`HigSheet`** + **`HigButton`** with updated Cloudflare placeholder (`https://dazzit-leaderboards.jjjbal123-323.workers.dev`).
