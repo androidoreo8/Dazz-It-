@@ -174,7 +174,7 @@ Sorted sequentially by phase. Each phase produces something runnable; fidelity i
 - **P6 — Streaming sender (implemented in code; Rust CI & two-device check pending).** Persistent TCP/USB AOA/paired RFCOMM sender (`Bpa1Sender`, `DacSession`, `DacItSender`, `WidditHub`, `RateAdapter`, `Bpa1FileSource`, `LinkEncoder`/`LinkDecoder`) and reconnect/lease handling are implemented and unit-tested. **Exit:** two devices, bit-perfect end to end over USB and Wi-Fi.
 - **P7 — Extra UI themes & DAP controls (implemented in code; device verification pending).** Library `Cluster`, `3D Wall`, `Cover Flow`, `Door Flip`, `Card Deck`, `Book Spread`, nine Now Playing themes (`Default`, `Cover Flow`, `Cassette` incl. Walkman & Open Reel, `Vinyl` incl. Edge Zoomed, `CD Discman`, `CD Tray`, `dazu!`, `dazhu`, `Apple Music`), and optional foreground-key `DapControls` (Home alias default off) are implemented; physical F20/DAP navigation and OEM key handling checks remain pending.
 - **P8 — Polish, hardening & final device verification gate.** Cross-codec gapless verification, underrun counters, permission audit, multi-ABI CI, automated app-update feed & signed release verification (powering the Home update pill), package ID & license finalization, plus the batched end-of-roadmap hardware/visual checks (rate renegotiation, 10-min drift endurance, DoP, live YouTube/Opus/`Saved` cache, and 120+ Hz UI visual check).
-- **P9 — Future.** Remote receiver controls and optional PCM-to-DSD sigma-delta modulator.
+- **P9 — Future.** Optional PCM-to-DSD sigma-delta modulator and Wear OS companion. *(Remote receiver controls are already implemented via `controlDacIt`.)*
 
 ## 10. Bit-perfect verification checklist
 

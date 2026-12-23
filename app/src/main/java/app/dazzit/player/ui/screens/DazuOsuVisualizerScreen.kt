@@ -886,12 +886,36 @@ private fun DazuPlayfieldStage(
                 visualOffsetMs = cfg.visualOffsetMs,
                 proficiency = cfg.proficiencyPreset,
             )
-            // Optional osu! hit sound tick during Autoplay
-            if (!cfg.interactiveMode && cfg.hitSoundsEnabled && isPlaying) {
+            // Optional osu! hit sound tick + live Fitts's-Law judgement popups during Autoplay
+            if (!cfg.interactiveMode && isPlaying) {
                 val activeObj = frame.visibleObjects.firstOrNull { it.hitProgress > 0f && it.timeMs != lastAutoSoundObjMs }
                 if (activeObj != null) {
                     lastAutoSoundObjMs = activeObj.timeMs
-                    playHitSound(18)
+                    val prof = cfg.proficiencyPreset
+                    val hMiss = (((activeObj.timeMs * 2246822519L + 1013904223L) ushr 16) and 0xFFL).toFloat() / 255f
+                    val deltaMs = kotlin.math.abs(OsuBeatmapEngine.autoCursorHitTimingDeltaMs(activeObj.timeMs, prof))
+                    val isAutoMiss = prof.missProb > 0f && hMiss < prof.missProb
+                    val (label, col) = when {
+                        isAutoMiss -> "MISS" to Color(0xFFF87171)
+                        deltaMs <= 42f -> "300" to Color(0xFF38BDF8)
+                        deltaMs <= 92f -> "100" to Color(0xFF4ADE80)
+                        deltaMs <= 145f -> "50" to Color(0xFFFBBF24)
+                        else -> "MISS" to Color(0xFFF87171)
+                    }
+                    if (cfg.hitSoundsEnabled && label != "MISS") {
+                        playHitSound(18)
+                    }
+                    if (label != "300" || prof.missProb > 0f || prof.lateTimingBiasMs > 0f) {
+                        feedbacks.add(
+                            DazuHitFeedback(
+                                label = label,
+                                color = col,
+                                nx = activeObj.x / OsuBeatmapConstants.PLAYFIELD_WIDTH,
+                                ny = activeObj.y / OsuBeatmapConstants.PLAYFIELD_HEIGHT,
+                                createdAtMs = activeObj.timeMs,
+                            ),
+                        )
+                    }
                 }
             }
             val baseR = frame.circleRadiusPx * scale

@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.1-beta.6: `dazu!` Fitts's-Law Aim Mistakes & Autoplay Scoring, Segmented Discord Status & Roadmap Sync
+
+- **`dazu!` Auto-Cursor Aim & Timing (`PlayerUiConfig.kt`, `OsuBeatmapEngine.kt`, `DazuOsuVisualizerScreen.kt`):** Added deterministic Fitts's-Law **overshoot**, **undershoot**, **lateral arc drift**, visible **miss pull-off** outside the circle radius on lower tiers, and `autoCursorHitTimingDeltaMs(...)` wired directly into autoplay **`300 / 100 / 50 / MISS`** popups. **Pro** stays 95–100% accurate with subtle late-click bias; **Danser** & **Dacker** stay 100% SS autoplay.
+- **Segmented Controls (`Streaming.kt`):** Upgraded Discord Playing & Paused status selectors to draggable `HigSegmentedControl`.
+- **Roadmap Sync (`BRIEF.md`):** Moved remote receiver controls (`controlDacIt`) out of P9 since they are already implemented.
+
 ## v1.0.1-beta.5: In-App APK Updater, Audio Pipeline Pull-Up Sheet & YouTube Avatar Fix
 
 - **In-App APK Downloader & Installer (`InAppApkInstaller.kt`, `AndroidManifest.xml`, `file_paths.xml`, `SettingsScreen.kt`):** Downloads the ABI-matched `.apk` directly into `cacheDir/updates/` with live `%` progress, handles `REQUEST_INSTALL_PACKAGES` permission prompt on Android 8+, and launches Android's package installer via `FileProvider`. *(For any future Google Play flavor, exclude `REQUEST_INSTALL_PACKAGES`.)*

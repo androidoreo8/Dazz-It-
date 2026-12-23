@@ -2857,29 +2857,34 @@ private fun DiscordRichPresenceCard(vm: DazzitViewModel) {
                 )
             }
 
+            val statusShortLabels = listOf("On", "Idle", "DND", "Invis", "Keep")
             Text("Auto-Status While Playing", style = MaterialTheme.typography.labelLarge)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(DiscordOnlineStatus.entries) { st ->
-                    FilterChip(
-                        selected = config.playingStatus == st,
-                        onClick = { vm.setDiscordPresenceConfig(config.copy(playingStatus = st)) },
-                        label = { Text(st.label) },
-                        modifier = Modifier.testTag("discord_playing_status_${st.name.lowercase()}"),
-                    )
-                }
-            }
+            app.dazzit.player.ui.hig.HigSegmentedControl(
+                options = statusShortLabels,
+                selectedIndex = DiscordOnlineStatus.entries.indexOf(config.playingStatus).coerceAtLeast(0),
+                onSelect = { idx ->
+                    DiscordOnlineStatus.entries.getOrNull(idx)?.let { st ->
+                        vm.setDiscordPresenceConfig(config.copy(playingStatus = st))
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("discord_playing_status_segmented"),
+            )
 
             Text("Auto-Status While Paused / Idle", style = MaterialTheme.typography.labelLarge)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(DiscordOnlineStatus.entries) { st ->
-                    FilterChip(
-                        selected = config.pausedStatus == st,
-                        onClick = { vm.setDiscordPresenceConfig(config.copy(pausedStatus = st)) },
-                        label = { Text(st.label) },
-                        modifier = Modifier.testTag("discord_paused_status_${st.name.lowercase()}"),
-                    )
-                }
-            }
+            app.dazzit.player.ui.hig.HigSegmentedControl(
+                options = statusShortLabels,
+                selectedIndex = DiscordOnlineStatus.entries.indexOf(config.pausedStatus).coerceAtLeast(0),
+                onSelect = { idx ->
+                    DiscordOnlineStatus.entries.getOrNull(idx)?.let { st ->
+                        vm.setDiscordPresenceConfig(config.copy(pausedStatus = st))
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("discord_paused_status_segmented"),
+            )
         }
     }
 

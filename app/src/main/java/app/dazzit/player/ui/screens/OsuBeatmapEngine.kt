@@ -1563,14 +1563,35 @@ object OsuBeatmapEngine {
             val dx = k2.x - k1.x
             val dy = k2.y - k1.y
             val dist = hypot(dx, dy).coerceAtLeast(1f)
-            // Subtle deterministic overshoot kick on wide jumps scaled by proficiency.
-            if (dist > 70f && proficiency.overshootMagR > 0f) {
-                val hash = (((k2.timeMs * 2654435761L) ushr 16) and 0xFFL).toFloat() / 255f
-                if (hash < proficiency.overshootProb) {
-                    val bump = sin(rawU * PI.toFloat()) * rawU * proficiency.overshootMagR * map.circleRadiusPx
-                    x += (dx / dist) * bump
-                    y += (dy / dist) * bump
+            val ux = dx / dist
+            val uy = dy / dist
+            // Fitts's-Law deterministic aim mistakes: overshoot, undershoot, lateral drift, and lower-tier misses.
+            val h1 = (((k2.timeMs * 2654435761L) ushr 16) and 0xFFL).toFloat() / 255f
+            val h2 = (((k2.timeMs * 2246822519L + 1013904223L) ushr 16) and 0xFFL).toFloat() / 255f
+            if (dist > 60f && (proficiency.overshootMagR > 0f || proficiency.undershootProb > 0f)) {
+                when {
+                    h1 < proficiency.overshootProb -> {
+                        val bump = sin(rawU * PI.toFloat()) * rawU * proficiency.overshootMagR * map.circleRadiusPx
+                        x += ux * bump
+                        y += uy * bump
+                    }
+                    h1 < proficiency.overshootProb + proficiency.undershootProb -> {
+                        val shortStop = sin(rawU * PI.toFloat()) * rawU * proficiency.overshootMagR * 0.85f * map.circleRadiusPx
+                        x -= ux * shortStop
+                        y -= uy * shortStop
+                    }
                 }
+                // Subtle perpendicular arc deviation on fast flicks
+                val lateralSign = if (h2 > 0.5f) 1f else -1f
+                val lateral = sin(rawU * PI.toFloat()) * lateralSign * proficiency.driftAmpPx * 0.65f
+                x += -uy * lateral
+                y += ux * lateral
+            }
+            if (proficiency.missProb > 0f && h2 < proficiency.missProb) {
+                val missPull = rawU * rawU * map.circleRadiusPx * 1.28f
+                val missSide = if (h1 > 0.5f) 1f else -1f
+                x += (ux * 0.6f - uy * 0.8f * missSide) * missPull
+                y += (uy * 0.6f + ux * 0.8f * missSide) * missPull
             }
             // Low-frequency posture drift + physiological tremor
             val tSec = nowMs * 0.001f
@@ -1581,6 +1602,22 @@ object OsuBeatmapEngine {
             x = x.coerceIn(8f, OsuBeatmapConstants.PLAYFIELD_WIDTH - 8f),
             y = y.coerceIn(8f, OsuBeatmapConstants.PLAYFIELD_HEIGHT - 8f),
         )
+    }
+
+    /**
+     * Deterministic click-timing error in ms for auto-cursor scoring.
+     * Danser & Dacker return 0ms (100% SS); Pro stays 95–100% accurate with subtle late-click bias;
+     * Beginner & Average exhibit wider late/early timing spread producing 300 / 100 / 50 / MISS.
+     */
+    fun autoCursorHitTimingDeltaMs(
+        objectTimeMs: Long,
+        proficiency: app.dazzit.player.data.DazuProficiencyPreset,
+    ): Float {
+        if (proficiency.lateTimingBiasMs <= 0f) return 0f
+        val h = (((objectTimeMs * 3266489917L + 668265263L) ushr 16) and 0xFFL).toFloat() / 255f
+        val spread = (h - 0.25f) * 2.0f
+        return (proficiency.lateTimingBiasMs + spread * proficiency.lateTimingBiasMs * 0.9f)
+            .coerceIn(-proficiency.lateTimingBiasMs * 0.8f, proficiency.lateTimingBiasMs * 2.6f)
     }
 
     private inline fun <T> List<T>.firstIndexWhere(predicate: (T) -> Boolean): Int {
