@@ -645,6 +645,11 @@ fun buildCategoryItems(
                 compareByDescending<LibraryBrowserItem> { it.tracks.size }
                     .thenBy { it.title.lowercase(Locale.US) },
             )
+        app.dazzit.player.data.LibrarySortBy.PLAY_COUNT ->
+            rawItems.sortedWith(
+                compareByDescending<LibraryBrowserItem> { it.tracks.size }
+                    .thenBy { it.title.lowercase(Locale.US) },
+            )
     }
     val ordered = if (sortDescending) baseOrdered.reversed() else baseOrdered
     return header to ordered
@@ -684,11 +689,16 @@ fun StitchTrackArtwork(
             modifier = effectModifier,
         )
     } else {
-        Image(
-            painter = painterResource(id = R.drawable.img_dac_artwork_1797111307415),
-            contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
-            modifier = effectModifier,
+        Box(
+            modifier = effectModifier.background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(
+                        Color(0xFF1A1B22),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                        Color(0xFF0D0E12),
+                    ),
+                ),
+            ),
         )
     }
 }
@@ -1531,20 +1541,20 @@ fun StitchPrimaryNavBar(
             .clip(RoundedCornerShape(12.dp)),
     ) {
         if (showBatteryBar) {
-            // Subtle full-bar battery fill behind nav + morphed miniplayer
+            // Subtle Apple-style gradient battery wash blending smoothly into the nav bar
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.62f))
+                    .background(
+                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                            0.0f to batteryColor.copy(alpha = 0.11f),
+                            (batteryFraction * 0.72f).coerceIn(0.01f, 0.96f) to batteryColor.copy(alpha = 0.05f),
+                            batteryFraction.coerceIn(0.02f, 1.0f) to Color.Transparent,
+                            1.0f to Color.Transparent,
+                        ),
+                    )
                     .testTag("nav_battery_indicator"),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(batteryFraction)
-                        .background(batteryColor.copy(alpha = 0.16f)),
-                )
-            }
+            )
         }
 
         BoxWithConstraints(
@@ -1774,14 +1784,24 @@ fun StitchPrimaryNavBar(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .height(3.dp)
-                    .background(Color.Black.copy(alpha = 0.24f)),
+                    .height(2.dp)
+                    .padding(horizontal = 14.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.08f)),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
                         .fillMaxWidth(batteryFraction)
-                        .background(batteryColor)
+                        .clip(CircleShape)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                listOf(
+                                    batteryColor.copy(alpha = 0.55f),
+                                    batteryColor.copy(alpha = 0.85f),
+                                ),
+                            ),
+                        )
                         .testTag("nav_battery_strip"),
                 )
             }

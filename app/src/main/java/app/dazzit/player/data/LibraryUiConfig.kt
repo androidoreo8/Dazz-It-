@@ -325,6 +325,7 @@ enum class LibrarySortBy(
     BITRATE("Bitrate", "Audio kbps throughput"),
     CODEC("Codec", "Format family (FLAC, DSD, ALAC, WAV...)"),
     TRACK_COUNT("Track Count", "Size of album, artist, or playlist"),
+    PLAY_COUNT("Play Count", "Local + duplicate-merged plays"),
     ;
 
     companion object {

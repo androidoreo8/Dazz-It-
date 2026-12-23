@@ -111,7 +111,7 @@ fun FirstLaunchGesturesTutorialDialog(
             ),
             TutorialCardData(
                 icon = Icons.Outlined.Tune,
-                title = "Make the Bar Yours",
+                title = "Raise the bar yourself!",
                 body = "Reorder, swap, and resize bottom player buttons anytime inside Player UI Studio.",
             ),
         )

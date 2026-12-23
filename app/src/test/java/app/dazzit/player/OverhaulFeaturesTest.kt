@@ -61,7 +61,7 @@ class OverhaulFeaturesTest {
     fun miniLyricsDefaultAndLegacySingleLineFocusMigration() {
         val defaults = UserSettings()
         assertEquals(MiniLyricsStyle.SEAMLESS_BORDERLESS, defaults.miniLyricsStyle)
-        assertFalse(defaults.swapRomanizationAsMain)
+        assertTrue(defaults.swapRomanizationAsMain)
         assertEquals(LyricsBehaviorMode.LINE_SCROLL, LyricsBehaviorMode.fromStoredName("SINGLE_LINE_FOCUS"))
         assertFalse(LyricsBehaviorMode.entries.any { it.name == "SINGLE_LINE_FOCUS" })
         assertTrue(LyricsAnimationStyle.entries.contains(LyricsAnimationStyle.PER_WORD_LIFT))

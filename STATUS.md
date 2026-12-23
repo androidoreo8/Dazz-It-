@@ -1,5 +1,14 @@
 # Status
 
+## v1.0.1-beta.15: Canonical Play-Count Duplicate Merging, `LibrarySortBy.PLAY_COUNT`, Updater `per_page=50` & Unit Test Fix
+
+- **Canonical Duplicate Song Matcher (`CanonicalSongMatcher.kt`):** Normalizes `(title, artist)` across case, punctuation, and release qualifiers (`(Remastered)`, `(Single Version)`, `[Live]`, etc.) to merge play counts across local files, streamed tracks, and alternate album editions while preserving isolated per-file play counts.
+- **`LibrarySortBy.PLAY_COUNT` (`LibraryUiConfig.kt`):** Added `PLAY_COUNT` to the main Library sort picker.
+- **GitHub Updater Hardening (`GitHubReleaseUpdater.kt`):** Fixed root cause where **`beta.9` reported "up to date"** even with `beta.12` published — GitHub's `/releases` API sorted `v1.0.1-beta.9` ahead of `v1.0.1-beta.12` lexicographically (`'9' > '1'`), and `list.firstOrNull()` picked `beta.9`! Now uses `list.maxWithOrNull { a, b -> compareSemver(a.tag_name, b.tag_name) }` with `per_page=50`.
+- **Subtle Gradient Battery Bar (`StitchChrome.kt`):** Replaced the hard-edged nav bar battery box with a soft horizontal gradient aura (`0.11f → 0.05f → transparent`) and sleek 2dp rounded gradient capsule strip.
+- **Tutorial Copy Polish (`FirstLaunchGesturesTutorial.kt`):** Updated `"Make the Bar Yours"` → **`"Raise the bar yourself!"`**.
+- **Unit Test Fix (`OverhaulFeaturesTest.kt`):** Updated `swapRomanizationAsMain` default assertion to `assertTrue` matching `v1.0.1-beta.13` (fixes the single failing test out of 299 in `beta.13` CI).
+
 ## v1.0.1-beta.14: `"Karaoke"` Rename & New `"Melody Karaoke"` Pitch-Guide Mode
 
 - **Renamed `"Japanese Karaoke"` → `"Karaoke"` (`LibraryUiConfig.kt`):** Kept enum ID `JAPANESE_KARAOKE` untouched so saved user preferences never reset.

@@ -158,7 +158,7 @@ object GitHubReleaseUpdater {
             val endpointUrl = if (channel == UpdateChannel.STABLE) {
                 "https://api.github.com/repos/$slug/releases/latest"
             } else {
-                "https://api.github.com/repos/$slug/releases?per_page=15"
+                "https://api.github.com/repos/$slug/releases?per_page=50"
             }
             val endpoint = URL(endpointUrl)
             val conn = (endpoint.openConnection() as HttpURLConnection).apply {
@@ -192,11 +192,12 @@ object GitHubReleaseUpdater {
             } else {
                 val list = json.decodeFromString<List<GitHubReleasePayload>>(body).filterNot { it.draft }
                 when (channel) {
-                    UpdateChannel.NIGHTLY -> list.firstOrNull { rel ->
+                    UpdateChannel.NIGHTLY -> list.filter { rel ->
                         val t = rel.tag_name.lowercase()
                         t.contains("nightly") || t.contains("canary") || t.contains("dev")
-                    } ?: list.firstOrNull()
-                    else -> list.firstOrNull()
+                    }.maxWithOrNull { a, b -> compareSemver(a.tag_name, b.tag_name) }
+                        ?: list.maxWithOrNull { a, b -> compareSemver(a.tag_name, b.tag_name) }
+                    else -> list.maxWithOrNull { a, b -> compareSemver(a.tag_name, b.tag_name) }
                 } ?: error("No ${channel.label} releases found for $slug")
             }
             val version = payload.tag_name.ifBlank { payload.name }.trim()
