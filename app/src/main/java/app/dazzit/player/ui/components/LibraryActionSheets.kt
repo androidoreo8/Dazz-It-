@@ -350,6 +350,7 @@ private fun SheetActionRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistNameDialog(
     title: String,
@@ -361,49 +362,45 @@ fun PlaylistNameDialog(
     var text by remember(initialName) { mutableStateOf(initialName) }
     val higColors = rememberHigColors()
     val dialogShape = remember { ContinuousRoundedShape(HigRadius.menu) }
-    AlertDialog(
+    HigSheet(
         onDismissRequest = onDismiss,
-        shape = dialogShape,
-        containerColor = HigMaterial.Thick.tintColor(higColors.isDark),
-        title = {
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Text(
                 text = title,
                 style = HigType.headline,
                 color = higColors.label,
             )
-        },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("Playlist name") },
-                    singleLine = true,
-                    shape = ContinuousRoundedShape(HigRadius.control),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("playlist_name_input"),
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text("Playlist name") },
+                singleLine = true,
+                shape = ContinuousRoundedShape(HigRadius.control),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("playlist_name_input"),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                HigButton(
+                    text = "Cancel",
+                    style = HigButtonStyle.Gray,
+                    size = HigButtonSize.Medium,
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                HigButton(
+                    text = confirmLabel,
+                    style = HigButtonStyle.Filled,
+                    size = HigButtonSize.Medium,
+                    enabled = text.trim().isNotEmpty(),
+                    onClick = { onConfirm(text.trim()) },
+                    modifier = Modifier.weight(1f).testTag("playlist_name_confirm"),
+                )
             }
-        },
-        confirmButton = {
-            HigButton(
-                text = confirmLabel,
-                style = HigButtonStyle.Filled,
-                size = HigButtonSize.Medium,
-                enabled = text.trim().isNotEmpty(),
-                onClick = { onConfirm(text.trim()) },
-                modifier = Modifier.testTag("playlist_name_confirm"),
-            )
-        },
-        dismissButton = {
-            HigButton(
-                text = "Cancel",
-                style = HigButtonStyle.Plain,
-                size = HigButtonSize.Medium,
-                onClick = onDismiss,
-            )
-        },
-    )
+        }
+    }
 }

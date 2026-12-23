@@ -380,6 +380,7 @@ fun BottomLyricsCaptionStrip(
  * Combines customizable line behaviors ([LyricsBehaviorConfig]), timing offset ([lyricsOffsetMs]),
  * and song-context Japanese/Chinese/Korean offline romanization.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun CanvasLyricsStage(
     track: LibraryTrack?,
@@ -941,72 +942,70 @@ fun CanvasLyricsStage(
         }
 
         if (showMetadataRetryDialog && track != null && onSearchLyricsWithMetadata != null) {
-            AlertDialog(
+            app.dazzit.player.ui.hig.HigSheet(
                 onDismissRequest = { showMetadataRetryDialog = false },
                 modifier = Modifier.testTag("lyrics_retry_metadata_dialog"),
-                title = {
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Text(
                         text = "Edit Metadata & Search Lyrics",
                         style = MaterialTheme.typography.titleMedium,
                     )
-                },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "No verified lyrics matched this track's metadata. Adjust title, artist, or album to search enabled providers.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Text(
+                        text = "No verified lyrics matched this track's metadata. Adjust title, artist, or album to search enabled providers.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = editTitle,
+                        onValueChange = { editTitle = it },
+                        label = { Text("Track Title") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("lyrics_retry_title_input"),
+                    )
+                    OutlinedTextField(
+                        value = editArtist,
+                        onValueChange = { editArtist = it },
+                        label = { Text("Artist") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("lyrics_retry_artist_input"),
+                    )
+                    OutlinedTextField(
+                        value = editAlbum,
+                        onValueChange = { editAlbum = it },
+                        label = { Text("Album (Optional)") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("lyrics_retry_album_input"),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        app.dazzit.player.ui.hig.HigButton(
+                            text = "Cancel",
+                            onClick = { showMetadataRetryDialog = false },
+                            style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                            modifier = Modifier.weight(1f).testTag("lyrics_retry_metadata_cancel"),
                         )
-                        OutlinedTextField(
-                            value = editTitle,
-                            onValueChange = { editTitle = it },
-                            label = { Text("Track Title") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("lyrics_retry_title_input"),
-                        )
-                        OutlinedTextField(
-                            value = editArtist,
-                            onValueChange = { editArtist = it },
-                            label = { Text("Artist") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("lyrics_retry_artist_input"),
-                        )
-                        OutlinedTextField(
-                            value = editAlbum,
-                            onValueChange = { editAlbum = it },
-                            label = { Text("Album (Optional)") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("lyrics_retry_album_input"),
+                        app.dazzit.player.ui.hig.HigButton(
+                            text = "Search Lyrics",
+                            enabled = editTitle.isNotBlank(),
+                            onClick = {
+                                showMetadataRetryDialog = false
+                                onSearchLyricsWithMetadata(editTitle, editArtist, editAlbum)
+                            },
+                            style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                            modifier = Modifier.weight(1f).testTag("lyrics_retry_metadata_submit"),
                         )
                     }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            showMetadataRetryDialog = false
-                            onSearchLyricsWithMetadata(editTitle, editArtist, editAlbum)
-                        },
-                        enabled = editTitle.isNotBlank(),
-                        modifier = Modifier.testTag("lyrics_retry_metadata_submit"),
-                    ) {
-                        Text("Search Lyrics")
-                    }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = { showMetadataRetryDialog = false },
-                        modifier = Modifier.testTag("lyrics_retry_metadata_cancel"),
-                    ) {
-                        Text("Cancel")
-                    }
-                },
-            )
+                }
+            }
         }
     }
 }

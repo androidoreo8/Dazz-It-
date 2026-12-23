@@ -56,6 +56,7 @@ internal fun rememberGraphLines(curves: List<SquigFrCurve>): GraphLines {
     return remember(curves) { GraphLines(context.getSharedPreferences("squig-lines", 0), primary, curves) }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun GraphLineOptions(lines: GraphLines) {
     var open by remember { mutableStateOf(false) }
@@ -68,8 +69,13 @@ internal fun GraphLineOptions(lines: GraphLines) {
         lines.colors = lines.colors.toMutableList().also { it[selected] = c }
     }
     fun done() { lines.save(); open = false }
-    AlertDialog(onDismissRequest = { done() }, title = { Text("Lines & colors") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+    app.dazzit.player.ui.hig.HigSheet(onDismissRequest = { done() }) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Lines & colors", style = MaterialTheme.typography.titleMedium)
             for (i in lines.names.indices) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     app.dazzit.player.ui.hig.HigCheckbox(checked = lines.shown[i], onCheckedChange = { value ->
@@ -119,14 +125,29 @@ internal fun GraphLineOptions(lines: GraphLines) {
                 drawCircle(Color.White, 7.dp.toPx(), marker, style = Stroke(1.dp.toPx()))
             }
             Slider(hsv[2], onValueChange = { setColor(Color.hsv(hsv[0], hsv[1], it)) }, valueRange = 0.05f..1f)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Reset",
+                    onClick = { lines.reset() },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    modifier = Modifier.weight(1f),
+                )
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Random",
+                    onClick = {
+                        val start = Random.nextFloat() * 360
+                        lines.colors = lines.names.indices.map { Color.hsv((start + it * 360f / lines.names.size) % 360, .7f, .96f) }
+                    },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    modifier = Modifier.weight(1f),
+                )
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Done",
+                    onClick = { done() },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
-    }, dismissButton = {
-        Row {
-            TextButton(onClick = { lines.reset() }) { Text("Reset") }
-            TextButton(onClick = {
-                val start = Random.nextFloat() * 360
-                lines.colors = lines.names.indices.map { Color.hsv((start + it * 360f / lines.names.size) % 360, .7f, .96f) }
-            }) { Text("Random") }
-        }
-    }, confirmButton = { TextButton(onClick = { done() }) { Text("Done") } })
+    }
 }

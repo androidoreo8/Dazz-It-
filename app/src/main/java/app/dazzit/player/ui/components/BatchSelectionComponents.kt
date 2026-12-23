@@ -470,6 +470,7 @@ fun BatchSelectionFloatingBar(
  *  3. Likes
  *  4. Download (Highest Quality)
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun BatchActionPopupHost(
     selectionState: BatchTrackSelectionState,
@@ -742,93 +743,92 @@ fun BatchActionPopupHost(
         var newName by remember { mutableStateOf("") }
         val higColors = rememberHigColors()
         val dialogShape = remember { ContinuousRoundedShape(HigRadius.menu) }
-        AlertDialog(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showPlaylistPicker = false },
-            shape = dialogShape,
-            containerColor = HigMaterial.Thick.tintColor(higColors.isDark),
-            title = {
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     text = "Add ${selectedTracks.size} tracks to playlist",
                     style = HigType.headline,
                     color = higColors.label,
                 )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = newName,
-                        onValueChange = { newName = it },
-                        singleLine = true,
-                        label = { Text("New playlist name") },
-                        shape = ContinuousRoundedShape(HigRadius.control),
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    singleLine = true,
+                    label = { Text("New playlist name") },
+                    shape = ContinuousRoundedShape(HigRadius.control),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("batch_new_playlist_input"),
+                )
+                if (newName.trim().isNotBlank()) {
+                    HigButton(
+                        text = "Create \"${newName.trim()}\"",
+                        style = HigButtonStyle.Filled,
+                        size = HigButtonSize.Large,
+                        onClick = {
+                            onCreatePlaylist(newName.trim(), selectedTracks)
+                            showPlaylistPicker = false
+                            selectionState.clear()
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("batch_new_playlist_input"),
+                            .testTag("batch_create_playlist_confirm"),
                     )
-                    if (newName.trim().isNotBlank()) {
-                        HigButton(
-                            text = "Create \"${newName.trim()}\"",
-                            style = HigButtonStyle.Filled,
-                            size = HigButtonSize.Large,
-                            onClick = {
-                                onCreatePlaylist(newName.trim(), selectedTracks)
-                                showPlaylistPicker = false
-                                selectionState.clear()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("batch_create_playlist_confirm"),
-                        )
-                    }
-                    if (customPlaylists.isNotEmpty()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            customPlaylists.take(8).forEach { pl ->
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            onAddToPlaylist(pl.id, selectedTracks)
-                                            showPlaylistPicker = false
-                                            selectionState.clear()
-                                        }
-                                        .testTag("batch_pick_playlist_${pl.id}"),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(
-                                            text = pl.name,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Text(
-                                            text = "${pl.trackIds.size}",
-                                            style = MonoSmStyle,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                }
+                if (customPlaylists.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        customPlaylists.take(8).forEach { pl ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        onAddToPlaylist(pl.id, selectedTracks)
+                                        showPlaylistPicker = false
+                                        selectionState.clear()
                                     }
+                                    .testTag("batch_pick_playlist_${pl.id}"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = pl.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = "${pl.trackIds.size}",
+                                        style = MonoSmStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showPlaylistPicker = false }) {
-                    Text("Cancel")
-                }
-            },
-        )
+                HigButton(
+                    text = "Cancel",
+                    style = HigButtonStyle.Gray,
+                    onClick = { showPlaylistPicker = false },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 

@@ -58,6 +58,7 @@ internal fun Modifier.graphPinch(view: SquigViewport) = pointerInput(view) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun ViewportOptions(view: SquigViewport) {
     var show by remember { mutableStateOf(false) }
@@ -67,8 +68,12 @@ internal fun ViewportOptions(view: SquigViewport) {
     var db by remember { mutableStateOf(view.db.toString()) }
     val freq = hz.toFloatOrNull()?.takeIf { it in 1f..28000f }
     val level = db.toFloatOrNull()?.takeIf { it in -120f..160f }
-    AlertDialog(onDismissRequest = { show = false }, title = { Text("Zoom & align") }, text = {
-        Column {
+    app.dazzit.player.ui.hig.HigSheet(onDismissRequest = { show = false }) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Zoom & align", style = MaterialTheme.typography.titleMedium)
             Text("X ×%.1f".format(view.x))
             Slider(view.x, { view.zoom(it, view.y) }, valueRange = 1f..20f)
             Text("Y ×%.1f".format(view.y))
@@ -80,20 +85,31 @@ internal fun ViewportOptions(view: SquigViewport) {
                 OutlinedTextField(db, { db = it }, Modifier.weight(1f), singleLine = true,
                     label = { Text("dB") }, isError = level == null)
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Reset",
+                    onClick = {
+                        view.zoom(1f, 1f)
+                        view.center = 0f
+                        view.hz = 1000f
+                        view.db = 0f
+                        show = false
+                    },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    modifier = Modifier.weight(1f),
+                )
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Done",
+                    enabled = freq != null && level != null,
+                    onClick = {
+                        view.hz = freq ?: return@HigButton
+                        view.db = level ?: return@HigButton
+                        show = false
+                    },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
-    }, dismissButton = {
-        TextButton(onClick = {
-            view.zoom(1f, 1f)
-            view.center = 0f
-            view.hz = 1000f
-            view.db = 0f
-            show = false
-        }) { Text("Reset") }
-    }, confirmButton = {
-        TextButton(enabled = freq != null && level != null, onClick = {
-            view.hz = freq ?: return@TextButton
-            view.db = level ?: return@TextButton
-            show = false
-        }) { Text("Done") }
-    })
+    }
 }

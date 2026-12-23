@@ -47,6 +47,7 @@ private fun InputStream.readCurve(): String = bufferedReader().use { reader ->
     data.toString()
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun LocalCurves(onSelect: (SquigFrCurve) -> Unit, onRemove: (String) -> Unit) {
     val context = LocalContext.current
@@ -105,29 +106,46 @@ internal fun LocalCurves(onSelect: (SquigFrCurve) -> Unit, onRemove: (String) ->
     }
     if (error) Text("Use Hz and dB pairs or GraphicEQ text up to 1 MiB.", color = MaterialTheme.colorScheme.error)
     saved?.let { files ->
-        AlertDialog(onDismissRequest = { saved = null }, title = { Text("Saved curves") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (files.isEmpty()) Text("No saved curves")
-                    files.forEach { file ->
-                        val target = file.name.startsWith("T")
-                        val title = file.nameWithoutExtension.substringAfter('-')
-                        Row(Modifier.fillMaxWidth()) {
-                            TextButton(modifier = Modifier.weight(1f), onClick = {
-                                saved = null
-                                work { localCurve(title, file.inputStream().use { it.readCurve() }, target) }
-                            }) { Text((if (target) "Target · " else "Graph · ") + title) }
-                            TextButton(onClick = {
+        app.dazzit.player.ui.hig.HigSheet(onDismissRequest = { saved = null }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Saved curves", style = MaterialTheme.typography.titleMedium)
+                if (files.isEmpty()) Text("No saved curves")
+                files.forEach { file ->
+                    val target = file.name.startsWith("T")
+                    val title = file.nameWithoutExtension.substringAfter('-')
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(modifier = Modifier.weight(1f), onClick = {
+                            saved = null
+                            work { localCurve(title, file.inputStream().use { it.readCurve() }, target) }
+                        }) { Text((if (target) "Target · " else "Graph · ") + title) }
+                        app.dazzit.player.ui.hig.HigButton(
+                            text = "Delete",
+                            onClick = {
                                 scope.launch {
                                     if (withContext(Dispatchers.IO) { file.delete() }) {
                                         saved = saved?.minus(file)
                                         onRemove(file.name.substringBefore('-'))
                                     }
                                 }
-                            }) { Text("Delete") }
-                        }
+                            },
+                            style = app.dazzit.player.ui.hig.HigButtonStyle.Destructive,
+                            size = app.dazzit.player.ui.hig.HigButtonSize.Small,
+                        )
                     }
                 }
-            }, confirmButton = { TextButton(onClick = { saved = null }) { Text("Close") } })
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Close",
+                    onClick = { saved = null },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }

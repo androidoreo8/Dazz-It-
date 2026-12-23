@@ -2353,6 +2353,7 @@ fun PlayerMoreActionsSheet(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SleepTimerDialog(
     activeMinutes: Int?,
@@ -2360,51 +2361,56 @@ fun SleepTimerDialog(
     onDismiss: () -> Unit,
 ) {
     val options = listOf<Int?>(null, 10, 15, 30, 45, 60)
-    AlertDialog(
+    app.dazzit.player.ui.hig.HigSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("sleep_timer_dialog"),
-        title = { Text("Sleep Timer") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                options.forEach { mins ->
-                    val selected = activeMinutes == mins
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            )
-                            .clickable {
-                                onSelectMinutes(mins)
-                                onDismiss()
-                            }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = mins?.let { "$it min" } ?: "Off",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Sleep Timer", style = MaterialTheme.typography.titleMedium)
+            options.forEach { mins ->
+                val selected = activeMinutes == mins
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            else MaterialTheme.colorScheme.surfaceContainerHigh,
                         )
-                        if (selected) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = "Selected",
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
+                        .clickable {
+                            onSelectMinutes(mins)
+                            onDismiss()
                         }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = mins?.let { "$it min" } ?: "Off",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = "Selected",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
-        },
-    )
+            app.dazzit.player.ui.hig.HigButton(
+                text = "Close",
+                onClick = onDismiss,
+                style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
 
 @Composable

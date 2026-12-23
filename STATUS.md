@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.4-nightly.8: Massive `AlertDialog` → `HigSheet` Sweep (19 of 24 Converted — Only 5 Left!)
+
+- **Converted 11 More Stock `AlertDialog`s to `HigSheet` + `HigButton`:** `LocalCurves.kt`, `SquigViewport.kt`, `GraphLines.kt`, `LibraryActionSheets.kt`, `LyricsComponents.kt`, `Streaming.kt`, `PeqScreen.kt` (×2), `NowPlayingComponents.kt` (`SleepTimerDialog`), `LibraryScreen.kt` (`Delete Playlist`), and `BatchSelectionComponents.kt`.
+- **Total overlay progress:** `AlertDialog(` dropped from `24` → **`5` left** across the entire repository (`0` stock `Switch`, `Checkbox`, `RadioButton`, or `DropdownMenu`).
+
 ## v1.0.4-nightly.7: Batch `AlertDialog` → `HigSheet` Migration (8 Total Converted Since `.4`)
 
 - **Converted 4 More Stock `AlertDialog`s to `HigSheet` + `HigButton`:** `OutputCastWidditSheet.kt`, `AudioAnalysisSheet.kt`, `FolderFileManager.kt`, and `StreamingScrobblingCard.kt`. (Down from `24` → **`16`** `AlertDialog(` left across the app; `0` stock `Switch`, `Checkbox`, `RadioButton`, or `DropdownMenu`.)

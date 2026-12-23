@@ -1905,6 +1905,7 @@ internal fun StreamingSettings(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun AddonSourcesCard(
     vm: DazzitViewModel,
@@ -2269,42 +2270,42 @@ private fun AddonSourcesCard(
     }
 
     pendingInstallUrl?.let { candidateUrl ->
-        AlertDialog(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { pendingInstallUrl = null },
-            title = { Text("Allow Web Module Install?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Install sandboxed Web Module from:\n$candidateUrl",
-                        style = MaterialTheme.typography.bodyMedium,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Allow Web Module Install?", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "Install sandboxed Web Module from:\n$candidateUrl",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = "Sandbox protections enforced:\n• Cannot read local files or stored tokens/cookies\n• Restricted to declared HTTPS domains only\n• 256 KiB manifest / 8 MiB payload cap & 12 s timeout",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Deny",
+                        onClick = { pendingInstallUrl = null },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                        modifier = Modifier.weight(1f).testTag("web_module_install_cancel_button"),
                     )
-                    Text(
-                        text = "Sandbox protections enforced:\n• Cannot read local files or stored tokens/cookies\n• Restricted to declared HTTPS domains only\n• 256 KiB manifest / 8 MiB payload cap & 12 s timeout",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Allow & Install",
+                        onClick = {
+                            val url = candidateUrl
+                            pendingInstallUrl = null
+                            executeConfirmedInstall(url)
+                        },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                        modifier = Modifier.weight(1f).testTag("web_module_install_confirm_button"),
                     )
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val url = candidateUrl
-                        pendingInstallUrl = null
-                        executeConfirmedInstall(url)
-                    },
-                    modifier = Modifier.testTag("web_module_install_confirm_button"),
-                ) {
-                    Text("Allow & Install")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { pendingInstallUrl = null },
-                    modifier = Modifier.testTag("web_module_install_cancel_button"),
-                ) {
-                    Text("Deny")
-                }
-            },
-        )
+            }
+        }
     }
 }

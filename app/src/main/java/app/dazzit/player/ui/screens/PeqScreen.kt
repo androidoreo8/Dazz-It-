@@ -551,64 +551,75 @@ fun PeqScreen(
     }
 
     if (showImportDialog) {
-        AlertDialog(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showImportDialog = false },
-            title = { Text("Import EQ preset") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { pickApoFileLauncher.launch(arrayOf("text/*", "*/*")) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("eq_pick_file_button"),
-                    ) {
-                        Icon(Icons.Outlined.UploadFile, contentDescription = null)
-                        Spacer(modifier = Modifier.padding(4.dp))
-                        Text("Pick .txt File")
-                    }
-                    OutlinedTextField(
-                        value = importNameDraft,
-                        onValueChange = { importNameDraft = it },
-                        label = { Text("Preset name") },
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = importTextDraft,
-                        onValueChange = { importTextDraft = it },
-                        label = { Text("APO text") },
-                        minLines = 5,
-                        maxLines = 10,
-                    )
-                    uiState.eqError?.let {
-                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                    }
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Import EQ preset", style = MaterialTheme.typography.titleMedium)
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Pick .txt File",
+                    onClick = { pickApoFileLauncher.launch(arrayOf("text/*", "*/*")) },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    modifier = Modifier.fillMaxWidth().testTag("eq_pick_file_button"),
+                )
+                OutlinedTextField(
+                    value = importNameDraft,
+                    onValueChange = { importNameDraft = it },
+                    label = { Text("Preset name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = importTextDraft,
+                    onValueChange = { importTextDraft = it },
+                    label = { Text("APO text") },
+                    minLines = 5,
+                    maxLines = 10,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                uiState.eqError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    if (onImportText(importNameDraft, importTextDraft)) showImportDialog = false
-                }) {
-                    Text("Import")
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Cancel",
+                        onClick = { showImportDialog = false },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                        modifier = Modifier.weight(1f),
+                    )
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Import",
+                        onClick = { if (onImportText(importNameDraft, importTextDraft)) showImportDialog = false },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showImportDialog = false }) { Text("Cancel") }
-            },
-        )
+            }
+        }
     }
 
     if (showExportDialog) {
         val exported = remember(uiState.eqPreset) { onExportText() }
-        AlertDialog(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showExportDialog = false },
-            title = { Text("Equalizer APO Export") },
-            text = {
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Equalizer APO Export", style = MaterialTheme.typography.titleMedium)
                 Text(text = exported, style = MonoSmStyle)
-            },
-            confirmButton = {
-                TextButton(onClick = { showExportDialog = false }) { Text("Done") }
-            },
-        )
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Done",
+                    onClick = { showExportDialog = false },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 
     if (showFullscreenCurve) {

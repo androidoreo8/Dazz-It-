@@ -1718,28 +1718,35 @@ fun LibraryScreen(
 
     val deleteId = deletingPlaylistId
     if (deleteId != null) {
-        AlertDialog(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { deletingPlaylistId = null },
-            title = { Text("Delete Playlist") },
-            text = { Text("Remove playlist only?") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        deletingPlaylistId = null
-                        activeDrillDownId = null
-                        onDeletePlaylist(deleteId)
-                    },
-                    modifier = Modifier.testTag("confirm_delete_playlist"),
-                ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Delete Playlist", style = MaterialTheme.typography.titleMedium)
+                Text("Remove playlist only?", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Cancel",
+                        onClick = { deletingPlaylistId = null },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                        modifier = Modifier.weight(1f),
+                    )
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Delete",
+                        onClick = {
+                            deletingPlaylistId = null
+                            activeDrillDownId = null
+                            onDeletePlaylist(deleteId)
+                        },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Destructive,
+                        modifier = Modifier.weight(1f).testTag("confirm_delete_playlist"),
+                    )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingPlaylistId = null }) {
-                    Text("Cancel")
-                }
-            },
-        )
+            }
+        }
     }
 }
 
