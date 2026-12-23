@@ -451,26 +451,27 @@ internal fun OpenReelDeckStage(
         val hPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
         val isWide = maxWidth >= maxHeight * 1.1f
 
-        val baseReelR = if (isWide) {
-            minOf(wPx * 0.24f, hPx * 0.36f)
-        } else {
-            minOf(wPx * 0.28f, hPx * 0.27f)
-        }
-        // Symmetric balanced geometry in portrait (no overlapping/mashing!) and wide landscape
+        // Reference diagonal layout (matching images 5 & 6): ZERO reel overlap in both portrait & landscape.
         val supplyCenter = if (isWide) {
-            Offset(wPx * 0.30f, hPx * 0.42f)
+            Offset(wPx * 0.25f, hPx * 0.34f)
         } else {
-            Offset(wPx * 0.29f, hPx * 0.36f)
+            Offset(wPx * 0.29f, hPx * 0.30f)
         }
         val takeupCenter = if (isWide) {
-            Offset(wPx * 0.70f, hPx * 0.42f)
+            Offset(wPx * 0.72f, hPx * 0.59f)
         } else {
-            Offset(wPx * 0.71f, hPx * 0.48f)
+            Offset(wPx * 0.71f, hPx * 0.56f)
         }
-        val headY = if (isWide) hPx * 0.80f else hPx * 0.80f
-        val guideLeft = Offset(supplyCenter.x - baseReelR * 0.16f, headY - baseReelR * 0.12f)
-        val headCenter = Offset(wPx * 0.50f, headY)
-        val guideRight = Offset(takeupCenter.x + baseReelR * 0.16f, headY - baseReelR * 0.12f)
+        val centerDist = hypot(takeupCenter.x - supplyCenter.x, takeupCenter.y - supplyCenter.y)
+        val maxNonOverlappingR = (centerDist * 0.455f).coerceAtLeast(48f)
+        val baseReelR = minOf(
+            if (isWide) minOf(wPx * 0.23f, hPx * 0.31f) else minOf(wPx * 0.27f, hPx * 0.24f),
+            maxNonOverlappingR,
+        )
+        val headY = if (isWide) hPx * 0.80f else hPx * 0.82f
+        val guideLeft = Offset(supplyCenter.x - baseReelR * 0.28f, headY - baseReelR * 0.14f)
+        val headCenter = Offset(wPx * 0.48f, headY)
+        val guideRight = Offset(takeupCenter.x + baseReelR * 0.28f, headY - baseReelR * 0.14f)
 
         val supplyRadiusPx = baseReelR * leftMountAnim
         val takeupRadiusPx = baseReelR * rightMountAnim
@@ -484,11 +485,12 @@ internal fun OpenReelDeckStage(
                 val start = down.position
                 val distLeft = hypot(start.x - supplyCenter.x, start.y - supplyCenter.y)
                 val distRight = hypot(start.x - takeupCenter.x, start.y - takeupCenter.y)
-                val onLeftReel = distLeft <= baseReelR * 1.08f
-                val onRightReel = distRight <= baseReelR * 1.08f
-                val onTapePath = !onLeftReel && !onRightReel &&
-                    start.y in (minOf(supplyCenter.y, takeupCenter.y) + baseReelR * 0.18f)..(headY + 42f) &&
-                    start.x in (guideLeft.x - 36f)..(guideRight.x + 36f)
+                val onLeftReel = distLeft <= baseReelR * 1.02f
+                val onRightReel = distRight <= baseReelR * 1.02f
+                // Generous, easy-to-grab tape band across the entire lower deck & between the reels
+                val onTapePath = start.y in (headY - baseReelR * 0.90f)..(headY + 56f) &&
+                    start.x in (guideLeft.x - 48f)..(guideRight.x + 48f) &&
+                    (!onLeftReel && !onRightReel || !tapeThreaded && start.y >= headY - baseReelR * 0.50f)
 
                 var totalDx = 0f
                 var totalDy = 0f
@@ -498,14 +500,21 @@ internal fun OpenReelDeckStage(
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                     if (!change.pressed) {
                         if (!handled && hypot(totalDx, totalDy) < 16f) {
-                            latestTapInfo()
+                            if (onTapePath && leftReelMounted && rightReelMounted && !tapeThreaded) {
+                                // Single tap on the unthreaded tape / headblock threads it immediately!
+                                tapeThreaded = true
+                                playSfx(PlayerUiSfx.REEL_THREAD)
+                                playSfx(PlayerUiSfx.REEL_ENGAGE)
+                            } else {
+                                latestTapInfo()
+                            }
                         } else if (!handled && !tapeThreaded && !leftReelMounted && !rightReelMounted && abs(totalDx) > 72f && abs(totalDx) > abs(totalDy) * 1.2f) {
-                            // Swipe LEFT = next, swipe RIGHT = previous
+                            // Swipe LEFT = next, swipe RIGHT = previous (always keeps playback paused!)
                             if (totalDx < 0f) {
-                                runSwapAnimation(1)
+                                runSwapAnimation(1, autoMountAndThread = false)
                                 latestSkipNext()
                             } else {
-                                runSwapAnimation(-1)
+                                runSwapAnimation(-1, autoMountAndThread = false)
                                 latestSkipPrev()
                             }
                         }
@@ -515,25 +524,25 @@ internal fun OpenReelDeckStage(
                     totalDx += d.x
                     totalDy += d.y
                     if (!handled && hypot(totalDx, totalDy) > 26f) {
-                        // Priority 1: Both unmounted + unthreaded -> allow horizontal swipe skip
+                        // Priority 1: Both unmounted + unthreaded -> allow horizontal swipe skip (never auto-plays)
                         if (!tapeThreaded && !leftReelMounted && !rightReelMounted && abs(totalDx) > abs(totalDy) * 1.2f && abs(totalDx) > 56f) {
                             change.consume()
                             handled = true
                             if (totalDx < 0f) {
-                                runSwapAnimation(1)
+                                runSwapAnimation(1, autoMountAndThread = false)
                                 latestSkipNext()
                             } else {
-                                runSwapAnimation(-1)
+                                runSwapAnimation(-1, autoMountAndThread = false)
                                 latestSkipPrev()
                             }
                         } else if (onTapePath && leftReelMounted && rightReelMounted) {
                             // Dragging any part of the tape between reels threads/unthreads
                             change.consume()
                             handled = true
-                            if (tapeThreaded && totalDy < -14f || (tapeThreaded && abs(totalDx) > 18f)) {
+                            if (tapeThreaded && (totalDy < -14f || abs(totalDx) > 18f)) {
                                 tapeThreaded = false
                                 playSfx(PlayerUiSfx.REEL_STOP)
-                            } else if (!tapeThreaded && (totalDy > 14f || abs(totalDx) > 18f)) {
+                            } else if (!tapeThreaded && (totalDy > 10f || abs(totalDx) > 14f)) {
                                 tapeThreaded = true
                                 playSfx(PlayerUiSfx.REEL_THREAD)
                                 playSfx(PlayerUiSfx.REEL_ENGAGE)
@@ -636,14 +645,15 @@ internal fun OpenReelDeckStage(
                 val leftPackR = supplyRadiusPx * leftPackRatio
                 val rightPackR = takeupRadiusPx * rightPackRatio
 
-                // Magnetic tape ribbon connecting supply -> tension guides -> head block -> take-up
+                // Magnetic tape ribbon connecting supply -> tension guides -> head block -> take-up.
+                // When unthreaded, sag the ribbon cleanly BELOW the reels so it is always visible & grabbable!
                 val tFactor = threadAnim.coerceIn(0f, 1f)
-                val sagY = (supplyCenter.y + takeupCenter.y) * 0.5f + baseReelR * 0.44f
+                val sagY = (headY - baseReelR * 0.28f).coerceAtLeast(maxOf(supplyCenter.y, takeupCenter.y) + baseReelR * 0.22f)
                 val tapePath = Path().apply {
-                    moveTo(supplyCenter.x - leftPackR * 0.84f, supplyCenter.y + leftPackR * 0.48f)
+                    moveTo(supplyCenter.x - leftPackR * 0.72f, supplyCenter.y + leftPackR * 0.68f)
                     val pLeft = Offset(
                         guideLeft.x,
-                        guideLeft.y * tFactor + (supplyCenter.y + leftPackR * 0.62f) * (1f - tFactor),
+                        guideLeft.y * tFactor + (sagY - 12.dp.toPx()) * (1f - tFactor),
                     )
                     val pHead = Offset(
                         headCenter.x,
@@ -651,28 +661,28 @@ internal fun OpenReelDeckStage(
                     )
                     val pRight = Offset(
                         guideRight.x,
-                        guideRight.y * tFactor + (takeupCenter.y + rightPackR * 0.62f) * (1f - tFactor),
+                        guideRight.y * tFactor + (sagY - 12.dp.toPx()) * (1f - tFactor),
                     )
                     lineTo(pLeft.x, pLeft.y)
                     lineTo(pHead.x, pHead.y)
                     lineTo(pRight.x, pRight.y)
-                    lineTo(takeupCenter.x + rightPackR * 0.84f, takeupCenter.y + rightPackR * 0.48f)
+                    lineTo(takeupCenter.x + rightPackR * 0.72f, takeupCenter.y + rightPackR * 0.68f)
                 }
                 if (leftReelMounted && rightReelMounted) {
                     drawPath(
                         path = tapePath,
-                        color = Color.Black.copy(alpha = 0.42f),
-                        style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round),
+                        color = Color.Black.copy(alpha = 0.45f),
+                        style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round),
                     )
                     drawPath(
                         path = tapePath,
-                        color = tapeColor,
-                        style = Stroke(width = 3.8.dp.toPx(), cap = StrokeCap.Round),
+                        color = if (tapeThreaded) tapeColor else tapeColor.copy(alpha = 0.92f),
+                        style = Stroke(width = if (tapeThreaded) 4.2.dp.toPx() else 5.2.dp.toPx(), cap = StrokeCap.Round),
                     )
                     drawPath(
                         path = tapePath,
-                        color = Color.White.copy(alpha = 0.20f),
-                        style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round),
+                        color = if (tapeThreaded) Color.White.copy(alpha = 0.26f) else Color(0xFFFBBF24).copy(alpha = 0.55f),
+                        style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round),
                     )
                 }
 
@@ -980,89 +990,137 @@ private fun DrawScope.drawOpenReelSpool(
     alphaScale: Float = 1f,
 ) {
     val isClear = finish == TapeReelFinish.SMOKED_CLEAR
-    // Magnetic tape pack visible beneath flange
-    drawCircle(
-        color = tapeColor.copy(alpha = alphaScale),
-        radius = tapeRadius.coerceIn(outerRadius * 0.28f, outerRadius * 0.92f),
+    val brightMetal = Color(
+        red = (metalBase.red + 0.18f).coerceAtMost(1f),
+        green = (metalBase.green + 0.18f).coerceAtMost(1f),
+        blue = (metalBase.blue + 0.18f).coerceAtMost(1f),
+        alpha = (if (isClear) 0.48f else 0.98f) * alphaScale,
+    )
+    val darkMetal = Color(
+        red = (metalBase.red * 0.42f).coerceAtLeast(0f),
+        green = (metalBase.green * 0.42f).coerceAtLeast(0f),
+        blue = (metalBase.blue * 0.42f).coerceAtLeast(0f),
+        alpha = (if (isClear) 0.42f else 0.96f) * alphaScale,
+    )
+    val brushedSweep = Brush.sweepGradient(
+        colorStops = arrayOf(
+            0.00f to brightMetal,
+            0.14f to darkMetal,
+            0.28f to brightMetal,
+            0.46f to darkMetal,
+            0.62f to brightMetal,
+            0.78f to darkMetal,
+            1.00f to brightMetal,
+        ),
         center = center,
     )
-    // Concentric tape winding sheen lines
-    val windSteps = 5
+
+    // Deep recessed dark cutout backing so spokes pop like images 5 & 6
+    drawCircle(
+        color = Color(0xFF07090D).copy(alpha = 0.92f * alphaScale),
+        radius = outerRadius * 0.95f,
+        center = center,
+    )
+    // Magnetic tape pack visible beneath flange with rich concentric winding sheen
+    val clampedTapeR = tapeRadius.coerceIn(outerRadius * 0.30f, outerRadius * 0.92f)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                tapeColor.copy(alpha = alphaScale),
+                Color(0xFF1F130B).copy(alpha = alphaScale),
+                tapeColor.copy(alpha = 0.88f * alphaScale),
+            ),
+            center = center,
+            radius = clampedTapeR,
+        ),
+        radius = clampedTapeR,
+        center = center,
+    )
+    val windSteps = 10
     for (i in 1..windSteps) {
-        val r = outerRadius * 0.34f + (tapeRadius - outerRadius * 0.34f) * (i / windSteps.toFloat())
-        if (r > outerRadius * 0.34f) {
+        val r = outerRadius * 0.36f + (clampedTapeR - outerRadius * 0.36f) * (i / windSteps.toFloat())
+        if (r > outerRadius * 0.36f) {
             drawCircle(
-                color = Color.White.copy(alpha = 0.09f * alphaScale),
+                color = if (i % 2 == 0) Color.White.copy(alpha = 0.14f * alphaScale) else Color.Black.copy(alpha = 0.28f * alphaScale),
                 radius = r,
                 center = center,
-                style = Stroke(width = 1.2f),
+                style = Stroke(width = 1.4f),
             )
         }
     }
 
-    // Rotating 3-spoke flanged NAB reel
+    // Rotating 3-spoke brushed-aluminum flanged NAB reel
     rotate(degrees = angleDeg, pivot = center) {
+        // Outer machined rim with conic brushed sheen
         drawCircle(
-            color = metalBase.copy(alpha = (if (isClear) 0.42f else 0.94f) * alphaScale),
+            brush = brushedSweep,
             radius = outerRadius,
             center = center,
-            style = Stroke(width = outerRadius * 0.14f),
+            style = Stroke(width = outerRadius * 0.12f),
         )
-        // Machined outer bevel rim highlights
+        // Outer chamfer highlight + inner shadow groove
         drawCircle(
-            color = Color.White.copy(alpha = (if (isClear) 0.30f else 0.48f) * alphaScale),
-            radius = outerRadius * 1.06f,
+            color = Color.White.copy(alpha = (if (isClear) 0.36f else 0.65f) * alphaScale),
+            radius = outerRadius * 1.05f,
             center = center,
-            style = Stroke(width = 2.2f),
+            style = Stroke(width = 2.0f),
         )
         drawCircle(
-            color = Color.Black.copy(alpha = 0.38f * alphaScale),
-            radius = outerRadius * 0.93f,
+            color = Color.Black.copy(alpha = 0.55f * alphaScale),
+            radius = outerRadius * 0.94f,
             center = center,
-            style = Stroke(width = 2f),
+            style = Stroke(width = 2.4f),
         )
-        // 3 classic trapezoidal cut-out spokes
+        // 3 classic brushed-metal trapezoidal spokes
         for (i in 0..2) {
             val baseAngle = (i * 120.0) * PI / 180.0
-            val spread = 0.38
+            val spread = 0.36
             val innerR = outerRadius * 0.30f
             val outerR = outerRadius * 0.95f
             val spoke = Path().apply {
-                moveTo(center.x + (cos(baseAngle - spread * 0.7) * innerR).toFloat(), center.y + (sin(baseAngle - spread * 0.7) * innerR).toFloat())
+                moveTo(center.x + (cos(baseAngle - spread * 0.72) * innerR).toFloat(), center.y + (sin(baseAngle - spread * 0.72) * innerR).toFloat())
                 lineTo(center.x + (cos(baseAngle - spread) * outerR).toFloat(), center.y + (sin(baseAngle - spread) * outerR).toFloat())
                 lineTo(center.x + (cos(baseAngle + spread) * outerR).toFloat(), center.y + (sin(baseAngle + spread) * outerR).toFloat())
-                lineTo(center.x + (cos(baseAngle + spread * 0.7) * innerR).toFloat(), center.y + (sin(baseAngle + spread * 0.7) * innerR).toFloat())
+                lineTo(center.x + (cos(baseAngle + spread * 0.72) * innerR).toFloat(), center.y + (sin(baseAngle + spread * 0.72) * innerR).toFloat())
                 close()
             }
+            drawPath(path = spoke, brush = brushedSweep)
             drawPath(
                 path = spoke,
-                color = metalBase.copy(alpha = (if (isClear) 0.36f else 0.92f) * alphaScale),
+                color = Color.White.copy(alpha = 0.32f * alphaScale),
+                style = Stroke(width = 1.5f),
             )
             drawPath(
                 path = spoke,
-                color = Color.White.copy(alpha = 0.25f * alphaScale),
-                style = Stroke(width = 1.4f),
+                color = Color.Black.copy(alpha = 0.38f * alphaScale),
+                style = Stroke(width = 2.2f),
             )
         }
-        // Center NAB metal locking hub + 6-bolt ring
+        // Center brushed NAB metal locking hub + dark recessed core + 6-bolt ring
         drawCircle(
-            color = metalBase.copy(alpha = alphaScale),
+            brush = brushedSweep,
             radius = outerRadius * 0.35f,
             center = center,
         )
         drawCircle(
-            color = Color(0xFF1A1E25).copy(alpha = alphaScale),
+            color = Color.Black.copy(alpha = 0.45f * alphaScale),
+            radius = outerRadius * 0.35f,
+            center = center,
+            style = Stroke(width = 2.0f),
+        )
+        drawCircle(
+            color = Color(0xFF14181F).copy(alpha = alphaScale),
             radius = outerRadius * 0.14f,
             center = center,
         )
         for (k in 0..5) {
             val a = (k * 60.0) * PI / 180.0
             drawCircle(
-                color = accent.copy(alpha = 0.78f * alphaScale),
+                color = accent.copy(alpha = 0.82f * alphaScale),
                 radius = outerRadius * 0.024f,
                 center = Offset(
-                    center.x + (cos(a) * outerRadius * 0.11f).toFloat(),
-                    center.y + (sin(a) * outerRadius * 0.11f).toFloat(),
+                    center.x + (cos(a) * outerRadius * 0.105f).toFloat(),
+                    center.y + (sin(a) * outerRadius * 0.105f).toFloat(),
                 ),
             )
         }

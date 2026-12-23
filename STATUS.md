@@ -1,5 +1,12 @@
 # Status
 
+## Open Reel & Vinyl Edge Screenshot Bug Fixes
+
+Fixed issues reported from on-device Y700 Gen 3 screenshots:
+- **Open Reel (`OpenReelNowPlayingScreen.kt`):** Switched to a non-overlapping diagonal NAB layout (`baseReelR` capped to `centerDist * 0.455f`), upgraded spools to skeuomorphic brushed-aluminum conic sweep gradients with dark recessed cutout backing & 10-ring tape sheen, made the unthreaded tape sag clearly below the reels with a generous tap/drag zone (single tap re-threads), and explicitly passed `autoMountAndThread = false` on manual swipe skips so playback stays paused.
+- **Vinyl Edge (`VinylNowPlayingScreen.kt`):** Fixed `EDGE_ZOOMED` disc clipping (`platterRadiusPx = min(stageH * 0.40f, stageW * 0.40f)`, positive `topMarginPx`) and fixed the tonearm pointing off-screen right by aligning `pivot` to the exact `VINYL_PIVOT_REL_X_REF` / `VINYL_PIVOT_REL_Y_REF` reference coordinates used by `vinylArmAngleForGrooveRadius()`.
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL` in 1m 2s**. Ready for on-device visual verification once Y700 Gen 3 reconnects to ADB.
+
 ## P1b Slices 1–3: Unified Rust Symphonia `RustDecoder` Wired Into Tier C Local Playback
 
 Added `rust-core/src/decode.rs` (`DecodeSession` with `open_fd`, chunk-aligned `f32` PCM FIFO, accurate `seek_ms`, EOF tracking) and exported `DecodedTrackFormat` + `RustDecoder` via UniFFI in `rust-core/src/api.rs`. Rebuilt release `arm64-v8a` `libdazzit_core.so` and regenerated Kotlin UniFFI bindings. Wired `tryPlayViaRustDecoder` into `LocalAudioEngine.kt` for Tier C local `FLAC` / `WAV` / `ALAC` playback (with live `PcmEffects` EQ, `LiveAudioTelemetryBus` telemetry, smooth volume/fade/seek, and safe fallback to `MediaCodec`). Tier C strictly reports `isBitPerfect = false` (`Processing`); `fidelity.rs` untouched. Verified locally:

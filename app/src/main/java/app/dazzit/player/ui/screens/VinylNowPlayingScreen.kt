@@ -785,8 +785,8 @@ fun VinylNowPlayingScreen(
             val effectiveScale = vinylCfg.uiScale.coerceIn(0.70f, (maxSafeRadiusPx / sizedRadiusPx).coerceIn(1.0f, 1.22f))
             val isEdgeZoomed = vinylCfg.deckVariation == app.dazzit.player.data.VinylDeckVariation.EDGE_ZOOMED
             val platterRadiusPx = if (isEdgeZoomed) {
-                ((stageH * 0.56f).coerceAtLeast(sizedRadiusPx * effectiveScale * 1.28f))
-                    .coerceAtMost(with(density) { 460.dp.toPx() })
+                // Fit the ENTIRE vinyl disc + gimbal + tonearm cleanly with zero top/bottom/right clipping.
+                min(stageH * 0.40f, stageW * 0.40f).coerceAtMost(with(density) { 360.dp.toPx() })
             } else {
                 (sizedRadiusPx * effectiveScale).coerceAtMost(maxSafeRadiusPx)
             }
@@ -795,25 +795,27 @@ fun VinylNowPlayingScreen(
             val labelDiameterDp = discDiameterDp * (128f / 380f)
 
             val topMarginPx = if (isEdgeZoomed) {
-                (stageH - platterRadiusPx * 2f) * 0.42f
+                // Guarantee positive top margin so the north rim is NEVER clipped.
+                ((stageH - platterRadiusPx * 2.28f) * 0.35f).coerceAtLeast(with(density) { 12.dp.toPx() })
             } else {
                 ((stageH - platterRadiusPx * 2.34f) * 0.42f).coerceAtLeast(with(density) { 4.dp.toPx() })
             }
             val platterCenter = Offset(
-                x = if (isEdgeZoomed) stageW * 0.14f else stageW * 0.5f,
+                x = if (isEdgeZoomed) {
+                    // Keep the vinyl + left-side tonearm gimbal completely inside the viewport.
+                    (stageW * 0.50f).coerceAtLeast(platterRadiusPx + with(density) { 12.dp.toPx() })
+                } else {
+                    stageW * 0.5f
+                },
                 y = topMarginPx + platterRadiusPx,
             )
+            // Always use the exact reference pivot relative to platterCenter so
+            // vinylArmAngleForGrooveRadius() places the stylus diamond tip DEAD-ON the
+            // outer lead-in groove edge at progress = 0 and never swings off-screen!
             val pivot = Offset(
-                x = if (isEdgeZoomed) {
-                    (platterCenter.x + platterRadiusPx * 0.92f).coerceAtMost(stageW - with(density) { 28.dp.toPx() })
-                } else {
-                    platterCenter.x + (VINYL_PIVOT_REL_X_REF / 200f) * platterRadiusPx
-                },
-                y = if (isEdgeZoomed) {
-                    (platterCenter.y + platterRadiusPx * 0.65f).coerceAtMost(stageH - with(density) { 36.dp.toPx() })
-                } else {
-                    platterCenter.y + (VINYL_PIVOT_REL_Y_REF / 200f) * platterRadiusPx
-                },
+                x = platterCenter.x + (VINYL_PIVOT_REL_X_REF / 200f) * platterRadiusPx,
+                y = (platterCenter.y + (VINYL_PIVOT_REL_Y_REF / 200f) * platterRadiusPx)
+                    .coerceAtMost(stageH - with(density) { 28.dp.toPx() }),
             )
             val scale = platterRadiusPx / 200f
             val stylusTip = vinylStylusPositionOffset(
