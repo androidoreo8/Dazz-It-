@@ -1677,3 +1677,59 @@ impl VisualScan {
 pub fn live_visual_score(samples: Vec<f32>, density: f32) -> Vec<VisualNote> {
     crate::visual_scan::live(&samples, density)
 }
+
+/// Decoded stream metadata returned by `RustDecoder`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct DecodedTrackFormat {
+    pub sample_rate: u32,
+    pub channels: u8,
+    pub bit_depth: u16,
+    pub duration_ms: u64,
+}
+
+/// Unified Rust Symphonia PCM decoder for Tier C (managed mixer) local playback.
+#[derive(uniffi::Object)]
+pub struct RustDecoder {
+    inner: Mutex<crate::decode::DecodeSession>,
+}
+
+#[uniffi::export]
+impl RustDecoder {
+    #[uniffi::constructor]
+    pub fn open_fd(input_fd: i32, hint_ext: String) -> Result<Self, PlayerError> {
+        let ext = if hint_ext.is_empty() {
+            None
+        } else {
+            Some(hint_ext.as_str())
+        };
+        Ok(Self {
+            inner: Mutex::new(crate::decode::DecodeSession::open_fd(input_fd, ext)?),
+        })
+    }
+
+    pub fn format(&self) -> DecodedTrackFormat {
+        let f = self.inner.lock().unwrap().format();
+        DecodedTrackFormat {
+            sample_rate: f.sample_rate,
+            channels: f.channels,
+            bit_depth: f.bit_depth,
+            duration_ms: f.duration_ms.unwrap_or(0),
+        }
+    }
+
+    pub fn read_f32(&self, max_frames: u32) -> Result<Vec<f32>, PlayerError> {
+        self.inner.lock().unwrap().read_f32(max_frames as usize)
+    }
+
+    pub fn seek_ms(&self, position_ms: u64) -> Result<u64, PlayerError> {
+        self.inner.lock().unwrap().seek_ms(position_ms)
+    }
+
+    pub fn position_ms(&self) -> u64 {
+        self.inner.lock().unwrap().position_ms()
+    }
+
+    pub fn is_eof(&self) -> bool {
+        self.inner.lock().unwrap().is_eof()
+    }
+}

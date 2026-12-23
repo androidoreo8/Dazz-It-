@@ -1,5 +1,12 @@
 # Status
 
+## P1b Slices 1–3: Unified Rust Symphonia `RustDecoder` Wired Into Tier C Local Playback
+
+Added `rust-core/src/decode.rs` (`DecodeSession` with `open_fd`, chunk-aligned `f32` PCM FIFO, accurate `seek_ms`, EOF tracking) and exported `DecodedTrackFormat` + `RustDecoder` via UniFFI in `rust-core/src/api.rs`. Rebuilt release `arm64-v8a` `libdazzit_core.so` and regenerated Kotlin UniFFI bindings. Wired `tryPlayViaRustDecoder` into `LocalAudioEngine.kt` for Tier C local `FLAC` / `WAV` / `ALAC` playback (with live `PcmEffects` EQ, `LiveAudioTelemetryBus` telemetry, smooth volume/fade/seek, and safe fallback to `MediaCodec`). Tier C strictly reports `isBitPerfect = false` (`Processing`); `fidelity.rs` untouched. Verified locally:
+- Rust: `cargo test -p dazzit-core decode` — **3/3 passed** (zero warnings in `decode.rs`).
+- Native build & bindings: `./scripts/build-rust.sh && ./scripts/gen-bindings.sh` succeeded (`arm64-v8a` release `.so` in 16.7s).
+- Kotlin & APK: `DazuV3Test` passed and `:app:assembleDebug` **`BUILD SUCCESSFUL` in 1m 35s**.
+
 ## Dazu! measured rhythm follow-up
 
 Preserve V4.2 motifs. Use separate bass and transient windows and carry measured spectral accents into the tier generator. Invalidate placeholder maps on scan completion. Protect rests, vary Expert+ fills and avoid retroactive misses after seeking. Verify on-device sync and scan cost before merging.

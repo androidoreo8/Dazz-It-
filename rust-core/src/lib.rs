@@ -5,6 +5,7 @@ pub mod api;
 pub mod beatmap;
 mod bt;
 mod byos;
+pub mod decode;
 pub mod dsd;
 pub mod dsp;
 pub mod engine;
