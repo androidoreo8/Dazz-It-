@@ -560,7 +560,7 @@ fun AbCompareSheetHost(
     }
     androidx.compose.runtime.LaunchedEffect(abState.active, abState.activeSlot) {
         if (!abState.active) return@LaunchedEffect
-        val targetTrack = if (abState.activeSlot == app.dazzit.player.core.AbSlot.A) abState.slotA else abState.slotB
+        val targetTrack = (if (abState.activeSlot == app.dazzit.player.core.AbSlot.A) abState.slotA else abState.slotB)?.track
         if (targetTrack != null && targetTrack.id != track.id) {
             app.dazzit.player.core.AbCompareSessionBus.onSwapTrackAtPosition?.invoke(targetTrack, uiState.positionMs)
         }

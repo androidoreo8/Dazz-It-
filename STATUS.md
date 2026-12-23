@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.4-nightly.3: Fix `AbCompareCandidate.track` Unwrap in `AbCompareSheetHost`
+
+- **Fixed `.2` CI Error (`AbCompareSheet.kt`):** Unwrapped `?.track` on `AbCompareCandidate` before calling `AbCompareSessionBus.onSwapTrackAtPosition`. (Only error across `.9`, `.1`, and `.2`!)
+
 ## v1.0.4-nightly.2: Live Other-Media Audio Focus Auto Rules, Full `QueueSwipeAction` DataStore Persistence & Spotlight Tutorial Halo
 
 - **Live `PlaybackAutoRules` Audio Focus / Becoming-Noisy Hooks (`DazzitViewModel.kt`):** Wired `pauseOnOtherMediaStart` in `onFocusLost()` and honored disconnect rules in `onBecomingNoisy()`. *(Now Volume `0%`/`>0%`, BT, USB DAC, Wired, Becoming Noisy, and Other Media Focus are all live.)*
