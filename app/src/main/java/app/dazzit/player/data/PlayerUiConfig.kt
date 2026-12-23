@@ -104,8 +104,8 @@ enum class CassetteShellStyle(val title: String) {
 }
 
 enum class CassetteDeckLayout(val title: String, val subtitle: String) {
-    CLASSIC_DECK("Classic Deck", "Vertical Walkman deck with hinged cassette door"),
-    PORTABLE_WALKMAN("Portable Walkman", "Two-tone brushed chassis with horizontal slider & tactile keys"),
+    CLASSIC_DECK("Classic Deck", "Vertical portable cassette deck with hinged door"),
+    PORTABLE_WALKMAN("Portable Deck", "Two-tone brushed chassis with horizontal slider & tactile keys"),
     OPEN_REEL("Open Reel", "Clear spinning flanged reels with interactive mounting & tape threading"),
 }
 
@@ -235,7 +235,7 @@ enum class PlayerBackgroundStyle(val title: String, val subtitle: String) {
     SHADED("Shaded", "Dark muted vignette derived from artwork"),
     COLORED("Colored", "Rich dominant artwork wash"),
     GRADIENT("Gradient", "Multi-stop radial & vertical palette blend"),
-    APPLE_BLURRED("Apple-Style Blurred", "Soft luminous ambient artwork mesh"),
+    APPLE_BLURRED("Dazzle Blurred", "Soft luminous ambient artwork mesh"),
     ;
 
     companion object {

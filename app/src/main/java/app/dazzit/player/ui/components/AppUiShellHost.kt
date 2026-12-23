@@ -19,7 +19,7 @@ enum class AppUiShell(
 ) {
     XROSS_MEDIA_BAR(
         title = "Daxx",
-        subtitle = "Classic Sony PS3 / PSP Go silk-wave horizontal cross-bar",
+        subtitle = "Classic silk-wave horizontal cross-bar",
         isAvailable = true,
     ),
     OBBY(

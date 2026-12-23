@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.1-beta.13: De-Branded UI Labels, `Stage Overlap` Lyric Mode & Romanized-as-Main Default ON
+
+- **De-Branded User-Facing Labels (`LibraryUiConfig.kt`, `LyricsConfig.kt`, `PlayerUiConfig.kt`, `AppUiShellHost.kt`):** Replaced third-party brand labels in UI copy while keeping enum IDs/DataStore keys unchanged so saved settings never reset (`"Apple Flow"` → **`"Dazzle Flow"`**, `"Apple Music"` → **`"Dazzle"`**, `"Apple-Style Blurred"` → **`"Dazzle Blurred"`**, `"Portable Walkman"` → **`"Portable Deck"`**, `"XMB Crystal"` → **`"Daxx Crystal"`**, removed `"Sony PS3 / PSP Go"`).
+- **New `Stage Overlap` Lyric Style Entry (`LibraryUiConfig.kt`):** Added `STAGE_OVERLAP("Stage Overlap", "Layer")` for the stacked crossfade karaoke-overlap look from the reference clip.
+- **Romanized as Main Text Default ON (`SettingsRepository.kt`):** Flipped `swapRomanizationAsMain` default from `false` → **`true`** so romanized lyrics display large on top when available.
+
 ## v1.0.1-beta.12: First-Launch Gestures Tutorial & 1-Tap Bottom Bar Slot Remap Picker
 
 - **First-Launch Swipe Gestures Tutorial (`FirstLaunchGesturesTutorial.kt`, `MainActivity.kt`):** Added a sleek, skippable 3-card onboarding sheet (using `HigMaterial.Thick`, `HigButton`, and `Dazzit!` voice) shown once after the shell picker across both `Daxx` and `Obby`. Teaches Play/Pause swipe skip, Queue & Shuffle shortcuts, and Player UI Studio customization.

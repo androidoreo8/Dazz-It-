@@ -12,14 +12,14 @@ enum class LyricsWindowStyle(
     val subtitle: String,
 ) {
     APPLE_MUSIC(
-        title = "Apple Music",
+        title = "Dazzle",
         badge = "Default",
         subtitle = "Blurred ambient mesh, bold left-aligned active lift & depth focus",
     ),
     APPLE_MUSIC_SIDE_BY_SIDE(
-        title = "Apple Side-by-Side",
+        title = "Dazzle Side-by-Side",
         badge = "New",
-        subtitle = "Full-height Apple lyrics side-by-side with artwork, expanding top to bottom when controls fade",
+        subtitle = "Full-height lyrics side-by-side with artwork, expanding top to bottom when controls fade",
     ),
     SPOTIFY(
         title = "Spotify",
@@ -136,7 +136,7 @@ enum class MiniLyricsStyle(
     SEAMLESS_BORDERLESS(
         title = "Seamless",
         badge = "Default",
-        subtitle = "Clean Apple-like floating lyrics with no borders",
+        subtitle = "Clean floating lyrics with no borders",
     ),
     BORDERED(
         title = "Bordered",
@@ -225,7 +225,7 @@ enum class AppThemeStyle(
 ) {
     STANDARD(
         title = "Standard",
-        subtitle = "Current Material 3 & XMB appearance",
+        subtitle = "Classic Daxx appearance",
     );
 
     companion object {

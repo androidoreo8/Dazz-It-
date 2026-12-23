@@ -182,7 +182,7 @@ enum class UiSoundPreset(
     DECK_CLICK("Deck Click", "Default"),
     ROTARY_CLICK("Rotary Click", "Dial"),
     TACTILE_SWITCH("Tactile Detent", "CC0"),
-    XMB_CRYSTAL("XMB Crystal", "CC0"),
+    XMB_CRYSTAL("Daxx Crystal", "CC0"),
     SNAP_TOGGLE("Snap Toggle", "CC0"),
     SOFT_PLUCK("Soft Pluck", "CC0"),
     CUSTOM("Custom File", "Imported"),
@@ -225,7 +225,8 @@ enum class LyricsAnimationStyle(
     val badge: String,
 ) {
     VINYL_SCROLL("Line by Line", "Default"),
-    APPLE_WORD_GLOW("Apple Flow", "Smooth"),
+    APPLE_WORD_GLOW("Dazzle Flow", "Smooth"),
+    STAGE_OVERLAP("Stage Overlap", "Layer"),
     KARAOKE_WIPE("Word Sweep", "Beta"),
     TYPEWRITER_PULSE("Beat Pulse", "Sync"),
     CINETYPE_FLOAT("Cinetype Float", "Motion"),
