@@ -111,6 +111,11 @@ fun FirstLaunchGesturesTutorialDialog(
             ),
             TutorialCardData(
                 icon = Icons.Outlined.Tune,
+                title = "Volume on the Seekbar",
+                body = "Drag left or right on the seekbar to seek. Drag up or down right on the seekbar to adjust volume smoothly.",
+            ),
+            TutorialCardData(
+                icon = Icons.Outlined.Tune,
                 title = "Raise the bar yourself!",
                 body = "Reorder, swap, and resize bottom player buttons anytime inside Player UI Studio.",
             ),

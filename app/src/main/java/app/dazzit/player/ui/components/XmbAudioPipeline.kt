@@ -253,8 +253,13 @@ object XmbAudioPipelineTelemetry {
             ?: track?.format?.sampleRate
             ?: 0
         val outRateLabel = formatKhzSpaced(outRateHz)
+        val swVolumeAttenuating = track != null &&
+            facts != null &&
+            facts.volumeMode != app.dazzit.player.core.VolumeMode.HARDWARE &&
+            uiState.volume < 0.99f
         val outQualification = when {
             track == null -> "standby"
+            swVolumeAttenuating -> "SW vol ${(uiState.volume * 100f).toInt()}% (not bit-perfect)"
             uiState.outputStatus == OutputStatus.BIT_PERFECT -> "bit-perfect"
             uiState.outputStatus == OutputStatus.LOSSY || isBluetooth -> "lossy codec"
             facts?.mixerBehaviorGranted == MixerBehavior.BIT_PERFECT -> "direct PCM"
@@ -632,7 +637,8 @@ fun XmbAudioPipelineSheet(
                             stageIndex = index,
                             stageCount = stages.size,
                             flowPhase = flowPhase,
-                            animateFlow = motion.enabled && uiState.isPlaying,
+                            animateFlow = motion.enabled && uiState.isPlaying && uiState.volume > 0.001f,
+                            pulseStrength = uiState.volume.coerceIn(0f, 1f),
                         )
                     }
                 }
@@ -858,6 +864,7 @@ private fun PipelineFlowStageRow(
     stageCount: Int,
     flowPhase: Float,
     animateFlow: Boolean,
+    pulseStrength: Float = 1f,
 ) {
     val dotColor = when (stage.tone) {
         PipelineStageTone.LOSSLESS_GREEN -> PipelineGreenDot
@@ -916,15 +923,17 @@ private fun PipelineFlowStageRow(
                             val pulseHalfSpan = (segHeight * 0.34f).coerceAtLeast(10.dp.toPx())
                             val pTop = (pulseCenterY - pulseHalfSpan).coerceIn(lineStartY, lineEndY)
                             val pBottom = (pulseCenterY + pulseHalfSpan).coerceIn(lineStartY, lineEndY)
-                            if (pBottom > pTop + 1f) {
+                            if (pBottom > pTop + 1f && pulseStrength > 0.001f) {
                                 // Keep the pulse tinted strictly with the color of the top node dot it originates from
+                                // Scale strength smoothly with volume: none at 0%, whisper at 1%, full vivid glow at 100%.
+                                val strengthScale = (0.08f + 0.92f * pulseStrength.coerceIn(0f, 1f))
                                 val pulseColor = dotColor
                                 // Wide soft ambient halo
                                 drawLine(
                                     brush = Brush.verticalGradient(
                                         colors = listOf(
                                             Color.Transparent,
-                                            pulseColor.copy(alpha = 0.30f),
+                                            pulseColor.copy(alpha = 0.30f * strengthScale),
                                             Color.Transparent,
                                         ),
                                         startY = pTop,
@@ -940,7 +949,7 @@ private fun PipelineFlowStageRow(
                                     brush = Brush.verticalGradient(
                                         colors = listOf(
                                             Color.Transparent,
-                                            pulseColor.copy(alpha = 0.92f),
+                                            pulseColor.copy(alpha = 0.92f * strengthScale),
                                             Color.Transparent,
                                         ),
                                         startY = pTop,

@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.3-nightly.3: Pipeline SW-Volume Label & Volume-Scaled Pulse, `PlaybackAutoRulesPrefs` & Seekbar Volume Tutorial Card
+
+- **Audio Pipeline (`XmbAudioPipeline.kt`):** Explicitly displays `"SW vol XX% (not bit-perfect)"` in amber when software volume attenuation is active; scales the pipeline pulse directly with volume (`0%` stopped → `1%` whisper → `100%` full glow).
+- **Auto Pause/Resume Rules (`PlaybackAutoRulesPrefs.kt`):** Added all 10 toggles covering Volume (`0%` / `>0%`), Bluetooth, USB DAC, Wired headset, and Other Media / Audio Focus.
+- **Onboarding Tutorial (`FirstLaunchGesturesTutorial.kt`):** Added the **`Volume on the Seekbar`** card (4 cards total).
+
 ## v1.0.3-nightly.2: Fix `CrateDiggingAndPolishTest` (21 → 22), Animated `67%` Seesaw Hands, `DAZZC1:` Compact QR, `AbCompareQuips` & Cloudflare Worker Scaffold
 
 - **Fixed `CrateDiggingAndPolishTest`:** Updated `PlayerDockAction.entries.size` assertion from `21` → **`22`** (only failure out of 305 tests in `v1.0.3-nightly.1` CI).
