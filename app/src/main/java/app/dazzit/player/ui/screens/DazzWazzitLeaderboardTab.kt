@@ -98,6 +98,7 @@ import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun DazzWazzitLeaderboardTab(
     selfEntry: RecapLeaderboardEntry,
@@ -281,10 +282,14 @@ internal fun DazzWazzitLeaderboardTab(
         var showImportPackDialog by remember { mutableStateOf(false) }
         var importPackText by remember { mutableStateOf("") }
         if (showImportPackDialog) {
-            androidx.compose.material3.AlertDialog(
+            app.dazzit.player.ui.hig.HigSheet(
                 onDismissRequest = { showImportPackDialog = false },
-                title = { Text("Import Group Pack") },
-                text = {
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("Import Group Pack", style = MaterialTheme.typography.titleMedium)
                     androidx.compose.material3.OutlinedTextField(
                         value = importPackText,
                         onValueChange = { importPackText = it },
@@ -292,78 +297,88 @@ internal fun DazzWazzitLeaderboardTab(
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                },
-                confirmButton = {
-                    androidx.compose.material3.TextButton(
-                        onClick = {
-                            val decoded = app.dazzit.player.core.LeaderboardPackCodec.decode(importPackText)
-                            decoded.forEach { e ->
-                                val code = app.dazzit.player.core.RecapLeaderboardCode.encode(
-                                    app.dazzit.player.core.RecapLeaderboardEntry(
-                                        handle = e.handle,
-                                        totalMinutes = e.totalMinutes,
-                                        streakDays = e.streakDays,
-                                        losslessPct = e.losslessPct,
-                                        topArtist = "—",
-                                        topTrack = "—",
-                                    ),
-                                )
-                                RecapLeaderboardStore.addCode(packCtx, code)
-                                if (e.abxBestPct > 0) {
-                                    RecapLeaderboardStore.recordAbxScore(packCtx, e.handle, e.abxBestPct)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        app.dazzit.player.ui.hig.HigButton(
+                            text = "Noddit",
+                            onClick = { showImportPackDialog = false },
+                            style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                            modifier = Modifier.weight(1f),
+                        )
+                        app.dazzit.player.ui.hig.HigButton(
+                            text = "Merge",
+                            onClick = {
+                                val decoded = app.dazzit.player.core.LeaderboardPackCodec.decode(importPackText)
+                                decoded.forEach { e ->
+                                    val code = app.dazzit.player.core.RecapLeaderboardCode.encode(
+                                        app.dazzit.player.core.RecapLeaderboardEntry(
+                                            handle = e.handle,
+                                            totalMinutes = e.totalMinutes,
+                                            streakDays = e.streakDays,
+                                            losslessPct = e.losslessPct,
+                                            topArtist = "—",
+                                            topTrack = "—",
+                                        ),
+                                    )
+                                    RecapLeaderboardStore.addCode(packCtx, code)
+                                    if (e.abxBestPct > 0) {
+                                        RecapLeaderboardStore.recordAbxScore(packCtx, e.handle, e.abxBestPct)
+                                    }
                                 }
-                            }
-                            Toast.makeText(
-                                packCtx,
-                                if (decoded.isNotEmpty()) "Merged ${decoded.size} friend(s)!" else "Invalid DAZZC1/DAZZL1 code",
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                            importPackText = ""
-                            showImportPackDialog = false
-                        },
-                    ) { Text("Merge") }
-                },
-                dismissButton = {
-                    androidx.compose.material3.TextButton(onClick = { showImportPackDialog = false }) { Text("Noddit") }
-                },
-            )
+                                Toast.makeText(
+                                    packCtx,
+                                    if (decoded.isNotEmpty()) "Merged ${decoded.size} friend(s)!" else "Invalid DAZZC1/DAZZL1 code",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                                importPackText = ""
+                                showImportPackDialog = false
+                            },
+                            style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
         }
         var showCloudflareDialog by remember { mutableStateOf(false) }
         var cfUrlInput by remember {
             mutableStateOf(app.dazzit.player.core.CloudflareLeaderboardClient.getEndpointUrl(packCtx))
         }
         if (showCloudflareDialog) {
-            androidx.compose.material3.AlertDialog(
+            app.dazzit.player.ui.hig.HigSheet(
                 onDismissRequest = { showCloudflareDialog = false },
-                title = { Text("Global Leaderboard Server") },
-                text = {
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("Global Leaderboard Server", style = MaterialTheme.typography.titleMedium)
                     androidx.compose.material3.OutlinedTextField(
                         value = cfUrlInput,
                         onValueChange = { cfUrlInput = it.trim() },
                         label = { Text("Cloudflare Worker URL") },
-                        placeholder = { Text("https://dazzit-lb.yourname.workers.dev") },
+                        placeholder = { Text("https://dazzit-leaderboards.jjjbal123-323.workers.dev") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                },
-                confirmButton = {
-                    app.dazzit.player.ui.hig.HigButton(
-                        text = "Save",
-                        onClick = {
-                            app.dazzit.player.core.CloudflareLeaderboardClient.setEndpointUrl(packCtx, cfUrlInput)
-                            showCloudflareDialog = false
-                        },
-                        style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
-                    )
-                },
-                dismissButton = {
-                    app.dazzit.player.ui.hig.HigButton(
-                        text = "Cancel",
-                        onClick = { showCloudflareDialog = false },
-                        style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
-                    )
-                },
-            )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        app.dazzit.player.ui.hig.HigButton(
+                            text = "Cancel",
+                            onClick = { showCloudflareDialog = false },
+                            style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                            modifier = Modifier.weight(1f),
+                        )
+                        app.dazzit.player.ui.hig.HigButton(
+                            text = "Save",
+                            onClick = {
+                                app.dazzit.player.core.CloudflareLeaderboardClient.setEndpointUrl(packCtx, cfUrlInput)
+                                showCloudflareDialog = false
+                            },
+                            style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
         }
         Surface(
             onClick = { showCloudflareDialog = true },

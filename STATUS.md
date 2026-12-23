@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.4-nightly.5: HIG Sheet Migration on `DazzWazzitLeaderboardTab` (Zero Stock `AlertDialog` / `TextButton` in Leaderboards)
+
+- **Replaced Both Stock `AlertDialog(`s (`DazzWazzitLeaderboardTab.kt`):** Converted **Import Group Pack** and **Global Leaderboard Server** dialogs to **`HigSheet`** + **`HigButton`** with updated Cloudflare placeholder (`https://dazzit-leaderboards.jjjbal123-323.workers.dev`).
+
 ## v1.0.4-nightly.4: All 10/10 `PlaybackAutoRules` Live, Built-In Cloudflare Leaderboard URL & Full `Queue · Up/Down/Left/Right` Settings UI
 
 - **All 10/10 `PlaybackAutoRules` Live (`PlaybackService.kt`):** Added `onFocusGained()` + `autoRules.resumeOnOtherMediaStop` guard on `resumeOnFocusGain`.
