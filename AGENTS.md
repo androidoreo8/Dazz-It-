@@ -15,6 +15,15 @@ Read `BRIEF.md` and `STATUS.md` first. Then:
 11. Clean-room: never decompile, copy or derive code, assets or presets from proprietary apps (USB Audio Player PRO, Poweramp, etc.). Use public specs only.
 12. Before finishing, update `STATUS.md`.
 
+## Release Naming Scheme
+
+Use this exact version scheme so GitHub Releases and SemVer always sort newest first:
+- **`v<major>.<minor>.<patch>-nightly.<1..9>`** — rapid iterative builds (daily features & fixes). When `<nightly>` hits `.9`, roll `<patch>` up by 1 (e.g., `v1.0.2-nightly.9` → `v1.0.3-nightly.1`). Never use `.10+`.
+- **`v<major>.<minor>.<patch>-beta.<1..9>`** — milestone beta builds when the **major** version (`n` in `vn.x.x`) changes (e.g., `v2.0.0-beta.1`).
+- **`v<major>.<minor>.<patch>`** — stable release whenever a nightly/beta build is promoted (e.g., `v2.9.8-nightly.1` → `v2.9.8`).
+- **APK asset naming:** `DazzIt.-v<version>-armv7-Android8+.apk` and `DazzIt.-v<version>-armv8-Android8+.apk`.
+- **In-app updater channel:** Auto-defaults to `NIGHTLY` on nightly builds, `BETA` on beta builds, and `STABLE` otherwise (`GitHubReleaseUpdater.loadChannel`). Always select the highest release using `compareSemver`, never `list.firstOrNull()`.
+
 ## Interface copy
 
 Keep labels short. Use familiar icons with accessible names. Explain a complex setting in at most one simple English sentence. Share controls across protocols when the action is the same.

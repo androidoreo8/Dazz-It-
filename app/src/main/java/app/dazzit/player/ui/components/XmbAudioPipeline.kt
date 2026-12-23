@@ -917,16 +917,14 @@ private fun PipelineFlowStageRow(
                             val pTop = (pulseCenterY - pulseHalfSpan).coerceIn(lineStartY, lineEndY)
                             val pBottom = (pulseCenterY + pulseHalfSpan).coerceIn(lineStartY, lineEndY)
                             if (pBottom > pTop + 1f) {
-                                val midColor = androidx.compose.ui.graphics.lerp(
-                                    dotColor,
-                                    nextDotColor,
-                                    wrappedT.coerceIn(0f, 1f),
-                                )
+                                // Keep the pulse tinted strictly with the color of the top node dot it originates from
+                                val pulseColor = dotColor
+                                // Wide soft ambient halo
                                 drawLine(
                                     brush = Brush.verticalGradient(
                                         colors = listOf(
                                             Color.Transparent,
-                                            midColor.copy(alpha = 0.85f),
+                                            pulseColor.copy(alpha = 0.30f),
                                             Color.Transparent,
                                         ),
                                         startY = pTop,
@@ -934,7 +932,23 @@ private fun PipelineFlowStageRow(
                                     ),
                                     start = Offset(centerX, pTop),
                                     end = Offset(centerX, pBottom),
-                                    strokeWidth = 1.9.dp.toPx(),
+                                    strokeWidth = 5.5.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                )
+                                // Crisp glowing core beam
+                                drawLine(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            pulseColor.copy(alpha = 0.92f),
+                                            Color.Transparent,
+                                        ),
+                                        startY = pTop,
+                                        endY = pBottom,
+                                    ),
+                                    start = Offset(centerX, pTop),
+                                    end = Offset(centerX, pBottom),
+                                    strokeWidth = 2.2.dp.toPx(),
                                     cap = StrokeCap.Round,
                                 )
                             }

@@ -620,6 +620,7 @@ class MainActivity : ComponentActivity() {
                 var launchPendingUpdate by remember { mutableStateOf<app.dazzit.player.core.CheckedUpdateResult?>(null) }
                 LaunchedEffect(splashOverlayActive, showFirstLaunchShellPicker, showFirstLaunchTutorial) {
                     if (!splashOverlayActive && !showFirstLaunchShellPicker && !showFirstLaunchTutorial) {
+                        kotlinx.coroutines.delay(900L)
                         val channel = app.dazzit.player.core.GitHubReleaseUpdater.loadChannel(shellContext)
                         val res = app.dazzit.player.core.GitHubReleaseUpdater.checkLatestRelease(
                             repoSlug = uiState.settings.githubUpdaterRepoSlug,
@@ -629,9 +630,15 @@ class MainActivity : ComponentActivity() {
                             channel = channel,
                         )
                         res.onSuccess { checked ->
+                            android.util.Log.i(
+                                "DazzItUpdater",
+                                "Launch check: cur=${BuildConfig.VERSION_NAME} latest=${checked.latestVersion} avail=${checked.updateAvailable} suppressed=${checked.suppressedByPreference} ch=${channel.id}",
+                            )
                             if (checked.updateAvailable && !checked.suppressedByPreference) {
                                 launchPendingUpdate = checked
                             }
+                        }.onFailure { err ->
+                            android.util.Log.w("DazzItUpdater", "Launch update check failed: ${err.message}")
                         }
                     }
                 }
@@ -1270,6 +1277,7 @@ class MainActivity : ComponentActivity() {
                                 onSetShowBottomLyricsCaption = vm::setShowBottomLyricsCaption,
                                 onSetLyricsCanvasBackdrop = vm::setLyricsCanvasBackdrop,
                                 onSetTrackArtworkVideoEnabled = vm::setTrackArtworkVideoEnabled,
+                                onSetPlayAlongsideOtherApps = vm::setPlayAlongsideOtherApps,
                                 onSetStreamQualityWifi = vm::setStreamQualityWifi,
                                 onSetStreamQualityCellular = vm::setStreamQualityCellular,
                                 onSetOnlineLyricsEnabled = vm::setOnlineLyricsEnabled,

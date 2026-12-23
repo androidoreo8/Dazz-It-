@@ -611,7 +611,7 @@ enum class PlayerDockAction(
     SMART_DJ("smart_dj", "Smart DJ"),
     DAC_PROBE("dac_probe", "DAC Probe"),
     DAC_IT("dac_it", "Dac It"),
-    TRIP_PLAYLIST("trip_playlist", "Trip"),
+    TRIP_PLAYLIST("trip_playlist", "Rive"),
     SETTINGS("settings", "Settings"),
     ;
 

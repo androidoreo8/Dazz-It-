@@ -3221,6 +3221,12 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         viewModelScope.launch { settingsRepo.setTrackArtworkVideoEnabled(enabled) }
     }
 
+    fun setPlayAlongsideOtherApps(enabled: Boolean) {
+        app.dazzit.player.hardware.PlaybackService.playAlongsideOtherApps = enabled
+        _uiState.update { it.copy(settings = it.settings.copy(playAlongsideOtherApps = enabled)) }
+        viewModelScope.launch { settingsRepo.setPlayAlongsideOtherApps(enabled) }
+    }
+
     fun setStreamQualityWifi(quality: app.dazzit.player.data.StreamQuality) {
         _uiState.update { it.copy(settings = it.settings.copy(streamQualityWifi = quality)) }
         viewModelScope.launch { settingsRepo.setStreamQualityWifi(quality) }

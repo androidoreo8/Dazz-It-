@@ -308,6 +308,7 @@ fun SettingsScreen(
     onSetShowBottomLyricsCaption: (Boolean) -> Unit = {},
     onSetLyricsCanvasBackdrop: (Boolean) -> Unit = {},
     onSetTrackArtworkVideoEnabled: (Boolean) -> Unit = {},
+    onSetPlayAlongsideOtherApps: (Boolean) -> Unit = {},
     onSetStreamQualityWifi: (app.dazzit.player.data.StreamQuality) -> Unit = {},
     onSetStreamQualityCellular: (app.dazzit.player.data.StreamQuality) -> Unit = {},
     onSetOnlineLyricsEnabled: (Boolean) -> Unit = {},
@@ -630,6 +631,7 @@ fun SettingsScreen(
                                     onSetShowBottomLyricsCaption = onSetShowBottomLyricsCaption,
                                     onSetLyricsCanvasBackdrop = onSetLyricsCanvasBackdrop,
                 onSetTrackArtworkVideoEnabled = onSetTrackArtworkVideoEnabled,
+                onSetPlayAlongsideOtherApps = onSetPlayAlongsideOtherApps,
                 onSetStreamQualityWifi = onSetStreamQualityWifi,
                 onSetStreamQualityCellular = onSetStreamQualityCellular,
                                     onSetOnlineLyricsEnabled = onSetOnlineLyricsEnabled,
@@ -1224,6 +1226,7 @@ fun SettingsScreen(
                                         onSetShowBottomLyricsCaption = onSetShowBottomLyricsCaption,
                                         onSetLyricsCanvasBackdrop = onSetLyricsCanvasBackdrop,
                 onSetTrackArtworkVideoEnabled = onSetTrackArtworkVideoEnabled,
+                onSetPlayAlongsideOtherApps = onSetPlayAlongsideOtherApps,
                 onSetStreamQualityWifi = onSetStreamQualityWifi,
                 onSetStreamQualityCellular = onSetStreamQualityCellular,
                                         onSetOnlineLyricsEnabled = onSetOnlineLyricsEnabled,
@@ -4290,6 +4293,7 @@ private fun LyricsCustomizationSection(
     onSetShowBottomLyricsCaption: (Boolean) -> Unit,
     onSetLyricsCanvasBackdrop: (Boolean) -> Unit,
     onSetTrackArtworkVideoEnabled: (Boolean) -> Unit,
+    onSetPlayAlongsideOtherApps: (Boolean) -> Unit,
     onSetStreamQualityWifi: (app.dazzit.player.data.StreamQuality) -> Unit,
     onSetStreamQualityCellular: (app.dazzit.player.data.StreamQuality) -> Unit,
     onSetOnlineLyricsEnabled: (Boolean) -> Unit,
@@ -4375,6 +4379,13 @@ private fun LyricsCustomizationSection(
             checked = settings.trackArtworkVideoEnabled,
             tag = "${tagPrefix}track_artwork_video",
             onToggle = onSetTrackArtworkVideoEnabled,
+        )
+        SettingsSwitchRow(
+            icon = Icons.Outlined.Apps,
+            title = "Play Alongside Other Apps",
+            checked = settings.playAlongsideOtherApps,
+            tag = "${tagPrefix}play_alongside_other_apps",
+            onToggle = onSetPlayAlongsideOtherApps,
         )
         SectionHeader("Streaming Quality", modifier = Modifier.padding(top = 6.dp))
         Text(

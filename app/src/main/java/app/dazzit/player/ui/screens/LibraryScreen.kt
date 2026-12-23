@@ -618,49 +618,6 @@ fun LibraryScreen(
                                 .weight(1f)
                                 .testTag("library_header_count"),
                         )
-
-                        // Compact Mixed / Online / Local switcher pill mirrored from Home
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f))
-                                .border(
-                                    width = 1.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                                    shape = CircleShape,
-                                )
-                                .padding(horizontal = 3.dp, vertical = 2.dp)
-                                .testTag("library_feed_mode_switcher"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            app.dazzit.player.data.HomeFeedMode.entries.forEach { mode ->
-                                val selected = uiState.settings.homeFeedMode == mode
-                                Box(
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (selected) MaterialTheme.colorScheme.primary
-                                            else Color.Transparent,
-                                        )
-                                        .clickable { vm.setHomeFeedMode(mode) }
-                                        .padding(horizontal = 9.dp, vertical = 5.dp)
-                                        .testTag("library_feed_mode_${mode.name.lowercase()}"),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = mode.title,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.onPrimary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
                     }
 
                     val readout = headerReadout
@@ -2086,14 +2043,13 @@ private fun LibraryCategoryTabs(
     val motion = LocalDazzitMotion.current
     Column(modifier = Modifier.fillMaxWidth()) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val useScrollableRow = maxWidth < 390.dp
+            // Show ~3 full items with a peek sliver of the next tab to invite horizontal swiping
+            val itemWidth = maxWidth / 3.25f
+            val scrollState = rememberScrollState()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(
-                        if (useScrollableRow) Modifier.horizontalScroll(rememberScrollState())
-                        else Modifier,
-                    ),
+                    .horizontalScroll(scrollState),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LibraryCategory.entries.forEach { category ->
@@ -2113,10 +2069,7 @@ private fun LibraryCategoryTabs(
                     )
                     Box(
                         modifier = Modifier
-                            .then(
-                                if (useScrollableRow) Modifier.padding(horizontal = 8.dp)
-                                else Modifier.weight(1f),
-                            )
+                            .width(itemWidth)
                             .minimumInteractiveComponentSize()
                             .clickable(
                                 interactionSource = interactionSource,
@@ -2130,7 +2083,7 @@ private fun LibraryCategoryTabs(
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(
-                            modifier = if (useScrollableRow) Modifier else Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
@@ -2140,22 +2093,51 @@ private fun LibraryCategoryTabs(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(
-                                    horizontal = if (useScrollableRow) 4.dp else 0.dp,
+                                    horizontal = 4.dp,
                                     vertical = if (compact) 6.dp else 10.dp,
                                 ),
                             )
                             Box(
                                 modifier = Modifier
-                                    .then(
-                                        if (useScrollableRow) Modifier.width(36.dp)
-                                        else Modifier.fillMaxWidth(0.7f),
-                                    )
+                                    .fillMaxWidth(0.7f)
                                     .height(2.dp)
                                     .background(barColor),
                             )
                         }
                     }
                 }
+            }
+            // Right-edge gradient fade sliver signaling more tabs to swipe
+            val edgeBg = if (app.dazzit.player.ui.components.LocalAppUiShell.current == app.dazzit.player.ui.components.AppUiShell.OBBY) {
+                Color.Black
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+            if (scrollState.canScrollForward) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .width(34.dp)
+                        .height(40.dp)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                listOf(Color.Transparent, edgeBg),
+                            ),
+                        ),
+                )
+            }
+            if (scrollState.canScrollBackward) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(24.dp)
+                        .height(40.dp)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                listOf(edgeBg, Color.Transparent),
+                            ),
+                        ),
+                )
             }
         }
         Box(

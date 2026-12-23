@@ -131,6 +131,9 @@ class PlaybackService : Service() {
         const val ACTION_NEXT = "app.dazzit.player.action.NEXT"
         const val ACTION_PREV = "app.dazzit.player.action.PREV"
         const val ACTION_STOP = "app.dazzit.player.action.STOP"
+
+        @Volatile
+        var playAlongsideOtherApps: Boolean = false
     }
 
     // System media controls and legacy actions must reach the same owner as MainActivity.
@@ -517,6 +520,10 @@ class PlaybackService : Service() {
     }
 
     private fun requestAudioFocusIfNeeded() {
+        if (playAlongsideOtherApps) {
+            if (hasAudioFocus) abandonAudioFocus()
+            return
+        }
         if (hasAudioFocus) return
         val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(

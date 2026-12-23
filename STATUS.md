@@ -1,5 +1,17 @@
 # Status
 
+## v1.0.2-nightly.2 (in working tree — not pushed): Play Alongside Other Apps & Nightly Channel Default
+
+- **Play Alongside Other Apps (`PlaybackService.kt`, `SettingsRepository.kt`, `DazzitViewModel.kt`, `SettingsScreen.kt`, `MainActivity.kt`):** Off-by-default toggle that abandons/skips exclusive `AudioFocusRequest` so Dazz It! keeps playing without pausing or ducking when other apps play audio.
+- **Nightly Updater Default (`GitHubReleaseUpdater.kt`):** Auto-defaults `loadChannel(...)` to `UpdateChannel.NIGHTLY` when `BuildConfig.VERSION_NAME` contains `"nightly"`.
+- **Release Naming Scheme (`AGENTS.md`):** Documented permanently for posterity (`v1.x.x-nightly.1..9` rolling patch at `.9`, `vN.x.x-beta.1..9` on major bumps, `vX.Y.Z` for stable promotions).
+- **Library Polish (`LibraryScreen.kt`):** Removed redundant top-right `Mixed / Online / Local` pill switcher; updated sub-page switcher to show ~3 full tabs with left/right edge gradient fade slivers (`maxWidth / 3.25f`).
+- **Safety Controls (`HigArmAndConfirmButton.kt`):** Added Apple-style 5s red-shake double-tap button and Poweramp-style `HigTrackDeleteDialog` (`Delete File` far left vs `Remove Entry`).
+- **Rive Rename:** Renamed `"Trip"` → **`"Rive"`** (*Ride + Drive*) with a `Generate` button on the Rive Playlist widget.
+- **Upgraded Home-Screen Widgets (`DazzitCompanionWidgets.kt`, `DazzitVolumeWidgetProvider.kt`, `DazzitWidgetPrefs.kt`, `widget_dazzit_*.xml`, `bg_widget_obby.xml`, `AndroidManifest.xml`):**
+  - Replaced static stub companion widgets with **live Now Playing Player widget** (title, artist, format badge, live progress bar, real Prev / Play-Pause / Next controls), **Home Hub widget** (live track + Play/Pause & Recap pills), **Library quick-jump widget** (Songs / Albums / Artists / Playlists), and **interactive Volume widget** (live `%`, bar fill, `−` / `Mute` / `+` buttons).
+  - Added `bg_widget_obby.xml` (OLED obsidian glass) and `DazzitWidgetPrefs.kt` per-widget customization store (`shellTheme`, `accentHex`, `backgroundAlphaPercent`, `cornerRadiusDp`, `showCodecBadge`, `showProgressBar`, `targetLabel`).
+
 ## v1.0.2-beta.1: New Naming Scheme, **DazzU** Adaptive A/B Sound Profile & GEQ → PEQ Converter
 
 - **New Version Scheme:** Rolled patch version cleanly to **`v1.0.2-beta.1`** (`v1.0.2-beta.1 → .9 → v1.0.3-beta.1`) so GitHub Releases and SemVer always sort newest first.
