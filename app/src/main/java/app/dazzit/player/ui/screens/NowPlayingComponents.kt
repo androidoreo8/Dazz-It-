@@ -1721,6 +1721,7 @@ fun QueueSheet(
     var draggedIndex by remember { mutableStateOf<Int?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var autoScrollVelocity by remember { mutableFloatStateOf(0f) }
+    var showHistoryTab by remember { mutableStateOf(false) }
 
     val handleWidthPx = with(density) { 48.dp.toPx() }
     val autoScrollEdgePx = with(density) { 64.dp.toPx() }
@@ -1776,12 +1777,12 @@ fun QueueSheet(
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Up Next",
+                    text = if (showHistoryTab) "History" else "Up Next",
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            if (upNext.isNotEmpty()) {
+            if (!showHistoryTab && upNext.isNotEmpty()) {
                 TextButton(
                     onClick = onClearUpNext,
                     modifier = Modifier.testTag("queue_clear_button"),
@@ -1789,6 +1790,73 @@ fun QueueSheet(
                     Text("Clear")
                 }
             }
+        }
+
+        // Apple Music-style Up Next | History switcher available inside every player deck
+        app.dazzit.player.ui.hig.HigSegmentedControl(
+            options = listOf("Up Next", "History"),
+            selectedIndex = if (showHistoryTab) 1 else 0,
+            onSelect = { idx -> showHistoryTab = idx == 1 },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("queue_mode_segmented_control"),
+        )
+
+        if (showHistoryTab) {
+            val recent = remember(uiState.listeningStatsData.playLog) {
+                uiState.listeningStatsData.playLog.asReversed().take(50)
+            }
+            if (recent.isEmpty()) {
+                Text(
+                    text = "No playback history yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 24.dp),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(recent.size, key = { idx -> "${recent[idx].id}_${recent[idx].startedAtMs}_$idx" }) { idx ->
+                        val entry = recent[idx]
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = entry.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = entry.artist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = entry.codecName,
+                                style = MonoSmStyle,
+                                color = if (entry.isLossless) androidx.compose.ui.graphics.Color(0xFF30D158) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            return@Column
         }
 
         if (onToggleAutoContinue != null) {
@@ -1824,7 +1892,7 @@ fun QueueSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = autoContinueEnabled,
                     onCheckedChange = onToggleAutoContinue,
                     modifier = Modifier.testTag("queue_auto_continue_switch"),

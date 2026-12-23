@@ -699,6 +699,7 @@ data class UserSettings(
     val downloadIncludeMetadata: Boolean = true,
     val downloadIncludeLyrics: Boolean = true,
     val playerDockActionIds: List<String> = PlayerDockAction.DEFAULT_IDS,
+    val playerDockButtonScale: Float = 1.0f,
     val queueAutoContinueEnabled: Boolean = true,
     val recentSearches: List<String> = emptyList(),
     val gaplessPlaybackEnabled: Boolean = true,
@@ -858,6 +859,7 @@ class SettingsRepository(private val context: Context) {
         val TUBE_AMP_JSON = stringPreferencesKey("tube_amp_json")
         val APP_THEME_STYLE = stringPreferencesKey("app_theme_style")
         val PLAYER_DOCK_ACTIONS_JSON = stringPreferencesKey("player_dock_actions_json")
+        val PLAYER_DOCK_BUTTON_SCALE = floatPreferencesKey("player_dock_button_scale")
         val QUEUE_AUTO_CONTINUE_ENABLED = booleanPreferencesKey("queue_auto_continue_enabled")
         val RECENT_SEARCHES_JSON = stringPreferencesKey("recent_searches_json")
         val YOUTUBE_MUSIC_AUTO_SYNC_PLAYLISTS = booleanPreferencesKey("youtube_music_auto_sync_playlists")
@@ -1104,6 +1106,7 @@ class SettingsRepository(private val context: Context) {
             playerDockActionIds = PlayerDockAction.normalizeDockIds(
                 decodeOrDefault(prefs[Keys.PLAYER_DOCK_ACTIONS_JSON]) { PlayerDockAction.DEFAULT_IDS },
             ),
+            playerDockButtonScale = (prefs[Keys.PLAYER_DOCK_BUTTON_SCALE] ?: 1.0f).coerceIn(0.75f, 1.40f),
             queueAutoContinueEnabled = prefs[Keys.QUEUE_AUTO_CONTINUE_ENABLED] ?: true,
             recentSearches = decodeOrDefault(prefs[Keys.RECENT_SEARCHES_JSON]) { emptyList<String>() }.take(12),
             gaplessPlaybackEnabled = prefs[Keys.GAPLESS_PLAYBACK_ENABLED] ?: true,
@@ -1744,6 +1747,12 @@ class SettingsRepository(private val context: Context) {
         val normalized = PlayerDockAction.normalizeDockIds(ids)
         context.dazzitDataStore.edit { prefs ->
             prefs[Keys.PLAYER_DOCK_ACTIONS_JSON] = ConfigJson.encodeToString(normalized)
+        }
+    }
+
+    suspend fun setPlayerDockButtonScale(scale: Float) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.PLAYER_DOCK_BUTTON_SCALE] = scale.coerceIn(0.75f, 1.40f)
         }
     }
 

@@ -607,7 +607,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 var launchPendingUpdate by remember { mutableStateOf<app.dazzit.player.core.CheckedUpdateResult?>(null) }
-                LaunchedEffect(splashOverlayActive) {
+                LaunchedEffect(splashOverlayActive, showFirstLaunchShellPicker) {
                     if (!splashOverlayActive && !showFirstLaunchShellPicker) {
                         val channel = app.dazzit.player.core.GitHubReleaseUpdater.loadChannel(shellContext)
                         val res = app.dazzit.player.core.GitHubReleaseUpdater.checkLatestRelease(
@@ -1581,6 +1581,7 @@ class MainActivity : ComponentActivity() {
                                 onApplyDeclarativeThemePack = vm::applyDeclarativeThemePack,
                                 onRevertDeclarativeThemePack = vm::revertDeclarativeThemePack,
                                 onSetPlayerDockActionIds = vm::setPlayerDockActionIds,
+                                onSetPlayerDockButtonScale = vm::setPlayerDockButtonScale,
                             )
                         }
 

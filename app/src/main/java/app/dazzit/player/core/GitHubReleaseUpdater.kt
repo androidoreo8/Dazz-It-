@@ -60,7 +60,12 @@ object GitHubReleaseUpdater {
 
     fun loadChannel(context: android.content.Context): UpdateChannel {
         val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
-        return UpdateChannel.fromId(prefs.getString(KEY_CHANNEL, UpdateChannel.STABLE.id))
+        val defaultChannel = if (app.dazzit.player.BuildConfig.VERSION_NAME.contains("beta", ignoreCase = true)) {
+            UpdateChannel.BETA
+        } else {
+            UpdateChannel.STABLE
+        }
+        return UpdateChannel.fromId(prefs.getString(KEY_CHANNEL, defaultChannel.id))
     }
 
     fun saveChannel(context: android.content.Context, channel: UpdateChannel) {

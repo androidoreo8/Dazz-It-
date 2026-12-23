@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.1-beta.11: Auto-Update `BETA` Default Fix, `Up Next | History` in QueueSheet, Dock Button Sizing & Recap Leaderboard Codes
+
+- **Auto-Update Popup Fix (`GitHubReleaseUpdater.kt`, `MainActivity.kt`):** Default `loadChannel(...)` to `UpdateChannel.BETA` when running a `beta` build (fixes pre-releases being ignored by `STABLE` default), and re-trigger launch update check on `(splashOverlayActive, showFirstLaunchShellPicker)`.
+- **Apple Music-Style `Up Next | History` inside `QueueSheet` (`NowPlayingComponents.kt`):** Added a draggable `HigSegmentedControl` (`Up Next` / `History`) at the top of `QueueSheet` (shared across **every** player deck), showing recent `playLog` entries with lossless codec coloring, and upgraded the Auto-Continue `Switch` to `HigSwitch`.
+- **Bottom Player Dock Button Sizing (`SettingsRepository.kt`, `DazzitViewModel.kt`, `PlayerUiStudioScreen.kt`):** Added `playerDockButtonScale` (`75% → 140%`) slider inside Player UI Studio alongside customizable `PlayerDockAction` reordering (which already includes `Queue` & `Up Next`).
+- **Zero-Server Friends Leaderboard Code (`RecapLeaderboardCode.kt`):** Added compact Base64 JSON encoder/decoder (`DAZZ1:...`) for anonymized recap comparison `(handle, totalMinutes, streakDays, losslessPct, topArtist, topTrack)`.
+
 ## v1.0.1-beta.10: Seamless Nav & Morphing Pills (`Daxx`/`Obby`), Artwork Video Toggle, Stream Quality & Dazz Wazz It! Overhaul
 
 - **Seamless Navigation & Liquid Morphing Pill (`MainActivity.kt`, `ObbyShellChrome.kt`, `StitchChrome.kt`):** Added `saveState = true` + `restoreState = true` to `navigateTopLevel(...)` so tab switching preserves scroll/state. Upgraded Home / Library / Settings transitions to directional spring glide (`±6%` / `∓5%`) + subtle depth scale (`0.985f → 1f`). Added a **dual-edge liquid morphing selection capsule** to both `ObbyFloatingIconNavBar` and `StitchPrimaryNavBar` and removed the boxy Android ripple from `Daxx`.

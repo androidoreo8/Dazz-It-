@@ -178,6 +178,7 @@ fun PlayerUiStudioScreen(
     onApplyDeclarativeThemePack: (DeclarativeThemePack) -> Unit = {},
     onRevertDeclarativeThemePack: () -> Unit = {},
     onSetPlayerDockActionIds: (List<String>) -> Unit = {},
+    onSetPlayerDockButtonScale: (Float) -> Unit = {},
 ) {
     val settings = uiState.settings
     val activeStyle = settings.playerUiStyle
@@ -1324,6 +1325,40 @@ fun PlayerUiStudioScreen(
                             emitPlayerSfx(PlayerUiSfx.UI_TICK)
                         },
                     )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Bottom Button Size",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "${(settings.playerDockButtonScale * 100).toInt()}%",
+                                style = MonoSmStyle,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        androidx.compose.material3.Slider(
+                            value = settings.playerDockButtonScale,
+                            onValueChange = { onSetPlayerDockButtonScale(it.coerceIn(0.75f, 1.40f)) },
+                            valueRange = 0.75f..1.40f,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("player_dock_button_scale_slider"),
+                        )
+                    }
                 }
 
                 // Global Player UI Sounds & Channel Section

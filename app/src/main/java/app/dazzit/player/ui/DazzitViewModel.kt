@@ -5657,6 +5657,12 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
+    fun setPlayerDockButtonScale(scale: Float) {
+        val clamped = scale.coerceIn(0.75f, 1.40f)
+        _uiState.update { st -> st.copy(settings = st.settings.copy(playerDockButtonScale = clamped)) }
+        viewModelScope.launch { settingsRepo.setPlayerDockButtonScale(clamped) }
+    }
+
     fun setPlayerDockActionIds(ids: List<String>) {
         val normalized = app.dazzit.player.data.PlayerDockAction.normalizeDockIds(ids)
         _uiState.update { st ->
