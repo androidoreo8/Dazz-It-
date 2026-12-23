@@ -277,6 +277,41 @@ internal fun DazzWazzitLeaderboardTab(
             }
         }
 
+        val packCtx = LocalContext.current
+        Surface(
+            onClick = {
+                val packEntries = ranked.map {
+                    app.dazzit.player.core.LeaderboardPackEntry(
+                        handle = it.handle,
+                        totalMinutes = it.totalMinutes,
+                        streakDays = it.streakDays,
+                        losslessPct = it.losslessPct,
+                        abxBestPct = RecapLeaderboardStore.loadAbxBestPct(it.handle),
+                    )
+                }
+                val code = app.dazzit.player.core.LeaderboardPackCodec.encodeCompactQr(packEntries)
+                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_SUBJECT, "Dazz It! Group Leaderboard Pack (DAZZC1)")
+                    putExtra(android.content.Intent.EXTRA_TEXT, code)
+                }
+                packCtx.startActivity(android.content.Intent.createChooser(intent, "Share Group Leaderboard"))
+            },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            modifier = Modifier
+                .defaultMinSize(minHeight = 48.dp)
+                .fillMaxWidth()
+                .testTag("leaderboard_share_group_pack"),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 12.dp)) {
+                Text(
+                    text = "Share Group Leaderboard (DAZZC1)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+        }
         Surface(
             onClick = onShareSelfCode,
             shape = CircleShape,

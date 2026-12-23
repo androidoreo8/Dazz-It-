@@ -325,22 +325,18 @@ enum class SeekbarStyle(
     GLOW_BEAM(
         title = "Glow Beam",
         subtitle = "Luminous gradient line",
-        badge = "New",
     ),
     TAPE_SPOOL(
         title = "Tape Ruler",
         subtitle = "Analog tick marks",
-        badge = "New",
     ),
     DOT_MATRIX(
         title = "Dot Matrix",
         subtitle = "Minimal LED dots",
-        badge = "New",
     ),
     ARC_RIBBON(
         title = "Curve Arc",
         subtitle = "Gentle curved arc",
-        badge = "New",
     ),
 }
 
@@ -353,8 +349,8 @@ enum class PlaySwipeAction(
     val subtitle: String,
 ) {
     UNASSIGNED(
-        title = "Unassigned",
-        subtitle = "Ignore vertical swipes",
+        title = "Default",
+        subtitle = "Left/Right skip tracks · Up/Down none",
     ),
     TOGGLE_LYRICS(
         title = "Toggle Lyrics",

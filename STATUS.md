@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.3-nightly.6: Strip Decorative `"New"`/Style Badges, Wire `PlaybackAutoRulesCard`, `Share Group Leaderboard (DAZZC1)` & Clarify Play Swipe Default
+
+- **Removed Decorative Badges (`LyricsConfig.kt`, `SettingsRepository.kt`, `SettingsLyricsSection.kt`):** Stripped `"New"`, `"Default"`, `"Contrast"`, `"Editorial"`, `"Stage"`, `"Widescreen"`, `"Zen"`, `"Crisp"`, `"Glass"`, `"Soft"`, and `"Color"` tags from Lyrics, Mini-Lyrics, and Seekbar cards.
+- **Auto Pause/Resume Settings UI (`PlaybackAutoRulesCard.kt`, `SettingsScreen.kt`):** Exposed all 10 toggles covering Volume (`0%` / `>0%`), Bluetooth, USB DAC, Wired headset, and Other Media / Audio Focus.
+- **Group Leaderboard Share (`DazzWazzitLeaderboardTab.kt`):** Added **`Share Group Leaderboard (DAZZC1)`** exporting up to ~100 friends in one compact deflated code across `Dazz Wazzit!` + `ABX %`.
+- **Transport Gesture Clarity (`SettingsRepository.kt`):** Updated `PlaySwipeAction.UNASSIGNED` label/subtitle to `"Default"` / `"Left/Right skip tracks · Up/Down none"` so it no longer looks unassigned.
+
 ## v1.0.3-nightly.5: Fix `setValue` Import in `AbCompareSheet.kt`
 
 - **Fixed `.4` CI Error:** Added `import androidx.compose.runtime.setValue` for `AbCompareSheetHost` delegated state properties.

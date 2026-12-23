@@ -600,6 +600,8 @@ fun SettingsScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (matches("performance", "animation", "speed")) {
                                         PerformanceSwitch()
+                                    SectionHeader("Auto Pause / Resume", modifier = Modifier.padding(top = 6.dp))
+                                    PlaybackAutoRulesCard()
                                     SettingsSwitchRow(Icons.Outlined.SlowMotionVideo, "Animations", settings.animationsEnabled, "settings_search_animations", onSetAnimationsEnabled)
                                         AnimationSpeedSliderCard(settings.animationsEnabled, settings.animationSpeed, onSetAnimationSpeed)
                                     }
@@ -1118,6 +1120,8 @@ fun SettingsScreen(
                                     onClick = { handleSubmenuTap("display_chrome") },
                                 ) {
                                     PerformanceSwitch()
+                                    SectionHeader("Auto Pause / Resume", modifier = Modifier.padding(top = 6.dp))
+                                    PlaybackAutoRulesCard()
                                     SettingsSwitchRow(
                                         icon = Icons.Outlined.SlowMotionVideo,
                                         title = "Animations",

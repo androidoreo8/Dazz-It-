@@ -343,7 +343,7 @@ internal fun LyricsCustomizationSection(
                 icon = Icons.Outlined.Lyrics,
                 title = windowStyle.title,
                 subtitle = windowStyle.subtitle,
-                badge = windowStyle.badge,
+                badge = null,
                 selected = settings.lyricsWindowStyle == windowStyle,
                 tag = "${tagPrefix}lyrics_window_${windowStyle.name.lowercase(Locale.US)}",
                 onClick = { onSetLyricsWindowStyle(windowStyle) },

@@ -13,37 +13,37 @@ enum class LyricsWindowStyle(
 ) {
     APPLE_MUSIC(
         title = "Dazzle",
-        badge = "Default",
+        badge = "",
         subtitle = "Blurred ambient mesh, bold left-aligned active lift & depth focus",
     ),
     APPLE_MUSIC_SIDE_BY_SIDE(
         title = "Dazzle Side-by-Side",
-        badge = "New",
+        badge = "",
         subtitle = "Full-height lyrics side-by-side with artwork, expanding top to bottom when controls fade",
     ),
     SPOTIFY(
         title = "Spotify",
-        badge = "Contrast",
+        badge = "",
         subtitle = "Matte dominant color card, crisp white active text & snappy scroll",
     ),
     YOUTUBE_MUSIC(
         title = "YouTube Music",
-        badge = "Editorial",
+        badge = "",
         subtitle = "Clean dark editorial column with active pill highlight & sub-line",
     ),
     KARAOKE_STAGE(
         title = "Karaoke Stage",
-        badge = "Stage",
+        badge = "",
         subtitle = "Centered theatrical display with two-tone sweep & next-line cue",
     ),
     CINEMA(
         title = "Cinema",
-        badge = "Widescreen",
+        badge = "",
         subtitle = "Lower-third film subtitle staging over atmospheric vignette",
     ),
     MINIMAL_SINGLE_LINE(
         title = "Minimal",
-        badge = "Zen",
+        badge = "",
         subtitle = "Single active line floating cleanly in center focus",
     );
 
@@ -135,27 +135,27 @@ enum class MiniLyricsStyle(
 ) {
     SEAMLESS_BORDERLESS(
         title = "Seamless",
-        badge = "Default",
+        badge = "",
         subtitle = "Clean floating lyrics with no borders",
     ),
     BORDERED(
         title = "Bordered",
-        badge = "Crisp",
+        badge = "",
         subtitle = "Hairline outline framing the lyric line",
     ),
     TRANSLUCENT_GLASS(
         title = "Translucent Glass",
-        badge = "Glass",
+        badge = "",
         subtitle = "Subtle tinted translucent glass capsule",
     ),
     FROSTED_CARD(
         title = "Frosted Card",
-        badge = "Soft",
+        badge = "",
         subtitle = "Soft matte pill surface with gentle contrast",
     ),
     ARTWORK_GRADIENT_PILL(
         title = "Artwork Gradient",
-        badge = "Color",
+        badge = "",
         subtitle = "Pill softly tinted with the current track's artwork palette",
     ),
     ;
