@@ -80,28 +80,50 @@ object GitHubReleaseUpdater {
     }
 
     /**
-     * Compare two semantic version strings (e.g. "v1.2.0" vs "1.1.9").
+     * Compare two semantic version strings including pre-release suffixes
+     * (e.g. "v1.0.1-beta.2" > "1.0.1-beta.1", "1.0.1" > "1.0.1-beta.2").
      * Returns positive if [candidate] > [current], 0 if equal, negative otherwise.
      */
     fun compareSemver(candidate: String, current: String): Int {
-        val a = parseVersionParts(candidate)
-        val b = parseVersionParts(current)
-        val maxLen = maxOf(a.size, b.size)
+        val (aCore, aPre) = parseVersionAndPrerelease(candidate)
+        val (bCore, bPre) = parseVersionAndPrerelease(current)
+        val maxLen = maxOf(aCore.size, bCore.size)
         for (i in 0 until maxLen) {
-            val av = a.getOrElse(i) { 0 }
-            val bv = b.getOrElse(i) { 0 }
+            val av = aCore.getOrElse(i) { 0 }
+            val bv = bCore.getOrElse(i) { 0 }
             if (av != bv) return av.compareTo(bv)
+        }
+        // Core versions equal: stable (no prerelease) > prerelease
+        if (aPre.isEmpty() && bPre.isEmpty()) return 0
+        if (aPre.isEmpty()) return 1
+        if (bPre.isEmpty()) return -1
+        val maxPre = maxOf(aPre.size, bPre.size)
+        for (i in 0 until maxPre) {
+            val ap = aPre.getOrNull(i) ?: return -1
+            val bp = bPre.getOrNull(i) ?: return 1
+            val aNum = ap.toIntOrNull()
+            val bNum = bp.toIntOrNull()
+            val cmp = when {
+                aNum != null && bNum != null -> aNum.compareTo(bNum)
+                aNum != null -> -1
+                bNum != null -> 1
+                else -> ap.compareTo(bp, ignoreCase = true)
+            }
+            if (cmp != 0) return cmp
         }
         return 0
     }
 
-    private fun parseVersionParts(raw: String): List<Int> {
-        val core = raw.trim()
+    private fun parseVersionAndPrerelease(raw: String): Pair<List<Int>, List<String>> {
+        val stripped = raw.trim()
             .removePrefix("v")
             .removePrefix("V")
-            .substringBefore('-')
             .substringBefore('+')
-        return core.split('.').map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        val coreStr = stripped.substringBefore('-')
+        val preStr = if (stripped.contains('-')) stripped.substringAfter('-') else ""
+        val core = coreStr.split('.').map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        val pre = if (preStr.isBlank()) emptyList() else preStr.split('.').filter { it.isNotBlank() }
+        return core to pre
     }
 
     fun shouldPromptUser(
@@ -180,10 +202,13 @@ object GitHubReleaseUpdater {
                 neverRemindVersion = neverRemindVersion,
                 snoozedUntilMs = snoozedUntilMs,
             )
-            val apkUrl = payload.assets
-                .firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
-                ?.browser_download_url
-                .orEmpty()
+            val isArm64 = android.os.Build.SUPPORTED_ABIS.any { it.contains("arm64", ignoreCase = true) }
+            val apkAssets = payload.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+            val apkUrl = (
+                if (isArm64) apkAssets.firstOrNull { it.name.contains("armv8", true) || it.name.contains("arm64", true) }
+                else apkAssets.firstOrNull { it.name.contains("armv7", true) || it.name.contains("armeabi", true) }
+                ?: apkAssets.firstOrNull()
+                )?.browser_download_url.orEmpty()
             CheckedUpdateResult(
                 updateAvailable = isNewer,
                 latestVersion = version,

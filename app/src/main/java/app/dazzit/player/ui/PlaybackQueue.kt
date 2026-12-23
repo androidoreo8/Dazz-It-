@@ -19,8 +19,8 @@ internal fun nextTrack(
     if (!manual && state.playbackMode == PlaybackMode.REPEAT_ONE) {
         return (active ?: state.queue.firstOrNull { it.id == currentId })?.let { NextTrack(it, Origin.REPEAT) }
     }
-    if (!state.smartDjActive) {
-        state.upNextQueue.firstOrNull()?.let { return NextTrack(it, Origin.QUEUED) }
+    if (state.upNextQueue.isNotEmpty() && !state.smartDjActive) {
+        return NextTrack(state.upNextQueue.first(), Origin.QUEUED)
     }
     if (active?.videoId != null && !state.streaming.mixed) return null
     if (state.playbackMode == PlaybackMode.SMART_DJ) {

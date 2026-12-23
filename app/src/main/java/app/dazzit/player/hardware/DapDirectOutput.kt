@@ -47,7 +47,20 @@ object DapDirectOutput {
         "xdp-", "meizu hifi",
     )
 
+    private val LG_QUAD_DAC_TOKENS = listOf(
+        "lm-v", "lm-g", "lg-h990", "lg-h930", "lg-v", "v20", "v30", "v35",
+        "v40", "v50", "v60", "g7", "g8", "velvet", "wing", "quad dac",
+    )
+
+    fun isLikelyLgQuadDacDevice(): Boolean {
+        val mfr = "${Build.MANUFACTURER} ${Build.BRAND}".lowercase()
+        if (!mfr.contains("lg") && !mfr.contains("lge")) return false
+        val sig = "${Build.MODEL} ${Build.DEVICE} ${Build.PRODUCT}".lowercase()
+        return LG_QUAD_DAC_TOKENS.any { sig.contains(it) }
+    }
+
     fun isLikelyDapDevice(): Boolean {
+        if (isLikelyLgQuadDacDevice()) return true
         val signature = listOf(
             Build.MANUFACTURER,
             Build.BRAND,

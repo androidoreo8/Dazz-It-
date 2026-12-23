@@ -477,7 +477,12 @@ class LocalAudioEngine(
         isPlayingFlag.set(true)
 
         playbackThread = Thread {
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+            if (Build.VERSION.SDK_INT >= 31) {
+                runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
+                    .onFailure { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
+            } else {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+            }
             if (sourceCodec.isDsd() || sourceFormat.bitDepth == 1) {
                 playDsdStream(
                     remotePcm = remotePcm,
@@ -620,7 +625,7 @@ class LocalAudioEngine(
                         it.release()
                     }
                     val chMask = if (ch == 1) AndroidFormat.CHANNEL_OUT_MONO else AndroidFormat.CHANNEL_OUT_STEREO
-                    val minBuf = AudioTrack.getMinBufferSize(sr, chMask, outEnc).coerceAtLeast(8192)
+                    val minBuf = AudioTrack.getMinBufferSize(sr, chMask, outEnc).coerceAtLeast(16384)
                     val created = AudioTrack.Builder()
                         .setAudioAttributes(
                             AudioAttributes.Builder()
@@ -1274,7 +1279,7 @@ class LocalAudioEngine(
 
             fun buildTrack(sr: Int, enc: Int): AudioTrack {
                 val chMask = if (channels == 1) AndroidFormat.CHANNEL_OUT_MONO else AndroidFormat.CHANNEL_OUT_STEREO
-                val minBuf = AudioTrack.getMinBufferSize(sr, chMask, enc).coerceAtLeast(8192)
+                val minBuf = AudioTrack.getMinBufferSize(sr, chMask, enc).coerceAtLeast(16384)
                 val created = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
