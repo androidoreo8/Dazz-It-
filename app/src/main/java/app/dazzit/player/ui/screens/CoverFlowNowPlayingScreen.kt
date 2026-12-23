@@ -291,6 +291,7 @@ fun CoverFlowNowPlayingScreen(
             "playback_mode" -> onCyclePlaybackMode(1)
             "smart_dj" -> showSmartDjSheet = true
             "dac_probe" -> onNavigateProbe()
+            "dac_it" -> extraActions.onOpenDacIt()
             "settings" -> onNavigateSettings()
         }
     }
@@ -355,6 +356,7 @@ fun CoverFlowNowPlayingScreen(
         if (!PlayerControls.performance(androidx.compose.ui.platform.LocalContext.current).value) AmbientAlbumMeshBackdrop(
             trackUri = activeTrack?.uri,
             isPlaying = uiState.isPlaying,
+            backdropStyle = settings.playerBackdropStyle,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = cfPlayerCfg.ambientBackdropAlpha },
@@ -962,7 +964,7 @@ private fun CoverFlowStageBody(
                         (maxHeight - 8.dp).value / reflectionFactor,
                     ).coerceIn(148f, 440f)
                     val baseCoverDp = maxSafeCoverDp
-                    val effectiveCoverDp = (baseCoverDp * cfPlayerCfg.uiSize.coerceIn(0.65f, 1.0f))
+                    val effectiveCoverDp = (baseCoverDp * cfPlayerCfg.uiSize.coerceIn(0.50f, 1.0f))
                         .coerceIn(120f, maxSafeCoverDp)
 
                     // Invisible target-bounds anchor centered on the hero Cover Flow disc/sleeve so

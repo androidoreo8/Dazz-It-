@@ -2664,16 +2664,63 @@ private fun DiscordRichPresenceCard(vm: DazzitViewModel) {
                 )
             }
 
+            Text(
+                text = "Official OAuth2 mode: redirect URI is ${app.dazzit.player.integrations.DiscordPresenceConfig.OAUTH2_REDIRECT_URI} (App ID: ${app.dazzit.player.integrations.DiscordPresenceConfig.DEFAULT_APPLICATION_ID}).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
                 OutlinedButton(
                     onClick = {
-                        tokenDraft = ""
-                        showTokenDialog = true
+                        val appId = if (config.applicationId.isBlank() || config.applicationId == "1210000000000000000") {
+                            app.dazzit.player.integrations.DiscordPresenceConfig.DEFAULT_APPLICATION_ID
+                        } else {
+                            config.applicationId
+                        }
+                        val state = java.util.UUID.randomUUID().toString()
+                        val url = app.dazzit.player.integrations.DiscordPresenceConfig.buildOAuth2AuthorizeUrl(appId, state)
+                        val uri = android.net.Uri.parse(url)
+                        val appUri = android.net.Uri.parse(
+                            url.replaceFirst("https://discord.com/oauth2/authorize", "discord://action/oauth2/authorize"),
+                        )
+                        val discordAppIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, appUri).apply {
+                            setPackage("com.discord")
+                            addCategory(android.content.Intent.CATEGORY_DEFAULT)
+                            addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        val baseIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).apply {
+                            addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        val opened = runCatching {
+                            ctx.startActivity(discordAppIntent)
+                            true
+                        }.getOrDefault(false) || runCatching {
+                            ctx.startActivity(baseIntent)
+                            true
+                        }.getOrDefault(false) || runCatching {
+                            ctx.startActivity(android.content.Intent(baseIntent).setPackage("com.brave.browser"))
+                            true
+                        }.getOrDefault(false) || runCatching {
+                            ctx.startActivity(android.content.Intent(baseIntent).setPackage("com.android.chrome"))
+                            true
+                        }.getOrDefault(false)
+                        if (!opened) {
+                            val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Discord Sign-In URL", url))
+                            android.widget.Toast.makeText(
+                                ctx,
+                                "No browser handled the link—sign-in URL copied to clipboard!",
+                                android.widget.Toast.LENGTH_LONG,
+                            ).show()
+                        }
                     },
-                    modifier = Modifier.testTag("discord_rp_token_button"),
+                    modifier = Modifier.testTag("discord_rp_oauth_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Key,
@@ -2681,7 +2728,7 @@ private fun DiscordRichPresenceCard(vm: DazzitViewModel) {
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(if (status.hasToken) "Update Token" else "Set Gateway Token")
+                    Text(if (status.hasToken) "Reconnect Discord" else "Sign in with Discord")
                 }
                 if (status.hasToken) {
                     TextButton(
@@ -3090,6 +3137,11 @@ private fun SpotifyConnectCard(
                 }
             }
 
+            Text(
+                text = "Official OAuth2 mode: redirect URI is ${app.dazzit.player.integrations.DiscordPresenceConfig.OAUTH2_REDIRECT_URI} (App ID: ${app.dazzit.player.integrations.DiscordPresenceConfig.DEFAULT_APPLICATION_ID}).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

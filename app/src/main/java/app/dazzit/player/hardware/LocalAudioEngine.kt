@@ -155,6 +155,29 @@ class LocalAudioEngine(
             }
         }
 
+        // Fast path: parse binary container headers directly in pure Kotlin (avoids MediaMetadataRetriever/MediaExtractor IPC).
+        val fastHeader = runCatching {
+            AudioHeaderReader.read(
+                context = context,
+                uri = uri,
+                displayNameHint = fileName,
+            )
+        }.getOrNull()
+        if (fastHeader != null && fastHeader.sampleRate > 0 && fastHeader.durationMs > 0L) {
+            return LoadedTrackInfo(
+                uri = uri,
+                title = fastHeader.title?.takeIf { it.isNotBlank() } ?: title,
+                artist = fastHeader.artist?.takeIf { it.isNotBlank() } ?: artist,
+                album = fastHeader.album?.takeIf { it.isNotBlank() } ?: album,
+                albumArtist = fastHeader.albumArtist?.takeIf { it.isNotBlank() } ?: albumArtist,
+                codec = fastHeader.codec,
+                format = AudioFormat(fastHeader.sampleRate, fastHeader.bitDepth, fastHeader.channels),
+                durationMs = fastHeader.durationMs,
+                bitrateKbps = fastHeader.bitrateKbps,
+                audioDetected = true,
+            )
+        }
+
         val lowerExt = fileName?.substringAfterLast('.', "")?.lowercase().orEmpty()
         val isLosslessHiResCandidate = codec == LocalCodec.FLAC ||
             codec == LocalCodec.WAV ||

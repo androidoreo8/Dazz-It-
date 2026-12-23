@@ -108,6 +108,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.outlined.WifiTethering
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -161,6 +162,7 @@ data class PlayerExtraActions(
     val onOpenOutputHub: () -> Unit = {},
     val onOpenExplore: () -> Unit = {},
     val onOpenStats: () -> Unit = {},
+    val onOpenDacIt: () -> Unit = {},
 )
 
 val LocalPlayerExtraActions = androidx.compose.runtime.compositionLocalOf { PlayerExtraActions() }
@@ -201,6 +203,8 @@ fun PlayerDockAction.toXmbDockAction(
     PlayerDockAction.PLAYBACK_MODE -> XmbDockAction(id, "Mode", Icons.Outlined.Repeat)
     PlayerDockAction.SMART_DJ -> XmbDockAction(id, "Smart DJ", Icons.Outlined.AutoAwesome)
     PlayerDockAction.DAC_PROBE -> XmbDockAction(id, "DAC", Icons.Outlined.Usb)
+    PlayerDockAction.DAC_IT -> XmbDockAction(id, "Dac It", Icons.Outlined.WifiTethering)
+    PlayerDockAction.TRIP_PLAYLIST -> XmbDockAction(id, "Trip", Icons.AutoMirrored.Outlined.PlaylistAdd)
     PlayerDockAction.SETTINGS -> XmbDockAction(id, "Settings", Icons.Outlined.Settings)
 }
 

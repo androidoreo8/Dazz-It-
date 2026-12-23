@@ -937,11 +937,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
         viewModelScope.launch(startupExceptionHandler) {
             statsRepo.statsFlow.collect { stats ->
-                val silentCounts = stats.tracks.mapValues { it.value.plays }
+                val (summary, silentCounts) = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                    computeDazzWazzItSummary(stats) to stats.tracks.mapValues { it.value.plays }
+                }
                 _uiState.update {
                     it.copy(
                         listeningStatsData = stats,
-                        dazzWazzItSummary = computeDazzWazzItSummary(stats),
+                        dazzWazzItSummary = summary,
                         playCountsById = silentCounts,
                     )
                 }
@@ -950,12 +952,15 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         viewModelScope.launch(startupExceptionHandler) {
             val loaded = runCatching { libraryIndexRepo.load() }.getOrDefault(LibraryIndexState())
             indexState = loaded
-            val restoredTracks = loaded.tracks.map { it.toLibraryTrack() }
+            val (restoredTracks, homePlaylists) = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                val tracks = loaded.tracks.map { it.toLibraryTrack() }
+                tracks to SmartAudioEngine.generateHomePlaylists(tracks)
+            }
             libraryIndexReady = true
             _uiState.update {
                 it.copy(
                     queue = restoredTracks,
-                    homePlaylists = SmartAudioEngine.generateHomePlaylists(restoredTracks),
+                    homePlaylists = homePlaylists,
                     libraryFolders = loaded.folderEntries,
                     includeAllStorageInIndex = loaded.includeAllStorage,
                     lastScanEpochMs = loaded.lastScanEpochMs,
@@ -1088,7 +1093,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 smartDjNote = if (st.smartDjActive) {
                     "${st.smartDjChapterTitle ?: "Smart DJ"} · Playing ${nextTrack.title}"
                 } else st.smartDjNote,
-                transientStatus = "Gapless · ${nextTrack.title}",
+                transientStatus = null,
             )
         }
         appendProbeLog("Gapless transition -> ${nextTrack.title} (${nextTrack.format.formatted()})")
@@ -2462,7 +2467,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             val updatedLikes = if (nowLiked) currentLikes + target.id else currentLikes - target.id
             state.copy(
                 settings = state.settings.copy(likedTrackIds = updatedLikes),
-                transientStatus = if (nowLiked) "Liked · ${target.title}" else "Removed like · ${target.title}",
+                transientStatus = null,
             )
         }
         viewModelScope.launch { settingsRepo.toggleTrackLiked(target.id) }
@@ -3092,7 +3097,6 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 it.copy(
                     playbackMode = next,
                     smartDjActive = false,
-                    transientStatus = "Mode: ${next.label}",
                 )
             }
         }
@@ -3190,6 +3194,22 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun setTuning432(tuning: Tuning432Settings) = equalizer.setTuning432(tuning)
     fun setTubeAmp(tubeAmp: TubeAmpSettings) = equalizer.setTubeAmp(tubeAmp)
     fun setR2rDac(r2rDac: app.dazzit.player.core.dsp.R2rDacSettings) = equalizer.setR2rDac(r2rDac)
+    fun setChannelBalance(balance: Float) = equalizer.setChannelBalance(balance)
+
+    fun handleDiscordOAuthRedirect(uri: android.net.Uri?) {
+        if (uri == null) return
+        val scheme = uri.scheme ?: return
+        if (!scheme.startsWith("discord-")) return
+        val code = uri.getQueryParameter("code")
+        app.dazzit.player.hardware.PlaybackDiagnosticsLog.record("DISCORD_OAUTH", "callback uri=${uri.toString().take(120)} hasCode=${!code.isNullOrBlank()}")
+        if (code.isNullOrBlank()) {
+            val err = uri.getQueryParameter("error_description") ?: uri.getQueryParameter("error") ?: "No code returned"
+            android.widget.Toast.makeText(getApplication(), "Discord sign-in: $err", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        android.widget.Toast.makeText(getApplication(), "Completing Discord sign-in…", android.widget.Toast.LENGTH_SHORT).show()
+        discordClient.exchangeOAuthCode(code)
+    }
 
     fun setXmbColorTheme(theme: app.dazzit.player.ui.theme.XmbColorTheme) = appearance.setXmbColorTheme(theme)
     fun setXmbGradientVariant(variant: app.dazzit.player.ui.theme.XmbGradientVariant) = appearance.setXmbGradientVariant(variant)
@@ -4122,7 +4142,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     it.copy(
                         smartLyricSyncStatus = if (enabled) "Smart Sync armed" else null,
                         smartLyricSyncProgress = null,
-                        transientStatus = if (enabled) "Smart Sync enabled" else "Smart Sync disabled",
+                        transientStatus = null,
                     )
                 }
             }

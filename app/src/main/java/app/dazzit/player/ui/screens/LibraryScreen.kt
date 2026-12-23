@@ -1321,6 +1321,101 @@ fun LibraryScreen(
                                 )
                             }
                             if (selectedCategory == LibraryCategory.PLAYLISTS) {
+                                var showTripDialog by remember { mutableStateOf(false) }
+                                IconButton(
+                                    onClick = { showTripDialog = true },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .applePressScale(0.92f)
+                                        .clip(CircleShape)
+                                        .testTag("library_trip_playlist_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                        contentDescription = "Trip Playlist",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                if (showTripDialog) {
+                                    val tripScope = rememberCoroutineScope()
+                                    val tripCtx = androidx.compose.ui.platform.LocalContext.current
+                                    var originDraft by remember { mutableStateOf("") }
+                                    var destDraft by remember { mutableStateOf("") }
+                                    var manualMinutes by remember { mutableFloatStateOf(30f) }
+                                    var isFetchingRoute by remember { mutableStateOf(false) }
+                                    AlertDialog(
+                                        onDismissRequest = { showTripDialog = false },
+                                        title = { Text("Trip Playlist") },
+                                        text = {
+                                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                Text(
+                                                    "Enter a route (free OpenStreetMap/OSRM) or set minutes manually.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                                OutlinedTextField(
+                                                    value = originDraft,
+                                                    onValueChange = { originDraft = it },
+                                                    label = { Text("Origin (optional)") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                )
+                                                OutlinedTextField(
+                                                    value = destDraft,
+                                                    onValueChange = { destDraft = it },
+                                                    label = { Text("Destination (optional)") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                )
+                                                Text(
+                                                    "Offline fallback: ${manualMinutes.toInt()} min",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                )
+                                                androidx.compose.material3.Slider(
+                                                    value = manualMinutes,
+                                                    onValueChange = { manualMinutes = it },
+                                                    valueRange = 10f..180f,
+                                                )
+                                            }
+                                        },
+                                        confirmButton = {
+                                            Button(
+                                                enabled = !isFetchingRoute,
+                                                onClick = {
+                                                    tripScope.launch {
+                                                        isFetchingRoute = true
+                                                        val est = if (originDraft.isNotBlank() && destDraft.isNotBlank()) {
+                                                            app.dazzit.player.core.TripPlaylistEngine.estimateRoute(originDraft, destDraft)
+                                                        } else null
+                                                        val targetMin = est?.durationMinutes ?: manualMinutes.toInt()
+                                                        val label = if (est != null) {
+                                                            "Trip: ${est.destinationLabel} (${targetMin}m)"
+                                                        } else {
+                                                            "Trip (${targetMin}m)"
+                                                        }
+                                                        val tracks = app.dazzit.player.core.TripPlaylistEngine.buildPlaylistForDuration(
+                                                            library = uiState.queue,
+                                                            targetMinutes = targetMin,
+                                                        )
+                                                        onCreatePlaylist(label, tracks)
+                                                        isFetchingRoute = false
+                                                        showTripDialog = false
+                                                        android.widget.Toast.makeText(
+                                                            tripCtx,
+                                                            "Created $label · ${tracks.size} tracks",
+                                                            android.widget.Toast.LENGTH_SHORT,
+                                                        ).show()
+                                                    }
+                                                },
+                                            ) {
+                                                Text(if (isFetchingRoute) "Routing…" else "Create")
+                                            }
+                                        },
+                                        dismissButton = {
+                                            TextButton(onClick = { showTripDialog = false }) { Text("Cancel") }
+                                        },
+                                    )
+                                }
                                 IconButton(
                                     onClick = { showCreatePlaylistDialog = true },
                                     modifier = Modifier

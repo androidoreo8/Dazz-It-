@@ -555,6 +555,30 @@ private fun DazuPlayfieldStage(
     var missCount by remember(track?.id, cfg.interactiveMode) { mutableIntStateOf(0) }
     var hp by remember(track?.id, cfg.interactiveMode, cfg.hpDrainEnabled) { mutableFloatStateOf(1.0f) }
     var hasFailedInRun by remember(track?.id, cfg.interactiveMode, cfg.hpDrainEnabled) { mutableStateOf(false) }
+    val hitSoundVolumePct = (cfg.hitSoundVolume.coerceIn(0f, 1f) * 100f).toInt()
+    val hitSoundGen = remember(hitSoundVolumePct) {
+        if (hitSoundVolumePct <= 0) null
+        else runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, hitSoundVolumePct) }.getOrNull()
+    }
+    val hitSoundExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
+    val playHitSound: (Int) -> Unit = remember(hitSoundGen, hitSoundExecutor) {
+        { durationMs ->
+            if (hitSoundGen != null) {
+                runCatching {
+                    hitSoundExecutor.execute {
+                        runCatching { hitSoundGen.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, durationMs) }
+                    }
+                }
+            }
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(hitSoundGen) {
+        onDispose { runCatching { hitSoundGen?.release() } }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { runCatching { hitSoundExecutor.shutdownNow() } }
+    }
+    var lastAutoSoundObjMs by remember(track?.id) { mutableLongStateOf(-1L) }
     val hitObjectIds = remember(track?.id, cfg.interactiveMode) { mutableSetOf<Long>() }
     val missedObjectIds = remember(track?.id, cfg.interactiveMode) { mutableSetOf<Long>() }
     val feedbacks = remember(track?.id) { mutableStateListOf<DazuHitFeedback>() }
@@ -777,16 +801,19 @@ private fun DazuPlayfieldStage(
                                 deltaMs <= hw300 -> {
                                     hit300++
                                     if (cfg.hpDrainEnabled) hp = (hp + 0.050f).coerceIn(0f, 1f)
-                                    "300" to Color(0xFF38BDF8)
+                                    if (cfg.hitSoundsEnabled) playHitSound(22)
+                                    "300" to if (cfg.skin == app.dazzit.player.data.DazuSkin.LUMINOUS) Color(0xFFFACC15) else Color(0xFF38BDF8)
                                 }
                                 deltaMs <= hw100 -> {
                                     hit100++
                                     if (cfg.hpDrainEnabled) hp = (hp + 0.020f).coerceIn(0f, 1f)
+                                    if (cfg.hitSoundsEnabled) playHitSound(18)
                                     "100" to Color(0xFF4ADE80)
                                 }
                                 deltaMs <= hw50 -> {
                                     hit50++
                                     if (cfg.hpDrainEnabled) hp = (hp + 0.003f).coerceIn(0f, 1f)
+                                    if (cfg.hitSoundsEnabled) playHitSound(14)
                                     "50" to Color(0xFFFACC15)
                                 }
                                 else -> {
@@ -824,12 +851,24 @@ private fun DazuPlayfieldStage(
             fun sx(x: Float): Float = ox + x * scale
             fun sy(y: Float): Float = oy + y * scale
 
+            val isLuminous = cfg.skin == app.dazzit.player.data.DazuSkin.LUMINOUS
+            if (isLuminous) {
+                drawRect(color = Color(0xFF05040A).copy(alpha = 0.72f))
+            }
             val frame = OsuBeatmapEngine.evaluateFrameState(
                 map = osuBeatmap,
                 playbackPositionMs = smoothPosMs,
                 visualOffsetMs = cfg.visualOffsetMs,
                 proficiency = cfg.proficiencyPreset,
             )
+            // Optional osu! hit sound tick during Autoplay
+            if (!cfg.interactiveMode && cfg.hitSoundsEnabled && isPlaying) {
+                val activeObj = frame.visibleObjects.firstOrNull { it.hitProgress > 0f && it.timeMs != lastAutoSoundObjMs }
+                if (activeObj != null) {
+                    lastAutoSoundObjMs = activeObj.timeMs
+                    playHitSound(18)
+                }
+            }
             val baseR = frame.circleRadiusPx * scale
             val beatPulse = 1f + audioEnergy * 0.10f
 
@@ -886,12 +925,13 @@ private fun DazuPlayfieldStage(
                 }
             }
 
-            // Expanding hit burst ripples synchronized to effectiveTimeMs
+            // Expanding hit burst ripples synchronized to effectiveTimeMs (skip unhit expired notes in Playable mode)
             frame.ripples.forEach { ripple ->
+                if (cfg.interactiveMode) return@forEach
                 val col = OsuBeatmapConstants.COMBO_COLORS[ripple.comboColorIndex % OsuBeatmapConstants.COMBO_COLORS.size]
                 val a = (1f - ripple.age).coerceIn(0f, 1f)
                 drawCircle(
-                    color = col.copy(alpha = a * 0.55f),
+                    color = col.copy(alpha = a * (if (isLuminous) 0.70f else 0.55f)),
                     radius = baseR * (1.0f + ripple.age * 1.15f),
                     center = Offset(sx(ripple.x), sy(ripple.y)),
                     style = Stroke(width = (3.5f - ripple.age * 2f).coerceAtLeast(1f).dp.toPx()),
@@ -989,8 +1029,20 @@ private fun DazuPlayfieldStage(
                         }
                         // Slider head circle + number + approach ring
                         val startPt = Offset(sx(obj.x), sy(obj.y))
-                        drawCircle(comboCol.copy(alpha = 0.48f * alpha), radius = baseR * beatPulse, center = startPt)
-                        drawCircle(Color.White.copy(alpha = alpha), radius = baseR * beatPulse, center = startPt, style = Stroke(2.6.dp.toPx()))
+                        drawCircle(
+                            color = if (isLuminous) Color(0xFF06050D).copy(alpha = 0.88f * alpha) else comboCol.copy(alpha = 0.48f * alpha),
+                            radius = baseR * beatPulse,
+                            center = startPt,
+                        )
+                        if (isLuminous) {
+                            drawCircle(comboCol.copy(alpha = 0.42f * alpha), radius = baseR * beatPulse + 3.dp.toPx(), center = startPt, style = Stroke(4.dp.toPx()))
+                        }
+                        drawCircle(
+                            color = if (isLuminous) Color.White.copy(alpha = 0.96f * alpha) else Color.White.copy(alpha = alpha),
+                            radius = baseR * beatPulse,
+                            center = startPt,
+                            style = Stroke(if (isLuminous) 2.0.dp.toPx() else 2.6.dp.toPx()),
+                        )
                         drawIntoCanvas { canvas ->
                             comboNumberPaint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
                             val baseline = startPt.y - (comboNumberPaint.descent() + comboNumberPaint.ascent()) * 0.5f
@@ -1016,29 +1068,43 @@ private fun DazuPlayfieldStage(
                     OsuObjectKind.CIRCLE -> {
                         val pt = Offset(sx(obj.x), sy(obj.y))
                         val alreadyHit = obj.timeMs in hitObjectIds
-                        val r = baseR * (if (alreadyHit || obj.hitProgress > 0f) 1.0f + obj.hitProgress * 0.24f else beatPulse)
-                        drawCircle(comboCol.copy(alpha = 0.48f * alpha), radius = r, center = pt)
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                listOf(Color.White.copy(alpha = 0.34f * alpha), Color.Transparent),
-                                center = Offset(pt.x - r * 0.25f, pt.y - r * 0.25f),
+                        val isMissedUnHit = cfg.interactiveMode && !alreadyHit && obj.hitProgress > 0f
+                        val drawAlpha = if (isMissedUnHit) (alpha * (1f - obj.hitProgress * 1.9f)).coerceIn(0f, 1f) else alpha
+                        if (drawAlpha <= 0.01f) return@forEach
+                        val r = when {
+                            isMissedUnHit -> baseR * (1.0f - obj.hitProgress * 0.22f).coerceAtLeast(0.7f)
+                            alreadyHit || obj.hitProgress > 0f -> baseR * (1.0f + obj.hitProgress * 0.24f)
+                            else -> baseR * beatPulse
+                        }
+                        val rimCol = if (isMissedUnHit) Color(0xFF94A3B8) else comboCol
+                        if (isLuminous) {
+                            drawCircle(Color(0xFF06050D).copy(alpha = 0.88f * drawAlpha), radius = r, center = pt)
+                            drawCircle(rimCol.copy(alpha = 0.45f * drawAlpha), radius = r + 3.dp.toPx(), center = pt, style = Stroke(4.5.dp.toPx()))
+                            drawCircle(if (isMissedUnHit) rimCol.copy(alpha = drawAlpha) else Color.White.copy(alpha = 0.96f * drawAlpha), radius = r, center = pt, style = Stroke(2.0.dp.toPx()))
+                        } else {
+                            drawCircle(rimCol.copy(alpha = 0.48f * drawAlpha), radius = r, center = pt)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    listOf(Color.White.copy(alpha = 0.34f * drawAlpha), Color.Transparent),
+                                    center = Offset(pt.x - r * 0.25f, pt.y - r * 0.25f),
+                                    radius = r,
+                                ),
                                 radius = r,
-                            ),
-                            radius = r,
-                            center = pt,
-                        )
-                        drawCircle(Color.White.copy(alpha = alpha), radius = r, center = pt, style = Stroke(2.8.dp.toPx()))
+                                center = pt,
+                            )
+                            drawCircle(if (isMissedUnHit) rimCol.copy(alpha = drawAlpha) else Color.White.copy(alpha = drawAlpha), radius = r, center = pt, style = Stroke(2.8.dp.toPx()))
+                        }
                         drawIntoCanvas { canvas ->
-                            comboNumberPaint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
+                            comboNumberPaint.alpha = (drawAlpha * 255).toInt().coerceIn(0, 255)
                             val baseline = pt.y - (comboNumberPaint.descent() + comboNumberPaint.ascent()) * 0.5f
                             canvas.nativeCanvas.drawText(obj.comboNumber.toString(), pt.x, baseline, comboNumberPaint)
                         }
-                        if (obj.approachProgress > 0.01f && !alreadyHit) {
+                        if (obj.approachProgress > 0.01f && !alreadyHit && !isMissedUnHit) {
                             drawCircle(
-                                color = comboCol.copy(alpha = 0.68f * alpha),
+                                color = rimCol.copy(alpha = 0.68f * drawAlpha),
                                 radius = baseR * (1f + obj.approachProgress * 3.0f),
                                 center = pt,
-                                style = Stroke(2.4.dp.toPx()),
+                                style = Stroke(if (isLuminous) 1.8.dp.toPx() else 2.4.dp.toPx()),
                             )
                         }
                     }
@@ -1064,9 +1130,10 @@ private fun DazuPlayfieldStage(
                     }
                 }
                 val cPt = Offset(sx(frame.cursorX), sy(frame.cursorY))
-                drawCircle(Color(0xFFFF66AB).copy(alpha = 0.28f), radius = baseR * .52f, center = cPt)
+                val cursorTint = if (isLuminous) Color(0xFF34D399) else Color(0xFFFF66AB)
+                drawCircle(cursorTint.copy(alpha = if (isLuminous) 0.42f else 0.28f), radius = baseR * .54f, center = cPt)
                 drawCircle(Color.White, radius = baseR * .23f, center = cPt)
-                drawCircle(Color(0xFFFF66AB), radius = baseR * .32f, center = cPt, style = Stroke(baseR * .06f))
+                drawCircle(cursorTint, radius = baseR * .32f, center = cPt, style = Stroke(baseR * .06f))
             }
 
             // Interactive hit feedback ripples + crisp judgement text (300 / 100 / 50 / MISS)
@@ -1120,26 +1187,49 @@ private fun DazuPlayfieldStage(
                 )
             }
             if (hp <= 0f || hasFailedInRun) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = 24.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFFDC2626).copy(alpha = 0.80f))
-                        .padding(horizontal = 10.dp, vertical = 3.dp),
-                ) {
-                    Text(
-                        text = if (hp <= 0f) "HP 0% • NO FAIL" else "NO FAIL",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
+                if (cfg.failEnabled && hp <= 0f) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFF0A0A12).copy(alpha = 0.88f))
+                            .border(1.5.dp, Color(0xFFF87171), RoundedCornerShape(18.dp))
+                            .clickable {
+                                hp = 1.0f
+                                combo = 0
+                                missCount = 0
+                                hasFailedInRun = false
+                            }
+                            .padding(horizontal = 24.dp, vertical = 14.dp),
+                    ) {
+                        Text(
+                            text = "FAILED — Tap to Retry",
+                            color = Color(0xFFF87171),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(top = 24.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFFDC2626).copy(alpha = 0.80f))
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = if (hp <= 0f) "HP 0% • NO FAIL" else "NO FAIL",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
                 }
             }
         }
 
         // Live Playable Score HUD (records hits, misses, combo, and accuracy)
-        if (cfg.interactiveMode) {
+        if (cfg.interactiveMode && cfg.showComboHud) {
             val total = hit300 + hit100 + hit50 + missCount
             val acc = if (total == 0) 100.0 else ((hit300 * 300.0 + hit100 * 100.0 + hit50 * 50.0) / (total * 300.0)) * 100.0
             Row(
@@ -1177,7 +1267,7 @@ private fun DazuPlayfieldStage(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(12.dp)
+                    .padding(end = 12.dp, bottom = 148.dp)
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = if (cfg.fullscreenPlayable) 0.65f else 0.42f))

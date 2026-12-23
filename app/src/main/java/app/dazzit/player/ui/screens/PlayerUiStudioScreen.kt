@@ -186,6 +186,7 @@ fun PlayerUiStudioScreen(
 
     var previewPlaying by remember { mutableStateOf(true) }
     var previewMechanismOpen by remember { mutableStateOf(false) }
+    var showThemePackTab by remember { mutableStateOf(false) }
 
     val resetActiveStyle: () -> Unit = {
         when (activeStyle) {
@@ -270,13 +271,14 @@ fun PlayerUiStudioScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(PlayerUiStyle.entries, key = { it.name }) { style ->
-                    val selected = style == activeStyle
+                    val selected = !showThemePackTab && style == activeStyle
                     Surface(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .defaultMinSize(minHeight = 48.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .clickable {
+                                showThemePackTab = false
                                 previewMechanismOpen = false
                                 onSelectPlayerUiStyle(style)
                                 emitPlayerSfx(PlayerUiSfx.UI_TICK)
@@ -316,6 +318,51 @@ fun PlayerUiStudioScreen(
                         }
                     }
                 }
+                item(key = "theme_pack_tab") {
+                    Surface(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                showThemePackTab = true
+                                emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                            }
+                            .testTag("player_studio_tab_theme_pack"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (showThemePackTab) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                        },
+                        border = androidx.compose.foundation.BorderStroke(
+                            width = if (showThemePackTab) 1.5.dp else 1.dp,
+                            color = if (showThemePackTab) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                            },
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = if (showThemePackTab) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Theme Pack",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (showThemePackTab) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
             }
 
             // Scrollable Preview + Customization Sections
@@ -324,6 +371,82 @@ fun PlayerUiStudioScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (showThemePackTab) {
+                    item(key = "declarative_theme_pack_section_only") {
+                        DeclarativeThemePackCard(
+                            settings = settings,
+                            onApplyThemePack = onApplyDeclarativeThemePack,
+                            onRevertThemePack = onRevertDeclarativeThemePack,
+                        )
+                    }
+                    item(key = "local_canvas_picker_card") {
+                        val canvasCtx = androidx.compose.ui.platform.LocalContext.current
+                        val localCanvasLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                            contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                        ) { uri ->
+                            val trackId = activeTrack?.id
+                            if (uri != null && trackId != null) {
+                                runCatching {
+                                    canvasCtx.contentResolver.takePersistableUriPermission(
+                                        uri,
+                                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                                    )
+                                }
+                                app.dazzit.player.core.AnimatedArtworkResolver.setLocalCanvasUri(canvasCtx, trackId, uri)
+                                android.widget.Toast.makeText(
+                                    canvasCtx,
+                                    "Local Canvas attached to ${activeTrack.title}",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            } else if (trackId == null) {
+                                android.widget.Toast.makeText(
+                                    canvasCtx,
+                                    "Play or select a song first",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "No-Login Local Canvas",
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    text = "Attach a looping .mp4 or .gif background to the current song without logging into Spotify.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = { localCanvasLauncher.launch(arrayOf("video/mp4", "image/gif")) },
+                                        modifier = Modifier.testTag("local_canvas_pick_button"),
+                                    ) {
+                                        Text("Pick .mp4 / .gif")
+                                    }
+                                    if (activeTrack != null) {
+                                        androidx.compose.material3.TextButton(
+                                            onClick = {
+                                                app.dazzit.player.core.AnimatedArtworkResolver.setLocalCanvasUri(canvasCtx, activeTrack.id, null)
+                                                android.widget.Toast.makeText(canvasCtx, "Local Canvas cleared", android.widget.Toast.LENGTH_SHORT).show()
+                                            },
+                                        ) {
+                                            Text("Clear")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    return@LazyColumn
+                }
                 // Live Interactive Player Preview Stage
                 item(key = "preview_card") {
                     PlayerUiLivePreviewCard(
@@ -647,79 +770,6 @@ fun PlayerUiStudioScreen(
                                         emitPlayerSfx(PlayerUiSfx.UI_TICK)
                                     },
                                 )
-                                if (cfg.deckVariation == VinylDeckVariation.EDGE_ZOOMED) {
-                                    Surface(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
-                                        border = androidx.compose.foundation.BorderStroke(
-                                            1.dp,
-                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                        ),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Text(
-                                                text = "Vinyl Edge Disc Finish",
-                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                VinylEdgeDiscMaterial.entries.forEach { material ->
-                                                    val isSelected = cfg.edgeDiscMaterial == material
-                                                    Surface(
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .minimumInteractiveComponentSize()
-                                                            .defaultMinSize(minHeight = 48.dp)
-                                                            .clip(RoundedCornerShape(12.dp))
-                                                            .clickable {
-                                                                onUpdateVinylPlayerConfig(cfg.copy(edgeDiscMaterial = material))
-                                                                emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                                                            }
-                                                            .testTag("vinyl_edge_material_${material.name.lowercase()}"),
-                                                        shape = RoundedCornerShape(12.dp),
-                                                        color = if (isSelected) {
-                                                            MaterialTheme.colorScheme.primaryContainer
-                                                        } else {
-                                                            MaterialTheme.colorScheme.surfaceContainer
-                                                        },
-                                                        border = androidx.compose.foundation.BorderStroke(
-                                                            width = if (isSelected) 1.5.dp else 1.dp,
-                                                            color = if (isSelected) {
-                                                                MaterialTheme.colorScheme.primary
-                                                            } else {
-                                                                MaterialTheme.colorScheme.outlineVariant
-                                                            },
-                                                        ),
-                                                    ) {
-                                                        Box(
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                                                            contentAlignment = Alignment.Center,
-                                                        ) {
-                                                            Text(
-                                                                text = material.title,
-                                                                style = MaterialTheme.typography.labelLarge,
-                                                                color = if (isSelected) {
-                                                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                                                } else {
-                                                                    MaterialTheme.colorScheme.onSurface
-                                                                },
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.PhotoSizeSelectLarge,
                                     title = "Full-Disc Artwork",
@@ -957,6 +1007,48 @@ fun PlayerUiStudioScreen(
 
                             PlayerUiStyle.DAZU_OSU -> {
                                 val cfg = settings.dazuVisualizerConfig
+                                val importCtx = androidx.compose.ui.platform.LocalContext.current
+                                val beatmapPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+                                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                                ) { uri ->
+                                    if (uri != null) {
+                                        runCatching {
+                                            val name = uri.lastPathSegment.orEmpty().lowercase()
+                                            importCtx.contentResolver.openInputStream(uri)?.use { stream ->
+                                                if (name.endsWith(".osz")) {
+                                                    val maps = app.dazzit.player.core.OsuBeatmapImporter.parseOszArchive(stream)
+                                                    val first = maps.firstOrNull()
+                                                    val msg = if (first != null) {
+                                                        "Imported ${maps.size} map(s): ${first.title} (${first.objects.size} objects)"
+                                                    } else "No beatmaps found in archive"
+                                                    android.widget.Toast.makeText(importCtx, msg, android.widget.Toast.LENGTH_LONG).show()
+                                                } else {
+                                                    val text = stream.bufferedReader(Charsets.UTF_8).readText()
+                                                    val map = app.dazzit.player.core.OsuBeatmapImporter.parseOsuText(text)
+                                                    android.widget.Toast.makeText(
+                                                        importCtx,
+                                                        "Imported ${map.title} [${map.version}] (${map.objects.size} objects)",
+                                                        android.widget.Toast.LENGTH_LONG,
+                                                    ).show()
+                                                }
+                                            }
+                                        }.onFailure { err ->
+                                            android.widget.Toast.makeText(
+                                                importCtx,
+                                                "Import failed: ${err.message}",
+                                                android.widget.Toast.LENGTH_LONG,
+                                            ).show()
+                                        }
+                                    }
+                                }
+                                androidx.compose.material3.OutlinedButton(
+                                    onClick = { beatmapPicker.launch(arrayOf("*/*")) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("dazu_import_beatmap_button"),
+                                ) {
+                                    Text("Import Beatmap (.osu / .osz)")
+                                }
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.TouchApp,
                                     title = "Playable dazu! (Tap Circles)",
@@ -977,6 +1069,39 @@ fun PlayerUiStudioScreen(
                                     checked = cfg.hpDrainEnabled,
                                     tag = "dazu_hp_drain_toggle",
                                     onToggle = { onUpdateDazuVisualizerConfig(cfg.copy(hpDrainEnabled = it)) },
+                                )
+                                SettingsSwitchRow(
+                                    icon = Icons.Outlined.FavoriteBorder,
+                                    title = "Fail on 0% HP (Visual)",
+                                    checked = cfg.failEnabled,
+                                    tag = "dazu_fail_enabled_toggle",
+                                    onToggle = { onUpdateDazuVisualizerConfig(cfg.copy(failEnabled = it)) },
+                                )
+                                SettingsSwitchRow(
+                                    icon = Icons.Outlined.VolumeUp,
+                                    title = "Hit Sounds",
+                                    checked = cfg.hitSoundsEnabled,
+                                    tag = "dazu_hit_sounds_toggle",
+                                    onToggle = { onUpdateDazuVisualizerConfig(cfg.copy(hitSoundsEnabled = it)) },
+                                )
+                                StudioSliderCard(
+                                    title = "Hit Sounds Volume",
+                                    valueText = "${(cfg.hitSoundVolume * 100f).roundToInt()}%",
+                                    value = cfg.hitSoundVolume,
+                                    range = 0f..1f,
+                                    tag = "dazu_hit_sound_volume_slider",
+                                    onValueChange = { onUpdateDazuVisualizerConfig(cfg.copy(hitSoundVolume = it)) },
+                                )
+                                StudioSegmentedChoiceRow(
+                                    title = "Skin",
+                                    options = app.dazzit.player.data.DazuSkin.entries.map { it.title },
+                                    selectedIndex = cfg.skin.ordinal,
+                                    tagPrefix = "dazu_skin",
+                                    onSelect = { idx ->
+                                        onUpdateDazuVisualizerConfig(
+                                            cfg.copy(skin = app.dazzit.player.data.DazuSkin.entries[idx]),
+                                        )
+                                    },
                                 )
                                 StudioSegmentedChoiceRow(
                                     title = "Difficulty",
@@ -1165,15 +1290,6 @@ fun PlayerUiStudioScreen(
                         onSelectBackgroundStyle = onSetPlayerBackgroundStyle,
                         onSelectMiniLyricsStyle = onSetMiniLyricsStyle,
                         onSelectRefreshRate = onSetDisplayRefreshRateTarget,
-                    )
-                }
-
-                // Declarative JSON Theme / Layout Pack Importer (Play-Policy compliant)
-                item(key = "declarative_theme_pack_section") {
-                    DeclarativeThemePackCard(
-                        settings = settings,
-                        onApplyThemePack = onApplyDeclarativeThemePack,
-                        onRevertThemePack = onRevertDeclarativeThemePack,
                     )
                 }
 

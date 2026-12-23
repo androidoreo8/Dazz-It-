@@ -257,6 +257,7 @@ class MainActivity : ComponentActivity() {
         if (intent.hasCategory(Intent.CATEGORY_HOME) && hasWindowFocus()) showDapApps.value = true
         setIntent(intent)
         player.muzoConnect.handle(intent.data)
+        player.handleDiscordOAuthRedirect(intent.data)
         player.setAppVisible(true)
     }
 
@@ -273,10 +274,27 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        app.dazzit.player.hardware.PlaybackDiagnosticsLog.init(this)
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        if (previousHandler?.javaClass?.name?.startsWith("app.dazzit.player") != true) {
+            Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+                runCatching {
+                    val stack = android.util.Log.getStackTraceString(throwable).take(1200)
+                    app.dazzit.player.hardware.PlaybackDiagnosticsLog.record(
+                        "CRASH(${thread.name})",
+                        "${throwable.javaClass.simpleName}: ${throwable.message.orEmpty()}\n$stack",
+                    )
+                }
+                previousHandler?.uncaughtException(thread, throwable)
+            }
+        }
         PlaybackOwner.attach()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        player.muzoConnect.handle(intent?.data)
+        intent?.data?.let { data ->
+            player.muzoConnect.handle(data)
+            player.handleDiscordOAuthRedirect(data)
+        }
         setContent {
             val vm = player
             val originalState by vm.uiState.collectAsStateWithLifecycle()
@@ -802,6 +820,10 @@ class MainActivity : ComponentActivity() {
                             onOpenStats = {
                                 isPlayerExpanded = false
                                 navController.navigate(DazzWazzItRoute)
+                            },
+                            onOpenDacIt = {
+                                isPlayerExpanded = false
+                                navController.navigate(StreamReceiverRoute) { launchSingleTop = true }
                             },
                         )
                     }
@@ -1596,6 +1618,7 @@ class MainActivity : ComponentActivity() {
                                 onToggleToneControls = vm::setToneEnabled,
                                 onBassChange = vm::setBassDb,
                                 onTrebleChange = vm::setTrebleDb,
+                                onChannelBalanceChange = vm::setChannelBalance,
                                 onSelectDitherMode = vm::setDitherMode,
                                 onUpdateDitherSettings = vm::setDitherSettings,
                                 onUpdateTuning432 = vm::setTuning432,
@@ -2411,9 +2434,10 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onUpdateConfig = { nextCfg -> vm.setDazuVisualizerConfig(nextCfg) },
                                     sharedVisibilityScope = this@AnimatedVisibility,
-                                    onSheetDragDelta = handleSheetDragDelta,
-                                    onSheetDragEnd = handleSheetDragEnd,
-                                    onSheetDragCancel = handleSheetDragCancel,
+                                    // Disable swipe/drag-down minimize gestures inside dazu! so slider drags never close the player
+                                    onSheetDragDelta = null,
+                                    onSheetDragEnd = null,
+                                    onSheetDragCancel = null,
                                 )
                                 PlayerUiStyle.DAZHU_GD -> app.dazzit.player.ui.screens.DazhuGdVisualizerScreen(
                                     uiState = uiState,

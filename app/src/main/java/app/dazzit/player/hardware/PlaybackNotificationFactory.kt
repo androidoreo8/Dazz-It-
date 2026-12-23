@@ -26,7 +26,7 @@ internal class PlaybackNotificationFactory(private val context: Context) {
             "add_to_playlist" -> android.R.drawable.ic_menu_add
             "sleep_timer" -> android.R.drawable.ic_menu_recent_history
             "go_to_artist" -> android.R.drawable.ic_menu_myplaces
-            "output", "dac_probe" -> android.R.drawable.ic_lock_silent_mode_off
+            "output", "dac_probe", "dac_it" -> android.R.drawable.ic_lock_silent_mode_off
             "start_radio", "smart_dj" -> android.R.drawable.ic_media_play
             else -> android.R.drawable.ic_menu_manage
         }

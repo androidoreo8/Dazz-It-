@@ -66,10 +66,22 @@ object DsdContainerParser {
         val trimmedHeader = if (readCount == header.size) header else header.copyOf(readCount)
         val initial = parseFromHeaderBytes(trimmedHeader) ?: return null
 
-        // If DSF points to an ID3v2 tag later in the file, read just that tag block.
+        // If DSF points to an ID3v2 tag later in the file, seek directly when possible (O(1)).
         if (initial.codec == LocalCodec.DSF && initial.id3OffsetBytes > 0L) {
             val id3Tags = openStream()?.use { input ->
-                skipFully(input, initial.id3OffsetBytes)
+                val sought = if (input is java.io.FileInputStream) {
+                    try {
+                        input.channel.position(initial.id3OffsetBytes)
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                } else {
+                    false
+                }
+                if (!sought) {
+                    skipFully(input, initial.id3OffsetBytes)
+                }
                 val tagBuf = ByteArray(32 * 1024)
                 val n = readFullyUpTo(input, tagBuf, tagBuf.size)
                 if (n > 10) parseId3v2BasicTags(tagBuf, n) else null

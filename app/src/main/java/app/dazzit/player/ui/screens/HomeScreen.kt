@@ -192,8 +192,14 @@ fun HomeScreen(
                                     top = if (adaptive.isTinyScreen) 6.dp else 8.dp,
                                     bottom = if (hideBottomChromeForKeyboard) 8.dp else adaptive.footerBottomPadding,
                                 ),
-                            verticalArrangement = Arrangement.spacedBy(0.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
+                            if (!hideBottomChromeForKeyboard) {
+                                androidx.compose.material3.AssistChip(
+                                    onClick = { onNavigateTab(PrimaryNavTab.LIBRARY) },
+                                    label = { androidx.compose.material3.Text("Trip Playlist") },
+                                )
+                            }
                             if (batchSelection.isActive) {
                                 BatchSelectionFloatingBar(
                                     selectedCount = batchSelection.count,

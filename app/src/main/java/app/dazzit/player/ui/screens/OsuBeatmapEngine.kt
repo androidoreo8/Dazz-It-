@@ -1521,7 +1521,10 @@ object OsuBeatmapEngine {
         val span = (k2.timeMs - k1.timeMs).coerceAtLeast(1L).toFloat()
         val rawU = ((nowMs - k1.timeMs).toFloat() / span).coerceIn(0f, 1f)
         // Continuous flow on tight streams (<= 145ms); Flash & Hogan minimum-jerk on jumps.
-        val u = if (span <= 145f || proficiency == app.dazzit.player.data.DazuProficiencyPreset.PERFECT_SS_DANSER) {
+        val u = if (span <= 145f ||
+            proficiency == app.dazzit.player.data.DazuProficiencyPreset.PERFECT_SS_DANSER ||
+            proficiency == app.dazzit.player.data.DazuProficiencyPreset.PERFECT_SS_DACKER
+        ) {
             rawU
         } else {
             rawU * rawU * rawU * (10f - 15f * rawU + 6f * rawU * rawU)
@@ -1529,12 +1532,14 @@ object OsuBeatmapEngine {
         var x = catmullRom(k0.x, k1.x, k2.x, k3.x, u)
         var y = catmullRom(k0.y, k1.y, k2.y, k3.y, u)
         // Pro+ players move from A to B with minimal effort & minimal curve (straighter line).
+        // Dacker is 100% pure robotic straight-line point-to-point aim.
         val straightBlend = when (proficiency) {
             app.dazzit.player.data.DazuProficiencyPreset.BEGINNER -> 0f
             app.dazzit.player.data.DazuProficiencyPreset.AVERAGE -> 0.40f
             app.dazzit.player.data.DazuProficiencyPreset.PRO -> 0.82f
             app.dazzit.player.data.DazuProficiencyPreset.PERFECT_SS_HUMAN -> 0.92f
             app.dazzit.player.data.DazuProficiencyPreset.PERFECT_SS_DANSER -> 0f
+            app.dazzit.player.data.DazuProficiencyPreset.PERFECT_SS_DACKER -> 1.0f
         }
         if (straightBlend > 0f) {
             val lx = k1.x + (k2.x - k1.x) * u

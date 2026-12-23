@@ -681,9 +681,11 @@ fun CassetteNowPlayingScreen(
         }
     }
 
-    // Complete externally staged mechanical gate (Home/Library/Miniplayer/Queue) only after door latch + sim rewind
+    // Complete externally staged mechanical gate (Home/Library/Miniplayer/Queue) only after door latch + sim rewind.
+    // Never auto-commit on Open Reel — Open Reel owns its own mount -> thread -> engage -> play sequence.
     LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending) {
-        if (uiState.isMechanicalGatePending &&
+        if (cassetteCfg.deckLayout != CassetteDeckLayout.OPEN_REEL &&
+            uiState.isMechanicalGatePending &&
             !uiState.isPlaying &&
             !isSwapping &&
             !isClosingDoor &&
@@ -1086,7 +1088,9 @@ fun CassetteNowPlayingScreen(
                 playRequestToken = openReelPlayRequestToken,
                 onReadinessChanged = { ready -> openReelReady = ready },
                 onPlaybackReady = {
-                    if (!uiState.isPlaying) {
+                    if (latestIsGatePending) {
+                        latestOnCommitMechanical(latestGateToken)
+                    } else if (!uiState.isPlaying) {
                         togglePlaybackWithDeck()
                     }
                 },

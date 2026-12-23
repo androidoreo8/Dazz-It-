@@ -2,9 +2,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <queries>
+        <package android:name="com.discord" />
+        <intent>
+            <action android:name="com.discord.socialsdk.rpc.IDiscordRpcService" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
         </intent>
     </queries>
 
@@ -57,6 +66,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="dazzit-music" android:host="muzo-connect" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="discord-1585184957175963750" />
             </intent-filter>
         </activity>
 
@@ -111,6 +126,39 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/dazz_wazz_it_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.DazzitHomeWidgetProvider"
+            android:exported="false"
+            android:label="Dazz It! Home">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/dazzit_home_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.DazzitPlayerWidgetProvider"
+            android:exported="false"
+            android:label="Dazz It! Player">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/dazzit_player_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.DazzitLibraryWidgetProvider"
+            android:exported="false"
+            android:label="Dazz It! Library">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/dazzit_library_widget_info" />
         </receiver>
     </application>
 

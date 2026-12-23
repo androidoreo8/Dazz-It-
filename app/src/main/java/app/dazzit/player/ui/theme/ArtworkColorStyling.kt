@@ -251,7 +251,7 @@ fun rememberArtworkPalette(
                         }
                 }.getOrNull()
                 !coverUrl.isNullOrBlank() -> runCatching {
-                    val loader = ImageLoader(context)
+                    val loader = coil.Coil.imageLoader(context)
                     val request = ImageRequest.Builder(context)
                         .data(upgradeYouTubeArtworkUrl(coverUrl))
                         .size(64, 64)

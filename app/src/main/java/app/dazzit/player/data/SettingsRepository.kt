@@ -644,6 +644,7 @@ data class UserSettings(
     val toneEnabled: Boolean = false,
     val bassDb: Float = 0.0f,
     val trebleDb: Float = 0.0f,
+    val channelBalance: Float = 0.0f,
     val ditherMode: DitherMode = DitherMode.OFF,
     val ditherSettings: DitherSettings = DitherSettings(),
     val tuning432: Tuning432Settings = Tuning432Settings(),
@@ -814,6 +815,7 @@ class SettingsRepository(private val context: Context) {
         val TONE_ENABLED = booleanPreferencesKey("tone_enabled")
         val BASS_DB = floatPreferencesKey("bass_db")
         val TREBLE_DB = floatPreferencesKey("treble_db")
+        val CHANNEL_BALANCE = floatPreferencesKey("channel_balance")
         val DITHER_MODE = stringPreferencesKey("dither_mode")
         val VERIFICATION_CHECKLIST_JSON = stringPreferencesKey("verification_checklist_json")
         val HOME_FEED_MODE = stringPreferencesKey("home_feed_mode")
@@ -1018,6 +1020,7 @@ class SettingsRepository(private val context: Context) {
             toneEnabled = prefs[Keys.TONE_ENABLED] ?: false,
             bassDb = (prefs[Keys.BASS_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
             trebleDb = (prefs[Keys.TREBLE_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
+            channelBalance = (prefs[Keys.CHANNEL_BALANCE] ?: 0.0f).coerceIn(-1.0f, 1.0f),
             ditherSettings = run {
                 val rawJson = prefs[Keys.DITHER_SETTINGS_JSON]
                 if (!rawJson.isNullOrBlank()) {
@@ -1535,6 +1538,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setTrebleDb(trebleDb: Float) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.TREBLE_DB] = trebleDb.coerceIn(-12.0f, 12.0f) }
+    }
+
+    suspend fun setChannelBalance(balance: Float) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.CHANNEL_BALANCE] = balance.coerceIn(-1.0f, 1.0f) }
     }
 
     suspend fun setDitherMode(mode: DitherMode) {

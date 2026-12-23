@@ -53,7 +53,32 @@ data class DiscordPresenceConfig(
     val applicationId: String = DEFAULT_APPLICATION_ID,
 ) {
     companion object {
-        const val DEFAULT_APPLICATION_ID = "1210000000000000000"
+        const val DEFAULT_APPLICATION_ID = "1585184957175963750"
+        const val OAUTH2_REDIRECT_URI = "discord-$DEFAULT_APPLICATION_ID:/authorize/callback"
+
+        @Volatile
+        var lastPkceVerifier: String = ""
+            private set
+
+        fun buildOAuth2AuthorizeUrl(applicationId: String, state: String): String {
+            val id = applicationId.trim().ifBlank { DEFAULT_APPLICATION_ID }
+            val redirectUri = if (id == DEFAULT_APPLICATION_ID) OAUTH2_REDIRECT_URI else "discord-$id:/authorize/callback"
+            val randomBytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+            val verifier = android.util.Base64.encodeToString(
+                randomBytes,
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
+            )
+            lastPkceVerifier = verifier
+            val challengeBytes = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(verifier.toByteArray(Charsets.US_ASCII))
+            val challenge = android.util.Base64.encodeToString(
+                challengeBytes,
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
+            )
+            val encodedRedirect = java.net.URLEncoder.encode(redirectUri, "UTF-8")
+            val encodedScope = java.net.URLEncoder.encode("identify", "UTF-8")
+            return "https://discord.com/oauth2/authorize?client_id=$id&response_type=code&redirect_uri=$encodedRedirect&scope=$encodedScope&state=$state&code_challenge=$challenge&code_challenge_method=S256"
+        }
     }
 }
 
@@ -222,6 +247,7 @@ class DiscordPresenceClient(
         .build(),
     private val gatewayUrl: String = DiscordPresenceProtocol.GATEWAY_URL,
 ) {
+    private val appContext = context.applicationContext
     private val tokenStore = EncryptedDiscordTokenStore(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -274,13 +300,104 @@ class DiscordPresenceClient(
         _status.value = DiscordStatusSnapshot(hasToken = false)
     }
 
+    /**
+     * Exchanges an official Discord OAuth2 PKCE authorization code for an access token
+     * and fetches the signed-in user's display name via /api/v10/users/@me.
+     */
+    fun exchangeOAuthCode(code: String) {
+        val verifier = DiscordPresenceConfig.lastPkceVerifier
+        if (code.isBlank() || verifier.isBlank()) {
+            _status.value = _status.value.copy(
+                connectionState = DiscordConnectionState.ERROR,
+                lastError = "Missing OAuth2 code or PKCE verifier — try signing in again.",
+            )
+            return
+        }
+        val appId = config.applicationId.trim().ifBlank { DiscordPresenceConfig.DEFAULT_APPLICATION_ID }
+            .let { if (it == "1210000000000000000") DiscordPresenceConfig.DEFAULT_APPLICATION_ID else it }
+        val redirectUri = if (appId == DiscordPresenceConfig.DEFAULT_APPLICATION_ID) {
+            DiscordPresenceConfig.OAUTH2_REDIRECT_URI
+        } else {
+            "discord-$appId:/authorize/callback"
+        }
+        _status.value = _status.value.copy(
+            connectionState = DiscordConnectionState.CONNECTING,
+            lastError = null,
+        )
+        scope.launch(Dispatchers.IO) {
+            try {
+                val formBody = okhttp3.FormBody.Builder()
+                    .add("client_id", appId)
+                    .add("grant_type", "authorization_code")
+                    .add("code", code)
+                    .add("redirect_uri", redirectUri)
+                    .add("code_verifier", verifier)
+                    .build()
+                val req = Request.Builder()
+                    .url("https://discord.com/api/v10/oauth2/token")
+                    .post(formBody)
+                    .build()
+                val tokenResp = httpClient.newCall(req).execute()
+                val tokenJsonStr = tokenResp.body?.string().orEmpty()
+                if (!tokenResp.isSuccessful) {
+                    app.dazzit.player.hardware.PlaybackDiagnosticsLog.record("DISCORD_OAUTH_ERR", "HTTP ${tokenResp.code}: ${tokenJsonStr.take(240)}")
+                    _status.value = _status.value.copy(
+                        connectionState = DiscordConnectionState.ERROR,
+                        lastError = "Discord OAuth2 failed (HTTP ${tokenResp.code})",
+                    )
+                    return@launch
+                }
+                val accessToken = JSONObject(tokenJsonStr).optString("access_token")
+                if (accessToken.isBlank()) {
+                    _status.value = _status.value.copy(
+                        connectionState = DiscordConnectionState.ERROR,
+                        lastError = "Discord did not return an access token.",
+                    )
+                    return@launch
+                }
+                tokenStore.saveToken(accessToken)
+                val meReq = Request.Builder()
+                    .url("https://discord.com/api/v10/users/@me")
+                    .header("Authorization", "Bearer $accessToken")
+                    .build()
+                val meResp = httpClient.newCall(meReq).execute()
+                val meJson = if (meResp.isSuccessful) JSONObject(meResp.body?.string().orEmpty()) else null
+                val username = meJson?.optString("global_name")?.takeIf { it.isNotBlank() }
+                    ?: meJson?.optString("username")?.takeIf { it.isNotBlank() }
+                    ?: "Discord User"
+                _status.value = DiscordStatusSnapshot(
+                    connectionState = DiscordConnectionState.CONNECTED,
+                    hasToken = true,
+                    discordUsername = username,
+                    activeStatusLabel = "Signed in (OAuth2)",
+                    lastError = null,
+                )
+            } catch (e: Exception) {
+                _status.value = _status.value.copy(
+                    connectionState = DiscordConnectionState.ERROR,
+                    lastError = e.message ?: "Discord sign-in failed",
+                )
+            }
+        }
+    }
+
     fun updateConfig(newConfig: DiscordPresenceConfig) {
         val wasEnabled = config.enabled
         config = newConfig
         if (!newConfig.enabled) {
+            DiscordSocialRpcBridge.disconnect(appContext)
             disconnect()
             return
         }
+        // Push Rich Presence immediately on app start ("Navigating Dazz It!" when idle)
+        DiscordSocialRpcBridge.updateActivity(
+            context = appContext,
+            config = newConfig,
+            track = currentTrack,
+            isPlaying = isPlaying,
+            positionMs = positionMs,
+            durationMs = durationMs,
+        )
         if (tokenStore.loadToken() == null) {
             _status.value = _status.value.copy(
                 connectionState = DiscordConnectionState.DISCONNECTED,
@@ -306,7 +423,17 @@ class DiscordPresenceClient(
         positionMs = posMs
         durationMs = durMs
 
-        if (!config.enabled || tokenStore.loadToken() == null) return
+        if (!config.enabled) return
+        // Official Discord Social SDK native RPC (direct IPC to com.discord/.socialrpc.DiscordRpcService)
+        DiscordSocialRpcBridge.updateActivity(
+            context = appContext,
+            config = config,
+            track = track,
+            isPlaying = playing,
+            positionMs = posMs,
+            durationMs = durMs,
+        )
+        if (tokenStore.loadToken() == null) return
         if (webSocket == null) {
             connectIfNeeded()
         } else {

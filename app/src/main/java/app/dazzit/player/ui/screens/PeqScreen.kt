@@ -115,6 +115,7 @@ fun PeqScreen(
     onUpdateTuning432: (Tuning432Settings) -> Unit = {},
     onUpdateTubeAmp: (TubeAmpSettings) -> Unit = {},
     onUpdateR2rDac: (R2rDacSettings) -> Unit = {},
+    onChannelBalanceChange: (Float) -> Unit = {},
 ) {
     val context = LocalContext.current
     var showImportDialog by remember { mutableStateOf(false) }
@@ -483,6 +484,46 @@ fun PeqScreen(
                 }
 
                 if (activeTab == DspSectionTab.TONE_DITHER) {
+                    item {
+                        val bal = uiState.settings.channelBalance.coerceIn(-1f, 1f)
+                        val balLabel = when {
+                            kotlin.math.abs(bal) <= 0.005f -> "Center"
+                            bal < 0f -> "L ${(kotlin.math.abs(bal) * 100).toInt()}%"
+                            else -> "R ${(bal * 100).toInt()}%"
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("Left / Right Balance", style = MaterialTheme.typography.titleSmall)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(balLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                        if (kotlin.math.abs(bal) > 0.005f) {
+                                            TextButton(onClick = { onChannelBalanceChange(0f) }) { Text("Center") }
+                                        }
+                                    }
+                                }
+                                Slider(
+                                    value = bal,
+                                    onValueChange = onChannelBalanceChange,
+                                    valueRange = -1f..1f,
+                                    modifier = Modifier.fillMaxWidth().testTag("eq_lr_balance_slider"),
+                                )
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("L", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Center", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("R", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
                     item {
                         ToneAndDitherCard(
                             toneEnabled = uiState.settings.toneEnabled,

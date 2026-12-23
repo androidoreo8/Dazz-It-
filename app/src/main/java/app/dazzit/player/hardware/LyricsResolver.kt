@@ -1539,7 +1539,7 @@ object LyricsResolver {
                 requestMethod = "GET"
                 connectTimeout = 4000
                 readTimeout = 6000
-                setRequestProperty("User-Agent", "DazzIt/1.0 (https://github.com/dazzit)")
+                setRequestProperty("User-Agent", "DazzIt/1.0 (https://github.com/androidoreo8/Dazz-It-)")
                 setRequestProperty("Accept", "application/json")
             }
             if (conn.responseCode in 200..299) {

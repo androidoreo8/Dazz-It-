@@ -610,7 +610,7 @@ object MetadataAndArtResolver {
                 instanceFollowRedirects = true
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
-                setRequestProperty("User-Agent", "DazzItPlayer/1.0 (https://github.com/dazzit)")
+                setRequestProperty("User-Agent", "DazzItPlayer/1.0 (https://github.com/androidoreo8/Dazz-It-)")
             }
             if (conn.responseCode !in 200..299) return@withContext null
             conn.inputStream.use { input ->
@@ -764,7 +764,7 @@ object MetadataAndArtResolver {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "DazzItPlayer/1.0 (https://github.com/dazzit)")
+                setRequestProperty("User-Agent", "DazzItPlayer/1.0 (https://github.com/androidoreo8/Dazz-It-)")
             }
             if (conn.responseCode in 200..299) {
                 conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }

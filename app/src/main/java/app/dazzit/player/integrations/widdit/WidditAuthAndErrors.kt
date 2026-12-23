@@ -57,11 +57,8 @@ fun handleFirestoreError(
     } ?: emptyList()
 
     val authInfoJson = JSONObject().apply {
-        put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
+        put("signedIn", currentUser != null)
         put("emailVerified", currentUser?.isEmailVerified)
-        put("tenantId", currentUser?.tenantId)
-        put("providerInfo", JSONArray(providerInfoList))
     }
 
     val errorInfoJson = JSONObject().apply {

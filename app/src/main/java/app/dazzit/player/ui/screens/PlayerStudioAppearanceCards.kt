@@ -356,13 +356,22 @@ internal fun VinylAppearanceCard(
                 }
             }
 
-            // Tonearm finish
+            // Tonearm Finish
             SegmentedOptionRow(
-                label = "Tonearm finish",
+                label = "Tonearm Finish",
                 options = VinylTonearmFinish.entries.map { it to it.title },
                 selected = cfg.tonearmFinish,
                 tagPrefix = "vinyl_tonearm_finish",
                 onSelect = { onUpdate(cfg.copy(tonearmFinish = it)) },
+            )
+
+            // Tonearm Styles
+            SegmentedOptionRow(
+                label = "Tonearm Styles",
+                options = app.dazzit.player.data.VinylTonearmStyle.entries.map { it to it.title },
+                selected = cfg.tonearmStyle,
+                tagPrefix = "vinyl_tonearm_style",
+                onSelect = { onUpdate(cfg.copy(tonearmStyle = it)) },
             )
         }
     }

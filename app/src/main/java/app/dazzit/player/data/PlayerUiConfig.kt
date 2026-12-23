@@ -197,12 +197,19 @@ enum class VinylRecordFinish(val title: String) {
     PLATINUM_RECORD("Platinum"),
     HOLOGRAPHIC("Holographic"),
     NEON_GLOW("Neon Glow"),
+    FROSTED_CLEAR("Frosted Clear"),
+    GLOSS_BLACK("Gloss Black"),
 }
 
 enum class VinylTonearmFinish(val title: String) {
     BRUSHED_SILVER("Silver"),
     MATTE_BLACK("Matte Black"),
     CHAMPAGNE_GOLD("Gold"),
+}
+
+enum class VinylTonearmStyle(val title: String) {
+    STYLE_1_FULL_PLATTER("Style 1 — S-Curve"),
+    STYLE_2_EDGE_STRAIGHT("Style 2 — Straight"),
 }
 
 enum class VinylDeckVariation(val title: String, val subtitle: String) {
@@ -302,6 +309,7 @@ data class VinylPlayerConfig(
     val customVinylColorArgb: Long = 0xFFE05A6DL,
     val recordFinish: VinylRecordFinish = VinylRecordFinish.PLAIN,
     val tonearmFinish: VinylTonearmFinish = VinylTonearmFinish.BRUSHED_SILVER,
+    val tonearmStyle: VinylTonearmStyle = VinylTonearmStyle.STYLE_1_FULL_PLATTER,
 ) {
     fun clamped(): VinylPlayerConfig = copy(
         uiSize = uiSize.coerceIn(0.50f, 1.0f),
@@ -362,32 +370,32 @@ enum class DazuProficiencyPreset(
     BEGINNER(
         title = "Beginner",
         shortLabel = "Beginner",
-        sigmaAimR = 0.42f,
-        maxOffsetR = 1.25f,
-        overshootProb = 0.42f,
-        overshootMagR = 0.58f,
-        driftAmpPx = 5.0f,
-        tremorAmpPx = 2.2f,
+        sigmaAimR = 0.72f,
+        maxOffsetR = 1.65f,
+        overshootProb = 0.62f,
+        overshootMagR = 0.85f,
+        driftAmpPx = 8.0f,
+        tremorAmpPx = 3.2f,
         spinnerRpm = 225f,
         spinnerRadiusPx = 68f,
-        spinnerEccentricity = 0.32f,
+        spinnerEccentricity = 0.36f,
     ),
     AVERAGE(
         title = "Average",
         shortLabel = "Average",
-        sigmaAimR = 0.24f,
-        maxOffsetR = 0.92f,
-        overshootProb = 0.18f,
-        overshootMagR = 0.32f,
-        driftAmpPx = 2.3f,
-        tremorAmpPx = 1.1f,
+        sigmaAimR = 0.42f,
+        maxOffsetR = 1.25f,
+        overshootProb = 0.34f,
+        overshootMagR = 0.48f,
+        driftAmpPx = 3.6f,
+        tremorAmpPx = 1.6f,
         spinnerRpm = 315f,
         spinnerRadiusPx = 48f,
-        spinnerEccentricity = 0.16f,
+        spinnerEccentricity = 0.20f,
     ),
     PRO(
-        title = "Pro",
-        shortLabel = "Pro",
+        title = "Advanced",
+        shortLabel = "Advanced",
         sigmaAimR = 0.11f,
         maxOffsetR = 0.55f,
         overshootProb = 0.05f,
@@ -399,8 +407,8 @@ enum class DazuProficiencyPreset(
         spinnerEccentricity = 0.08f,
     ),
     PERFECT_SS_HUMAN(
-        title = "Perfect SS (Human)",
-        shortLabel = "SS Human",
+        title = "Pro",
+        shortLabel = "Pro",
         sigmaAimR = 0.07f,
         maxOffsetR = 0.42f,
         overshootProb = 0.02f,
@@ -412,8 +420,8 @@ enum class DazuProficiencyPreset(
         spinnerEccentricity = 0.04f,
     ),
     PERFECT_SS_DANSER(
-        title = "Perfect SS (Danser)",
-        shortLabel = "SS Danser",
+        title = "Danser",
+        shortLabel = "Danser",
         sigmaAimR = 0f,
         maxOffsetR = 0f,
         overshootProb = 0f,
@@ -423,12 +431,31 @@ enum class DazuProficiencyPreset(
         spinnerRpm = 477f,
         spinnerRadiusPx = 44f,
         spinnerEccentricity = 0f,
+    ),
+    PERFECT_SS_DACKER(
+        title = "Dacker",
+        shortLabel = "Dacker",
+        sigmaAimR = 0f,
+        maxOffsetR = 0f,
+        overshootProb = 0f,
+        overshootMagR = 0f,
+        driftAmpPx = 0f,
+        tremorAmpPx = 0f,
+        spinnerRpm = 477f,
+        spinnerRadiusPx = 36f,
+        spinnerEccentricity = 0f,
     );
 
     fun next(): DazuProficiencyPreset {
         val list = entries
         return list[(ordinal + 1) % list.size]
     }
+}
+
+@Serializable
+enum class DazuSkin(val title: String) {
+    DEFAULT("Default"),
+    LUMINOUS("Luminous"),
 }
 
 @Serializable
@@ -440,6 +467,10 @@ data class DazuVisualizerConfig(
     val interactiveMode: Boolean = false,
     val fullscreenPlayable: Boolean = false,
     val hpDrainEnabled: Boolean = false,
+    val failEnabled: Boolean = false,
+    val hitSoundsEnabled: Boolean = false,
+    val hitSoundVolume: Float = 0.35f,
+    val skin: DazuSkin = DazuSkin.DEFAULT,
     val difficultyTier: DazuDifficultyTier = DazuDifficultyTier.HARD,
     val proficiencyPreset: DazuProficiencyPreset = DazuProficiencyPreset.PERFECT_SS_HUMAN,
     val approachSpeed: Float = 1.0f,
@@ -457,6 +488,7 @@ data class DazuVisualizerConfig(
         beatDensity = beatDensity.coerceIn(0.4f, 1.5f),
         circleScale = circleScale.coerceIn(0.70f, 1.35f),
         visualOffsetMs = visualOffsetMs.coerceIn(-150, 150),
+        hitSoundVolume = hitSoundVolume.coerceIn(0f, 1f),
     )
 }
 
@@ -554,6 +586,8 @@ enum class PlayerDockAction(
     PLAYBACK_MODE("playback_mode", "Mode"),
     SMART_DJ("smart_dj", "Smart DJ"),
     DAC_PROBE("dac_probe", "DAC Probe"),
+    DAC_IT("dac_it", "Dac It"),
+    TRIP_PLAYLIST("trip_playlist", "Trip"),
     SETTINGS("settings", "Settings"),
     ;
 

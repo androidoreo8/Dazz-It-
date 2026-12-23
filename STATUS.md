@@ -1,5 +1,124 @@
 # Status
 
+## Beta Prep: R8 Release Compaction (`62.64 MB → 25.60 MB`), Instant Indexing, Legal Docs, Player UI Audit Fixes & `Dac It` Swipebar Action
+
+- **R8 Release APK Compaction (`app/proguard-rules.pro`, `app/build.gradle.kts`, `gradle.properties`):** Enabled `isMinifyEnabled = true` and `isShrinkResources = true` (keeping all ABIs/features and `-dontobfuscate` for readable beta stacks), added keep rules for UniFFI/JNA, `kotlinx.serialization`, Discord AIDL `com.discord.socialsdk.rpc.**`, Firebase, NewPipe/Rhino, Kuromoji, Coil, and MediaSession, excluded redundant META-INF/proto files, removed unused `img_splash_logo_1797308624502.jpg`, and converted the 2 largest drawables to WebP (`img_dac_artwork_1797111307415` 580 KB → 43.6 KB, `ic_dazzit_foreground` lossless 213 KB → 116.6 KB). Result: **`app-debug.apk` 62.64 MB → `app-release.apk` 25.60 MB (−37.04 MB / −59.1%)**.
+- **Instant Indexing & Cold-Start Speed (`AudioHeaderReader.kt`, `LocalAudioEngine.kt`, `LibraryScanner.kt`, `LibraryIndexRepository.kt`, `DsdContainerParser.kt`, `DazzitViewModel.kt`, `MainActivity.kt`):** Added clean-room binary header reader (`FLAC`, `WAV`, `MP3/ID3v2`, `MP4/M4A/ALAC`, `OGG Opus/Vorbis`) wired as fast path in `LocalAudioEngine.inspectUri(...)`; made MediaStore + `.cue` + SAF scans genuinely parallel in `LibraryScanner.kt`; added `indexMutex.withLock` + single JSON encode with `encodeDefaults = false` in `LibraryIndexRepository.kt`; added O(1) `FileChannel.position(...)` seek for DSF ID3 tags in `DsdContainerParser.kt`; moved startup track/playlist/stats mapping off Main thread onto `Dispatchers.Default`; guarded `muzoConnect`/`handleDiscordOAuthRedirect` behind `intent?.data?.let { ... }`.
+- **Open Reel Bottom-Player Skip Fix (`OpenReelNowPlayingScreen.kt`):** Tracks `lastKnownPlaying`; bottom-player skips auto-mount/thread/play **only** when playback was already playing (manual unmounted swipes stay paused).
+- **Discord Artwork Fallback (`DiscordSocialRpcBridge.kt`):** Uses HTTP(S) `coverUrl` first, else fetches public artwork via `AnimatedArtworkResolver.fetchPublicArtworkUrl` with in-flight/cooldown/stale-track guards, else falls back to Dazz It! icon.
+- **Player UI Settings Audit Fixes:** Reused singleton `Coil.imageLoader(context)` in `ArtworkColorStyling.kt`; gated `dazu!` combo HUD behind `cfg.interactiveMode && cfg.showComboHud`; fixed `XmbNowPlayingScreen.kt` `Silk Wave Overlay` & codec badge gates; wired `vinylCfg.tonearmFinish` in both Vinyl decks; wired real `rememberArtworkPalette(...)` colors for `MATCH_ALBUM_ART` in `VinylEdgeNowPlayingScreen.kt`; wired `backdropStyle` in `CoverFlowNowPlayingScreen.kt` & `AnalogPlayerChrome.kt`; widened Cover Flow `uiSize` clamp (`0.65f` → `0.50f`); made `dazu!` / `dazhu` obey `uiSoundsEnabled` in `UiSoundEngine.kt`.
+- **Optional `Dac It` Swipebar Action (`PlayerUiConfig.kt`, `NowPlayingComponents.kt`, `MainActivity.kt`, `AnalogPlayerChrome.kt`, `CoverFlowNowPlayingScreen.kt`, `XmbNowPlayingScreen.kt`, `PlaybackNotificationFactory.kt`):** Added `PlayerDockAction.DAC_IT("dac_it", "Dac It")` (excluded from `DEFAULT_IDS`, navigates to `StreamReceiverRoute`).
+- **Legal, Privacy & Docs (`PRIVACY.md`, `TERMS.md`, `README.md`, `SettingsScreen.kt`, `LyricsResolver.kt`, `MetadataAndArtResolver.kt`, `WidditAuthAndErrors.kt`):** Created `PRIVACY.md` and `TERMS.md` (maintainer `androidoreo8`, `jjjbal123@gmail.com`); updated `README.md` and resolver `User-Agent` URLs; removed PII from `WidditAuthAndErrors.kt` error logs; added **Privacy Policy / Terms / Report Issue** links and version/contact info in Settings → Security & Privacy.
+- **Verified locally:** `:app:assembleRelease` **`BUILD SUCCESSFUL` in 17m 5s** (`25.60 MB`) and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`adb-HA29SVDN-jO8Rkm (2)._adb-tls-connect._tcp`, `Success`).
+
+## Final Polish: Silent Full Platter Arm Drag, No Right-Limit Wrap Teleport & Trip Playlist Placements
+
+- **Full Platter tonearm drag SFX (`VinylNowPlayingScreen.kt`):** Removed lift/drop sound effects during tonearm dragging over the vinyl grooves.
+- **Edge Deck right-limit wraparound fix (`VinylEdgeNowPlayingScreen.kt`):** Unwrapped drag angle continuously around `outerAngleDeg` (`[-180..+180]`) before clamping so dragging past the right-side limit never snaps/teleports to the inner groove.
+- **Trip Playlist placements (`PlayerUiConfig.kt`, `NowPlayingComponents.kt`, `HomeScreen.kt`):** Added **`TRIP_PLAYLIST`** (`"Trip"`) as an optional non-default swipebar action alongside the compact **`Trip Playlist`** pill on Home and the dialog inside **Library → Playlists**.
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL` in 6m 18s** and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`Success`).
+
+## Slice C Complete: Widgets, Trip Playlist UI, Beatmap Picker, Local Canvas Picker & Cold-Start Defer
+
+- **Cold-start smoothing (`DiscordSocialRpcBridge.kt`):** Deferred RPC IPC `bindService` by `650ms` past the first frame so the splash screen animation plays cleanly.
+- **Styled Companion Widgets (`widget_dazzit_companion.xml`, `bg_widget_dazzit.xml`, `dazzit_*_widget_info.xml`, `DazzitCompanionWidgets.kt`, `AndroidManifest.xml`):** Added rounded dark companion widgets for **Home**, **Player**, and **Library** and registered all 3 receivers.
+- **`.osu` / `.osz` Beatmap Picker (`PlayerUiStudioScreen.kt`):** Wired `Import Beatmap (.osu / .osz)` directly inside **dazu!** settings using `OsuBeatmapImporter`.
+- **No-Login Local Canvas Picker (`PlayerUiStudioScreen.kt`):** Wired `Pick .mp4 / .gif` + `Clear` inside the **Theme Pack** tab using `AnimatedArtworkResolver`.
+- **Trip Playlist UI (`LibraryScreen.kt`):** Added the **Trip Playlist** dialog inside **Library → Playlists** supporting free **OpenStreetMap/OSRM** Origin/Destination routing plus an offline manual minutes slider.
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL` in 2m 2s** and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`Success`).
+
+## Slice C.6: Smooth Edge Deck Tonearm Tracking & Faster Folder Scanning
+
+- **Edge Deck tonearm drag tracking (`VinylEdgeNowPlayingScreen.kt`):** Added `isDraggingArmDirect` / `draggingArmAngleDeg` so dragging the tonearm from its parked position smoothly tracks the exact angle from the pivot to your finger (clamped between parked limit and inner groove) with zero teleporting to the vinyl edge.
+- **Faster folder rescans (`LibraryScanner.kt`):** Tightened `collectCueFilesFromDirectory` `walkTopDown().maxDepth(6)` → `maxDepth(2)`.
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL` in 1m 6s** and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`Success`).
+
+## Slice C.5: Tonearm Styles Fix, Dazzer Points Default Off & Settings Search Index
+
+- **Vinyl Tonearm Styles (`PlayerStudioAppearanceCards.kt`, `PlayerUiStudioScreen.kt`, `VinylNowPlayingScreen.kt`, `VinylEdgeNowPlayingScreen.kt`):** Moved **Tonearm Styles** inside the bordered `VinylAppearanceCard` window, capitalized `"Tonearm finish"` → **`"Tonearm Finish"`**, and wired `vinylCfg.tonearmStyle` into **both** renderers so **Style 1** draws the S-curve bezier arm and **Style 2** draws the straight machined arm on both Full Platter and Edge Deck.
+- **Dazzer Points Default Off & Settings Search (`DazzerPoints.kt`, `SettingsScreen.kt`):** Changed default `DazzerPointsState.displayMode` from `BOTH` → **`OFF`**, and added `dazzer`, `points`, `score`, `grade`, `badge`, `crash`, `log` to the Settings search matcher with a **Dazzer Points Badge** row in search results.
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL` in 1m 20s** and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`Success`).
+
+## Slice C.4: Discord Reconnect Fix, Redundant Pill Prompt Cleanup, No-Login Canvas & Companion Widgets
+
+- **Discord `"broken pipe"` reconnect (`DiscordSocialRpcBridge.kt`):** On `DeadObjectException` / broken pipe during `sendFrame`, silently unbinds, clears `connection`, queues the latest frame, and rebinds without surfacing error spam.
+- **Removed redundant pill prompts (`DazzitViewModel.kt`):** Removed `transientStatus` banners on playback/shuffle mode cycling, like/unlike, gapless track advance, and Smart Sync toggle where the button/screen itself already reflects state.
+- **No-login Canvas (`AnimatedArtworkResolver.kt`):** Added local per-track `.mp4`/`.gif` Canvas URI storage plus unauthenticated Apple/iTunes public high-res artwork URL lookup.
+- **Companion Widgets (`DazzitCompanionWidgets.kt`):** Added `DazzitHomeWidgetProvider`, `DazzitPlayerWidgetProvider`, and `DazzitLibraryWidgetProvider` quick-launch `AppWidgetProvider`s.
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL` in 1m 56s** and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`Success`).
+
+## Slice C.3b: Full Discord Rich Presence Metadata, Artwork & Immediate Idle Activity
+
+- **Rich Presence Upgrade (`DiscordSocialRpcBridge.kt`, `DiscordPresenceClient.kt`):** Starts Rich Presence immediately when the app opens (displaying `"Navigating Dazz It!"` / `"Browsing library"` with elapsed timer before any song plays), includes customized `details`, `state`, `large_text` (`{album} · {codec} {sampleRate}`), `Paused ·` prefix when paused, real-time `start`/`end` playback timestamps, and `assets.large_image` when `track.coverUrl` is an HTTP(S) URL. Cleanly disconnects when toggled off.
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL` in 53s** and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`Success`).
+
+## Slice C.3: Official Discord Social SDK Native RPC Integration (`IDiscordRpcService`)
+
+- **Discord Social SDK RPC (`app/libs/discord_partner_sdk.jar`, `DiscordSocialRpcBridge.kt`, `DiscordPresenceClient.kt`, `AndroidManifest.xml`, `app/build.gradle.kts`):** Extracted only the 59 KB official `discord_partner_sdk.jar` AIDL stub from `DiscordSocialSdk-1.11.25943.zip` (no 30 MB C++ voice library or microphone permissions). Added `DiscordSocialRpcBridge` binding directly to `com.discord/.socialrpc.DiscordRpcService` (verified live on Y700 Gen 3) to send official `SET_ACTIVITY` (`type = 2` Listening + details/state/timestamps) Rich Presence frames whenever playback updates. Logs connect/frame/close/error events to `PlaybackDiagnosticsLog`.
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL` in 2m 10s** and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`Success`).
+
+## Slice C.2c: Official Discord Social SDK PKCE Redirect & Token Exchange
+
+- **Official Mobile Redirect URI & PKCE (`DiscordPresenceClient.kt`, `AndroidManifest.xml`, `DazzitViewModel.kt`, `MainActivity.kt`):** Switched to Discord Social SDK's required mobile redirect URI `discord-1585184957175963750:/authorize/callback` with `S256` PKCE (`code_challenge` / `code_verifier`). Wired `MainActivity.onCreate` / `onNewIntent` → `DazzitViewModel.handleDiscordOAuthRedirect` → `DiscordPresenceClient.exchangeOAuthCode` to exchange the authorization code at `/api/v10/oauth2/token`, store the access token encrypted, fetch `/api/v10/users/@me`, and display `Connected · <username>`.
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL` in 2m 7s** and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`Success`).
+
+## Slice C.2b: Official Discord App-First OAuth2 Deep Link (`discord://action/oauth2/authorize`)
+
+- **Discord App-First Launch (`Streaming.kt`, `AndroidManifest.xml`):** Added `<package android:name="com.discord" />` and `<intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https"/></intent>` to `<queries>`, registered `dazzit://discord/callback` intent filter on `MainActivity`, and switched **Sign in with Discord** to launch `discord://action/oauth2/authorize?...` directly into the installed Discord app first (verified via `dumpsys package com.discord` on Y700 Gen 3), with browser/Brave/Chrome/clipboard fallbacks.
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL` in 1m 1s** and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`Success`).
+
+## Slice C.2: Discord OAuth2 Sign-In Button, `.osu`/`.osz` Importer & Trip Playlist Engine
+
+- **Discord OAuth2 (`Streaming.kt`):** Replaced the old `Set Gateway Token` button with **Sign in with Discord**, launching Discord's official OAuth2 authorize URL using App ID `1585184957175963750` and redirect URI `dazzit://discord/callback`.
+- **`.osu`/`.osz` Importer (`OsuBeatmapImporter.kt`):** Added clean-room parser for plain-text `.osu` beatmaps (`[Metadata]`, `[Difficulty]`, `[HitObjects]` circles, sliders, spinners) and `.osz` zip archives.
+- **Trip Playlist Engine (`TripPlaylistEngine.kt`):** Added free **OpenStreetMap Nominatim + OSRM** route duration estimator (zero API keys) plus duration-matched playlist generator with offline manual-minutes fallback.
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL` in 1m 54s** and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`Success`).
+
+## Slice C.1: Tonearm Styles, Dazzer Points & Official Discord Application ID
+
+- **Tonearm Styles (`PlayerUiConfig.kt`, `PlayerUiStudioScreen.kt`):** Added `VinylTonearmStyle` (**Style 1 — S-Curve** default, **Style 2 — Straight**) picker inside **Vinyl Turntable** Player UI Studio settings.
+- **Dazzer Points (`DazzerPoints.kt`, `AudioCodecBadge.kt`, `SettingsScreen.kt`):** Added honest composite audio quality scoring (lossless/lossy, sample rate, bit depth, bitrate, waveform dynamic range & clipping) rendered directly below the audio fidelity pill in **Off / Number (circle) / Grade (circle) / Both (pill)** modes. Tap the badge or toggle under **Settings → Advanced & Diagnostics → Dazzer Points Badge** to cycle modes.
+- **Official Discord OAuth2 (`DiscordPresenceClient.kt`, `Streaming.kt`):** Configured the user's real Discord Application ID (`1585184957175963750`), added `OAUTH2_REDIRECT_URI = "dazzit://discord/callback"` and `buildOAuth2AuthorizeUrl(...)`, and updated the Discord settings card instructions.
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL` in 3m 23s** and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`Success`).
+
+## Slice B.4: `dazu!` Hit Sounds Volume, Dedicated Theme Pack Tab & Edge Deck Tonearm/Landscape Parity
+
+- **`dazu!` Hit Sounds Volume (`PlayerUiConfig.kt`, `PlayerUiStudioScreen.kt`, `DazuOsuVisualizerScreen.kt`):** Added `hitSoundVolume: Float = 0.35f` with a slider under **Hit Sounds** in Player UI Studio; `ToneGenerator` now uses the configured volume while continuing to execute off the main draw thread.
+- **Dedicated `Theme Pack` Tab (`PlayerUiStudioScreen.kt`):** Moved **Custom UI Theme & Layout Pack (JSON)** out of every individual player UI tab into its own always-last **Theme Pack** tab right beside **dazhu**.
+- **Edge Deck Tonearm Gestures & Landscape Bottom UI (`VinylEdgeNowPlayingScreen.kt`, `VinylNowPlayingScreen.kt`):** Switched Edge Deck to `unclippedFullScreenStage = false` so landscape matches Full Platter's split side-by-side layout (left vinyl + right title/controls/waveform), and added full platter tonearm hit-testing (tap to play/pause, drag across grooves to seek live, drag off the vinyl to pause with lift/drop sound cues).
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL`** and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`Success`).
+
+## Slice B.3: Edge Deck Unified Finishes, Pill Removal & Landscape Left Alignment
+
+- **Unified Vinyl Finishes (`PlayerUiConfig.kt`, `AnalogCustomizationRenderer.kt`, `PlayerUiStudioScreen.kt`, `VinylEdgeNowPlayingScreen.kt`):** Added `FROSTED_CLEAR` and `GLOSS_BLACK` directly to `VinylRecordFinish` (rendered across both Default Full Platter and Edge Deck in `drawCustomizedVinylDisc`), removed the separate `Vinyl Edge Disc Finish` category from `PlayerUiStudioScreen`, and removed the top-left `vinyl_edge_material_toggle` pill from `VinylEdgeNowPlayingScreen`.
+- **Edge Deck Landscape Left Alignment (`VinylEdgeNowPlayingScreen.kt`):** Anchored `discCenter.x` firmly to the left edge (`discRadiusPx * 0.42f`) in landscape (`wPx > hPx * 1.1f`) with `pivot.x = (discCenter.x + discRadiusPx * 1.24f).coerceAtMost(wPx * 0.56f)` so the right half stays clear for title, lyrics, and controls.
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL` in 3m 24s** and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`Success`).
+
+## Slice B.2: Edge Deck Routing Fix, Default Vinyl Scaling, `dazu!` `Dacker` Preset & Async Hit Sounds
+
+- **Edge Deck routing (`VinylNowPlayingScreen.kt`):** Routed `VinylDeckVariation.EDGE_ZOOMED` directly to `VinylEdgeNowPlayingScreen` so selecting Edge Deck actually renders the oversized left-cropped disc with the bottom-right tonearm sweeping outer → inner grooves.
+- **Default Vinyl size (`VinylNowPlayingScreen.kt`):** Scaled up the Default Vinyl platter (`maxSafeRadiusPx = min((stageW - margin) * 0.49f, (stageH - margin) / 2.12f)`, cap `460dp`) to fill the stage as generously as the second screenshot.
+- **`dazu!` preset renames & `Dacker` (`PlayerUiConfig.kt`, `OsuBeatmapEngine.kt`, `PlayerUiStudioScreen.kt`, `DazuOsuVisualizerScreen.kt`):** Removed the standalone `Straight Robotic SS` toggle; added **`Dacker`** (`PERFECT_SS_DACKER`, 100% straight robotic point-to-point aim) beside **`Danser`**; renamed **`SS Human` → `Pro`** (`PRO` → **`Advanced`**) and **`SS Danser` → `Danser`**; renamed **`osu! Hit Sounds` → `Hit Sounds`** (removed `"osu!"` from visible UI); and moved `ToneGenerator.startTone(...)` onto a dedicated background single-thread executor to eliminate per-hit draw lag.
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL` in 2m 22s** and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`Success`).
+
+## Slice B: Edge Deck Bottom-Right Tonearm, EQ L/R Balance & `dazu!` Polish + Luminous Skin
+
+- **Edge Deck Vinyl (`VinylEdgeNowPlayingScreen.kt`):** Moved the tonearm gimbal to the **bottom-right** (`0.88w, 0.80h`), sweeping cleanly up-left from the outer lead-in groove at `0:00` to the inner run-out groove at track end (`parkedDeg = outerDeg + 14f` swinging away when paused), and repositioned the invisible radial seek strip above/beside the arm.
+- **EQ Left / Right Balance (`PcmEffects.kt`, `SettingsRepository.kt`, `PlaybackDsp.kt`, `EqualizerCommands.kt`, `DazzitViewModel.kt`, `PeqScreen.kt`, `MainActivity.kt`):** Added a persistent `L ↔ Center ↔ R` balance slider inside **EQ → Tone & DSP** (with quick Center reset). Off-center balance applies smooth stereo attenuation in `PcmEffects` and forces `ditherActive = true` so Rust `fidelity.rs` reports `Processing` (never `Bit-Perfect`).
+- **`dazu!` Polish, Luminous Skin & Swipe-Close Disable (`PlayerUiConfig.kt`, `PlayerUiStudioScreen.kt`, `DazuOsuVisualizerScreen.kt`, `MainActivity.kt`):**
+  - Disabled swipe/drag-down minimize gestures inside `DAZU_OSU` (`onSheetDrag* = null`) so slider drags never accidentally close the player.
+  - Moved the fullscreen icon vertically to sit above the song title on the same X axis.
+  - Playable mode now shrinks/fades expired unhit circles gray rapidly without playing a hit-burst ripple.
+  - Added **Fail on 0% HP (Visual)** toggle (default **No Fail**; visual `FAILED — Tap to Retry` overlay without ever stopping audio), **osu! Hit Sounds** toggle (default Off, works in both Autoplay and Playable), **Straight Robotic SS** toggle, stronger miss/scatter calibration for `Beginner` / `Average`, and the **Luminous** 2nd skin variation (dark void, hollow dark-filled glowing thin-rim circles, glowing cyan-green cursor core, yellow `300` popups).
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL` in 4m 51s** and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`Success`).
+
+## Slice A: Background Playback Stability, Diagnostic Log & Open Reel Swipe Pause Fix
+
+- **Background playback stop / FGS crash (`PlaybackService.kt`):** Kept foreground service priority while paused with an active track (instead of calling `stopForeground(STOP_FOREGROUND_DETACH)` on brief pauses/track transitions), and wrapped both `startForeground(...)` calls in `try/catch` to handle Android 12+/15 `ForegroundServiceStartNotAllowedException` gracefully without crashing or dropping the notification.
+- **On-device Playback & Crash Log (`PlaybackDiagnosticsLog.kt`, `MainActivity.kt`, `SettingsScreen.kt`):** Added a local `filesDir/last_playback_diagnostics.txt` log recording uncaught crashes, `AUDIOFOCUS_LOSS`, `AUDIOFOCUS_LOSS_TRANSIENT`, `AUDIO_BECOMING_NOISY`, `startForeground_blocked`, `onTaskRemoved`, and `PlaybackService.onDestroy`, viewable with Copy/Clear under **Settings → Advanced & Diagnostics → Playback & Crash Log**.
+- **Open Reel swipe-away auto-resume fix (`CassetteNowPlayingScreen.kt`):** Guarded the cassette door's `LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending)` with `cassetteCfg.deckLayout != CassetteDeckLayout.OPEN_REEL` so manually swiping away unmounted reels no longer triggers `closeDoor(resumeAfter = true)` → `onCommitMechanicalPlayback()`, and routed `OpenReelDeckStage.onPlaybackReady` through the pending gate commit.
+- **Verified locally:** `:app:assembleDebug` **`BUILD SUCCESSFUL` in 2m 22s** and installed via wireless TLS ADB to Lenovo Y700 Gen 3 (`Success`).
+
 ## Open Reel & Vinyl Edge Screenshot Bug Fixes
 
 Fixed issues reported from on-device Y700 Gen 3 screenshots:

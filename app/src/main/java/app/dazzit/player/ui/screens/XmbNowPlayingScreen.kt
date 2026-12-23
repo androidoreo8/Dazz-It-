@@ -292,6 +292,7 @@ fun XmbNowPlayingScreen(
             "playback_mode" -> onCyclePlaybackMode(1)
             "smart_dj" -> showSmartDjSheet = true
             "dac_probe" -> onNavigateProbe()
+            "dac_it" -> extraActions.onOpenDacIt()
             "settings" -> onNavigateSettings()
         }
     }
@@ -358,7 +359,7 @@ fun XmbNowPlayingScreen(
             enabled = settings.spotifyCanvasEnabled && !uiState.showLyrics,
             modifier = Modifier.fillMaxSize(),
         )
-        if (defaultCfg.showBackgroundArcGuide && settings.showArtworkWaveOverlay && defaultCfg.showArtworkWaveOverlay) {
+        if (defaultCfg.showArtworkWaveOverlay) {
             XmbSilkWaveBackdrop(
                 modifier = Modifier.fillMaxSize(),
                 alpha = 0.28f,
@@ -510,7 +511,7 @@ fun XmbNowPlayingScreen(
                             FidelityStatusWithCodecBadge(
                                 status = uiState.outputStatus,
                                 track = activeTrack,
-                                showCodecBadge = settings.showAudioCodecBadge,
+                                showCodecBadge = settings.showAudioCodecBadge && defaultCfg.showCodecBadge,
                                 onClick = { showInfoSheet = true },
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
@@ -568,7 +569,7 @@ fun XmbNowPlayingScreen(
                                 FidelityStatusWithCodecBadge(
                                     status = uiState.outputStatus,
                                     track = activeTrack,
-                                    showCodecBadge = settings.showAudioCodecBadge,
+                                    showCodecBadge = settings.showAudioCodecBadge && defaultCfg.showCodecBadge,
                                     onClick = { showInfoSheet = true },
                                 )
                             },

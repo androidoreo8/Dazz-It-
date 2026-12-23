@@ -773,7 +773,7 @@ fun SettingsScreen(
                         }
 
                         // ADVANCED
-                        if (matches("update", "dark", "theme", "telemetry", "diagnostic", "report", "memory", "fps", "jank", "metadata", "cover", "duplicate", "enrich", "batch", "security", "privacy", "http", "local server", "sandbox", "ssrf")) {
+                        if (matches("update", "dark", "theme", "telemetry", "diagnostic", "report", "memory", "fps", "jank", "metadata", "cover", "duplicate", "enrich", "batch", "security", "privacy", "terms", "tos", "legal", "about", "issue", "bug", "support", "contact", "http", "local server", "sandbox", "ssrf", "dazzer", "points", "score", "grade", "badge", "crash", "log")) {
                             matchCount++
                             item(key = "srch_advanced") {
                                 SectionHeader("Advanced & Diagnostics")
@@ -783,6 +783,14 @@ fun SettingsScreen(
                                     SettingsSwitchRow(Icons.Outlined.DarkMode, "Dark Surface", settings.darkTheme, "settings_search_dark_theme", onToggleDarkTheme)
                                     SettingsSwitchRow(Icons.Outlined.CloudDownload, "Update Pill Preview", uiState.appUpdate.updateAvailable, "settings_search_app_update", onPreviewAppUpdate)
                                     SettingsSwitchRow(Icons.Outlined.Analytics, "Performance Telemetry", settings.performanceTelemetryEnabled, "settings_search_telemetry", onSetPerformanceTelemetryEnabled)
+                                    val searchDazzerMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsStateWithLifecycle()
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.AutoAwesome,
+                                        title = "Dazzer Points Badge",
+                                        value = searchDazzerMode.title,
+                                        onClick = { app.dazzit.player.core.DazzerPointsState.cycle() },
+                                        tag = "settings_search_dazzer_points_mode",
+                                    )
                                     SettingsNavRow(
                                         icon = Icons.Outlined.ManageSearch,
                                         title = "Songs with differing metadata and cover",
@@ -1878,6 +1886,39 @@ fun SettingsScreen(
                                             "Strict HTTPS only · loopback/RFC1918/link-local blocked"
                                         },
                                     )
+                                    val legalUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                                    FactLine(
+                                        "About",
+                                        "Dazz It! v${BuildConfig.VERSION_NAME} · Maintainer: androidoreo8 (jjjbal123@gmail.com)",
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        TextButton(
+                                            onClick = {
+                                                runCatching {
+                                                    legalUriHandler.openUri("https://github.com/androidoreo8/Dazz-It-/blob/main/PRIVACY.md")
+                                                }
+                                            },
+                                        ) { Text("Privacy Policy") }
+                                        TextButton(
+                                            onClick = {
+                                                runCatching {
+                                                    legalUriHandler.openUri("https://github.com/androidoreo8/Dazz-It-/blob/main/TERMS.md")
+                                                }
+                                            },
+                                        ) { Text("Terms") }
+                                        TextButton(
+                                            onClick = {
+                                                runCatching {
+                                                    legalUriHandler.openUri("https://github.com/androidoreo8/Dazz-It-/issues")
+                                                }
+                                            },
+                                        ) { Text("Report Issue") }
+                                    }
                                 }
                             }
                             item(key = "grp_appearance_status") {
@@ -2239,6 +2280,74 @@ fun SettingsScreen(
                                         )
                                     }
                                     DiagnosticsOverviewCard(telemetry = telemetry)
+                                    val diagContext = androidx.compose.ui.platform.LocalContext.current
+                                    val dazzerMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsStateWithLifecycle()
+                                    Surface(
+                                        shape = ContinuousRoundedShape(HigRadius.group),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text("Dazzer Points Badge", style = MaterialTheme.typography.bodyMedium)
+                                            TextButton(
+                                                onClick = { app.dazzit.player.core.DazzerPointsState.cycle() },
+                                                modifier = Modifier.testTag("settings_dazzer_points_mode_btn"),
+                                            ) {
+                                                Text(dazzerMode.title)
+                                            }
+                                        }
+                                    }
+                                    var playbackDiagRefresh by remember { mutableIntStateOf(0) }
+                                    val playbackDiagText = remember(playbackDiagRefresh) {
+                                        app.dazzit.player.hardware.PlaybackDiagnosticsLog.readAll(diagContext)
+                                    }
+                                    val clipboardManager = LocalClipboardManager.current
+                                    Surface(
+                                        shape = ContinuousRoundedShape(HigRadius.group),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = "Playback & Crash Log",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    TextButton(onClick = {
+                                                        clipboardManager.setText(AnnotatedString(playbackDiagText))
+                                                        onShowTransientStatus("Playback log copied")
+                                                    }) { Text("Copy") }
+                                                    TextButton(onClick = {
+                                                        app.dazzit.player.hardware.PlaybackDiagnosticsLog.clear(diagContext)
+                                                        playbackDiagRefresh += 1
+                                                    }) { Text("Clear") }
+                                                }
+                                            }
+                                            Text(
+                                                text = playbackDiagText,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
                                     if (telemetry.locations.isNotEmpty()) {
                                         SectionHeader("Slowest Locations", modifier = Modifier.padding(top = 4.dp))
                                         telemetry.locations.forEach { loc ->

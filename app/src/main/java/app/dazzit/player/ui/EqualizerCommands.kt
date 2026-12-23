@@ -203,4 +203,12 @@ internal class EqualizerCommands(
         syncMediaSession(true)
         viewModelScope.launch { settingsRepo.setR2rDac(clamped) }
     }
+
+    fun setChannelBalance(balance: Float) {
+        val clamped = balance.coerceIn(-1.0f, 1.0f)
+        _uiState.update { it.copy(settings = it.settings.copy(channelBalance = clamped)) }
+        syncDspChain()
+        syncMediaSession(true)
+        viewModelScope.launch { settingsRepo.setChannelBalance(clamped) }
+    }
 }

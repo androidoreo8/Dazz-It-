@@ -157,31 +157,35 @@ object LibraryScanner {
         val dedupedPaths = deduplicateFolderPaths(mappedFolderPaths)
 
         // Run single MediaStore volume query (filtered by folder paths when not scanning all storage)
-        // in parallel with any USB OTG / virtual SAF document trees.
-        val mediaStoreFuture = if (hasStoragePerm && (includeAllStorage || dedupedPaths.isNotEmpty())) {
-            sourcesScanned += if (includeAllStorage) 1 else dedupedPaths.size
-            coroutineScope {
+        // genuinely in parallel with sidecar .cue collection and any USB OTG / virtual SAF trees.
+        coroutineScope {
+            val mediaStoreDeferred = if (hasStoragePerm && (includeAllStorage || dedupedPaths.isNotEmpty())) {
+                sourcesScanned += if (includeAllStorage) 1 else dedupedPaths.size
                 async(Dispatchers.IO) {
                     queryMediaStoreVolumes(
                         context = context,
                         pathPrefixes = if (includeAllStorage) emptyList() else dedupedPaths,
                     )
                 }
+            } else {
+                null
             }
-        } else {
-            null
-        }
 
-        // Collect sidecar .cue sheets from mapped real paths only on FULL / FORCE_REBUILD scans
-        // so QUICK / first-time launch indexing stays instant via MediaStore.
-        if (depth != LibraryScanDepth.QUICK && dedupedPaths.isNotEmpty()) {
-            dedupedPaths.forEach { rootPath ->
-                collectCueFilesFromDirectory(File(rootPath), discoveredCues)
+            // Collect sidecar .cue sheets from mapped real paths only on FULL / FORCE_REBUILD scans
+            // so QUICK / first-time launch indexing stays instant via MediaStore.
+            val cueDeferred = if (depth != LibraryScanDepth.QUICK && dedupedPaths.isNotEmpty()) {
+                async(Dispatchers.IO) {
+                    val localCues = mutableListOf<Pair<Uri, String>>()
+                    dedupedPaths.forEach { rootPath ->
+                        collectCueFilesFromDirectory(File(rootPath), localCues)
+                    }
+                    localCues
+                }
+            } else {
+                null
             }
-        }
 
-        val safResults = coroutineScope {
-            fallbackSafFolders.map { (folder, treeUri) ->
+            val safDeferreds = fallbackSafFolders.map { (folder, treeUri) ->
                 sourcesScanned++
                 async(Dispatchers.IO) {
                     traverseSafFolder(
@@ -191,15 +195,18 @@ object LibraryScanner {
                         cueCollector = discoveredCues,
                     )
                 }
-            }.awaitAll()
-        }
+            }
 
-        mediaStoreFuture?.await()?.forEach { cand ->
-            discovered.putIfAbsent(cand.uri.toString(), cand)
-        }
-        safResults.forEach { batch ->
-            batch.forEach { cand ->
+            mediaStoreDeferred?.await()?.forEach { cand ->
                 discovered.putIfAbsent(cand.uri.toString(), cand)
+            }
+            cueDeferred?.await()?.let { localCues ->
+                discoveredCues.addAll(localCues)
+            }
+            safDeferreds.awaitAll().forEach { batch ->
+                batch.forEach { cand ->
+                    discovered.putIfAbsent(cand.uri.toString(), cand)
+                }
             }
         }
 
@@ -360,7 +367,7 @@ object LibraryScanner {
         cueCollector: MutableList<Pair<Uri, String>>,
     ) {
         runCatching {
-            root.walkTopDown().maxDepth(6).forEach { file ->
+            root.walkTopDown().maxDepth(2).forEach { file ->
                 if (file.isFile && file.extension.equals("cue", ignoreCase = true)) {
                     cueCollector.add(Uri.fromFile(file) to (file.parent ?: ""))
                 }
@@ -599,7 +606,7 @@ object LibraryScanner {
                     projection,
                     selection,
                     selectionArgs,
-                    "${MediaStore.Audio.Media.TITLE} ASC",
+                    null,
                 )?.use { cursor ->
                     val idCol = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
                     val titleCol = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)

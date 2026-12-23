@@ -327,6 +327,10 @@ internal fun OpenReelDeckStage(
                     delay(80L)
                     tapeThreaded = true
                     playSfx(PlayerUiSfx.REEL_THREAD)
+                    delay(120L)
+                    playSfx(PlayerUiSfx.REEL_ENGAGE)
+                    transportPhase = OpenReelTransportPhase.READY
+                    latestOnPlaybackReady?.invoke()
                 }
             } finally {
                 swapSlideRatio.snapTo(0f)
@@ -336,14 +340,28 @@ internal fun OpenReelDeckStage(
         }
     }
 
-    // Trigger swap animation on both explicit token bumps and natural auto-advance
+    // Track whether playback was active before a skip (for bottom-player skip auto-play rule)
+    var lastKnownPlaying by remember { mutableStateOf(uiState.isPlaying) }
+    LaunchedEffect(uiState.isPlaying) {
+        if (!isSwapping) {
+            lastKnownPlaying = uiState.isPlaying
+        }
+    }
+
+    // Trigger swap animation on both explicit token bumps, auto-advance, and bottom-player skips
     var lastTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
     LaunchedEffect(uiState.trackTransitionEvent.eventId) {
         val ev = uiState.trackTransitionEvent
         if (ev.eventId != lastTransitionId) {
             lastTransitionId = ev.eventId
-            if (ev.reason == TrackTransitionReason.AUTO_ADVANCE) {
-                runSwapAnimation(dir = 1, autoMountAndThread = true)
+            when {
+                ev.reason == TrackTransitionReason.AUTO_ADVANCE -> {
+                    runSwapAnimation(dir = 1, autoMountAndThread = true)
+                }
+                ev.reason == TrackTransitionReason.MANUAL_SKIP && !isSwapping -> {
+                    // Bottom-player skip: auto-mount, thread & resume ONLY if already playing!
+                    runSwapAnimation(dir = if (ev.direction < 0) -1 else 1, autoMountAndThread = lastKnownPlaying)
+                }
             }
         }
     }

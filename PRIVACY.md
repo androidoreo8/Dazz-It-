@@ -1,0 +1,69 @@
+# Privacy Policy — Dazz It!
+
+**Last updated:** December 23, 2026  
+**Developer:** androidoreo8  
+**Contact:** jjjbal123@gmail.com  
+**Source & Issue Tracker:** https://github.com/androidoreo8/Dazz-It-
+
+Dazz It! is a local-first, audiophile Android music player built with **no ads, no analytics SDKs, no Firebase Analytics, no Crashlytics, no Sentry, and no tracking**.
+
+---
+
+## 1. Information That Stays on Your Device
+
+By default, Dazz It! works offline with your local music files. The following data is stored **only on your device**:
+
+- **Local Library Index & Playlists** (`library_index.json`, `custom_playlists.json`, listening stats, EQ presets, and UI themes).
+- **Local Canvas Attachments** (`dazzit_local_canvas`) pointing to `.mp4`/`.gif` files you choose.
+- **On-Device Playback & Crash Log** (`last_playback_diagnostics.txt`) capturing local playback interruptions and crashes; viewable, copyable, and clearable anytime under **Settings → Advanced & Diagnostics**.
+- **Optional Credentials** (stored using Android Hardware Keystore encryption via `EncryptedSharedPreferences`, and explicitly **excluded** from Android cloud backup and device transfer):
+  - YouTube Music session cookies (`innertube_cookie_secure.xml`)
+  - Spotify session cookie/tokens (`spotify_session_secure.xml`)
+  - Muzo Connect OAuth key (`muzo_connect_secure.xml`)
+  - Discord OAuth token (`dazzit_discord_secure.xml`)
+  - Scrobbling tokens/secrets (`dazzit_scrobble_secrets.xml`)
+
+---
+
+## 2. Permissions Used
+
+| Permission | Purpose |
+|---|---|
+| `READ_MEDIA_AUDIO` / `READ_EXTERNAL_STORAGE` (API ≤ 32) | Scan and play local music files on your device. |
+| `POST_NOTIFICATIONS` | Display media playback notification and lock screen controls. |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `FOREGROUND_SERVICE_CONNECTED_DEVICE` | Keep audio playing reliably in the background and during USB DAC / receiver streaming. |
+| `BLUETOOTH` / `BLUETOOTH_CONNECT` | Discover and stream to paired Bluetooth devices in DAC It! mode. |
+| `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE` | Used only for optional online features you enable (lyrics, artwork, streaming logins, Discord, Trip Playlists, updater, Widdit). |
+| `CHANGE_WIFI_MULTICAST_STATE` | Local LAN device discovery (mDNS/NSD & UPnP/DLNA). |
+| `WAKE_LOCK` | Prevent CPU sleep during active audio playback. |
+
+Dazz It! **does not** request microphone access (`RECORD_AUDIO`), camera access, contacts, precise GPS location, or notification-listener access.
+
+---
+
+## 3. Optional Third-Party Services & Network Requests
+
+These features only contact external services when enabled or triggered by you:
+
+- **Discord Social SDK / OAuth2 (optional):** Connects locally to the official Discord app (`com.discord/.socialrpc.DiscordRpcService`) to show Rich Presence. When a track has no HTTP(S) cover URL, Dazz It! sends the track **title and artist** to the public **Apple iTunes Search API** (`itunes.apple.com`) solely to fetch an album cover URL for Discord display.
+- **Metadata & Lyrics Lookup (optional):** Queries public APIs such as `lrclib.net`, `karalyr.com`, `music.163.com`, `api.lyrics.ovh`, `lyrics.kugou.com`, `c.y.qq.com`, `itunes.apple.com`, `musicbrainz.org`, and `coverartarchive.org` (or a custom lyrics URL you configure).
+- **Trip Playlists (user-triggered):** Sends the Origin/Destination text you type to **OpenStreetMap Nominatim** (`nominatim.openstreetmap.org`) and driving coordinates to **OSRM** (`router.project-osrm.org`) to estimate travel duration. An offline manual-minutes slider is always available.
+- **YouTube Music / Spotify (optional):** Uses your own sign-in inside a WebView solely to access your playlists/liked tracks/streams/Canvas.
+- **Widdit Cloud Sync (optional):** Uses Google Sign-In (`CredentialManager`) + Firebase Auth / Firestore strictly for syncing Widdit rooms.
+- **Scrobbling (optional):** Sends play history to **Last.fm**, **Libre.fm**, or **ListenBrainz** only if you connect them.
+- **Squig.link AutoEQ (user-triggered):** Downloads headphone frequency-response curves from `squig.link`.
+- **Smart Lyric Sync Models (user-triggered):** Downloads optional AI transcription models from `huggingface.co`.
+- **Update Checker (optional):** Checks `api.github.com/repos/{owner}/{repo}/releases/latest` and opens release links in your browser.
+- **Self-Hosted / LAN / Addons (user-configured):** Connects directly to Subsonic/Navidrome, SMB/NFS/WebDAV, UPnP/DLNA, or web modules you explicitly add.
+
+---
+
+## 4. Data Deletion & Control
+
+You can disconnect any optional integration, clear caches, clear the Playback & Crash Log, or uninstall Dazz It! at any time to remove all local app data. Note that Android `allowBackup` is enabled for non-sensitive preferences, while all encrypted credential files are excluded from backup.
+
+---
+
+## 5. Contact
+
+Questions or privacy requests? Contact **androidoreo8** at **jjjbal123@gmail.com** or open an issue at https://github.com/androidoreo8/Dazz-It-/issues.

@@ -198,6 +198,7 @@ class PlaybackService : Service() {
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                PlaybackDiagnosticsLog.record("AUDIO_BECOMING_NOISY", "Headphones/DAC disconnected")
                 PlaybackSessionBridge.currentTransport()?.onBecomingNoisy()
             }
         }
@@ -221,11 +222,13 @@ class PlaybackService : Service() {
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 val snap = PlaybackSessionBridge.currentSnapshot()
                 if (snap.isPlaying) {
+                    PlaybackDiagnosticsLog.record("AUDIOFOCUS_LOSS_TRANSIENT", "Paused temporarily by another app")
                     resumeOnFocusGain = true
                     transport.onPauseFromSession()
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS -> {
+                PlaybackDiagnosticsLog.record("AUDIOFOCUS_LOSS", "Permanent audio focus loss")
                 hasAudioFocus = false
                 resumeOnFocusGain = false
                 transport.onPauseFromSession()
@@ -242,6 +245,7 @@ class PlaybackService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        PlaybackDiagnosticsLog.init(this)
         PlayerControls.prefs(this).registerOnSharedPreferenceChangeListener(shortcutsChanged)
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -305,6 +309,7 @@ class PlaybackService : Service() {
         PlaybackSessionBridge.currentTransport()?.onPersistPlaybackState()
         val snap = PlaybackSessionBridge.currentSnapshot()
         android.util.Log.i("DazzItPlayback", "Task removed, active=${snap.needsForeground}, foreground=$isForegroundStarted")
+        PlaybackDiagnosticsLog.record("onTaskRemoved", "active=${snap.needsForeground}, fg=$isForegroundStarted")
         if (snap.needsForeground) {
             // Keep foreground mediaPlayback service alive seamlessly when swiped from Recents.
             publication.reset()
@@ -316,6 +321,7 @@ class PlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        PlaybackDiagnosticsLog.record("PlaybackService.onDestroy", "fg=$isForegroundStarted")
         PlayerControls.prefs(this).unregisterOnSharedPreferenceChangeListener(shortcutsChanged)
         PlaybackSessionBridge.attachService(null)
         PlaybackOwner.serviceDestroyed()
@@ -380,10 +386,10 @@ class PlaybackService : Service() {
                 .setState(AndroidPlaybackState.STATE_STOPPED, 0L, 0f)
                 .setActions(AndroidPlaybackState.ACTION_PLAY or AndroidPlaybackState.ACTION_PLAY_PAUSE or AndroidPlaybackState.ACTION_STOP).build())
             val notification = notificationFactory.buildWaitingNotification(snapshot.route, mediaSession.sessionToken)
-            if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-            } else startForeground(NOTIFICATION_ID, notification)
-            isForegroundStarted = true
+            tryStartForeground(
+                notification = notification,
+                fgsType = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0,
+            )
             return
         }
         val track = snapshot.track ?: return
@@ -442,24 +448,37 @@ class PlaybackService : Service() {
             if (!isForegroundStarted || foregroundRoute != snapshot.route || waiting) {
                 foregroundRoute = snapshot.route
                 waiting = false
-                if (Build.VERSION.SDK_INT >= 29) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        if (snapshot.route != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                    else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-                    )
-                } else {
-                    startForeground(NOTIFICATION_ID, notification)
-                }
-                isForegroundStarted = true
+                val fgsType = if (Build.VERSION.SDK_INT >= 29) {
+                    if (snapshot.route != null) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    } else {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    }
+                } else 0
+                tryStartForeground(notification, fgsType)
             } else {
                 notificationManager.notify(NOTIFICATION_ID, notification)
             }
         } else if (isForegroundStarted) {
-            stopForeground(STOP_FOREGROUND_DETACH)
-            isForegroundStarted = false
+            // Keep foreground priority while paused with an active track so Android 12+/15
+            // never rejects re-promotion on resume or next track in the background.
             notificationManager.notify(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun tryStartForeground(notification: android.app.Notification, fgsType: Int) {
+        try {
+            if (Build.VERSION.SDK_INT >= 29 && fgsType != 0) {
+                startForeground(NOTIFICATION_ID, notification, fgsType)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            isForegroundStarted = true
+        } catch (error: Exception) {
+            isForegroundStarted = false
+            android.util.Log.w("DazzItPlayback", "startForeground blocked by OS", error)
+            PlaybackDiagnosticsLog.record("startForeground_blocked", "${error.javaClass.simpleName}: ${error.message.orEmpty()}")
+            runCatching { notificationManager.notify(NOTIFICATION_ID, notification) }
         }
     }
 

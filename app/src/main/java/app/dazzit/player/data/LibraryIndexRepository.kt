@@ -7,6 +7,7 @@ import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -119,33 +120,39 @@ class LibraryIndexRepository(private val context: Context) {
 
     private val json = Json {
         ignoreUnknownKeys = true
-        encodeDefaults = true
+        encodeDefaults = false
     }
+    private val indexMutex = kotlinx.coroutines.sync.Mutex()
 
     private val indexFile: File
         get() = File(context.filesDir, "library_index.json")
 
     suspend fun load(): LibraryIndexState = withContext(Dispatchers.IO) {
-        val file = indexFile
-        if (!file.exists()) return@withContext LibraryIndexState()
-        return@withContext try {
-            val saved = json.decodeFromString<LibraryIndexState>(file.readText())
-            val tracks = saved.tracks.filterNot { it.isReferenceTone || it.id == LEGACY_TONE_ID || it.uriString.isNullOrBlank() }
-            saved.copy(tracks = tracks)
-        } catch (_: Exception) {
-            LibraryIndexState()
+        indexMutex.withLock {
+            val file = indexFile
+            if (!file.exists()) return@withLock LibraryIndexState()
+            try {
+                val saved = json.decodeFromString<LibraryIndexState>(file.readText())
+                val tracks = saved.tracks.filterNot { it.isReferenceTone || it.id == LEGACY_TONE_ID || it.uriString.isNullOrBlank() }
+                saved.copy(tracks = tracks)
+            } catch (_: Exception) {
+                LibraryIndexState()
+            }
         }
     }
 
     suspend fun save(state: LibraryIndexState) = withContext(Dispatchers.IO) {
-        try {
-            val tmp = File(context.filesDir, "library_index.json.tmp")
-            tmp.writeText(json.encodeToString(state))
-            if (!tmp.renameTo(indexFile)) {
-                indexFile.writeText(json.encodeToString(state))
-                tmp.delete()
+        indexMutex.withLock {
+            try {
+                val encoded = json.encodeToString(state)
+                val tmp = File(context.filesDir, "library_index.json.tmp")
+                tmp.writeText(encoded)
+                if (!tmp.renameTo(indexFile)) {
+                    indexFile.writeText(encoded)
+                    tmp.delete()
+                }
+            } catch (_: Exception) {
             }
-        } catch (_: Exception) {
         }
     }
 }

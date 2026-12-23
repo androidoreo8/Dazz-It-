@@ -147,7 +147,8 @@ object UiSoundEngine {
                 PlayerUiStyle.CD_PLAYER -> settings.cdPlayerConfig.uiSoundsEnabled
                 PlayerUiStyle.CD_TRAY -> settings.cdTrayPlayerConfig.uiSoundsEnabled
                 PlayerUiStyle.APPLE_MUSIC -> settings.appleMusicPlayerConfig.uiSoundsEnabled
-                PlayerUiStyle.DAZU_OSU, PlayerUiStyle.DAZHU_GD -> true
+                PlayerUiStyle.DAZU_OSU -> settings.dazuVisualizerConfig.uiSoundsEnabled
+                PlayerUiStyle.DAZHU_GD -> settings.dazhuVisualizerConfig.uiSoundsEnabled
             }
         }
     }

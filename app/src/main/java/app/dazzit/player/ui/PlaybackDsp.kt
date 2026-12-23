@@ -39,9 +39,11 @@ internal class PlaybackDsp(
         val extras = if (track?.id?.startsWith("peer:") == true)
             local.copy(replayGain = ReplayGainSettings()) else local
         val gain = extras.replayGain.trackGain(track, st.playbackMode)
+        val balanceActive = kotlin.math.abs(settings.channelBalance) > 0.005f
+        app.dazzit.player.core.dsp.PcmEffects.globalChannelBalance = settings.channelBalance.coerceIn(-1f, 1f)
         val composed = DspChainComposer.composeEffectivePreset(st.eqEnabled, st.eqPreset, extras)
         corePlayer.setEq(composed)
-        corePlayer.setDitherActive(DspChainComposer.nonEqActive(extras))
+        corePlayer.setDitherActive(DspChainComposer.nonEqActive(extras) || balanceActive)
         localEngine.setEqPreset(composed)
         localEngine.setDitherSettings(settings.ditherSettings)
         localEngine.setTuning432(settings.tuning432)

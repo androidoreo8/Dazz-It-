@@ -169,7 +169,7 @@ internal fun vinylStylusPositionOffset(
     )
 }
 
-private fun distancePointToSegment(p: Offset, a: Offset, b: Offset): Float {
+internal fun distancePointToSegment(p: Offset, a: Offset, b: Offset): Float {
     val abX = b.x - a.x
     val abY = b.y - a.y
     val lenSq = abX * abX + abY * abY
@@ -230,6 +230,52 @@ fun VinylNowPlayingScreen(
     val sharedCtx = LocalSharedPlayerTransition.current
     val scope = rememberCoroutineScope()
     val vinylCfg = uiState.settings.vinylPlayerConfig
+    if (vinylCfg.deckVariation == app.dazzit.player.data.VinylDeckVariation.EDGE_ZOOMED) {
+        VinylEdgeNowPlayingScreen(
+            uiState = uiState,
+            onOpenAudioFile = onOpenAudioFile,
+            onMinimize = onMinimize,
+            onNavigateHome = onNavigateHome,
+            onNavigateLibrary = onNavigateLibrary,
+            onNavigateEq = onNavigateEq,
+            onNavigateProbe = onNavigateProbe,
+            onNavigateSettings = onNavigateSettings,
+            onTogglePlayPause = onTogglePlayPause,
+            onSkipNext = onSkipNext,
+            onSkipPrevious = onSkipPrevious,
+            onStopAndReset = onStopAndReset,
+            onRestartTrack = onRestartTrack,
+            onCyclePlaybackMode = onCyclePlaybackMode,
+            onSeekTo = onSeekTo,
+            onVolumeChange = onVolumeChange,
+            onToggleLyrics = onToggleLyrics,
+            onDockIndexChange = onDockIndexChange,
+            onPivotSmartDj = onPivotSmartDj,
+            onSelectTrack = onSelectTrack,
+            onSetSmartDjVoice = onSetSmartDjVoice,
+            onSetSmartTransitions = onSetSmartTransitions,
+            onLoadLrcFile = onLoadLrcFile,
+            onRefreshLyrics = onRefreshLyrics,
+            onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
+            onToggleAutoRomanize = onToggleAutoRomanize,
+            onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
+            onViewLocalMetadata = onViewLocalMetadata,
+            onPlayFromUpNext = onPlayFromUpNext,
+            onRemoveFromUpNext = onRemoveFromUpNext,
+            onMoveUpNext = onMoveUpNext,
+            onClearUpNext = onClearUpNext,
+            onToggleLikeTrack = onToggleLikeTrack,
+            onAddTrackToPlaylist = onAddTrackToPlaylist,
+            onCreatePlaylist = onCreatePlaylist,
+            sharedVisibilityScope = sharedVisibilityScope,
+            onSheetDragDelta = onSheetDragDelta,
+            onSheetDragEnd = onSheetDragEnd,
+            onSheetDragCancel = onSheetDragCancel,
+            onCommitMechanicalPlayback = onCommitMechanicalPlayback,
+            onCancelMechanicalPlayback = onCancelMechanicalPlayback,
+        )
+        return
+    }
 
     // Platter motor backlash kick on pause / resume transitions
     val motorKickDeg = remember { Animatable(0f) }
@@ -774,32 +820,22 @@ fun VinylNowPlayingScreen(
             val horizMarginPx = with(density) { 4.dp.toPx() }
             val vertMarginPx = with(density) { 8.dp.toPx() }
             val maxSafeRadiusPx = min(
-                (stageW - horizMarginPx) * 0.50f,
-                (stageH - vertMarginPx) / 2.34f,
+                (stageW - horizMarginPx) * 0.49f,
+                (stageH - vertMarginPx) / 2.12f,
             ).coerceIn(
                 with(density) { 92.dp.toPx() },
-                with(density) { 420.dp.toPx() },
+                with(density) { 460.dp.toPx() },
             )
             val sizedRadiusPx = (maxSafeRadiusPx * vinylCfg.uiSize.coerceIn(0.50f, 1.0f))
                 .coerceAtLeast(with(density) { 78.dp.toPx() })
-            val effectiveScale = vinylCfg.uiScale.coerceIn(0.70f, (maxSafeRadiusPx / sizedRadiusPx).coerceIn(1.0f, 1.22f))
-            val isEdgeZoomed = vinylCfg.deckVariation == app.dazzit.player.data.VinylDeckVariation.EDGE_ZOOMED
-            val platterRadiusPx = if (isEdgeZoomed) {
-                // Fit the ENTIRE vinyl disc + gimbal + tonearm cleanly with zero top/bottom/right clipping.
-                min(stageH * 0.40f, stageW * 0.40f).coerceAtMost(with(density) { 360.dp.toPx() })
-            } else {
-                (sizedRadiusPx * effectiveScale).coerceAtMost(maxSafeRadiusPx)
-            }
+            val effectiveScale = vinylCfg.uiScale.coerceIn(0.70f, (maxSafeRadiusPx / sizedRadiusPx).coerceIn(1.0f, 1.25f))
+            val isEdgeZoomed = false
+            val platterRadiusPx = (sizedRadiusPx * effectiveScale).coerceAtMost(maxSafeRadiusPx)
             val platterDiameterDp = with(density) { (platterRadiusPx * 2f).toDp() }
             val discDiameterDp = platterDiameterDp * (380f / 400f)
             val labelDiameterDp = discDiameterDp * (128f / 380f)
 
-            val topMarginPx = if (isEdgeZoomed) {
-                // Guarantee positive top margin so the north rim is NEVER clipped.
-                ((stageH - platterRadiusPx * 2.28f) * 0.35f).coerceAtLeast(with(density) { 12.dp.toPx() })
-            } else {
-                ((stageH - platterRadiusPx * 2.34f) * 0.42f).coerceAtLeast(with(density) { 4.dp.toPx() })
-            }
+            val topMarginPx = ((stageH - platterRadiusPx * 2.12f) * 0.36f).coerceAtLeast(with(density) { 4.dp.toPx() })
             val platterCenter = Offset(
                 x = if (isEdgeZoomed) {
                     // Keep the vinyl + left-side tonearm gimbal completely inside the viewport.
@@ -1210,7 +1246,6 @@ fun VinylNowPlayingScreen(
                                 var parkedNotified = false
                                 lastArmSeekMs = -1L
 
-                                emitPlayerSfx(PlayerUiSfx.VINYL_ARM_LIFT)
                                 isTonearmLifted = true
 
                                 try {
@@ -1262,7 +1297,6 @@ fun VinylNowPlayingScreen(
                                                 } else {
                                                     val needsAudioStart = !latestIsPlaying || latestIsGatePending
                                                     isArmSettling = true
-                                                    emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
                                                     if (needsAudioStart) {
                                                         isEngagingSwingingOverGroove = true
                                                         scope.launch {
@@ -1520,6 +1554,8 @@ fun VinylNowPlayingScreen(
                             isPlaying = isStylusActive,
                             shadowOnly = true,
                             shadowAlpha = shadowAlpha,
+                            isStraight = vinylCfg.tonearmStyle == app.dazzit.player.data.VinylTonearmStyle.STYLE_2_EDGE_STRAIGHT,
+                            tonearmFinish = vinylCfg.tonearmFinish,
                         )
                     }
                 }
@@ -1535,6 +1571,8 @@ fun VinylNowPlayingScreen(
                             tertiaryAccent = colorScheme.tertiary,
                             isPlaying = isStylusActive,
                             shadowOnly = false,
+                            isStraight = vinylCfg.tonearmStyle == app.dazzit.player.data.VinylTonearmStyle.STYLE_2_EDGE_STRAIGHT,
+                            tonearmFinish = vinylCfg.tonearmFinish,
                         )
                     }
                 }
@@ -1599,6 +1637,8 @@ private fun DrawScope.drawTonearmGeometry(
     isPlaying: Boolean,
     shadowOnly: Boolean,
     shadowAlpha: Float = 0.45f,
+    isStraight: Boolean = false,
+    tonearmFinish: app.dazzit.player.data.VinylTonearmFinish = app.dazzit.player.data.VinylTonearmFinish.BRUSHED_SILVER,
 ) {
     val px = pivot.x
     val py = pivot.y
@@ -1607,17 +1647,21 @@ private fun DrawScope.drawTonearmGeometry(
 
     val armTubePath = Path().apply {
         moveTo(px, py + 10f * s)
-        lineTo(px, py + 74f * s)
-        cubicTo(
-            px, py + 106f * s,
-            px - 13f * s, py + 128f * s,
-            px - 8f * s, py + 154f * s,
-        )
-        cubicTo(
-            px - 4f * s, py + 171f * s,
-            px + 6f * s, py + 180f * s,
-            px + 10f * s, py + 190f * s,
-        )
+        if (isStraight) {
+            lineTo(px + 10f * s, py + 190f * s)
+        } else {
+            lineTo(px, py + 74f * s)
+            cubicTo(
+                px, py + 106f * s,
+                px - 13f * s, py + 128f * s,
+                px - 8f * s, py + 154f * s,
+            )
+            cubicTo(
+                px - 4f * s, py + 171f * s,
+                px + 6f * s, py + 180f * s,
+                px + 10f * s, py + 190f * s,
+            )
+        }
     }
 
     if (shadowOnly) {
@@ -1649,11 +1693,22 @@ private fun DrawScope.drawTonearmGeometry(
         return
     }
 
+    val armMetalColors = when (tonearmFinish) {
+        app.dazzit.player.data.VinylTonearmFinish.MATTE_BLACK -> listOf(
+            Color(0xFF14171A), Color(0xFF343A40), Color(0xFF212529), Color(0xFF0E1012),
+        )
+        app.dazzit.player.data.VinylTonearmFinish.CHAMPAGNE_GOLD -> listOf(
+            Color(0xFF7B6334), Color(0xFFE8D19A), Color(0xFFBFA062), Color(0xFF5A4622),
+        )
+        app.dazzit.player.data.VinylTonearmFinish.BRUSHED_SILVER -> listOf(
+            Color(0xFF4A5255), Color(0xFFD4DCE0), Color(0xFF8C979B), Color(0xFF2E3436),
+        )
+    }
     val armMetalBrush = Brush.horizontalGradient(
-        0.00f to Color(0xFF4A5255),
-        0.35f to Color(0xFFD4DCE0),
-        0.65f to Color(0xFF8C979B),
-        1.00f to Color(0xFF2E3436),
+        0.00f to armMetalColors[0],
+        0.35f to armMetalColors[1],
+        0.65f to armMetalColors[2],
+        1.00f to armMetalColors[3],
         startX = px - 12f * s,
         endX = px + 14f * s,
     )
@@ -1748,17 +1803,21 @@ private fun DrawScope.drawTonearmGeometry(
     )
     val armHighlightPath = Path().apply {
         moveTo(px + 1f * s, py + 12f * s)
-        lineTo(px + 1f * s, py + 74f * s)
-        cubicTo(
-            px + 1f * s, py + 106f * s,
-            px - 12f * s, py + 128f * s,
-            px - 7f * s, py + 154f * s,
-        )
-        cubicTo(
-            px - 3f * s, py + 171f * s,
-            px + 7f * s, py + 180f * s,
-            px + 11f * s, py + 190f * s,
-        )
+        if (isStraight) {
+            lineTo(px + 11f * s, py + 190f * s)
+        } else {
+            lineTo(px + 1f * s, py + 74f * s)
+            cubicTo(
+                px + 1f * s, py + 106f * s,
+                px - 12f * s, py + 128f * s,
+                px - 7f * s, py + 154f * s,
+            )
+            cubicTo(
+                px - 3f * s, py + 171f * s,
+                px + 7f * s, py + 180f * s,
+                px + 11f * s, py + 190f * s,
+            )
+        }
     }
     drawPath(
         path = armHighlightPath,

@@ -113,12 +113,12 @@ internal fun solveEdgeTonearmAngleDeg(
     val h = kotlin.math.sqrt(hSq)
     val mx = pivot.x + a * (dx / d)
     val my = pivot.y + a * (dy / d)
-    // Choose the lower-right intersection so the arm sweeps naturally across the right/bottom groove arc
+    // Choose the upper-right intersection so the bottom-right tonearm sweeps cleanly up-left across the groove arc
     val ix1 = mx + h * (-dy / d)
     val iy1 = my + h * (dx / d)
     val ix2 = mx - h * (-dy / d)
     val iy2 = my - h * (dx / d)
-    val (tx, ty) = if (iy1 >= iy2) ix1 to iy1 else ix2 to iy2
+    val (tx, ty) = if (iy1 <= iy2) ix1 to iy1 else ix2 to iy2
     // Clockwise angle from straight-down (+Y) axis
     val rad = kotlin.math.atan2(pivot.x - tx, ty - pivot.y)
     return (rad * (180.0 / PI)).toFloat()
@@ -192,24 +192,31 @@ internal fun computeEdgeTonearmGeometry(
 ): EdgeTonearmGeometry {
     val wPx = widthPx.coerceAtLeast(1f)
     val hPx = heightPx.coerceAtLeast(1f)
-    val topInsetPx = hPx * 0.06f
-    val discRadiusPx = (hPx * 0.42f).coerceAtLeast(1f)
+    val isLandscape = wPx > hPx * 1.1f
+    val topInsetPx = if (isLandscape) hPx * 0.05f else hPx * 0.06f
+    val discRadiusPx = (if (isLandscape) hPx * 0.44f else hPx * 0.42f).coerceAtLeast(1f)
     val discCenter = Offset(
-        x = wPx * 0.82f - discRadiusPx,
+        // In landscape, anchor the cropped vinyl firmly to the LEFT edge leaving room on the right for title/lyrics/controls.
+        x = if (isLandscape) discRadiusPx * 0.42f else wPx * 0.82f - discRadiusPx,
         y = topInsetPx + discRadiusPx,
     )
     val labelRadiusPx = discRadiusPx * 0.42f
     val rOuterGroove = discRadiusPx * 0.94f
     val rInnerGroove = (labelRadiusPx * 1.12f).coerceAtLeast(discRadiusPx * 0.48f)
-    val pivot = Offset(x = wPx * 0.88f, y = hPx * 0.14f)
+    // Bottom-right gimbal mount sweeping up-left across outer -> inner grooves
+    val pivot = Offset(
+        x = if (isLandscape) (discCenter.x + discRadiusPx * 1.24f).coerceAtMost(wPx * 0.56f) else wPx * 0.88f,
+        y = if (isLandscape) hPx * 0.78f else hPx * 0.80f,
+    )
     val d = hypot(discCenter.x - pivot.x, discCenter.y - pivot.y)
     // Ensure arm reaches both rInnerGroove and rOuterGroove cleanly on any aspect ratio
     val minReachLen = kotlin.math.max(kotlin.math.abs(d - rInnerGroove), kotlin.math.abs(d - rOuterGroove))
     val maxReachLen = (d + rInnerGroove).coerceAtLeast(minReachLen + 8f)
-    val desiredLen = (minReachLen + discRadiusPx * 0.10f).coerceIn(minReachLen + 4f, maxReachLen - 4f)
-    val outerDeg = solveEdgeTonearmAngleDeg(pivot, discCenter, desiredLen, rOuterGroove) ?: EDGE_ARM_OUTER_DEG
-    val innerDeg = solveEdgeTonearmAngleDeg(pivot, discCenter, desiredLen, rInnerGroove) ?: EDGE_ARM_INNER_DEG
-    val parkedDeg = outerDeg - 12f
+    val desiredLen = (minReachLen + discRadiusPx * 0.14f).coerceIn(minReachLen + 4f, maxReachLen - 4f)
+    val outerDeg = solveEdgeTonearmAngleDeg(pivot, discCenter, desiredLen, rOuterGroove) ?: 132f
+    val innerDeg = solveEdgeTonearmAngleDeg(pivot, discCenter, desiredLen, rInnerGroove) ?: 106f
+    // Swing clockwise (right, away from the disc edge) when paused
+    val parkedDeg = outerDeg + 14f
     return EdgeTonearmGeometry(
         discRadiusPx = discRadiusPx,
         discCenter = discCenter,
@@ -296,13 +303,20 @@ fun VinylEdgeNowPlayingScreen(
     val sharedCtx = LocalSharedPlayerTransition.current
     val scope = rememberCoroutineScope()
     val vinylCfg = uiState.settings.vinylPlayerConfig
-    val isFrostedClear = vinylCfg.edgeDiscMaterial == VinylEdgeDiscMaterial.FROSTED_CLEAR
+    val isFrostedClear = vinylCfg.recordFinish == app.dazzit.player.data.VinylRecordFinish.FROSTED_CLEAR
+    val artPalette = app.dazzit.player.ui.theme.rememberArtworkPalette(
+        artworkUri = uiState.activeTrack?.uri,
+        coverUrl = uiState.activeTrack?.coverUrl,
+        fallbackKey = uiState.activeTrack?.album ?: uiState.activeTrack?.title,
+    )
 
     var isSwapping by remember { mutableStateOf(false) }
     var isEngagingPlay by remember { mutableStateOf(false) }
     var engageJob by remember { mutableStateOf<Job?>(null) }
     var isTonearmLifted by remember { mutableStateOf(false) }
     var isScrubbingBar by remember { mutableStateOf(false) }
+    var isDraggingArmDirect by remember { mutableStateOf(false) }
+    var draggingArmAngleDeg by remember { mutableFloatStateOf(0f) }
     var scrubPreviewProgress by remember { mutableFloatStateOf(0f) }
     var scratchOffsetDeg by remember { mutableFloatStateOf(0f) }
 
@@ -458,7 +472,9 @@ fun VinylEdgeNowPlayingScreen(
     val activeProgress = if (isScrubbingBar) effectiveProgress else liveProgress
     val targetArmDeg = run {
         val g = armGeometry
-        if (g == null) {
+        if (isDraggingArmDirect) {
+            draggingArmAngleDeg
+        } else if (g == null) {
             if (isScrubbingBar || isEngagingPlay || uiState.isPlaying) {
                 EDGE_ARM_OUTER_DEG + activeProgress * (EDGE_ARM_INNER_DEG - EDGE_ARM_OUTER_DEG)
             } else {
@@ -474,7 +490,7 @@ fun VinylEdgeNowPlayingScreen(
     }
     val animatedArmDeg by animateFloatAsState(
         targetValue = targetArmDeg,
-        animationSpec = if (isScrubbingBar || !motion.enabled) {
+        animationSpec = if (isScrubbingBar || isDraggingArmDirect || !motion.enabled) {
             tween(durationMillis = 0)
         } else {
             spring(dampingRatio = 0.80f, stiffness = 175f)
@@ -521,7 +537,8 @@ fun VinylEdgeNowPlayingScreen(
         onSheetDragDelta = onSheetDragDelta,
         onSheetDragEnd = onSheetDragEnd,
         onSheetDragCancel = onSheetDragCancel,
-        unclippedFullScreenStage = true,
+        // Use AnalogNowPlayingShell's split landscape UI matching Full Platter (left stage + right controls)
+        unclippedFullScreenStage = false,
         stageVisual = { _, _, _ ->
             BoxWithConstraints(
                 modifier = Modifier
@@ -548,10 +565,10 @@ fun VinylEdgeNowPlayingScreen(
                     }
                 }
 
-                // Wide invisible seek bar directly below the tonearm spanning the FULL vinyl radius
+                // Wide invisible seek bar directly above/beside the bottom-right tonearm spanning the FULL vinyl radius
                 val seekBarRightX = (wPx * 0.96f).coerceAtLeast(discRadiusPx)
                 val seekBarLeftX = (seekBarRightX - discRadiusPx).coerceAtLeast(0f)
-                val seekBarTopY = (pivot.y + armLengthPx * 0.16f).coerceAtLeast(0f)
+                val seekBarTopY = (pivot.y - armLengthPx * 0.35f).coerceAtLeast(0f)
                 val seekBarBottomY = (hPx * 0.96f).coerceAtLeast(seekBarTopY + 48f)
 
                 val slideOffsetPx = swapSlideRatio.value * wPx * 0.7f
@@ -568,6 +585,12 @@ fun VinylEdgeNowPlayingScreen(
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 val downPos = down.position
 
+                                val currentTip = edgeStylusTipOffset(pivot, armLengthPx, animatedArmDeg)
+                                val hitsTonearm = !vinylCfg.disableTonearmSeekbar && (
+                                    hypot(downPos.x - currentTip.x, downPos.y - currentTip.y) <= with(density) { 56.dp.toPx() } ||
+                                        hypot(downPos.x - pivot.x, downPos.y - pivot.y) <= with(density) { 40.dp.toPx() } ||
+                                        distancePointToSegment(downPos, pivot, currentTip) <= with(density) { 36.dp.toPx() }
+                                    )
                                 val inSeekCorridor = !vinylCfg.disableTonearmSeekbar &&
                                     isPointInEdgeInvisibleSeekBar(
                                         point = downPos,
@@ -581,7 +604,62 @@ fun VinylEdgeNowPlayingScreen(
                                 var totalDy = 0f
                                 var dragged = false
 
-                                if (inSeekCorridor) {
+                                if (hitsTonearm) {
+                                    // Full Platter tonearm parity: tap = play/pause, drag on grooves = seek, drag off vinyl = pause!
+                                    emitPlayerSfx(PlayerUiSfx.VINYL_ARM_LIFT)
+                                    isTonearmLifted = true
+                                    var draggedOffVinyl = false
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            isTonearmLifted = false
+                                            isScrubbingBar = false
+                                            isDraggingArmDirect = false
+                                            if (!dragged) {
+                                                togglePlaybackWithCue()
+                                            } else if (draggedOffVinyl) {
+                                                if (latestIsPlaying) latestOnTogglePlayPause()
+                                                emitPlayerSfx(PlayerUiSfx.VINYL_ARM_LIFT)
+                                            } else if (latestDurationMs > 0L) {
+                                                val targetMs = (scrubPreviewProgress * latestDurationMs).roundToLong()
+                                                latestOnSeekTo(targetMs)
+                                                emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
+                                                if (!latestIsPlaying) startPlayWithCue()
+                                            }
+                                            break
+                                        }
+                                        val delta = change.position - change.previousPosition
+                                        totalDx += delta.x
+                                        totalDy += delta.y
+                                        if (!dragged && hypot(totalDx, totalDy) > 10f) {
+                                            dragged = true
+                                            isScrubbingBar = true
+                                        }
+                                        if (dragged) {
+                                            change.consume()
+                                            // Unwrap angle smoothly around outerAngleDeg so crossing -180/+180 never teleports!
+                                            val rawDeg = (kotlin.math.atan2(pivot.x - change.position.x, change.position.y - pivot.y) * (180.0 / PI)).toFloat()
+                                            var deltaDeg = rawDeg - geom.outerAngleDeg
+                                            while (deltaDeg > 180f) deltaDeg -= 360f
+                                            while (deltaDeg < -180f) deltaDeg += 360f
+                                            val unwrappedDeg = geom.outerAngleDeg + deltaDeg
+                                            val minDeg = minOf(geom.innerAngleDeg, geom.outerAngleDeg) - 2f
+                                            val maxDeg = maxOf(geom.parkedAngleDeg, geom.outerAngleDeg) + 4f
+                                            val clampedDeg = unwrappedDeg.coerceIn(minDeg, maxDeg)
+                                            draggingArmAngleDeg = clampedDeg
+                                            isDraggingArmDirect = true
+                                            val distFromCenter = hypot(change.position.x - discCenter.x, change.position.y - discCenter.y)
+                                            if (distFromCenter > geom.rOuterGroove * 1.04f || clampedDeg > geom.outerAngleDeg + 1f) {
+                                                draggedOffVinyl = true
+                                            } else {
+                                                draggedOffVinyl = false
+                                                val span = (geom.rOuterGroove - geom.rInnerGroove).coerceAtLeast(1f)
+                                                scrubPreviewProgress = ((geom.rOuterGroove - distFromCenter) / span).coerceIn(0f, 1f)
+                                            }
+                                        }
+                                    }
+                                } else if (inSeekCorridor) {
                                     // Check if user moved into a seek drag or tapped the seek corridor
                                     while (true) {
                                         val event = awaitPointerEvent()
@@ -693,7 +771,7 @@ fun VinylEdgeNowPlayingScreen(
                             val resolvedBase = app.dazzit.player.ui.components.resolveVinylBaseColor(
                                 colorMode = vinylCfg.colorMode,
                                 customColorArgb = vinylCfg.customVinylColorArgb,
-                                albumAccent = Color(0xFF5FB8D8),
+                                albumAccent = artPalette.vibrant,
                                 isFrostedDefault = isFrostedClear,
                             )
                             drawCustomizedVinylDisc(
@@ -702,7 +780,7 @@ fun VinylEdgeNowPlayingScreen(
                                 labelRadius = labelRadiusPx,
                                 finish = vinylCfg.recordFinish,
                                 baseColor = resolvedBase,
-                                secondaryAccent = Color(0xFFE07AA8),
+                                secondaryAccent = artPalette.secondary,
                                 platterAngleDeg = platterAngle,
                                 grooveSheenIntensity = vinylCfg.grooveSheenIntensity,
                                 drawGrooves = true,
@@ -927,29 +1005,61 @@ fun VinylEdgeNowPlayingScreen(
                                 cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
                             )
 
-                            // Brushed aluminum arm tube
-                            drawLine(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(Color(0xFF94A0AA), Color(0xFFF3F7FA), Color(0xFF7F8B95)),
-                                    startX = pivot.x - 4.dp.toPx(),
-                                    endX = pivot.x + 4.dp.toPx(),
-                                ),
-                                start = Offset(pivot.x, pivot.y - 12.dp.toPx()),
-                                end = Offset(pivot.x, elbowY),
-                                strokeWidth = 7.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            )
-                            drawLine(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(Color(0xFF94A0AA), Color(0xFFF3F7FA), Color(0xFF7F8B95)),
-                                    startX = pivot.x - 4.dp.toPx(),
-                                    endX = tipX + 4.dp.toPx(),
-                                ),
-                                start = Offset(pivot.x, elbowY),
-                                end = Offset(tipX, tipY - 22.dp.toPx()),
-                                strokeWidth = 6.5.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            )
+                            // Brushed aluminum arm tube (honors Tonearm Finish + Tonearm Style!)
+                            val edgeArmColors = when (vinylCfg.tonearmFinish) {
+                                app.dazzit.player.data.VinylTonearmFinish.MATTE_BLACK -> listOf(Color(0xFF1D2126), Color(0xFF3E454E), Color(0xFF15181C))
+                                app.dazzit.player.data.VinylTonearmFinish.CHAMPAGNE_GOLD -> listOf(Color(0xFF9C804A), Color(0xFFF0DAA4), Color(0xFF7D6333))
+                                app.dazzit.player.data.VinylTonearmFinish.BRUSHED_SILVER -> listOf(Color(0xFF94A0AA), Color(0xFFF3F7FA), Color(0xFF7F8B95))
+                            }
+                            val isSCurveArm = vinylCfg.tonearmStyle == app.dazzit.player.data.VinylTonearmStyle.STYLE_1_FULL_PLATTER
+                            if (isSCurveArm) {
+                                val sCurvePath = androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(pivot.x, pivot.y - 12.dp.toPx())
+                                    lineTo(pivot.x, pivot.y + localTipY * 0.35f)
+                                    cubicTo(
+                                        pivot.x, pivot.y + localTipY * 0.56f,
+                                        pivot.x - 16.dp.toPx(), pivot.y + localTipY * 0.68f,
+                                        pivot.x - 9.dp.toPx(), pivot.y + localTipY * 0.80f,
+                                    )
+                                    cubicTo(
+                                        pivot.x - 2.dp.toPx(), pivot.y + localTipY * 0.88f,
+                                        tipX - 2.dp.toPx(), tipY - 30.dp.toPx(),
+                                        tipX, tipY - 22.dp.toPx(),
+                                    )
+                                }
+                                drawPath(
+                                    path = sCurvePath,
+                                    brush = Brush.horizontalGradient(
+                                        colors = edgeArmColors,
+                                        startX = pivot.x - 16.dp.toPx(),
+                                        endX = tipX + 6.dp.toPx(),
+                                    ),
+                                    style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round),
+                                )
+                            } else {
+                                drawLine(
+                                    brush = Brush.horizontalGradient(
+                                        colors = edgeArmColors,
+                                        startX = pivot.x - 4.dp.toPx(),
+                                        endX = pivot.x + 4.dp.toPx(),
+                                    ),
+                                    start = Offset(pivot.x, pivot.y - 12.dp.toPx()),
+                                    end = Offset(pivot.x, elbowY),
+                                    strokeWidth = 7.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                )
+                                drawLine(
+                                    brush = Brush.horizontalGradient(
+                                        colors = edgeArmColors,
+                                        startX = pivot.x - 4.dp.toPx(),
+                                        endX = tipX + 4.dp.toPx(),
+                                    ),
+                                    start = Offset(pivot.x, elbowY),
+                                    end = Offset(tipX, tipY - 22.dp.toPx()),
+                                    strokeWidth = 6.5.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                )
+                            }
 
                             // Machined gimbal saddle cap
                             drawRoundRect(
@@ -1008,45 +1118,7 @@ fun VinylEdgeNowPlayingScreen(
                         }
                     }
 
-                    // 4. Frosted Clear / Gloss Black Disc Material Quick Toggle Pill
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color(0xFF13181E).copy(alpha = 0.72f),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .statusBarsPadding()
-                            .padding(start = 12.dp, top = 8.dp)
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(999.dp))
-                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
-                            .clickable {
-                                val next = if (isFrostedClear) {
-                                    VinylEdgeDiscMaterial.GLOSS_BLACK
-                                } else {
-                                    VinylEdgeDiscMaterial.FROSTED_CLEAR
-                                }
-                                onUpdateVinylConfig(vinylCfg.copy(edgeDiscMaterial = next))
-                            }
-                            .testTag("vinyl_edge_material_toggle"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Album,
-                                contentDescription = "Toggle Frosted Clear or Gloss Black vinyl",
-                                tint = Color.White.copy(alpha = 0.88f),
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = vinylCfg.edgeDiscMaterial.title,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.92f),
-                            )
-                        }
-                    }
+                    // Top-left finish label pill removed — all finishes live unified in Settings -> Record Finish.
 
                     // 5. Crisp Scrub HUD Pill while dragging the wide invisible radial seek bar
                     if (isScrubbingBar && uiState.durationMs > 0L) {

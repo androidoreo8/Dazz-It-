@@ -474,6 +474,40 @@ fun DrawScope.drawCustomizedVinylDisc(
                 center = center,
             )
         }
+        VinylRecordFinish.FROSTED_CLEAR -> {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.00f to Color(0xFFE6EEF2).copy(alpha = 0.92f),
+                        0.52f to Color(0xFFD5E1E8).copy(alpha = 0.84f),
+                        0.78f to Color(0xFFB3C3CD).copy(alpha = 0.78f),
+                        0.96f to Color(0xFF8EA1AE).copy(alpha = 0.74f),
+                        1.00f to Color(0xFFDDE7EE).copy(alpha = 0.90f),
+                    ),
+                    center = center,
+                    radius = radius,
+                ),
+                radius = radius,
+                center = center,
+            )
+        }
+        VinylRecordFinish.GLOSS_BLACK -> {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.00f to Color(0xFF1A1D22),
+                        0.55f to Color(0xFF0E1014),
+                        0.88f to Color(0xFF08090C),
+                        0.96f to Color(0xFF23272E),
+                        1.00f to Color(0xFF14171C),
+                    ),
+                    center = center,
+                    radius = radius,
+                ),
+                radius = radius,
+                center = center,
+            )
+        }
     }
 
     // 2. Anisotropic specular sheen wedge

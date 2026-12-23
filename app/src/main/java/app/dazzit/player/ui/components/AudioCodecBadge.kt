@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -221,6 +223,48 @@ fun FidelityStatusWithCodecBadge(
             status = status,
             onClick = onClick,
         )
+        val dazzerMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsState()
+        val dazzerResult = remember(track?.id, track?.codec, track?.format, track?.bitrateKbps) {
+            app.dazzit.player.core.DazzerPointsEngine.scoreTrack(track)
+        }
+        if (dazzerMode != app.dazzit.player.core.DazzerPointsDisplayMode.OFF && dazzerResult != null) {
+            val badgeAccent = when {
+                dazzerResult.score >= 90 -> Color(0xFFF5C542)
+                dazzerResult.score >= 76 -> Color(0xFF38BDF8)
+                else -> Color(0xFF94A3B8)
+            }
+            val isCircle = dazzerMode == app.dazzit.player.core.DazzerPointsDisplayMode.NUMBER_ONLY ||
+                dazzerMode == app.dazzit.player.core.DazzerPointsDisplayMode.GRADE_ONLY
+            androidx.compose.material3.Surface(
+                shape = CircleShape,
+                color = Color(0xFF0E131B).copy(alpha = 0.78f),
+                border = androidx.compose.foundation.BorderStroke(1.dp, badgeAccent.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .then(if (isCircle) Modifier.size(30.dp) else Modifier)
+                    .clickable { app.dazzit.player.core.DazzerPointsState.cycle() }
+                    .testTag("dazzer_points_badge"),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(
+                        horizontal = if (isCircle) 0.dp else 9.dp,
+                        vertical = if (isCircle) 0.dp else 3.dp,
+                    ),
+                ) {
+                    Text(
+                        text = when (dazzerMode) {
+                            app.dazzit.player.core.DazzerPointsDisplayMode.NUMBER_ONLY -> "${dazzerResult.score}"
+                            app.dazzit.player.core.DazzerPointsDisplayMode.GRADE_ONLY -> dazzerResult.grade
+                            else -> "${dazzerResult.grade} · ${dazzerResult.score}"
+                        },
+                        color = badgeAccent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
         PidazzingStatusPill()
         AnimatedVisibility(
             visible = showCodecBadge && spec != null,

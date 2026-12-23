@@ -307,6 +307,7 @@ internal fun AnalogNowPlayingShell(
             "playback_mode" -> onCyclePlaybackMode(1)
             "smart_dj" -> showSmartDjSheet = true
             "dac_probe" -> onNavigateProbe()
+            "dac_it" -> extraActions.onOpenDacIt()
             "settings" -> onNavigateSettings()
         }
     }
@@ -346,6 +347,7 @@ internal fun AnalogNowPlayingShell(
         if (!PlayerControls.performance(androidx.compose.ui.platform.LocalContext.current).value) AmbientAlbumMeshBackdrop(
             trackUri = activeTrack?.uri,
             isPlaying = uiState.isPlaying,
+            backdropStyle = settings.playerBackdropStyle,
             modifier = Modifier.fillMaxSize(),
         )
         SpotifyCanvasBackdrop(
