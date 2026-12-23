@@ -930,6 +930,21 @@ fun StitchMiniplayerCard(
     shareTransitionEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    if (LocalAppUiShell.current == AppUiShell.OBBY) {
+        ObbyFloatingMiniplayer(
+            track = track,
+            isPlaying = isPlaying,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            onOpenNowPlaying = onOpenNowPlaying,
+            onSkipNext = onSkipNext,
+            onSkipPrevious = onSkipPrevious,
+            onTogglePlayPause = onTogglePlayPause,
+            onDismissMiniplayer = onDismissMiniplayer,
+            modifier = modifier,
+        )
+        return
+    }
     val motion = LocalDazzitMotion.current
     val haptic = LocalHapticFeedback.current
     val adaptive = LocalDazzitAdaptive.current
@@ -1475,6 +1490,14 @@ fun StitchPrimaryNavBar(
     onTogglePlayPause: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    if (LocalAppUiShell.current == AppUiShell.OBBY) {
+        ObbyFloatingIconNavBar(
+            activeTab = activeTab,
+            onSelectTab = onSelectTab,
+            modifier = modifier,
+        )
+        return
+    }
     val motion = LocalDazzitMotion.current
     val haptic = LocalHapticFeedback.current
     val adaptive = LocalDazzitAdaptive.current

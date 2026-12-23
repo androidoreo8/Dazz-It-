@@ -18,8 +18,13 @@ enum class AppUiShell(
     val isAvailable: Boolean,
 ) {
     XROSS_MEDIA_BAR(
-        title = "XrossMediaBar (XMB)",
+        title = "Daxx",
         subtitle = "Classic Sony PS3 / PSP Go silk-wave horizontal cross-bar",
+        isAvailable = true,
+    ),
+    OBBY(
+        title = "Obby",
+        subtitle = "Minimal obsidian frosted-glass shell with icon-only capsule navigation",
         isAvailable = true,
     ),
     ALTERNATIVE_PREVIEW(
@@ -41,8 +46,8 @@ val LocalAppUiShell = compositionLocalOf { AppUiShell.XROSS_MEDIA_BAR }
 
 /**
  * Modular shell switcher host wrapping Dazzit's primary workspace.
- * Future full-app UIs can register their own renderer branch inside [AppUiShellHost] without
- * duplicating ViewModel, playback engine, audio pipeline, or navigation state.
+ * Both [AppUiShell.XROSS_MEDIA_BAR] ("Daxx") and [AppUiShell.OBBY] ("Obby") share the exact
+ * same ViewModel, playback engine, audio pipeline, and navigation state.
  */
 @Composable
 fun AppUiShellHost(
@@ -55,7 +60,9 @@ fun AppUiShellHost(
     CompositionLocalProvider(LocalAppUiShell provides resolvedShell) {
         Box(modifier = modifier.fillMaxSize()) {
             when (resolvedShell) {
-                AppUiShell.XROSS_MEDIA_BAR -> xmbContent()
+                AppUiShell.XROSS_MEDIA_BAR,
+                AppUiShell.OBBY,
+                -> xmbContent()
                 AppUiShell.ALTERNATIVE_PREVIEW -> (alternativeContent ?: xmbContent)()
             }
         }

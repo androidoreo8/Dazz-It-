@@ -584,6 +584,24 @@ class MainActivity : ComponentActivity() {
                         onDismissRequest = { vm.confirmNative(false) },
                     )
                 }
+                val shellContext = LocalContext.current
+                var showFirstLaunchShellPicker by remember {
+                    mutableStateOf(!app.dazzit.player.ui.components.ObbyShellPrefs.hasPickedOnFirstLaunch(shellContext))
+                }
+                if (showFirstLaunchShellPicker && !splashOverlayActive) {
+                    app.dazzit.player.ui.components.FirstLaunchShellPickerDialog(
+                        currentShell = uiState.settings.appUiShell,
+                        onConfirm = { picked ->
+                            app.dazzit.player.ui.components.ObbyShellPrefs.markFirstLaunchPicked(shellContext)
+                            showFirstLaunchShellPicker = false
+                            vm.setAppUiShell(picked)
+                            if (picked == app.dazzit.player.ui.components.AppUiShell.OBBY) {
+                                // Auto-pair Dazzle player UI only on first startup when user picks Obby.
+                                vm.setPlayerUiStyle(PlayerUiStyle.APPLE_MUSIC)
+                            }
+                        },
+                    )
+                }
                 AttachFrameMetricsTelemetry(
                     uiState.settings.performanceTelemetryEnabled && !uiState.settings.deepPerformanceMode,
                 )

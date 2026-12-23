@@ -74,6 +74,7 @@ fun HomeScreen(
     val feedState = rememberMusicHomeFeedState(vm)
     val motion = LocalDazzitMotion.current
     val adaptive = LocalDazzitAdaptive.current
+    val isObby = app.dazzit.player.ui.components.LocalAppUiShell.current == app.dazzit.player.ui.components.AppUiShell.OBBY
     val extraActions = LocalPlayerExtraActions.current
     val hPad = adaptive.horizontalPadding
     val collapseState = rememberScrollChromeCollapseState()
@@ -133,7 +134,7 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Transparent),
+                    .background(if (isObby) Color.Black else Color.Transparent),
             ) {
                 if (adaptive.useNavigationRail) {
                     StitchPrimaryNavRail(
@@ -159,6 +160,13 @@ fun HomeScreen(
                             .align(Alignment.Center),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
+                        if (isObby) {
+                            app.dazzit.player.ui.hig.HigLargeTitleBar(
+                                title = "Home",
+                                collapseFraction = collapseFraction,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
                         MusicHomeFeedList(
                             uiState = uiState,
                             feedState = feedState,

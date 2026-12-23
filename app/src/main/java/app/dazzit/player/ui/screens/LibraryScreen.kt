@@ -465,13 +465,22 @@ fun LibraryScreen(
                 )
             }
 
+            val isObbyShell = app.dazzit.player.ui.components.LocalAppUiShell.current == app.dazzit.player.ui.components.AppUiShell.OBBY
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(if (isObbyShell) Color.Black else Color.Transparent)
                     .widthIn(max = adaptive.stageMaxWidth)
                     .align(Alignment.Center),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
+                if (isObbyShell && activeDrillDownItem == null) {
+                    app.dazzit.player.ui.hig.HigLargeTitleBar(
+                        title = "Library",
+                        collapseFraction = 0f,
+                        modifier = Modifier.statusBarsPadding(),
+                    )
+                }
                 // Top XMB Library Header (switches cleanly when Drill-Down is open)
                 if (activeDrillDownItem != null) {
                     Row(

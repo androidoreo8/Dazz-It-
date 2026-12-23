@@ -1,0 +1,454 @@
+package app.dazzit.player.ui.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.dazzit.player.ui.hig.ContinuousRoundedShape
+import app.dazzit.player.ui.hig.HigButton
+import app.dazzit.player.ui.hig.HigButtonSize
+import app.dazzit.player.ui.hig.HigButtonStyle
+import app.dazzit.player.ui.hig.HigCheckmark
+import app.dazzit.player.ui.hig.HigMaterial
+import app.dazzit.player.ui.hig.HigRadius
+import app.dazzit.player.ui.hig.HigType
+import app.dazzit.player.ui.hig.higHairline
+import app.dazzit.player.ui.hig.higMaterial
+import app.dazzit.player.ui.hig.higPressable
+import app.dazzit.player.ui.hig.higSnappySpring
+import app.dazzit.player.ui.hig.rememberHigColors
+import app.dazzit.player.ui.theme.LocalDazzitMotion
+import kotlinx.coroutines.launch
+
+/**
+ * Clean-room "Obby" full-app shell preferences helper.
+ * Tracks first-launch shell selection ("Daxx" vs "Obby") so the prompt only appears once.
+ */
+object ObbyShellPrefs {
+    private const val PREFS_NAME = "dazzit_shell_prefs"
+    private const val KEY_FIRST_LAUNCH_PICKED = "first_launch_shell_picked"
+
+    fun hasPickedOnFirstLaunch(context: android.content.Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .getBoolean(KEY_FIRST_LAUNCH_PICKED, false)
+
+    fun markFirstLaunchPicked(context: android.content.Context) {
+        context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_FIRST_LAUNCH_PICKED, true)
+            .apply()
+    }
+}
+
+/**
+ * Icon-only floating frosted-glass capsule bottom navigation bar for the "Obby" shell.
+ * Keeps every underlying route, ViewModel, and deck/library renderer untouched.
+ */
+@Composable
+fun ObbyFloatingIconNavBar(
+    activeTab: PrimaryNavTab,
+    onSelectTab: (PrimaryNavTab) -> Unit,
+    onOpenSearch: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val colors = rememberHigColors()
+    val haptic = LocalHapticFeedback.current
+    val pillShape = CircleShape
+
+    val items: List<Triple<String, ImageVector, () -> Unit>> = remember(activeTab, onSelectTab, onOpenSearch) {
+        buildList {
+            add(Triple("Home", Icons.Outlined.Home) { onSelectTab(PrimaryNavTab.HOME) })
+            add(Triple("Library", Icons.Outlined.LibraryMusic) { onSelectTab(PrimaryNavTab.LIBRARY) })
+            if (onOpenSearch != null) {
+                add(Triple("Search", Icons.Outlined.Search, onOpenSearch))
+            }
+            add(Triple("Settings", Icons.Outlined.Settings) { onSelectTab(PrimaryNavTab.SETTINGS) })
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .graphicsLayer {
+                    shadowElevation = 20.dp.toPx()
+                    shape = pillShape
+                    clip = false
+                }
+                .higMaterial(material = HigMaterial.Thin, shape = pillShape)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .testTag("obby_floating_nav_bar"),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEach { (label, icon, action) ->
+                val isSelected = when (label) {
+                    "Home" -> activeTab == PrimaryNavTab.HOME
+                    "Library" -> activeTab == PrimaryNavTab.LIBRARY
+                    "Settings" -> activeTab == PrimaryNavTab.SETTINGS
+                    else -> false
+                }
+                Box(
+                    modifier = Modifier
+                        .size(width = 56.dp, height = 40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                            else Color.Transparent,
+                        )
+                        .semantics {
+                            contentDescription = label
+                            selected = isSelected
+                        }
+                        .higPressable(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                action()
+                            },
+                            role = Role.Tab,
+                            pressedScale = 0.92f,
+                        )
+                        .testTag("obby_nav_${label.lowercase()}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = if (isSelected) MaterialTheme.colorScheme.primary else colors.secondaryLabel,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * First-launch shell picker letting users choose between "Daxx" (XrossMediaBar)
+ * and "Obby" (obsidian frosted glass + auto-switching Player UI to Dazzle on first startup).
+ */
+@Composable
+fun FirstLaunchShellPickerDialog(
+    currentShell: AppUiShell,
+    onConfirm: (selectedShell: AppUiShell) -> Unit,
+) {
+    val colors = rememberHigColors()
+    val motion = LocalDazzitMotion.current
+    val shape = remember { ContinuousRoundedShape(HigRadius.sheet) }
+    val cardShape = remember { ContinuousRoundedShape(HigRadius.group) }
+    val scale = remember { Animatable(if (motion.enabled) 0.93f else 1f) }
+    val alpha = remember { Animatable(if (motion.enabled) 0f else 1f) }
+    val springSpec = higSnappySpring<Float>()
+
+    LaunchedEffect(Unit) {
+        if (motion.enabled) {
+            launch { scale.animateTo(1f, springSpec) }
+            launch { alpha.animateTo(1f, springSpec) }
+        } else {
+            scale.snapTo(1f)
+            alpha.snapTo(1f)
+        }
+    }
+
+    val choices = listOf(
+        Triple(
+            AppUiShell.XROSS_MEDIA_BAR,
+            "Daxx",
+            "Classic horizontal silk-wave shell with your current deck.",
+        ),
+        Triple(
+            AppUiShell.OBBY,
+            "Obby",
+            "Minimal obsidian glass, icon-only capsule nav, pairs with Dazzle.",
+        ),
+    )
+    val selected = remember { androidx.compose.runtime.mutableStateOf(currentShell) }
+
+    Dialog(
+        onDismissRequest = { onConfirm(selected.value) },
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                    this.alpha = alpha.value
+                    shadowElevation = 24.dp.toPx()
+                    this.shape = shape
+                    clip = false
+                }
+                .higMaterial(material = HigMaterial.Thick, shape = shape)
+                .padding(20.dp)
+                .testTag("first_launch_shell_picker"),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(text = "Choose your look", style = HigType.title3, color = colors.label)
+            Text(
+                text = "You can switch anytime in Settings → Appearance.",
+                style = HigType.footnote,
+                color = colors.secondaryLabel,
+            )
+
+            choices.forEach { (shell, title, desc) ->
+                val isPicked = selected.value == shell
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(
+                            if (isPicked) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                            else colors.secondaryGroupedBackground,
+                        )
+                        .border(
+                            width = higHairline(),
+                            color = if (isPicked) MaterialTheme.colorScheme.primary else colors.separator,
+                            shape = cardShape,
+                        )
+                        .higPressable(onClick = { selected.value = shell }, pressedScale = 0.985f)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("first_launch_shell_${shell.name.lowercase()}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(text = title, style = HigType.headline, color = colors.label)
+                        Text(text = desc, style = HigType.caption1, color = colors.secondaryLabel)
+                    }
+                    HigCheckmark(visible = isPicked, color = MaterialTheme.colorScheme.primary, size = 18.dp)
+                }
+            }
+
+            HigButton(
+                text = "Continue with ${if (selected.value == AppUiShell.OBBY) "Obby" else "Daxx"}",
+                onClick = { onConfirm(selected.value) },
+                style = HigButtonStyle.Filled,
+                size = HigButtonSize.Large,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .padding(top = 4.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Floating frosted-glass miniplayer pill for the "Obby" shell.
+ * Pairs above [ObbyFloatingIconNavBar] with artwork, title/artist, thin live progress edge,
+ * VelocityTracker swipe-to-skip / flick-up-to-dismiss, and tap-to-open player.
+ */
+@Composable
+fun ObbyFloatingMiniplayer(
+    track: app.dazzit.player.ui.LibraryTrack?,
+    isPlaying: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    onOpenNowPlaying: () -> Unit,
+    onSkipNext: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onDismissMiniplayer: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = rememberHigColors()
+    val haptic = LocalHapticFeedback.current
+    val pillShape = remember { ContinuousRoundedShape(20.dp) }
+    val artShape = remember { ContinuousRoundedShape(12.dp) }
+
+    val latestOpen by rememberUpdatedState(onOpenNowPlaying)
+    val latestNext by rememberUpdatedState(onSkipNext)
+    val latestPrev by rememberUpdatedState(onSkipPrevious)
+    val latestToggle by rememberUpdatedState(onTogglePlayPause)
+    val latestDismiss by rememberUpdatedState(onDismissMiniplayer)
+
+    val safeDuration = if (durationMs > 0L) durationMs else (track?.durationMs ?: 0L)
+    val progress = if (safeDuration > 0L) (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f) else 0f
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .graphicsLayer {
+                    shadowElevation = 18.dp.toPx()
+                    shape = pillShape
+                    clip = false
+                }
+                .higMaterial(material = HigMaterial.Regular, shape = pillShape)
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { latestOpen() })
+                }
+                .pointerInput(Unit) {
+                    val tracker = VelocityTracker()
+                    var dx = 0f
+                    var dy = 0f
+                    val slopPx = 10.dp.toPx()
+                    detectDragGestures(
+                        onDragStart = {
+                            tracker.resetTracking()
+                            dx = 0f
+                            dy = 0f
+                        },
+                        onDragCancel = {
+                            dx = 0f
+                            dy = 0f
+                        },
+                        onDrag = { change, drag ->
+                            change.consume()
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            dx += drag.x
+                            dy += drag.y
+                        },
+                        onDragEnd = {
+                            val vel = tracker.calculateVelocity()
+                            when {
+                                abs(dy) > abs(dx) && (dy < -36f || vel.y < -700f) -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    latestDismiss()
+                                }
+                                abs(dx) > slopPx && (dx < -32f || vel.x < -550f) -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    latestNext()
+                                }
+                                abs(dx) > slopPx && (dx > 32f || vel.x > 550f) -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    latestPrev()
+                                }
+                            }
+                            dx = 0f
+                            dy = 0f
+                        },
+                    )
+                }
+                .testTag("obby_floating_miniplayer"),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(60.dp)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StitchTrackArtwork(
+                    uri = track?.uri,
+                    contentDescription = track?.let { "${it.title} artwork" } ?: "Track artwork",
+                    maxDimPx = 128,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(artShape),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    Text(
+                        text = track?.title ?: "Not Playing",
+                        style = HigType.subheadline,
+                        color = colors.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = track?.artist ?: "Select a track",
+                        style = HigType.caption1,
+                        color = colors.secondaryLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
+                        .higPressable(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                latestToggle()
+                            },
+                            role = Role.Button,
+                            pressedScale = 0.90f,
+                        )
+                        .testTag("obby_miniplayer_play"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            if (progress > 0.002f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth(progress)
+                        .height(2.dp)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)),
+                )
+            }
+        }
+    }
+}

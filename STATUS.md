@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.1-beta.3: `Obby` Full-App Shell (`Daxx` / `Obby`), Floating Chrome & Clean-Room Foundations
+
+- **Shell Registry & First-Launch Picker (`AppUiShellHost.kt`, `ObbyShellChrome.kt`, `MainActivity.kt`):** Renamed `XROSS_MEDIA_BAR` display title to **`"Daxx"`** and added **`AppUiShell.OBBY` (`"Obby"`)**. Added `FirstLaunchShellPickerDialog` (`ObbyShellPrefs`) shown once after splash; picking **`Obby`** on first startup auto-pairs Player UI with **Dazzle (`APPLE_MUSIC`)**.
+- **Obby Floating Capsule Chrome (`ObbyShellChrome.kt`, `StitchChrome.kt`):** Added icon-only frosted-glass `ObbyFloatingIconNavBar` (`HigMaterial.Thin` + root `HazeState` blur + haptics) and floating `ObbyFloatingMiniplayer` (`HigMaterial.Regular`, live bottom progress edge, `VelocityTracker` swipe-skip / flick-dismiss) wired cleanly inside `StitchPrimaryNavBar` and `StitchMiniplayerCard` while keeping `Daxx` untouched.
+- **Obby OLED Obsidian Chrome (`HomeScreen.kt`, `LibraryScreen.kt`, `SettingsScreen.kt`, `AlbumDetailScreen.kt`, `ArtistDetailScreen.kt`):** Pure OLED `#000000` backgrounds under `Obby` (dropping `XmbSilkWaveBackdrop` on Settings), plus `HigLargeTitleBar` on Home and Library — all 9 Player decks, 7 Library renderers, `rust-core/`, `OutputStatus`, Open Reel swipe-pause rules, and `dazu!` stay untouched.
+
 ## v1.0.1-beta.2: Apple Fluid Motion, 1:1 Momentum & HIG Chrome Pass
 
 - **Core Motion & HIG Primitives (`DazzitMotion.kt`, `HigTokens.kt`, `HigCheckmark.kt`, `HigSwitch.kt`, `HigNavigation.kt`, `HigMenu.kt`, `HigSheet.kt`):** Added `projectMomentumPx`, `rubberBandPx`, and `momentumSpringSpec`; replaced `HigCheckmark`'s fixed `tween(260)` with `higSnappySpring()`; upgraded `HigSwitch` to `graphicsLayer { translationX }` with haptic ticks; added 1:1 horizontal drag-scrubbing with velocity handoff and haptics to `HigSegmentedControl`; added haptics to `HigMenuItem`; and added `HigAlertDialog` / `HigSimpleAlertDialog` + optional `modifier` on `HigSheet`.

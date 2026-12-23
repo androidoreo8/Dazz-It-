@@ -205,10 +205,11 @@ fun AlbumDetailScreen(
         onDismiss = { spotlightTarget = null },
         modifier = Modifier.fillMaxSize(),
     ) {
+        val isObbyShell = app.dazzit.player.ui.components.LocalAppUiShell.current == app.dazzit.player.ui.components.AppUiShell.OBBY
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surface)
+                .background(if (isObbyShell) Color.Black else MaterialTheme.colorScheme.surface)
                 .testTag("album_detail_screen"),
         ) {
             LazyColumn(

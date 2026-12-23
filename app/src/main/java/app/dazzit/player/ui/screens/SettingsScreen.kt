@@ -445,10 +445,11 @@ fun SettingsScreen(
         }
     }
 
+    val isObbyShell = app.dazzit.player.ui.components.LocalAppUiShell.current == app.dazzit.player.ui.components.AppUiShell.OBBY
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Transparent),
+            .background(if (isObbyShell) Color.Black else Color.Transparent),
     ) {
         if (adaptive.useNavigationRail) {
             StitchPrimaryNavRail(
@@ -466,13 +467,15 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .background(Color.Transparent),
         ) {
-            XmbSilkWaveBackdrop(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(320.dp)
-                    .align(Alignment.TopCenter),
-                alpha = 0.07f,
-            )
+            if (!isObbyShell) {
+                XmbSilkWaveBackdrop(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(320.dp)
+                        .align(Alignment.TopCenter),
+                    alpha = 0.07f,
+                )
+            }
 
             Column(
                 modifier = Modifier
