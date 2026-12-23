@@ -221,16 +221,6 @@ fun GitHubUpdaterSettingsCard(
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = draftSlug,
-                onValueChange = { draftSlug = it },
-                label = { Text("GitHub repository (owner/repo)") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("updater_repo_slug_input"),
-            )
             if (!statusMessage.isNullOrBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -240,23 +230,12 @@ fun GitHubUpdaterSettingsCard(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { onSaveRepoSlug(draftSlug.trim()) },
-                    modifier = Modifier.testTag("updater_save_slug_button"),
-                ) {
-                    Text("Save")
-                }
-                Button(
-                    onClick = {
-                        if (draftSlug.trim() != repoSlug) onSaveRepoSlug(draftSlug.trim())
-                        onCheckNow()
-                    },
-                    enabled = !isChecking,
-                    modifier = Modifier.testTag("updater_check_now_button"),
-                ) {
-                    Text(if (isChecking) "Checking…" else "Check Updates")
-                }
+            Button(
+                onClick = onCheckNow,
+                enabled = !isChecking,
+                modifier = Modifier.testTag("updater_check_now_button"),
+            ) {
+                Text(if (isChecking) "Checking…" else "Check Updates")
             }
         }
     }

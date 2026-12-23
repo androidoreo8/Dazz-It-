@@ -142,6 +142,18 @@ object GitHubReleaseUpdater {
                 setRequestProperty("User-Agent", "Dazzit-Android-Updater")
             }
             val code = conn.responseCode
+            if (code == 404 && channel == UpdateChannel.STABLE) {
+                conn.disconnect()
+                return@runCatching CheckedUpdateResult(
+                    updateAvailable = false,
+                    latestVersion = currentVersion,
+                    releaseTitle = "No Stable release yet",
+                    changelogMarkdown = "Only pre-releases are currently published. Switch to Beta to check for pre-releases.",
+                    releasePageUrl = "https://github.com/$slug/releases",
+                    publishedAt = "",
+                    suppressedByPreference = false,
+                )
+            }
             if (code !in 200..299) {
                 conn.disconnect()
                 error("GitHub Releases returned HTTP $code for $slug")
