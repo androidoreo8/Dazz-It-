@@ -1,6 +1,14 @@
 # Status
 
-## v1.0.2-nightly.5 (in working tree): HIG **A/B Compare** Hub (Format, Route, Dual-DAC & Full Blind Mode)
+## v1.0.2-nightly.6: Scientific & Gamified **A/B / ABX Compare** Hub (Fixes `.5` Build, Spoiler Shield, Binomial p-Value, Difficulty Tiers, XP/Ranks & Lives)
+
+- **Fixed `.5` CI compile issues (`AbCompareSheet.kt`, `NowPlayingComponents.kt`):** Corrected `Modifier.higPressable(onClick = ..., pressedScale = ...)` and swapped `CompareArrows` → `Icons.Outlined.GraphicEq`.
+- **Persistent A/B Session Toggle (`AbCompareSheet.kt`):** Explicit **On/Off** switch at top so you can close the sheet and keep full playback controls while toggling A ↔ B.
+- **Anti-Cheat Spoiler Shield (`BlindSpoilerMessages`):** `shouldMaskAudioSpoilers` (`active && blindMode && !revealed`) with 10 random cheeky quips for hiding specs, visualizers, lyrics, Audio Info, and Pipeline.
+- **True ABX Testing & Binomial Statistics (`AbCompareEngine.kt`):** `AbxChoice.A / B / X`, exact one-tailed **binomial p-value** (`binomialTailPValue`), `confidenceLabel`, `scoreVerdict`, and per-trial `AbTrialRecord` history.
+- **Challenge Modes & Gamification:** **`Short · 6 | Medium · 12 | Long · 20`** lengths (matching DazzU), **`Easy | Normal (25s) | Hard (12s, auto clip, controls locked) | Pro (7s blitz)`**, random clip offset (`pickRandomClipStartMs`), **XP, Rank Tiers (`Listener → Studio Master`), Streak Multiplier (`1×–3×`), and 3 Lives (`♥`)** in Hard/Pro.
+
+## v1.0.2-nightly.5: HIG **A/B Compare** Hub (Format, Route, Dual-DAC & Full Blind Mode)
 
 - **`PlayerDockAction.AB_COMPARE` (`PlayerUiConfig.kt`, `NowPlayingComponents.kt`):** Added the compact `A/B` swipebar action (also updated `"Trip"` → `"Rive"`).
 - **Clean-Room A/B Engine (`AbCompareEngine.kt`, `AbCompareEngineTest.kt`):** Matches duplicate songs across formats/bitrates/sample rates via `CanonicalSongMatcher`, supports **`DualDacMode`** (`Single DAC` | `Dual-DAC A/B` | `Dual-DAC Mirror` *clock-locked*), **`AbRouteTarget`** (`Wired` | `USB DAC` | `Bluetooth` | `Wi-Fi / Cast`), **hands-free Auto-Switch Loop** (`Manual | 4s | 8s | 16s`), and **full Blind A/B masking** across Format, Route, and Dual-DAC labels with reveal & accuracy scoring.

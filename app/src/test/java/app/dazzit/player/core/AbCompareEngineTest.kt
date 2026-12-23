@@ -59,4 +59,22 @@ class AbCompareEngineTest {
         assertEquals(DualDacMode.AB_SWITCH, AbCompareEngine.cycleDualDacMode(s1).dualDacMode)
         assertEquals(DualDacMode.SIMULTANEOUS, AbCompareEngine.cycleDualDacMode(AbCompareEngine.cycleDualDacMode(s1)).dualDacMode)
     }
+
+    @Test
+    fun abxTrialAndSpoilerMaskAndVerdictWork() {
+        val a = AbCompareCandidate(track("1", "A", "X"), "FLAC 24-bit 96kHz", true)
+        val b = AbCompareCandidate(track("2", "A", "X", LocalCodec.OPUS, 48_000, 0, 160), "OPUS 48kHz 160kbps", false)
+        val base = AbCompareEngine.startSession(a, b, blindMode = true, rng = Random(7))
+        val abx = AbCompareEngine.startAbxTrial(base, rng = Random(2))
+
+        assertTrue(abx.shouldMaskAudioSpoilers)
+        assertTrue(BlindSpoilerMessages.pick(3).isNotBlank())
+        val after = AbCompareEngine.submitAbxGuess(abx, abx.abxTarget)
+        assertFalse(after.shouldMaskAudioSpoilers)
+        assertEquals(1, after.blindTrials)
+        assertEquals(1, after.blindWins)
+        assertEquals(100, after.accuracyPercent)
+        assertEquals(1, after.history.size)
+        assertTrue(after.scoreVerdict.contains("4+ trials"))
+    }
 }

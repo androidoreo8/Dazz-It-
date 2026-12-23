@@ -29,8 +29,10 @@ import androidx.compose.ui.unit.dp
 import app.dazzit.player.core.AbAutoSwitchInterval
 import app.dazzit.player.core.AbCompareCandidate
 import app.dazzit.player.core.AbCompareState
+import app.dazzit.player.core.AbDifficulty
 import app.dazzit.player.core.AbRouteTarget
 import app.dazzit.player.core.AbSlot
+import app.dazzit.player.core.AbTestLength
 import app.dazzit.player.core.DualDacMode
 import app.dazzit.player.ui.hig.ContinuousRoundedShape
 import app.dazzit.player.ui.hig.HigArmAndConfirmButton
@@ -58,10 +60,13 @@ fun AbCompareSheet(
     state: AbCompareState,
     candidates: List<AbCompareCandidate>,
     onDismiss: () -> Unit,
+    onToggleActive: (Boolean) -> Unit = {},
     onToggleSlot: () -> Unit,
     onToggleBlindMode: (Boolean) -> Unit,
     onToggleLoudnessMatch: (Boolean) -> Unit,
     onSelectAutoSwitch: (AbAutoSwitchInterval) -> Unit = {},
+    onSelectTestLength: (AbTestLength) -> Unit = {},
+    onSelectDifficulty: (AbDifficulty) -> Unit = {},
     onResetBlindScore: () -> Unit = {},
     onSelectDualDacMode: (DualDacMode) -> Unit,
     onSelectRouteA: (AbRouteTarget) -> Unit = {},
@@ -86,11 +91,29 @@ fun AbCompareSheet(
                 .testTag("ab_compare_sheet"),
             verticalArrangement = Arrangement.spacedBy(HigSpacing.x2),
         ) {
-            Text(
-                text = "A/B Compare",
-                style = HigType.title2.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.label,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "A/B Compare",
+                        style = HigType.title2.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.label,
+                    )
+                    Text(
+                        text = if (state.active) "Active — close this sheet anytime to control playback" else "Toggle on to compare A ↔ B while listening",
+                        style = HigType.caption1,
+                        color = colors.secondaryLabel,
+                    )
+                }
+                HigSwitch(
+                    checked = state.active,
+                    onCheckedChange = onToggleActive,
+                    modifier = Modifier.testTag("ab_session_active_toggle"),
+                )
+            }
 
             // Active A / B tactile squircle cards
             Row(
@@ -113,16 +136,18 @@ fun AbCompareSheet(
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 72.dp)
-                            .higPressable(0.97f)
                             .clip(cardShape)
                             .background(bg)
                             .border(width = if (selected) 1.5.dp else 0.75.dp, color = borderCol, shape = cardShape)
-                            .clickable {
-                                if (!selected) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleSlot()
-                                }
-                            }
+                            .higPressable(
+                                pressedScale = 0.97f,
+                                onClick = {
+                                    if (!selected) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleSlot()
+                                    }
+                                },
+                            )
                             .padding(HigSpacing.x2)
                             .testTag("ab_slot_${slot.name.lowercase()}"),
                     ) {
@@ -192,6 +217,64 @@ fun AbCompareSheet(
                         modifier = Modifier.testTag("ab_reset_score"),
                     )
                 }
+            }
+
+            // Gamified Rank, XP & Scientific Confidence Banner
+            if (state.blindTrials > 0 || state.difficulty.autoClipOnly) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(rowShape)
+                        .background(colors.secondaryGroupedBackground)
+                        .padding(horizontal = HigSpacing.x2, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "${state.rankTitle} · ${state.xp} XP (${state.streakMultiplier}×)",
+                            style = MonoSmStyle,
+                            color = colors.accent,
+                        )
+                        Text(
+                            text = "${state.scoreVerdict} · ${state.confidenceLabel}",
+                            style = HigType.caption1,
+                            color = colors.secondaryLabel,
+                        )
+                    }
+                    if (state.difficulty.autoClipOnly) {
+                        Text(
+                            text = "♥".repeat(state.livesRemaining) + "♡".repeat((3 - state.livesRemaining).coerceAtLeast(0)),
+                            style = HigType.subheadline,
+                            color = colors.systemRed,
+                        )
+                    }
+                }
+            }
+
+            // Test Length (Short 6 / Medium 12 / Long 20 — matching DazzU) & Difficulty
+            Column(verticalArrangement = Arrangement.spacedBy(HigSpacing.half)) {
+                Text("TEST LENGTH", style = HigType.footnote, color = colors.secondaryLabel)
+                HigSegmentedControl(
+                    options = AbTestLength.entries.map { it.label },
+                    selectedIndex = state.testLength.ordinal,
+                    onSelect = { idx -> onSelectTestLength(AbTestLength.entries[idx]) },
+                    modifier = Modifier.fillMaxWidth().testTag("ab_length_control"),
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(HigSpacing.half)) {
+                Text("DIFFICULTY", style = HigType.footnote, color = colors.secondaryLabel)
+                HigSegmentedControl(
+                    options = AbDifficulty.entries.map { it.label },
+                    selectedIndex = state.difficulty.ordinal,
+                    onSelect = { idx -> onSelectDifficulty(AbDifficulty.entries[idx]) },
+                    modifier = Modifier.fillMaxWidth().testTag("ab_difficulty_control"),
+                )
+                Text(
+                    text = state.difficulty.description,
+                    style = HigType.caption1,
+                    color = colors.secondaryLabel,
+                )
             }
 
             // Hands-free Auto-Switch Loop (close your eyes & listen)
@@ -295,13 +378,15 @@ fun AbCompareSheet(
                     Text("OUTPUT ROUTE A/B", style = HigType.footnote, color = colors.secondaryLabel)
                     Box(
                         modifier = Modifier
-                            .higPressable(0.95f)
                             .clip(CircleShape)
                             .background(colors.accent.copy(alpha = 0.16f))
-                            .clickable {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleRouteSlot()
-                            }
+                            .higPressable(
+                                pressedScale = 0.95f,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleRouteSlot()
+                                },
+                            )
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                             .testTag("ab_route_swap"),
                     ) {
@@ -365,11 +450,13 @@ fun AbCompareSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = HigSpacing.minTouch)
-                                    .higPressable(0.98f)
-                                    .clickable {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onPickSlotB(cand)
-                                    }
+                                    .higPressable(
+                                        pressedScale = 0.98f,
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onPickSlotB(cand)
+                                        },
+                                    )
                                     .padding(horizontal = HigSpacing.x2, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,

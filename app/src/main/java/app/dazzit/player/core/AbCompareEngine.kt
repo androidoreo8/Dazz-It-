@@ -5,11 +5,57 @@ import kotlin.random.Random
 
 enum class AbSlot { A, B }
 
+enum class AbxChoice { A, B, X }
+
+data class AbTrialRecord(
+    val trialNumber: Int,
+    val testKind: String,
+    val expectedLabel: String,
+    val guessedLabel: String,
+    val correct: Boolean,
+)
+
+object BlindSpoilerMessages {
+    private val quips = listOf(
+        "Come on — are you an audiophile or an audiofile?",
+        "Close your eyes, stop reading the spec sheet.",
+        "Your ears don't have a FLAC badge. Trust them.",
+        "Nice try. Even the oscilloscope is blindfolded.",
+        "Peeking at the pipeline voids your golden-ears license.",
+        "No spoilers. If you can't hear it, does it matter?",
+        "Specs hidden. Let the music testify.",
+        "Put down the spectrum analyzer and actually listen.",
+        "Shhh — even the lyrics signed an NDA.",
+        "Bitrate peeking detected. Confidence -10%.",
+    )
+
+    fun pick(seed: Int): String = quips[((seed % quips.size) + quips.size) % quips.size]
+}
+
 enum class AbRouteTarget(val label: String) {
     WIRED("Wired"),
     USB_DAC("USB DAC"),
     BLUETOOTH("Bluetooth"),
     WIFI_CAST("Wi-Fi / Cast"),
+}
+
+enum class AbTestLength(val label: String, val trials: Int) {
+    SHORT("Short · 6", 6),
+    MEDIUM("Medium · 12", 12),
+    LONG("Long · 20", 20),
+}
+
+enum class AbDifficulty(
+    val label: String,
+    val timeLimitSec: Int,
+    val autoClipOnly: Boolean,
+    val randomSongEnabled: Boolean,
+    val description: String,
+) {
+    EASY("Easy", 0, false, false, "No timer · full playback control"),
+    NORMAL("Normal", 25, false, true, "25s timer · random song"),
+    HARD("Hard", 12, true, true, "12s timer · auto random clip, controls locked"),
+    PRO("Pro", 7, true, true, "7s blitz · auto random clip, random song"),
 }
 
 enum class AbAutoSwitchInterval(val label: String, val intervalMs: Long) {
@@ -36,6 +82,11 @@ data class AbCompareState(
     val activeSlot: AbSlot = AbSlot.A,
     val blindMode: Boolean = false,
     val revealed: Boolean = false,
+    val testLength: AbTestLength = AbTestLength.MEDIUM,
+    val difficulty: AbDifficulty = AbDifficulty.EASY,
+    val randomSongPerTrial: Boolean = false,
+    val randomClipStartMs: Long = 0L,
+    val remainingSeconds: Int = 0,
     val slotA: AbCompareCandidate? = null,
     val slotB: AbCompareCandidate? = null,
     val swappedForBlind: Boolean = false,
@@ -46,9 +97,65 @@ data class AbCompareState(
     val routeA: AbRouteTarget = AbRouteTarget.WIRED,
     val routeB: AbRouteTarget = AbRouteTarget.BLUETOOTH,
     val activeRouteSlot: AbSlot = AbSlot.A,
+    val abxEnabled: Boolean = false,
+    val abxTarget: AbSlot = AbSlot.A,
+    val activeAbxSlot: AbxChoice = AbxChoice.A,
     val blindWins: Int = 0,
     val blindTrials: Int = 0,
+    val blindStreak: Int = 0,
+    val xp: Int = 0,
+    val livesRemaining: Int = 3,
+    val history: List<AbTrialRecord> = emptyList(),
 ) {
+    val streakMultiplier: Int
+        get() = when {
+            blindStreak >= 6 -> 3
+            blindStreak >= 3 -> 2
+            else -> 1
+        }
+
+    val rankTitle: String
+        get() = when {
+            xp >= 1000 -> "Studio Master"
+            xp >= 500 -> "Golden Ear"
+            xp >= 220 -> "Reference Ear"
+            xp >= 80 -> "Audiophile"
+            else -> "Listener"
+        }
+    /**
+     * When true, all audio badges, visualizers, lyrics, Audio Info, and Pipeline views
+     * should hide specs behind a random [BlindSpoilerMessages] quip so the user cannot peek.
+     */
+    val shouldMaskAudioSpoilers: Boolean
+        get() = active && blindMode && !revealed
+
+    val accuracyPercent: Int
+        get() = if (blindTrials == 0) 0 else ((blindWins * 100f) / blindTrials).toInt()
+
+    /** True when Hard/Pro mode locks manual scrubbing/play-pause so only the system clip plays. */
+    val playbackLockedForChallenge: Boolean
+        get() = active && blindMode && !revealed && difficulty.autoClipOnly
+
+    /** Exact one-tailed binomial p-value for H0: p = 0.5 (pure guessing). */
+    val guessingPValue: Double
+        get() = AbCompareEngine.binomialTailPValue(blindWins, blindTrials)
+
+    val confidenceLabel: String
+        get() = if (blindTrials < 4) {
+            "Need ${4 - blindTrials} more trial(s)"
+        } else {
+            val pct = ((1.0 - guessingPValue) * 100.0).coerceIn(0.0, 99.99)
+            String.format(java.util.Locale.US, "%.1f%% vs chance (p=%.4f)", pct, guessingPValue)
+        }
+
+    val scoreVerdict: String
+        get() = when {
+            blindTrials < 4 -> "Keep going (4+ trials for verdict)"
+            guessingPValue < 0.01 -> "Statistically Proven · Golden Ears"
+            guessingPValue < 0.05 -> "Significant (p<0.05) · Real difference heard"
+            accuracyPercent >= 65 -> "Leaning real · Try a longer test"
+            else -> "Coin-flip territory · Hard to tell apart"
+        }
     /** Honest display label — hides codec/sample-rate specs while Blind Mode is active and unrevealed. */
     fun displayLabelFor(slot: AbSlot): String {
         val candidate = effectiveCandidate(slot) ?: return if (slot == AbSlot.A) "Slot A" else "Slot B"
@@ -186,5 +293,63 @@ object AbCompareEngine {
         if (state.activeRouteSlot == AbSlot.A) state.routeA else state.routeB
 
     fun resetBlindScore(state: AbCompareState): AbCompareState =
-        state.copy(blindWins = 0, blindTrials = 0)
+        state.copy(blindWins = 0, blindTrials = 0, blindStreak = 0, history = emptyList())
+
+    fun startAbxTrial(state: AbCompareState, rng: Random = Random.Default): AbCompareState =
+        state.copy(
+            active = true,
+            blindMode = true,
+            revealed = false,
+            abxEnabled = true,
+            abxTarget = if (rng.nextBoolean()) AbSlot.A else AbSlot.B,
+            activeAbxSlot = AbxChoice.X,
+        )
+
+    fun submitAbxGuess(state: AbCompareState, guessedMatch: AbSlot): AbCompareState {
+        if (!state.abxEnabled || state.revealed) return state
+        val correct = guessedMatch == state.abxTarget
+        val record = AbTrialRecord(
+            trialNumber = state.blindTrials + 1,
+            testKind = "ABX",
+            expectedLabel = "X = ${state.abxTarget.name}",
+            guessedLabel = "X = ${guessedMatch.name}",
+            correct = correct,
+        )
+        val earnedXp = if (correct) (25 * state.streakMultiplier + state.difficulty.ordinal * 15) else 0
+        return state.copy(
+            revealed = true,
+            blindTrials = state.blindTrials + 1,
+            blindWins = state.blindWins + if (correct) 1 else 0,
+            blindStreak = if (correct) state.blindStreak + 1 else 0,
+            xp = state.xp + earnedXp,
+            livesRemaining = if (!correct && state.difficulty.autoClipOnly) (state.livesRemaining - 1).coerceAtLeast(0) else state.livesRemaining,
+            history = (state.history + record).takeLast(20),
+        )
+    }
+
+    /** Picks a random chorus/mid-song clip offset (avoids dead intro/outro silence). */
+    fun pickRandomClipStartMs(durationMs: Long, clipLengthMs: Long = 10_000L, rng: Random = Random.Default): Long {
+        if (durationMs <= clipLengthMs + 8_000L) return 0L
+        val minStart = (durationMs * 0.12).toLong().coerceAtLeast(4_000L)
+        val maxStart = (durationMs * 0.85).toLong() - clipLengthMs
+        if (maxStart <= minStart) return minStart
+        return rng.nextLong(minStart, maxStart)
+    }
+
+    /** Exact one-tailed binomial probability P(X >= k | n, p=0.5). */
+    fun binomialTailPValue(wins: Int, trials: Int): Double {
+        if (trials <= 0 || wins <= 0) return 1.0
+        if (wins > trials) return 0.0
+        val n = trials.coerceAtMost(60)
+        val k = wins.coerceAtMost(n)
+        var sum = 0.0
+        for (i in k..n) {
+            var coeff = 1.0
+            for (j in 1..i) {
+                coeff = coeff * (n - i + j) / j
+            }
+            sum += coeff
+        }
+        return (sum * Math.pow(0.5, n.toDouble())).coerceIn(0.0, 1.0)
+    }
 }
