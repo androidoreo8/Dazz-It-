@@ -54,6 +54,7 @@ import app.dazzit.player.ui.theme.MonoSmStyle
  * Uses continuous squircle corners, obsidian grouped surfaces, 1px hairline separators,
  * spring press feedback, and full Blind A/B masking across Format, Dual-DAC, and Route modes.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun AbCompareSheet(
     visible: Boolean,
@@ -64,6 +65,7 @@ fun AbCompareSheet(
     onToggleSlot: () -> Unit,
     onToggleBlindMode: (Boolean) -> Unit,
     onToggleLoudnessMatch: (Boolean) -> Unit,
+    onToggleBypassAllEq: (Boolean) -> Unit = {},
     onSelectAutoSwitch: (AbAutoSwitchInterval) -> Unit = {},
     onSelectTestLength: (AbTestLength) -> Unit = {},
     onSelectDifficulty: (AbDifficulty) -> Unit = {},
@@ -322,7 +324,7 @@ fun AbCompareSheet(
                         .fillMaxWidth()
                         .padding(start = HigSpacing.x2)
                         .height(0.5.dp)
-                        .background(higHairline()),
+                        .background(colors.separator.copy(alpha = 0.45f)),
                 )
                 Row(
                     modifier = Modifier
@@ -344,6 +346,35 @@ fun AbCompareSheet(
                         checked = state.loudnessMatchEnabled,
                         onCheckedChange = onToggleLoudnessMatch,
                         modifier = Modifier.testTag("ab_loudness_toggle"),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = HigSpacing.x2)
+                        .height(0.5.dp)
+                        .background(colors.separator.copy(alpha = 0.45f)),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp)
+                        .padding(horizontal = HigSpacing.x2, vertical = HigSpacing.x1),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Bypass All EQ & DSP", style = HigType.body, color = colors.label)
+                        Text(
+                            "Turns off PEQ, GEQ, DazzU & DSP (keeps A/B trim active)",
+                            style = HigType.caption1,
+                            color = colors.secondaryLabel,
+                        )
+                    }
+                    HigSwitch(
+                        checked = state.bypassAllEq,
+                        onCheckedChange = onToggleBypassAllEq,
+                        modifier = Modifier.testTag("ab_bypass_eq_toggle"),
                     )
                 }
             }
@@ -443,7 +474,7 @@ fun AbCompareSheet(
                                         .fillMaxWidth()
                                         .padding(start = HigSpacing.x2)
                                         .height(0.5.dp)
-                                        .background(higHairline()),
+                                        .background(colors.separator.copy(alpha = 0.45f)),
                                 )
                             }
                             Row(

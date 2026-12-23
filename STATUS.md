@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.2-nightly.8: Fix `AbCompareSheet` Compile Issues + `Bypass All EQ & DSP` + 57 Spoiler Quips & Taunts
+
+- **Fixed `.7` CI Errors (`AbCompareSheet.kt`):** Added `@OptIn(ExperimentalMaterial3Api::class)` for `HigSheet` and replaced `.background(higHairline())` with `.background(colors.separator.copy(alpha = 0.45f))`.
+- **`Bypass All EQ & DSP` Toggle (`AbCompareEngine.kt`, `AbCompareSheet.kt`):** Default **ON** — turns off PEQ, GEQ, DazzU & DSP while keeping A/B loudness trim & route controls active.
+- **Expanded Quips & Taunts (`AbCompareEngine.kt`):** Added 24 more lines across all tiers (now **57 total** spoiler quips & passive-aggressive taunts).
+
 ## v1.0.2-nightly.7: Fix `Dazz Wazzit!` Test Assertion + Passive-Aggressive `BlindResultTaunts` & `0%` `zeroTaunts`
 
 - **Fixed `ExperienceOverhaulTests`:** Updated 3 assertions from `"Dazz wazz it!"` → **`"Dazz Wazzit!"`** (the only failure out of 302 tests in `.4` CI).

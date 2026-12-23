@@ -28,6 +28,13 @@ object BlindSpoilerMessages {
         "Shhh — even the lyrics signed an NDA.",
         "Bitrate peeking detected. Confidence -10%.",
         "Graphs won't help you now.",
+        "The scientific method just sighed loudly.",
+        "Nice click. Still not showing you the sample rate.",
+        "Your wallet wants you to cheat. We won't let you.",
+        "Trust the transducer, not the metadata.",
+        "Zero-peeking policy enforced by sheer judgment.",
+        "If you need the codec badge to hear it, we have news for you.",
+        "Blindfold stays on until you commit.",
     )
 
     fun pick(seed: Int): String = quips[((seed % quips.size) + quips.size) % quips.size]
@@ -43,22 +50,35 @@ object BlindResultTaunts {
         "Statistically suspicious. Should we check for a hidden spectrum analyzer?",
         "Okay golden ears, calm down. We're keeping an eye on you.",
         "Flawless score. Either you're a legend or you guessed the seed.",
+        "Calling the Audio Engineering Society to verify you're not a bot.",
+        "Suspiciously clean run. Did you bribe the DAC?",
+        "Perfect score? Cool. Now try it with your eyes actually closed.",
+        "Not a single miss. Honestly rude to the rest of us.",
     )
     private val highTaunts = listOf(
         "Not terrible. Your expensive gear finally feels slightly justified.",
         "Congrats, you actually listened instead of reading spec sheets.",
         "Impressive. Only mildly embarrassing that you missed one.",
+        "Okay, we'll let you keep the audiophile card... for now.",
+        "Strong ears. Too bad you still can't beat the algorithm every time.",
+        "Solid science right there. Your forums will be mildly proud.",
     )
     private val midTaunts = listOf(
         "Respectable coin flipping. Maybe try opening your other ear.",
         "Half right! Honestly, that's better than expected.",
         "Statistically indistinguishable from vibing with your eyes closed.",
+        "A coin would like its credit back.",
+        "Truly balanced: equal parts genius and wild guessing.",
+        "p-value says 'try again after coffee'.",
     )
     private val lowTaunts = listOf(
         "Yikes. At least the placebo effect is free.",
         "Maybe stick to Bluetooth. Your wallet will thank you.",
         "Graphs won't help you now, and apparently neither did your ears.",
         "We literally played it twice and you still picked the other one.",
+        "Those cables cost more than my rent and this is what we got?",
+        "Your frequency response chart is crying in the corner.",
+        "Bold strategy: trusting vibes over physics.",
     )
 
     private val zeroTaunts = listOf(
@@ -70,6 +90,10 @@ object BlindResultTaunts {
         "Congrats, you unlocked the 'Earplugs Installed' achievement.",
         "Honestly, mute mode sounds the same to you anyway.",
         "We're downgrading your library to 64kbps mono out of mercy.",
+        "Scientists are studying how you dodged every single right answer.",
+        "Even the placebo gave up on you.",
+        "Congratulations, you are officially immune to bit-perfect audio.",
+        "Your ears just filed a motion to settle out of court.",
     )
 
     fun pickForScore(accuracyPercent: Int, trials: Int, seed: Int): String {
@@ -143,6 +167,7 @@ data class AbCompareState(
     val slotB: AbCompareCandidate? = null,
     val swappedForBlind: Boolean = false,
     val loudnessMatchEnabled: Boolean = true,
+    val bypassAllEq: Boolean = true,
     val autoSwitchInterval: AbAutoSwitchInterval = AbAutoSwitchInterval.OFF,
     val dualDacMode: DualDacMode = DualDacMode.OFF,
     val activeDacIndex: Int = 0,
