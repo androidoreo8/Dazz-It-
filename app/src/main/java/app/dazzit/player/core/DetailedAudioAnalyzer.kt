@@ -134,9 +134,9 @@ data class DetailedAudioAnalysis(
  * dynamic range (DR), per-channel stats, ReplayGain suggestion, headroom, and clipping report.
  */
 object DetailedAudioAnalyzer {
-    private const val DEFAULT_COLS = 96
-    private const val DEFAULT_BINS = 80
-    private const val FFT_SIZE = 1024
+    private const val DEFAULT_COLS = 512
+    private const val DEFAULT_BINS = 256
+    private const val FFT_SIZE = 4096
     private const val MIN_FREQ_HZ = 30f
     private const val SILENCE_THRESHOLD_LINEAR = 0.00056f // ~-65 dBFS
 

@@ -602,6 +602,81 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
+                var launchPendingUpdate by remember { mutableStateOf<app.dazzit.player.core.CheckedUpdateResult?>(null) }
+                LaunchedEffect(splashOverlayActive) {
+                    if (!splashOverlayActive && !showFirstLaunchShellPicker) {
+                        val channel = app.dazzit.player.core.GitHubReleaseUpdater.loadChannel(shellContext)
+                        val res = app.dazzit.player.core.GitHubReleaseUpdater.checkLatestRelease(
+                            repoSlug = uiState.settings.githubUpdaterRepoSlug,
+                            currentVersion = BuildConfig.VERSION_NAME,
+                            neverRemindVersion = uiState.settings.updaterNeverRemindVersion,
+                            snoozedUntilMs = uiState.settings.updaterSnoozedUntilMs,
+                            channel = channel,
+                        )
+                        res.onSuccess { checked ->
+                            if (checked.updateAvailable && !checked.suppressedByPreference) {
+                                launchPendingUpdate = checked
+                            }
+                        }
+                    }
+                }
+                launchPendingUpdate?.let { rel ->
+                    val updateScope = rememberCoroutineScope()
+                    app.dazzit.player.ui.components.GitHubUpdateChangelogDialog(
+                        result = rel,
+                        onUpdate = {
+                            launchPendingUpdate = null
+                            val url = rel.releasePageUrl
+                            if (url.endsWith(".apk", ignoreCase = true)) {
+                                if (!app.dazzit.player.core.InAppApkInstaller.canInstallPackages(shellContext)) {
+                                    android.widget.Toast.makeText(
+                                        shellContext,
+                                        "Allow \"Install unknown apps\" then tap Update again",
+                                        android.widget.Toast.LENGTH_LONG,
+                                    ).show()
+                                    app.dazzit.player.core.InAppApkInstaller.openInstallPermissionSettings(shellContext)
+                                } else {
+                                    android.widget.Toast.makeText(
+                                        shellContext,
+                                        "Downloading ${rel.latestVersion}…",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                    updateScope.launch {
+                                        val dl = app.dazzit.player.core.InAppApkInstaller.downloadApk(
+                                            context = shellContext,
+                                            apkUrl = url,
+                                            versionTag = rel.latestVersion,
+                                        )
+                                        dl.onSuccess { apkFile ->
+                                            app.dazzit.player.core.InAppApkInstaller.launchInstaller(shellContext, apkFile)
+                                        }.onFailure { err ->
+                                            android.widget.Toast.makeText(
+                                                shellContext,
+                                                err.message ?: "Update download failed",
+                                                android.widget.Toast.LENGTH_LONG,
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            } else if (url.isNotBlank()) {
+                                runCatching {
+                                    shellContext.startActivity(
+                                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }
+                            }
+                        },
+                        onLater = {
+                            launchPendingUpdate = null
+                            vm.snoozeUpdateLater()
+                        },
+                        onNeverRemind = {
+                            launchPendingUpdate = null
+                            vm.neverRemindUpdateVersion(rel.latestVersion)
+                        },
+                    )
+                }
                 AttachFrameMetricsTelemetry(
                     uiState.settings.performanceTelemetryEnabled && !uiState.settings.deepPerformanceMode,
                 )

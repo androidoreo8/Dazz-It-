@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.1-beta.8: Launch Update Popup, Max-Res Spectrogram & Faster Live Spectrograph, and Dazzer Points v2
+
+- **Launch Update Popup (`MainActivity.kt`):** Runs a silent once-per-launch `GitHubReleaseUpdater.checkLatestRelease(...)` after splash (respecting saved Update Channel, Later snooze, and Never Remind) and pops up `GitHubUpdateChangelogDialog` with direct **in-app APK download + install**.
+- **Max-Res Spectrogram & Faster Live Spectrograph (`DetailedAudioAnalyzer.kt`, `AudioPipelineVisualizers.kt`):** Upgraded static analysis spectrogram from `96×80` @ `1024-pt FFT` → **`512×256` @ `4096-pt FFT`** (~17× more pixels, 4× finer frequency separation). Upgraded live Audio Pipeline spectrum from `160` → **`320` bins**, static pipeline spectrogram from `64` → **`256` bins**, doubled rolling column update rate (`% 2 == 0`), and sharpened transient attack/decay ballistics.
+- **Dazzer Points v2 (`DazzerPoints.kt`):** Kept `S+ / S / A+ / A / B+ / B / C / D` labels, eliminated sr/bit-depth double-counting, added real codec efficiency weighting (`Opus ×1.45`, `AAC ×1.20`, `OGG ×1.15`), raised mastering dynamics weight to `45/100`, and increased clipping penalty to `−12 pts`.
+
 ## v1.0.1-beta.7: `dazu!` Game Sounds (`Both/Hit/Miss/Off`), Miss `X` & Burst Animations, and `PCM → DSD64` Settings Toggle
 
 - **Clean-Room `dazu!` Sound Synth (`DazuSoundSynth.kt`, `PlayerUiConfig.kt`, `PlayerUiStudioScreen.kt`, `DazuOsuVisualizerScreen.kt`):** Replaced `ToneGenerator` beep with off-thread synthesized PCM hit click + soft descending miss thud (100% original clean-room audio). Renamed **"Hit Sounds"** to **"Game Sounds"** with a 4-way draggable `HigSegmentedControl` (**`Both` / `Hit` / `Miss` / `Off`**).

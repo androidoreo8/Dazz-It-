@@ -62,9 +62,9 @@ import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private const val LIVE_SPECTRUM_BINS = 160
+private const val LIVE_SPECTRUM_BINS = 320
 private const val STATIC_ROLLING_COLUMNS = 72
-private const val STATIC_SPECTROGRAM_BINS = 64
+private const val STATIC_SPECTROGRAM_BINS = 256
 
 /**
  * Stacked real-time Stereo dBFS Level Meter (with tappable CLIP latch) above a
@@ -151,16 +151,16 @@ fun AudioPipelineLiveVisualizers(
             val bins = next.spectrumBinsDb
             for (i in 0 until LIVE_SPECTRUM_BINS) {
                 val cur = bins.getOrElse(i) { LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB }
-                spectrumFastTrace[i] = spectrumFastTrace[i] * 0.58f + cur * 0.42f
+                spectrumFastTrace[i] = spectrumFastTrace[i] * 0.46f + cur * 0.54f
                 spectrumPeakHold[i] = if (cur >= spectrumPeakHold[i]) {
                     cur
                 } else {
-                    (spectrumPeakHold[i] - 0.42f).coerceAtLeast(LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB)
+                    (spectrumPeakHold[i] - 0.34f).coerceAtLeast(LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB)
                 }
             }
 
             // When decoding isn't available (stream/reference tone), accumulate rolling columns for static spectrogram view
-            if (staticSpectrogram == null && next.isActive && (rollingCounter % 4 == 0)) {
+            if (staticSpectrogram == null && next.isActive && (rollingCounter % 2 == 0)) {
                 val colSlice = FloatArray(STATIC_SPECTROGRAM_BINS) { b ->
                     val srcIdx = ((b.toFloat() / STATIC_SPECTROGRAM_BINS.toFloat()) * LIVE_SPECTRUM_BINS)
                         .toInt().coerceIn(0, LIVE_SPECTRUM_BINS - 1)
