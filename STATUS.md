@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.1-beta.5: In-App APK Updater, Audio Pipeline Pull-Up Sheet & YouTube Avatar Fix
+
+- **In-App APK Downloader & Installer (`InAppApkInstaller.kt`, `AndroidManifest.xml`, `file_paths.xml`, `SettingsScreen.kt`):** Downloads the ABI-matched `.apk` directly into `cacheDir/updates/` with live `%` progress, handles `REQUEST_INSTALL_PACKAGES` permission prompt on Android 8+, and launches Android's package installer via `FileProvider`. *(For any future Google Play flavor, exclude `REQUEST_INSTALL_PACKAGES`.)*
+- **Audio Pipeline Pull-Up Sheet (`XmbAudioPipeline.kt`):** Changed `skipPartiallyExpanded = true → false` so the Audio Pipeline opens as a compact half-height pull-up window first (like Info).
+- **YouTube Sign-In Avatar (`MusicLogin.kt`, `Streaming.kt`):** Normalized protocol-relative `//lh3...` avatar URLs to `https://...`, auto-retried `refreshAccountProfile()` when signed in with a blank avatar, and kept the initial letter underneath `AsyncImage` so the pill never renders blank.
+
 ## v1.0.1-beta.4: `dazu!` Stability, Stream Cache Slider, Discord/Libre.fm Fixes, Segmented Controls & Apple Settings Margins
 
 - **`dazu!` Mid-Song Jump Fix (`DazuOsuVisualizerScreen.kt`):** Locked `osuBeatmap` per `(track, duration, tier, approachSpeed, circleScale)` so live `measured` telemetry updates never wipe, renumber, or teleport visible circles/sliders mid-song (first scan upgrades only future objects past `sourceMs + 1600ms`).

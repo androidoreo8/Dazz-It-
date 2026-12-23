@@ -1826,8 +1826,34 @@ fun SettingsScreen(
                                         result = rel,
                                         onUpdate = {
                                             pendingRelease = null
-                                            if (rel.releasePageUrl.isNotBlank()) {
-                                                uriHandler.openUri(rel.releasePageUrl)
+                                            val url = rel.releasePageUrl
+                                            if (url.endsWith(".apk", ignoreCase = true)) {
+                                                if (!app.dazzit.player.core.InAppApkInstaller.canInstallPackages(updaterCtx)) {
+                                                    updateMsg = "Allow \"Install unknown apps\" then tap Update again"
+                                                    app.dazzit.player.core.InAppApkInstaller.openInstallPermissionSettings(updaterCtx)
+                                                } else {
+                                                    checkingUpdate = true
+                                                    updateMsg = "Downloading ${rel.latestVersion}… 0%"
+                                                    updaterScope.launch {
+                                                        val dl = app.dazzit.player.core.InAppApkInstaller.downloadApk(
+                                                            context = updaterCtx,
+                                                            apkUrl = url,
+                                                            versionTag = rel.latestVersion,
+                                                            onProgress = { pct ->
+                                                                updateMsg = "Downloading ${rel.latestVersion}… $pct%"
+                                                            },
+                                                        )
+                                                        checkingUpdate = false
+                                                        dl.onSuccess { apkFile ->
+                                                            updateMsg = "Opening installer for ${rel.latestVersion}…"
+                                                            app.dazzit.player.core.InAppApkInstaller.launchInstaller(updaterCtx, apkFile)
+                                                        }.onFailure { err ->
+                                                            updateMsg = err.message ?: "Download failed"
+                                                        }
+                                                    }
+                                                }
+                                            } else if (url.isNotBlank()) {
+                                                uriHandler.openUri(url)
                                             }
                                         },
                                         onLater = {

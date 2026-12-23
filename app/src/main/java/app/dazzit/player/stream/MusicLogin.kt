@@ -42,7 +42,9 @@ internal class MusicLogin(
         get() = session?.sapisid
 
     val avatarUrl: String?
-        get() = session?.avatarUrl
+        get() = session?.avatarUrl?.trim()?.takeIf { it.isNotBlank() }?.let { raw ->
+            if (raw.startsWith("//")) "https:$raw" else raw
+        }
 
     val accountName: String?
         get() = session?.accountName

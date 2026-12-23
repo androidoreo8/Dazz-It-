@@ -348,6 +348,11 @@ internal fun MusicHomeFeedList(
     val isSignedIn = vm.musicLogin.isSignedIn
     val avatarUrl = vm.musicLogin.avatarUrl
     val accountName = vm.musicLogin.accountName
+    LaunchedEffect(isSignedIn, avatarUrl) {
+        if (isSignedIn && avatarUrl.isNullOrBlank()) {
+            vm.musicLogin.refreshAccountProfile()
+        }
+    }
     val mode = uiState.settings.homeFeedMode
     val topArtistHints = remember(uiState.dazzWazzItSummary.topArtists) {
         uiState.dazzWazzItSummary.topArtists.map { it.artist }
@@ -1587,19 +1592,18 @@ private fun HomeAccountAndUpdateControl(
                             .testTag("home_account_avatar_btn"),
                         contentAlignment = Alignment.Center,
                     ) {
+                        val initial = accountName?.trim()?.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
+                        Text(
+                            text = initial,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
                         if (!avatarUrl.isNullOrBlank()) {
                             AsyncImage(
                                 model = avatarUrl,
                                 contentDescription = accountName ?: "Signed-in account",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            val initial = accountName?.trim()?.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
-                            Text(
-                                text = initial,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                         }
                     }

@@ -471,7 +471,7 @@ fun XmbAudioPipelineSheet(
     onOpenEq: () -> Unit,
     onOpenProbe: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val motion = LocalDazzitMotion.current
     var showFullAnalysis by remember { mutableStateOf(false) }
     val stages = remember(
