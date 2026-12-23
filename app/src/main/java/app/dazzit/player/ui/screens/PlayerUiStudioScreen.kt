@@ -2608,7 +2608,7 @@ private fun PlayerDockActionsCustomizerCard(
                                         .padding(vertical = 8.dp)
                                         .testTag("dock_action_remap_${action.id}"),
                                 )
-                                androidx.compose.material3.DropdownMenu(
+                                app.dazzit.player.ui.hig.HigPopoverMenu(
                                     expanded = remapMenuExpanded,
                                     onDismissRequest = { remapMenuExpanded = false },
                                 ) {

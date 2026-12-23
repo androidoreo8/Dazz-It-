@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.3-nightly.8: Zero Stock `DropdownMenu`s Left (`HigPopoverMenu`) & Account-Menu `Friend Leaderboards` Entry
+
+- **Zero Stock `DropdownMenu(` Left:** Replaced all 6 remaining `DropdownMenu(...)` calls (`DapSettings.kt`, `LinkSettings.kt`, `PlayerControlOptions.kt`, `PlayerUiStudioScreen.kt`, `Streaming.kt` ×2) with **`HigPopoverMenu`**. (Now **0** stock `Switch`, `Checkbox`, `RadioButton`, or `DropdownMenu` left across the entire app!)
+- **Account Circle Entry Point (`Streaming.kt`):** Added **`Friend Leaderboards`** directly inside the YouTube Music account menu (`onOpenLeaderboards = onRecap`).
+
 ## v1.0.3-nightly.7: Live `PlaybackAutoRules` Volume `0%`/`>0%`, `AbCompareSessionBus` Spoiler Shield & `DAZZC1/DAZZL1` Import Dialog
 
 - **Live Auto Pause/Resume on Volume (`DazzitViewModel.kt`):** `setVolume(...)` now executes `PlaybackAutoRulesPrefs.pauseOnVolumeZero` and `resumeOnVolumeUpFromZero` live.

@@ -635,7 +635,7 @@ internal fun MusicHomeFeedList(
                             }
                         }
 
-                        DropdownMenu(
+                        app.dazzit.player.ui.hig.HigPopoverMenu(
                             expanded = modeMenuExpanded,
                             onDismissRequest = { modeMenuExpanded = false },
                         ) {
@@ -681,6 +681,7 @@ internal fun MusicHomeFeedList(
                         accountName = accountName,
                         appUpdate = uiState.appUpdate,
                         onSignInClick = onOpenCookieLogin,
+                        onOpenLeaderboards = onRecap,
                         onRefreshProfile = { vm.musicLogin.refreshAccountProfile() },
                         onSignOut = {
                             vm.musicLogin.signOut(clearWebViewCookies = true)
@@ -1522,6 +1523,7 @@ private fun HomeAccountAndUpdateControl(
     accountName: String?,
     appUpdate: AppUpdateState,
     onSignInClick: () -> Unit,
+    onOpenLeaderboards: () -> Unit = {},
     onRefreshProfile: () -> Unit,
     onSignOut: () -> Unit,
     onUpdateClick: () -> Unit,
@@ -1634,10 +1636,18 @@ private fun HomeAccountAndUpdateControl(
             }
         }
 
-        DropdownMenu(
+        app.dazzit.player.ui.hig.HigPopoverMenu(
             expanded = showAccountMenu,
             onDismissRequest = { showAccountMenu = false },
         ) {
+            DropdownMenuItem(
+                text = { Text("Friend Leaderboards") },
+                leadingIcon = { Icon(Icons.Outlined.Explore, contentDescription = null) },
+                onClick = {
+                    showAccountMenu = false
+                    onOpenLeaderboards()
+                },
+            )
             DropdownMenuItem(
                 text = { Text(accountName ?: "YouTube Account") },
                 onClick = { showAccountMenu = false },

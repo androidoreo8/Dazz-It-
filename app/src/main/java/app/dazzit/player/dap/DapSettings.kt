@@ -82,7 +82,7 @@ internal fun DapSettings(close: () -> Unit) {
                         Text(button.title, Modifier.weight(1f))
                         Box {
                             TextButton(onClick = { expanded = true }) { Text(mappings.getValue(button).label) }
-                            DropdownMenu(expanded, { expanded = false }) {
+                            app.dazzit.player.ui.hig.HigPopoverMenu(expanded, { expanded = false }) {
                                 Action.entries.forEach { action ->
                                     DropdownMenuItem(text = { Text(action.label) }, onClick = {
                                         save(mapOf(button to action))

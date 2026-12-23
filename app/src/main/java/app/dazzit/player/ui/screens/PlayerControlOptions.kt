@@ -408,7 +408,7 @@ internal fun PlayerControlOptions() {
             var id by remember { mutableStateOf(prefs.getString("slot$i", "").orEmpty()) }
             Box {
                 OutlinedButton({ expanded = true }) { Text("${i + 1} · ${PlayerDockAction.byId(id)?.label ?: "None"}") }
-                DropdownMenu(expanded, { expanded = false }) {
+                app.dazzit.player.ui.hig.HigPopoverMenu(expanded, { expanded = false }) {
                     (listOf(null) + PlayerDockAction.entries).forEach { item ->
                         DropdownMenuItem(text = { Text(item?.label ?: "None") }, onClick = {
                             id = item?.id.orEmpty()

@@ -16,7 +16,7 @@ private fun <T> Choice(title: String, selected: T, entries: List<T>, label: (T) 
         Text(title, Modifier.weight(1f))
         Box {
             TextButton(onClick = { opened = true }) { Text(label(selected) + " ▾") }
-            DropdownMenu(expanded = opened, onDismissRequest = { opened = false }) {
+            app.dazzit.player.ui.hig.HigPopoverMenu(expanded = opened, onDismissRequest = { opened = false }) {
                 entries.forEach { item ->
                     DropdownMenuItem(text = { Text(label(item)) }, onClick = { choose(item); opened = false })
                 }
