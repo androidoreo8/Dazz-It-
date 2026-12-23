@@ -108,11 +108,9 @@ fun AudioAnalysisSheet(
         loading = false
     }
 
-    ModalBottomSheet(
+    app.dazzit.player.ui.hig.HigSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF1A1A1A),
-        contentColor = Color(0xFFF5F5F5),
         modifier = Modifier.testTag("audio_analysis_sheet"),
     ) {
         Column(

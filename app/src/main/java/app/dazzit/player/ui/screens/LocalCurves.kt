@@ -119,7 +119,7 @@ internal fun LocalCurves(onSelect: (SquigFrCurve) -> Unit, onRemove: (String) ->
                 files.forEach { file ->
                     val target = file.name.startsWith("T")
                     val title = file.nameWithoutExtension.substringAfter('-')
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         TextButton(modifier = Modifier.weight(1f), onClick = {
                             saved = null
                             work { localCurve(title, file.inputStream().use { it.readCurve() }, target) }
@@ -134,7 +134,7 @@ internal fun LocalCurves(onSelect: (SquigFrCurve) -> Unit, onRemove: (String) ->
                                     }
                                 }
                             },
-                            style = app.dazzit.player.ui.hig.HigButtonStyle.Destructive,
+                            style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
                             size = app.dazzit.player.ui.hig.HigButtonSize.Small,
                         )
                     }

@@ -29,6 +29,7 @@ private fun Context.chooseHome() {
         .onFailure { message("Open Android settings to choose Home.") }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun DapSettings(close: () -> Unit) {
     val context = LocalContext.current
@@ -47,56 +48,72 @@ internal fun DapSettings(close: () -> Unit) {
         DapApps { apps = false }
         return
     }
-    AlertDialog(onDismissRequest = close, title = { Text("DAP controls") },
-        confirmButton = { TextButton(onClick = close) { Text("Done") } },
-        dismissButton = { TextButton(onClick = { save(Button.entries.associateWith { Action.SYSTEM }) }) { Text("Reset buttons") } },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+    app.dazzit.player.ui.hig.HigSheet(onDismissRequest = close) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("DAP controls", style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Offer as Home app", Modifier.weight(1f))
+                app.dazzit.player.ui.hig.HigSwitch(home, { enable ->
+                    val current = pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                        PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
+                    if (!enable && current?.packageName == context.packageName) {
+                        context.message("Choose another Home app first.")
+                        context.chooseHome()
+                    } else {
+                        runCatching {
+                            pm.setComponentEnabledSetting(alias, if (enable) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                                else PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+                            home = enable
+                            if (enable) context.chooseHome()
+                        }.onFailure { context.message("Home option unavailable.") }
+                    }
+                })
+            }
+            if (home) TextButton(onClick = { context.chooseHome() }) { Text("Choose Home app") }
+            TextButton(onClick = { apps = true }) { Text("Open apps") }
+            Text("Remaps apply only inside the player.", style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { save(mapOf(Button.UP to Action.UP, Button.DOWN to Action.DOWN,
+                Button.CENTER to Action.SELECT, Button.PREVIOUS to Action.BACK,
+                Button.NEXT to Action.APPS, Button.PLAY to Action.PLAY)) }) { Text("F20 navigation") }
+            Button.entries.forEach { button ->
+                var expanded by remember { mutableStateOf(false) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Offer as Home app", Modifier.weight(1f))
-                    app.dazzit.player.ui.hig.HigSwitch(home, { enable ->
-                        val current = pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-                            PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
-                        if (!enable && current?.packageName == context.packageName) {
-                            context.message("Choose another Home app first.")
-                            context.chooseHome()
-                        } else {
-                            runCatching {
-                                pm.setComponentEnabledSetting(alias, if (enable) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                                    else PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
-                                home = enable
-                                if (enable) context.chooseHome()
-                            }.onFailure { context.message("Home option unavailable.") }
-                        }
-                    })
-                }
-                if (home) TextButton(onClick = { context.chooseHome() }) { Text("Choose Home app") }
-                TextButton(onClick = { apps = true }) { Text("Open apps") }
-                Text("Remaps apply only inside the player.", style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { save(mapOf(Button.UP to Action.UP, Button.DOWN to Action.DOWN,
-                    Button.CENTER to Action.SELECT, Button.PREVIOUS to Action.BACK,
-                    Button.NEXT to Action.APPS, Button.PLAY to Action.PLAY)) }) { Text("F20 navigation") }
-                Button.entries.forEach { button ->
-                    var expanded by remember { mutableStateOf(false) }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(button.title, Modifier.weight(1f))
-                        Box {
-                            TextButton(onClick = { expanded = true }) { Text(mappings.getValue(button).label) }
-                            app.dazzit.player.ui.hig.HigPopoverMenu(expanded, { expanded = false }) {
-                                Action.entries.forEach { action ->
-                                    DropdownMenuItem(text = { Text(action.label) }, onClick = {
-                                        save(mapOf(button to action))
-                                        expanded = false
-                                    })
-                                }
+                    Text(button.title, Modifier.weight(1f))
+                    Box {
+                        TextButton(onClick = { expanded = true }) { Text(mappings.getValue(button).label) }
+                        app.dazzit.player.ui.hig.HigPopoverMenu(expanded, { expanded = false }) {
+                            Action.entries.forEach { action ->
+                                DropdownMenuItem(text = { Text(action.label) }, onClick = {
+                                    save(mapOf(button to action))
+                                    expanded = false
+                                })
                             }
                         }
                     }
                 }
             }
-        })
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Reset buttons",
+                    onClick = { save(Button.entries.associateWith { Action.SYSTEM }) },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    modifier = Modifier.weight(1f),
+                )
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Done",
+                    onClick = close,
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun DapApps(close: () -> Unit) {
     val context = LocalContext.current
@@ -111,10 +128,12 @@ internal fun DapApps(close: () -> Unit) {
             }.getOrDefault(emptyList())
         }
     }
-    AlertDialog(onDismissRequest = close, title = { Text("Apps") },
-        confirmButton = { TextButton(onClick = close) { Text("Player") } },
-        dismissButton = { TextButton(onClick = { context.chooseHome() }) { Text("Home settings") } },
-        text = {
+    app.dazzit.player.ui.hig.HigSheet(onDismissRequest = close) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Apps", style = MaterialTheme.typography.titleMedium)
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
                 item {
                     TextButton(onClick = {
@@ -129,5 +148,20 @@ internal fun DapApps(close: () -> Unit) {
                     }) { Text(label) }
                 }
             }
-        })
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Home settings",
+                    onClick = { context.chooseHome() },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    modifier = Modifier.weight(1f),
+                )
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Player",
+                    onClick = close,
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
 }

@@ -394,6 +394,25 @@ enum class PlaySwipeAction(
  * Customizable 4-direction swipe actions for the Now Playing Queue button.
  * Default for every direction is [UNASSIGNED].
  */
+/**
+ * Customizable tap actions for the Queue and Shuffle transport buttons.
+ * Play/Pause tap remains hard-wired and is intentionally not remappable.
+ */
+enum class TransportTapAction(
+    val title: String,
+    val subtitle: String,
+) {
+    DEFAULT("Default", "Open Queue / Cycle Mode"),
+    OPEN_QUEUE("Open Queue", "Up Next & History"),
+    OPEN_HISTORY("Open History", "Recently played"),
+    CYCLE_MODE("Cycle Mode", "Shuffle or repeat"),
+    TOGGLE_LYRICS("Toggle Lyrics", "Artwork or lyrics"),
+    OPEN_LIBRARY("Open Library", "Browse tracks"),
+    OPEN_EQ("Open Equalizer", "Parametric EQ"),
+    OPEN_AB_COMPARE("Open A/B Compare", "Blind & format A/B"),
+    NONE("None", "Ignore tap"),
+}
+
 enum class QueueSwipeAction(
     val title: String,
     val subtitle: String,
@@ -652,6 +671,8 @@ data class UserSettings(
     val queueSwipeDownAction: QueueSwipeAction = QueueSwipeAction.UNASSIGNED,
     val queueSwipeLeftAction: QueueSwipeAction = QueueSwipeAction.UNASSIGNED,
     val queueSwipeRightAction: QueueSwipeAction = QueueSwipeAction.UNASSIGNED,
+    val shuffleTapAction: TransportTapAction = TransportTapAction.DEFAULT,
+    val queueTapAction: TransportTapAction = TransportTapAction.DEFAULT,
     val controlsFadeSeconds: Int = 5,
     val fadeSeekbar: Boolean = true,
     val fadeBottomButtons: Boolean = true,
@@ -834,6 +855,8 @@ class SettingsRepository(private val context: Context) {
         val QUEUE_SWIPE_DOWN = stringPreferencesKey("queue_swipe_down_action")
         val QUEUE_SWIPE_LEFT = stringPreferencesKey("queue_swipe_left_action")
         val QUEUE_SWIPE_RIGHT = stringPreferencesKey("queue_swipe_right_action")
+        val SHUFFLE_TAP_ACTION = stringPreferencesKey("shuffle_tap_action")
+        val QUEUE_TAP_ACTION = stringPreferencesKey("queue_tap_action")
         val CONTROLS_FADE_SECONDS = intPreferencesKey("controls_fade_seconds")
         val FADE_SEEKBAR = booleanPreferencesKey("fade_seekbar")
         val FADE_BOTTOM_BUTTONS = booleanPreferencesKey("fade_bottom_buttons")
@@ -1020,6 +1043,10 @@ class SettingsRepository(private val context: Context) {
             ?: QueueSwipeAction.UNASSIGNED
         val queueSwipeRightAction = QueueSwipeAction.entries.firstOrNull { it.name == prefs[Keys.QUEUE_SWIPE_RIGHT] }
             ?: QueueSwipeAction.UNASSIGNED
+        val shuffleTapAction = TransportTapAction.entries.firstOrNull { it.name == prefs[Keys.SHUFFLE_TAP_ACTION] }
+            ?: TransportTapAction.DEFAULT
+        val queueTapAction = TransportTapAction.entries.firstOrNull { it.name == prefs[Keys.QUEUE_TAP_ACTION] }
+            ?: TransportTapAction.DEFAULT
         UserSettings(
             libraryTheme = libraryTheme,
             defaultLibraryStyle = defaultLibraryStyle,
@@ -1032,6 +1059,8 @@ class SettingsRepository(private val context: Context) {
             queueSwipeDownAction = queueSwipeDownAction,
             queueSwipeLeftAction = queueSwipeLeftAction,
             queueSwipeRightAction = queueSwipeRightAction,
+            shuffleTapAction = shuffleTapAction,
+            queueTapAction = queueTapAction,
             controlsFadeSeconds = (prefs[Keys.CONTROLS_FADE_SECONDS] ?: 5).coerceAtLeast(0),
             fadeSeekbar = prefs[Keys.FADE_SEEKBAR] ?: true,
             fadeBottomButtons = prefs[Keys.FADE_BOTTOM_BUTTONS] ?: true,
@@ -1276,6 +1305,14 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setQueueSwipeRightAction(action: QueueSwipeAction) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.QUEUE_SWIPE_RIGHT] = action.name }
+    }
+
+    suspend fun setShuffleTapAction(action: TransportTapAction) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.SHUFFLE_TAP_ACTION] = action.name }
+    }
+
+    suspend fun setQueueTapAction(action: TransportTapAction) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.QUEUE_TAP_ACTION] = action.name }
     }
 
     suspend fun setWidditDisplayName(name: String) {

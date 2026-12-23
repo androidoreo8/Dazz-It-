@@ -160,7 +160,7 @@ fun OutputCastWidditSheet(
                         if (streamBusy) stopStream()
                         selectedTab = OutputHubTab.WIDDIT
                     },
-                    style = app.dazzit.player.ui.hig.HigButtonStyle.Destructive,
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
                     modifier = Modifier.weight(1f),
                 )
             }

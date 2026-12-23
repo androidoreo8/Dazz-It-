@@ -204,6 +204,7 @@ fun resolveAudioCodecBadge(track: LibraryTrack?): AudioCodecBadgeSpec? {
  * Detailed breakdown dialog for Dazzer Points, reachable both by tapping the
  * Dazzer Points circle/pill badge and from the player Audio Info sheet.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun DazzerPointsBreakdownDialog(
     track: LibraryTrack?,
@@ -216,10 +217,14 @@ fun DazzerPointsBreakdownDialog(
         result.score >= 76 -> MaterialTheme.colorScheme.primary
         else -> Color(0xFF94A3B8)
     }
-    androidx.compose.material3.AlertDialog(
+    app.dazzit.player.ui.hig.HigSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("dazzer_points_breakdown_dialog"),
-        title = {
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -252,96 +257,93 @@ fun DazzerPointsBreakdownDialog(
                     )
                 }
             }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = result.summary,
+                style = MonoSmStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            DazzerScoreBar("Source Fidelity", result.sourceScore, result.sourceMax, accent)
+            DazzerScoreBar("Sample Rate & Bit Depth", result.headroomScore, result.headroomMax, accent)
+            DazzerScoreBar("Waveform Dynamics", result.dynamicsScore, result.dynamicsMax, accent)
+            if (result.clippingPenalty > 0) {
                 Text(
-                    text = result.summary,
-                    style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = "Clipping penalty: −${result.clippingPenalty} pts",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
                 )
-                DazzerScoreBar("Source Fidelity", result.sourceScore, result.sourceMax, accent)
-                DazzerScoreBar("Sample Rate & Bit Depth", result.headroomScore, result.headroomMax, accent)
-                DazzerScoreBar("Waveform Dynamics", result.dynamicsScore, result.dynamicsMax, accent)
-                if (result.clippingPenalty > 0) {
-                    Text(
-                        text = "Clipping penalty: −${result.clippingPenalty} pts",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+            }
+            val techLine = buildString {
+                append(if (result.isLossless) "Lossless" else "Lossy")
+                if (result.codecLabel.isNotBlank()) append(" (${result.codecLabel})")
+                result.bitrateKbps?.let { append(" · ${it} kbps") }
+                result.dynamicRangeDb?.takeIf { it > 0f }?.let {
+                    append(" · DR${String.format(Locale.US, "%.1f", it)} dB")
                 }
-                val techLine = buildString {
-                    append(if (result.isLossless) "Lossless" else "Lossy")
-                    if (result.codecLabel.isNotBlank()) append(" (${result.codecLabel})")
-                    result.bitrateKbps?.let { append(" · ${it} kbps") }
-                    result.dynamicRangeDb?.takeIf { it > 0f }?.let {
-                        append(" · DR${String.format(Locale.US, "%.1f", it)} dB")
+            }
+            Text(
+                text = techLine,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (result.masteringNotes.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Mastering & Quality Notes",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    result.masteringNotes.forEach { note ->
+                        Text(
+                            text = "• $note",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = techLine,
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "Badge Display",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                if (result.masteringNotes.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "Mastering & Quality Notes",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        result.masteringNotes.forEach { note ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    app.dazzit.player.core.DazzerPointsDisplayMode.entries.forEach { mode ->
+                        val selected = mode == activeMode
+                        androidx.compose.material3.Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            border = if (selected) {
+                                androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.clickable {
+                                app.dazzit.player.core.DazzerPointsState.setDisplayMode(mode)
+                            },
+                        ) {
                             Text(
-                                text = "• $note",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = mode.title,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             )
                         }
                     }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Badge Display",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        app.dazzit.player.core.DazzerPointsDisplayMode.entries.forEach { mode ->
-                            val selected = mode == activeMode
-                            androidx.compose.material3.Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                border = if (selected) {
-                                    androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
-                                } else {
-                                    null
-                                },
-                                modifier = Modifier.clickable {
-                                    app.dazzit.player.core.DazzerPointsState.setDisplayMode(mode)
-                                },
-                            ) {
-                                Text(
-                                    text = mode.title,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                )
-                            }
-                        }
-                    }
-                }
             }
-        },
-        confirmButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) {
-                Text("Close")
-            }
-        },
-    )
+            app.dazzit.player.ui.hig.HigButton(
+                text = "Close",
+                onClick = onDismiss,
+                style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
 
 @Composable

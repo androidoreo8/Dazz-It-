@@ -2,6 +2,7 @@
 //! tested on a laptop with data captured from real DACs.
 pub mod control;
 pub mod descriptors;
+pub mod dual_dac;
 pub mod format;
 pub mod pacing;
 pub mod pcm;

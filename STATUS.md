@@ -1,5 +1,15 @@
 # Status
 
+## v1.0.4-nightly.9: Complete TODO Roll-Up — Zero Stock Material Controls/Dialogs/Sheets, Live `QueueFlickButton`, `seekbarFollowPlayhead`, Dual Play Counts, History Search/Swipe, Edge Fades & Rust `usb::dual_dac`
+
+- **Stock Material UI Sweep Complete:** `0` `Switch(`, `0` `Checkbox(`, `0` `RadioButton(`, `0` `DropdownMenu(`, `0` `AlertDialog(`, and `1` `ModalBottomSheet(` (only internal wrapper inside `HigSheet.kt`). Converted final 5 `AlertDialog`s (`AudioCodecBadge.kt`, `NowPlayingComponents.kt`, `LibraryScreen.kt` ×2, `DapSettings.kt` ×2) and all 19 `ModalBottomSheet` call sites across 6 files to `HigSheet`.
+- **Fixed `.8` CI Compile Errors:** `HigButtonStyle.Destructive` → `HigButtonStyle.Tinted` (`OutputCastWidditSheet`, `LibraryScreen`, `LocalCurves`) and `Alignment.CenterVertically` (`LocalCurves`).
+- **Transport Gestures Complete:** Added `TransportTapAction` (`Shuffle · Tap` & `Queue · Tap`, `Play/Pause` locked), standalone `QueueFlickButton` with live 4-dir swipe & tap dispatch (`XmbNowPlayingScreen`, `AnalogPlayerChrome`), and live `shuffleTapAction` dispatch across all 3 decks.
+- **`seekbarFollowPlayhead` Threaded:** Wired into `SeekbarWithVolumeHud` → `CenteredPlayheadSeekbar` across all 4 deck call sites.
+- **Track Info, Home & History Polish:** Dual play counts (`This Track` + `Library Total`) in `FileInfoSheet`, Home 1-tap `History` shortcut, live History search, and swipe-left-to-delete on History rows.
+- **Navigation Edge Fades:** Horizontal `Offscreen` + `BlendMode.DstIn` gradient masks on `XmbSettingsCategoryBar` and `LibraryCategoryTabs`.
+- **Rust Dual-DAC Module (`rust-core/src/usb/dual_dac.rs`):** Pure, zero-unsafe `DualDacMode`, `DualDacHandoffPlan`, `DualDacState`, and equal-power crossfade gains with 3 unit tests (`fidelity.rs` untouched).
+
 ## v1.0.4-nightly.8: Massive `AlertDialog` → `HigSheet` Sweep (19 of 24 Converted — Only 5 Left!)
 
 - **Converted 11 More Stock `AlertDialog`s to `HigSheet` + `HigButton`:** `LocalCurves.kt`, `SquigViewport.kt`, `GraphLines.kt`, `LibraryActionSheets.kt`, `LyricsComponents.kt`, `Streaming.kt`, `PeqScreen.kt` (×2), `NowPlayingComponents.kt` (`SleepTimerDialog`), `LibraryScreen.kt` (`Delete Playlist`), and `BatchSelectionComponents.kt`.

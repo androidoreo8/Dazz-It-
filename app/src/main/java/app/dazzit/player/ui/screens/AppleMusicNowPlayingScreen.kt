@@ -730,10 +730,9 @@ fun AppleMusicNowPlayingScreen(
     }
 
     if (showQueueSheet && hasInlineQueueCallbacks) {
-        ModalBottomSheet(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showQueueSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             QueueSheet(
                 uiState = uiState,

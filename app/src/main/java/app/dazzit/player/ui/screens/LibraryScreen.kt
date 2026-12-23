@@ -93,6 +93,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -1309,78 +1311,84 @@ fun LibraryScreen(
                                     var destDraft by remember { mutableStateOf("") }
                                     var manualMinutes by remember { mutableFloatStateOf(30f) }
                                     var isFetchingRoute by remember { mutableStateOf(false) }
-                                    AlertDialog(
+                                    app.dazzit.player.ui.hig.HigSheet(
                                         onDismissRequest = { showTripDialog = false },
-                                        title = { Text("Trip Playlist") },
-                                        text = {
-                                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                Text(
-                                                    "Enter a route (free OpenStreetMap/OSRM) or set minutes manually.",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Text("Trip Playlist", style = MaterialTheme.typography.titleMedium)
+                                            Text(
+                                                "Enter a route (free OpenStreetMap/OSRM) or set minutes manually.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            OutlinedTextField(
+                                                value = originDraft,
+                                                onValueChange = { originDraft = it },
+                                                label = { Text("Origin (optional)") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                            OutlinedTextField(
+                                                value = destDraft,
+                                                onValueChange = { destDraft = it },
+                                                label = { Text("Destination (optional)") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                            Text(
+                                                "Offline fallback: ${manualMinutes.toInt()} min",
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                            androidx.compose.material3.Slider(
+                                                value = manualMinutes,
+                                                onValueChange = { manualMinutes = it },
+                                                valueRange = 10f..180f,
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                                app.dazzit.player.ui.hig.HigButton(
+                                                    text = "Cancel",
+                                                    onClick = { showTripDialog = false },
+                                                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                                                    modifier = Modifier.weight(1f),
                                                 )
-                                                OutlinedTextField(
-                                                    value = originDraft,
-                                                    onValueChange = { originDraft = it },
-                                                    label = { Text("Origin (optional)") },
-                                                    singleLine = true,
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                )
-                                                OutlinedTextField(
-                                                    value = destDraft,
-                                                    onValueChange = { destDraft = it },
-                                                    label = { Text("Destination (optional)") },
-                                                    singleLine = true,
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                )
-                                                Text(
-                                                    "Offline fallback: ${manualMinutes.toInt()} min",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                )
-                                                androidx.compose.material3.Slider(
-                                                    value = manualMinutes,
-                                                    onValueChange = { manualMinutes = it },
-                                                    valueRange = 10f..180f,
-                                                )
-                                            }
-                                        },
-                                        confirmButton = {
-                                            Button(
-                                                enabled = !isFetchingRoute,
-                                                onClick = {
-                                                    tripScope.launch {
-                                                        isFetchingRoute = true
-                                                        val est = if (originDraft.isNotBlank() && destDraft.isNotBlank()) {
-                                                            app.dazzit.player.core.TripPlaylistEngine.estimateRoute(originDraft, destDraft)
-                                                        } else null
-                                                        val targetMin = est?.durationMinutes ?: manualMinutes.toInt()
-                                                        val label = if (est != null) {
-                                                            "Trip: ${est.destinationLabel} (${targetMin}m)"
-                                                        } else {
-                                                            "Trip (${targetMin}m)"
+                                                app.dazzit.player.ui.hig.HigButton(
+                                                    text = if (isFetchingRoute) "Routing…" else "Create",
+                                                    enabled = !isFetchingRoute,
+                                                    onClick = {
+                                                        tripScope.launch {
+                                                            isFetchingRoute = true
+                                                            val est = if (originDraft.isNotBlank() && destDraft.isNotBlank()) {
+                                                                app.dazzit.player.core.TripPlaylistEngine.estimateRoute(originDraft, destDraft)
+                                                            } else null
+                                                            val targetMin = est?.durationMinutes ?: manualMinutes.toInt()
+                                                            val label = if (est != null) {
+                                                                "Trip: ${est.destinationLabel} (${targetMin}m)"
+                                                            } else {
+                                                                "Trip (${targetMin}m)"
+                                                            }
+                                                            val tracks = app.dazzit.player.core.TripPlaylistEngine.buildPlaylistForDuration(
+                                                                library = uiState.queue,
+                                                                targetMinutes = targetMin,
+                                                            )
+                                                            onCreatePlaylist(label, tracks)
+                                                            isFetchingRoute = false
+                                                            showTripDialog = false
+                                                            android.widget.Toast.makeText(
+                                                                tripCtx,
+                                                                "Created $label · ${tracks.size} tracks",
+                                                                android.widget.Toast.LENGTH_SHORT,
+                                                            ).show()
                                                         }
-                                                        val tracks = app.dazzit.player.core.TripPlaylistEngine.buildPlaylistForDuration(
-                                                            library = uiState.queue,
-                                                            targetMinutes = targetMin,
-                                                        )
-                                                        onCreatePlaylist(label, tracks)
-                                                        isFetchingRoute = false
-                                                        showTripDialog = false
-                                                        android.widget.Toast.makeText(
-                                                            tripCtx,
-                                                            "Created $label · ${tracks.size} tracks",
-                                                            android.widget.Toast.LENGTH_SHORT,
-                                                        ).show()
-                                                    }
-                                                },
-                                            ) {
-                                                Text(if (isFetchingRoute) "Routing…" else "Create")
+                                                    },
+                                                    style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                                                    modifier = Modifier.weight(1f),
+                                                )
                                             }
-                                        },
-                                        dismissButton = {
-                                            TextButton(onClick = { showTripDialog = false }) { Text("Cancel") }
-                                        },
-                                    )
+                                        }
+                                    }
                                 }
                                 IconButton(
                                     onClick = { showCreatePlaylistDialog = true },
@@ -1438,146 +1446,149 @@ fun LibraryScreen(
     }
 
     if (showSortOptionsDialog) {
-        AlertDialog(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showSortOptionsDialog = false },
-            title = {
-                Column {
-                    Text("Sort Library By")
-                    Text(
-                        text = "${localSortBy.title} · ${if (sortDescending) "Descending" else "Ascending"}",
-                        style = MonoSmStyle,
-                        color = MaterialTheme.colorScheme.primary,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Sort Library By", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "${localSortBy.title} · ${if (sortDescending) "Descending" else "Ascending"}",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                app.dazzit.player.data.LibrarySortBy.entries.forEach { option ->
+                    val isSelected = localSortBy == option
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                else Color.Transparent,
+                            )
+                            .clickable {
+                                localSortBy = option
+                                onSelectSortBy(option)
+                                showSortOptionsDialog = false
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("library_sort_option_${option.name.lowercase()}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = option.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = option.subtitle,
+                                style = MonoSmStyle,
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (isSelected) {
+                            Text(
+                                text = if (sortDescending) "DESC" else "ASC",
+                                style = MonoSmStyle,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Close",
+                        onClick = { showSortOptionsDialog = false },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                        modifier = Modifier.weight(1f),
+                    )
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = if (sortDescending) "Switch to Asc" else "Switch to Desc",
+                        onClick = {
+                            sortDescending = !sortDescending
+                            showSortOptionsDialog = false
+                        },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                        modifier = Modifier.weight(1f).testTag("library_sort_flip_order_button"),
                     )
                 }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    app.dazzit.player.data.LibrarySortBy.entries.forEach { option ->
-                        val isSelected = localSortBy == option
+            }
+        }
+    }
+
+    val pickTrack = playlistPickerTrack
+    if (pickTrack != null) {
+        app.dazzit.player.ui.hig.HigSheet(
+            onDismissRequest = { playlistPickerTrack = null },
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Add to Playlist", style = MaterialTheme.typography.titleMedium)
+                if (uiState.customPlaylists.isEmpty()) {
+                    Text(
+                        text = "No playlists yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    uiState.customPlaylists.forEach { pl ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                    else Color.Transparent,
-                                )
                                 .clickable {
-                                    localSortBy = option
-                                    onSelectSortBy(option)
-                                    showSortOptionsDialog = false
+                                    onAddTrackToPlaylist(pl.id, pickTrack)
+                                    playlistPickerTrack = null
                                 }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .testTag("library_sort_option_${option.name.lowercase()}"),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = option.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                                    else MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = option.subtitle,
-                                    style = MonoSmStyle,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (isSelected) {
-                                Text(
-                                    text = if (sortDescending) "DESC" else "ASC",
-                                    style = MonoSmStyle,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
+                            Text(
+                                text = pl.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "${pl.trackIds.size}",
+                                style = MonoSmStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        sortDescending = !sortDescending
-                        showSortOptionsDialog = false
-                    },
-                    modifier = Modifier.testTag("library_sort_flip_order_button"),
-                ) {
-                    Text(if (sortDescending) "Switch to Asc" else "Switch to Desc")
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Cancel",
+                        onClick = { playlistPickerTrack = null },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                        modifier = Modifier.weight(1f),
+                    )
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "New Playlist",
+                        onClick = {
+                            onCreatePlaylist(pickTrack.title.take(24).ifBlank { "New Playlist" }, listOf(pickTrack))
+                            playlistPickerTrack = null
+                        },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSortOptionsDialog = false }) {
-                    Text("Close")
-                }
-            },
-        )
-    }
-
-    val pickTrack = playlistPickerTrack
-    if (pickTrack != null) {
-        AlertDialog(
-            onDismissRequest = { playlistPickerTrack = null },
-            title = { Text("Add to Playlist") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (uiState.customPlaylists.isEmpty()) {
-                        Text(
-                            text = "No playlists yet.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        uiState.customPlaylists.forEach { pl ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        onAddTrackToPlaylist(pl.id, pickTrack)
-                                        playlistPickerTrack = null
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = pl.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = "${pl.trackIds.size}",
-                                    style = MonoSmStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onCreatePlaylist(pickTrack.title.take(24).ifBlank { "New Playlist" }, listOf(pickTrack))
-                        playlistPickerTrack = null
-                    },
-                ) {
-                    Text("New Playlist")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { playlistPickerTrack = null }) {
-                    Text("Cancel")
-                }
-            },
-        )
+            }
+        }
     }
 
     if (showImportSheet) {
@@ -1741,7 +1752,7 @@ fun LibraryScreen(
                             activeDrillDownId = null
                             onDeletePlaylist(deleteId)
                         },
-                        style = app.dazzit.player.ui.hig.HigButtonStyle.Destructive,
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
                         modifier = Modifier.weight(1f).testTag("confirm_delete_playlist"),
                     )
                 }
@@ -2049,7 +2060,23 @@ private fun LibraryCategoryTabs(
 ) {
     val motion = LocalDazzitMotion.current
     Column(modifier = Modifier.fillMaxWidth()) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                            0f to Color.Transparent,
+                            0.06f to Color.Black,
+                            0.94f to Color.Black,
+                            1f to Color.Transparent,
+                        ),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                    )
+                },
+        ) {
             // Show ~3 full items with a peek sliver of the next tab to invite horizontal swiping
             val itemWidth = maxWidth / 3.25f
             val scrollState = rememberScrollState()

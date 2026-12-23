@@ -86,6 +86,7 @@ fun HomeScreen(
     var spotlightTarget by remember { mutableStateOf<SpotlightMenuTarget?>(null) }
     val batchSelection = rememberBatchTrackSelectionState()
     var homeFeedTracks by remember { mutableStateOf<List<LibraryTrack>>(emptyList()) }
+    var showHomeHistorySheet by remember { mutableStateOf(false) }
 
     BackHandler(enabled = batchSelection.isActive && !batchSelection.isMenuOpen) {
         batchSelection.clear()
@@ -166,6 +167,34 @@ fun HomeScreen(
                                 collapseFraction = collapseFraction,
                                 modifier = Modifier.padding(top = 6.dp),
                             )
+                        }
+                        if (uiState.listeningStatsData.playLog.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = hPad, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                app.dazzit.player.ui.hig.HigButton(
+                                    text = "History",
+                                    onClick = { showHomeHistorySheet = true },
+                                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                                    size = app.dazzit.player.ui.hig.HigButtonSize.Small,
+                                )
+                            }
+                        }
+                        if (showHomeHistorySheet) {
+                            app.dazzit.player.ui.hig.HigSheet(
+                                onDismissRequest = { showHomeHistorySheet = false },
+                            ) {
+                                QueueSheet(
+                                    uiState = uiState,
+                                    onPlayFromUpNext = { showHomeHistorySheet = false },
+                                    onMoveUpNext = { _, _ -> },
+                                    onRemoveFromUpNext = {},
+                                    onClearUpNext = {},
+                                )
+                            }
                         }
                         MusicHomeFeedList(
                             uiState = uiState,

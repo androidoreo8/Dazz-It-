@@ -408,6 +408,7 @@ fun SeekbarWithVolumeHud(
     onVolumeHudVisibility: (Boolean) -> Unit,
     onSeekScrubStep: ((targetMs: Long, deltaX: Float) -> Unit)? = null,
     onSeekScrubEnd: (() -> Unit)? = null,
+    seekbarFollowPlayhead: Boolean = true,
 ) {
     val motion = LocalDazzitMotion.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
@@ -478,6 +479,7 @@ fun SeekbarWithVolumeHud(
                         onSeekScrubStep?.invoke(targetMs, dx) ?: emitPlayerSfx(PlayerUiSfx.UI_TICK)
                     },
                     onSeekScrubEnd = onSeekScrubEnd,
+                    followPlayhead = seekbarFollowPlayhead,
                 )
                 SeekbarStyle.CLASSIC_LINEAR -> ClassicLinearSeekbar(
                     progress = progress,
@@ -537,6 +539,7 @@ private fun CenteredPlayheadSeekbar(
     onVolumeHudVisibility: (Boolean) -> Unit,
     onSeekScrubStep: (Long, Float) -> Unit,
     onSeekScrubEnd: (() -> Unit)?,
+    followPlayhead: Boolean = true,
 ) {
     val motion = LocalDazzitMotion.current
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -578,10 +581,14 @@ private fun CenteredPlayheadSeekbar(
                 detectTapGestures { offset ->
                     val dur = latestDurationMs
                     if (size.width > 0 && dur > 0L) {
-                        val centerX = size.width * 0.5f
-                        val trackSpan = size.width * 1.1f
-                        val startX = centerX - latestProgress * trackSpan
-                        val rawRatio = ((offset.x - startX) / trackSpan).coerceIn(0f, 1f)
+                        val rawRatio = if (followPlayhead) {
+                            val centerX = size.width * 0.5f
+                            val trackSpan = size.width * 1.1f
+                            val startX = centerX - latestProgress * trackSpan
+                            ((offset.x - startX) / trackSpan).coerceIn(0f, 1f)
+                        } else {
+                            (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        }
                         val target = (magneticSnapProgress(rawRatio) * dur).toLong()
                         latestOnSeekTo(target)
                         latestOnSeekScrubStep(target, 0f)
@@ -616,8 +623,9 @@ private fun CenteredPlayheadSeekbar(
                             currentVol = (currentVol - dragAmount.y / 260f).coerceIn(0f, 1f)
                             latestOnVolumeChange(currentVol)
                         } else if (size.width > 0 && dur > 0L) {
-                            val trackSpan = size.width * 1.1f
-                            dragProgress = (dragProgress - dragAmount.x / trackSpan).coerceIn(0f, 1f)
+                            val trackSpan = if (followPlayhead) size.width * 1.1f else size.width.toFloat()
+                            val delta = if (followPlayhead) -dragAmount.x / trackSpan else dragAmount.x / trackSpan
+                            dragProgress = (dragProgress + delta).coerceIn(0f, 1f)
                             val target = (magneticSnapProgress(dragProgress) * dur).toLong()
                             latestOnSeekTo(target)
                             latestOnSeekScrubStep(target, -dragAmount.x)
@@ -632,8 +640,9 @@ private fun CenteredPlayheadSeekbar(
             val h = size.height
             val centerX = w * 0.5f
             val centerY = h * 0.5f
-            val trackSpan = w * 1.1f
-            val startX = centerX - progress * trackSpan
+            val trackSpan = if (followPlayhead) w * 1.1f else w
+            val startX = if (followPlayhead) centerX - progress * trackSpan else 0f
+            val headX = if (followPlayhead) centerX else (progress * w).coerceIn(2f, w - 2f)
             val barSlot = trackSpan / barCount.toFloat()
             val barWidth = (barSlot * (if (isScrubbing) 0.62f else 0.54f)).coerceAtLeast(2.5f)
             val maxBarHeight = h * (if (isScrubbing) 0.84f else 0.72f)
@@ -649,9 +658,11 @@ private fun CenteredPlayheadSeekbar(
                 val barCenterX = startX + (i + 0.5f) * barSlot
                 if (barCenterX < -barWidth || barCenterX > w + barWidth) continue
                 val barH = maxBarHeight * waveHeights[i]
-                val edgeDist = abs(barCenterX - centerX) / (w * 0.5f)
-                val edgeFade = (1f - (edgeDist - 0.72f).coerceAtLeast(0f) / 0.28f).coerceIn(0.18f, 1f)
-                val isPlayed = barCenterX <= centerX
+                val edgeFade = if (followPlayhead) {
+                    val edgeDist = abs(barCenterX - centerX) / (w * 0.5f)
+                    (1f - (edgeDist - 0.72f).coerceAtLeast(0f) / 0.28f).coerceIn(0.18f, 1f)
+                } else 1f
+                val isPlayed = barCenterX <= headX
                 drawRoundRect(
                     color = (if (isPlayed) primaryColor else unplayedColor).copy(alpha = edgeFade),
                     topLeft = Offset(barCenterX - barWidth * 0.5f, centerY - barH * 0.5f),
@@ -662,14 +673,14 @@ private fun CenteredPlayheadSeekbar(
 
             drawLine(
                 color = surfaceColor.copy(alpha = 0.75f),
-                start = Offset(centerX, 2f),
-                end = Offset(centerX, h - 2f),
+                start = Offset(headX, 2f),
+                end = Offset(headX, h - 2f),
                 strokeWidth = 7f * thumbScale,
             )
             val playheadHalfW = 1.5.dp.toPx() * thumbScale
             drawRoundRect(
                 color = primaryColor,
-                topLeft = Offset(centerX - playheadHalfW, 1.dp.toPx()),
+                topLeft = Offset(headX - playheadHalfW, 1.dp.toPx()),
                 size = Size(playheadHalfW * 2f, h - 2.dp.toPx()),
                 cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
             )
@@ -687,6 +698,7 @@ private fun ClassicLinearSeekbar(
     onVolumeHudVisibility: (Boolean) -> Unit,
     onSeekScrubStep: (Long, Float) -> Unit,
     onSeekScrubEnd: (() -> Unit)?,
+    followPlayhead: Boolean = true,
 ) {
     val motion = LocalDazzitMotion.current
     var isScrubbing by remember { mutableStateOf(false) }
@@ -859,6 +871,126 @@ internal fun transportRubberBand(dragPx: Float, limitPx: Float = 28f): Float {
     return if (dragPx < 0f) -mag else mag
 }
 
+/**
+ * Standalone Queue transport button with live remappable Tap and 4-direction
+ * swipe actions plus Apple-style rubber-band spring recoil.
+ */
+@Composable
+internal fun QueueFlickButton(
+    size: androidx.compose.ui.unit.Dp,
+    tapAction: app.dazzit.player.data.TransportTapAction,
+    swipeUp: app.dazzit.player.data.QueueSwipeAction,
+    swipeDown: app.dazzit.player.data.QueueSwipeAction,
+    swipeLeft: app.dazzit.player.data.QueueSwipeAction,
+    swipeRight: app.dazzit.player.data.QueueSwipeAction,
+    onOpenQueue: () -> Unit,
+    onClearQueue: () -> Unit,
+    onCycleMode: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
+    onToggleLyrics: () -> Unit,
+    onOpenLibrary: () -> Unit,
+    onOpenEq: () -> Unit,
+    onOpenAbCompare: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val motion = LocalDazzitMotion.current
+    val emitPlayerSfx = LocalPlayerUiSfx.current
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val offsetX by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = transportRubberBand(dragX, 26f),
+        animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
+        label = "queueFlickX",
+    )
+    val offsetY by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = transportRubberBand(dragY, 26f),
+        animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
+        label = "queueFlickY",
+    )
+    val latestUp by rememberUpdatedState(swipeUp)
+    val latestDown by rememberUpdatedState(swipeDown)
+    val latestLeft by rememberUpdatedState(swipeLeft)
+    val latestRight by rememberUpdatedState(swipeRight)
+
+    fun execSwipe(action: app.dazzit.player.data.QueueSwipeAction) {
+        when (action) {
+            app.dazzit.player.data.QueueSwipeAction.UNASSIGNED -> Unit
+            app.dazzit.player.data.QueueSwipeAction.OPEN_QUEUE,
+            app.dazzit.player.data.QueueSwipeAction.OPEN_HISTORY -> onOpenQueue()
+            app.dazzit.player.data.QueueSwipeAction.CLEAR_QUEUE -> onClearQueue()
+            app.dazzit.player.data.QueueSwipeAction.SHUFFLE_QUEUE -> onCycleMode()
+            app.dazzit.player.data.QueueSwipeAction.PREVIOUS_TRACK -> onSkipPrevious()
+            app.dazzit.player.data.QueueSwipeAction.NEXT_TRACK -> onSkipNext()
+            app.dazzit.player.data.QueueSwipeAction.TOGGLE_LYRICS -> onToggleLyrics()
+            app.dazzit.player.data.QueueSwipeAction.OPEN_LIBRARY -> onOpenLibrary()
+            app.dazzit.player.data.QueueSwipeAction.OPEN_EQ -> onOpenEq()
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                if (motion.enabled) {
+                    translationX = offsetX
+                    translationY = offsetY
+                }
+            }
+            .applePressScale(0.92f)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            .pointerInput(tapAction) {
+                detectTapGestures(onTap = {
+                    emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                    when (tapAction) {
+                        app.dazzit.player.data.TransportTapAction.DEFAULT,
+                        app.dazzit.player.data.TransportTapAction.OPEN_QUEUE,
+                        app.dazzit.player.data.TransportTapAction.OPEN_HISTORY -> onOpenQueue()
+                        app.dazzit.player.data.TransportTapAction.CYCLE_MODE -> onCycleMode()
+                        app.dazzit.player.data.TransportTapAction.TOGGLE_LYRICS -> onToggleLyrics()
+                        app.dazzit.player.data.TransportTapAction.OPEN_LIBRARY -> onOpenLibrary()
+                        app.dazzit.player.data.TransportTapAction.OPEN_EQ -> onOpenEq()
+                        app.dazzit.player.data.TransportTapAction.OPEN_AB_COMPARE -> onOpenAbCompare()
+                        app.dazzit.player.data.TransportTapAction.NONE -> Unit
+                    }
+                })
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { dragX = 0f; dragY = 0f },
+                    onDragCancel = { dragX = 0f; dragY = 0f },
+                    onDrag = { change, drag ->
+                        change.consume()
+                        dragX += drag.x
+                        dragY += drag.y
+                    },
+                    onDragEnd = {
+                        if (abs(dragY) >= abs(dragX) && abs(dragY) > 28f) {
+                            emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                            execSwipe(if (dragY < 0f) latestUp else latestDown)
+                        } else if (abs(dragX) > abs(dragY) && abs(dragX) > 36f) {
+                            emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                            execSwipe(if (dragX < 0f) latestLeft else latestRight)
+                        }
+                        dragX = 0f
+                        dragY = 0f
+                    },
+                )
+            }
+            .testTag("queue_flick_button"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.QueueMusic,
+            contentDescription = "Queue",
+            tint = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun FileInfoSheet(
     uiState: DazzitUiState,
@@ -1112,6 +1244,35 @@ fun FileInfoSheet(
             }
         }
 
+        if (track != null) {
+            val trackPlays = uiState.playCountsById[track.id] ?: 0
+            val totalLibraryPlays = uiState.playCountsById.values.sum()
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("stream_info_dual_play_counts"),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text("This Track", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("$trackPlays plays", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Library Total", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("$totalLibraryPlays plays", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+
         val dazzerResult = remember(track?.id, track?.codec, track?.format, track?.bitrateKbps) {
             app.dazzit.player.core.DazzerPointsEngine.scoreTrack(track)
         }
@@ -1262,56 +1423,26 @@ fun FileInfoSheet(
 
     val popup = activePopup
     if (popup != null) {
-        AlertDialog(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { activePopup = null },
             modifier = Modifier.testTag("stream_info_meta_popup"),
-            title = {
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     text = "${popup.kind.label} Action",
                     style = MaterialTheme.typography.titleLarge,
                 )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = popup.displayValue,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (onViewLocalMetadata != null) {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    activePopup = null
-                                    onViewLocalMetadata(popup.kind.libraryCategory, popup.searchQuery)
-                                }
-                                .testTag("stream_info_popup_local"),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.LibraryMusic,
-                                    contentDescription = popup.kind.localActionLabel,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                                Text(
-                                    text = popup.kind.localActionLabel,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
-                        }
-                    }
+                Text(
+                    text = popup.displayValue,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (onViewLocalMetadata != null) {
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1319,36 +1450,10 @@ fun FileInfoSheet(
                             .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 activePopup = null
-                                onDismiss()
-                                val artistName = (track?.artist ?: "").trim()
-                                val albumName = (track?.album ?: "").trim()
-                                val titleName = (track?.title ?: "").trim()
-                                when (popup.kind) {
-                                    MetadataPopupKind.ARTIST -> {
-                                        val target = popup.searchQuery.ifBlank { artistName }
-                                        if (target.isNotBlank()) extraActions.onOpenArtist(target)
-                                    }
-                                    MetadataPopupKind.ALBUM -> {
-                                        val targetAlbum = popup.searchQuery.ifBlank { albumName }
-                                        if (targetAlbum.isNotBlank()) {
-                                            extraActions.onOpenAlbum(targetAlbum, artistName)
-                                        } else if (artistName.isNotBlank()) {
-                                            extraActions.onOpenArtist(artistName)
-                                        }
-                                    }
-                                    MetadataPopupKind.TITLE, MetadataPopupKind.LOCATION -> {
-                                        val searchTerm = listOf(titleName, artistName)
-                                            .filter { it.isNotBlank() }
-                                            .joinToString(" ")
-                                            .ifBlank { popup.searchQuery }
-                                        if (searchTerm.isNotBlank()) {
-                                            extraActions.onOpenExploreQuery(searchTerm)
-                                        }
-                                    }
-                                }
+                                onViewLocalMetadata(popup.kind.libraryCategory, popup.searchQuery)
                             }
-                            .testTag("stream_info_popup_ytmusic"),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            .testTag("stream_info_popup_local"),
+                        color = MaterialTheme.colorScheme.primaryContainer,
                         shape = RoundedCornerShape(12.dp),
                     ) {
                         Row(
@@ -1357,61 +1462,118 @@ fun FileInfoSheet(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Icon(
-                                imageVector = when (popup.kind) {
-                                    MetadataPopupKind.ARTIST -> Icons.Outlined.Person
-                                    MetadataPopupKind.ALBUM -> Icons.Outlined.Album
-                                    else -> Icons.Outlined.LibraryMusic
-                                },
-                                contentDescription = popup.kind.youtubeActionLabel,
-                                tint = MaterialTheme.colorScheme.primary,
+                                imageVector = Icons.Outlined.LibraryMusic,
+                                contentDescription = popup.kind.localActionLabel,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                             Text(
-                                text = popup.kind.youtubeActionLabel,
+                                text = popup.kind.localActionLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            activePopup = null
+                            onDismiss()
+                            val artistName = (track?.artist ?: "").trim()
+                            val albumName = (track?.album ?: "").trim()
+                            val titleName = (track?.title ?: "").trim()
+                            when (popup.kind) {
+                                MetadataPopupKind.ARTIST -> {
+                                    val target = popup.searchQuery.ifBlank { artistName }
+                                    if (target.isNotBlank()) extraActions.onOpenArtist(target)
+                                }
+                                MetadataPopupKind.ALBUM -> {
+                                    val targetAlbum = popup.searchQuery.ifBlank { albumName }
+                                    if (targetAlbum.isNotBlank()) {
+                                        extraActions.onOpenAlbum(targetAlbum, artistName)
+                                    } else if (artistName.isNotBlank()) {
+                                        extraActions.onOpenArtist(artistName)
+                                    }
+                                }
+                                MetadataPopupKind.TITLE, MetadataPopupKind.LOCATION -> {
+                                    val searchTerm = listOf(titleName, artistName)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" ")
+                                        .ifBlank { popup.searchQuery }
+                                    if (searchTerm.isNotBlank()) {
+                                        extraActions.onOpenExploreQuery(searchTerm)
+                                    }
+                                }
+                            }
+                        }
+                        .testTag("stream_info_popup_ytmusic"),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = when (popup.kind) {
+                                MetadataPopupKind.ARTIST -> Icons.Outlined.Person
+                                MetadataPopupKind.ALBUM -> Icons.Outlined.Album
+                                else -> Icons.Outlined.LibraryMusic
+                            },
+                            contentDescription = popup.kind.youtubeActionLabel,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = popup.kind.youtubeActionLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+                if (popup.kind == MetadataPopupKind.LOCATION) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                clipboard.setText(AnnotatedString(popup.displayValue))
+                                activePopup = null
+                            }
+                            .testTag("stream_info_popup_copy"),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ContentCopy,
+                                contentDescription = "Copy location",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "Copy Location",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
-                    if (popup.kind == MetadataPopupKind.LOCATION) {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    clipboard.setText(AnnotatedString(popup.displayValue))
-                                    activePopup = null
-                                }
-                                .testTag("stream_info_popup_copy"),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ContentCopy,
-                                    contentDescription = "Copy location",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = "Copy Location",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                        }
-                    }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { activePopup = null }) {
-                    Text("Close")
-                }
-            },
-        )
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Close",
+                    onClick = { activePopup = null },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 
@@ -1857,12 +2019,28 @@ fun QueueSheet(
         )
 
         if (showHistoryTab) {
-            val recent = remember(uiState.listeningStatsData.playLog) {
-                uiState.listeningStatsData.playLog.asReversed().take(50)
+            var historyQuery by remember { mutableStateOf("") }
+            var hiddenHistoryKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+            val recent = remember(uiState.listeningStatsData.playLog, historyQuery, hiddenHistoryKeys) {
+                val base = uiState.listeningStatsData.playLog.asReversed().filterNot { e ->
+                    "${e.id}_${e.startedAtMs}" in hiddenHistoryKeys
+                }
+                val q = historyQuery.trim().lowercase()
+                val filtered = if (q.isEmpty()) base else base.filter {
+                    it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
+                }
+                filtered.take(50)
             }
+            OutlinedTextField(
+                value = historyQuery,
+                onValueChange = { historyQuery = it },
+                placeholder = { Text("Search history") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("queue_history_search_input"),
+            )
             if (recent.isEmpty()) {
                 Text(
-                    text = "No playback history yet.",
+                    text = if (historyQuery.isBlank()) "No playback history yet." else "No matching history entries.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 24.dp),
@@ -1876,9 +2054,32 @@ fun QueueSheet(
                 ) {
                     items(recent.size, key = { idx -> "${recent[idx].id}_${recent[idx].startedAtMs}_$idx" }) { idx ->
                         val entry = recent[idx]
+                        val rowKey = "${entry.id}_${entry.startedAtMs}"
+                        var dragX by remember(rowKey) { mutableFloatStateOf(0f) }
+                        val animX by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = dragX,
+                            animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
+                            label = "historySwipeX",
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .graphicsLayer { translationX = animX }
+                                .pointerInput(rowKey) {
+                                    detectHorizontalDragGestures(
+                                        onDragEnd = {
+                                            if (dragX < -160f) {
+                                                hiddenHistoryKeys = hiddenHistoryKeys + rowKey
+                                            }
+                                            dragX = 0f
+                                        },
+                                        onDragCancel = { dragX = 0f },
+                                        onHorizontalDrag = { change, dx ->
+                                            change.consume()
+                                            dragX = (dragX + dx).coerceAtMost(0f)
+                                        },
+                                    )
+                                }
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f))
                                 .padding(horizontal = 12.dp, vertical = 10.dp),

@@ -477,7 +477,7 @@ fun XmbAudioPipelineSheet(
     onOpenProbe: () -> Unit,
 ) {
     if (app.dazzit.player.core.AbCompareSessionBus.maskSpoilers) {
-        androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        app.dazzit.player.ui.hig.HigSheet(onDismissRequest = onDismiss) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -600,11 +600,9 @@ fun XmbAudioPipelineSheet(
         OutputStatus.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    ModalBottomSheet(
+    app.dazzit.player.ui.hig.HigSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        dragHandle = null,
         modifier = Modifier.testTag("xmb_audio_pipeline_sheet"),
     ) {
         Column(

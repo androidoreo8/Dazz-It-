@@ -79,6 +79,14 @@ abstract class PlayerSettingsModel(application: Application) : AndroidViewModel(
         viewModelScope.launch { settingsRepo.setQueueSwipeRightAction(action) }
     }
 
+    fun setShuffleTapAction(action: app.dazzit.player.data.TransportTapAction) {
+        viewModelScope.launch { settingsRepo.setShuffleTapAction(action) }
+    }
+
+    fun setQueueTapAction(action: app.dazzit.player.data.TransportTapAction) {
+        viewModelScope.launch { settingsRepo.setQueueTapAction(action) }
+    }
+
     fun setControlsFadeSeconds(seconds: Int) {
         viewModelScope.launch { settingsRepo.setControlsFadeSeconds(seconds) }
     }

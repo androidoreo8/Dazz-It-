@@ -144,6 +144,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.rotate
 import app.dazzit.player.core.dsp.R2rDacSettings
 import app.dazzit.player.ui.components.AppUiShell
@@ -1062,6 +1064,20 @@ fun SettingsScreen(
                                         value = settings.queueSwipeRightAction.title,
                                         onClick = { editingSlot = GestureSlot.QUEUE_RIGHT },
                                         tag = "settings_queue_swipe_right",
+                                    )
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.TouchApp,
+                                        title = "Shuffle · Tap",
+                                        value = settings.shuffleTapAction.title,
+                                        onClick = { editingSlot = GestureSlot.SHUFFLE_TAP },
+                                        tag = "settings_shuffle_tap",
+                                    )
+                                    SettingsNavRow(
+                                        icon = Icons.Outlined.TouchApp,
+                                        title = "Queue · Tap",
+                                        value = settings.queueTapAction.title,
+                                        onClick = { editingSlot = GestureSlot.QUEUE_TAP },
+                                        tag = "settings_queue_tap",
                                     )
                                 }
                             }
@@ -2701,14 +2717,32 @@ fun SettingsScreen(
                             .padding(bottom = adaptive.footerBottomPadding),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
-                        XmbSettingsCategoryBar(
-                            selectedIndex = selectedTab,
-                            onSelect = { idx ->
-                                searchExpanded = false
-                                searchQuery = ""
-                                onSelectSettingsCategory(SettingsCategory.entries[idx])
-                            },
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
+                                .drawWithContent {
+                                    drawContent()
+                                    drawRect(
+                                        brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                            0f to Color.Transparent,
+                                            0.07f to Color.Black,
+                                            0.93f to Color.Black,
+                                            1f to Color.Transparent,
+                                        ),
+                                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                                    )
+                                },
+                        ) {
+                            XmbSettingsCategoryBar(
+                                selectedIndex = selectedTab,
+                                onSelect = { idx ->
+                                    searchExpanded = false
+                                    searchQuery = ""
+                                    onSelectSettingsCategory(SettingsCategory.entries[idx])
+                                },
+                            )
+                        }
 
                         if (!adaptive.useNavigationRail) {
                             Spacer(modifier = Modifier.height(adaptive.footerSpacing))
@@ -2841,6 +2875,8 @@ fun SettingsScreen(
             onSelectQueueSwipeDown = { a -> queueScope.launch { queueSettingsRepo.setQueueSwipeDownAction(a) } },
             onSelectQueueSwipeLeft = { a -> queueScope.launch { queueSettingsRepo.setQueueSwipeLeftAction(a) } },
             onSelectQueueSwipeRight = { a -> queueScope.launch { queueSettingsRepo.setQueueSwipeRightAction(a) } },
+            onSelectShuffleTap = { a -> queueScope.launch { queueSettingsRepo.setShuffleTapAction(a) } },
+            onSelectQueueTap = { a -> queueScope.launch { queueSettingsRepo.setQueueTapAction(a) } },
             onDismiss = { editingSlot = null },
         )
     }

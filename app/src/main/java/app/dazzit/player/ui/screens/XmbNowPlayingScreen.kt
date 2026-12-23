@@ -722,6 +722,7 @@ fun XmbNowPlayingScreen(
                         onSeekTo = onSeekTo,
                         onVolumeChange = onVolumeChange,
                         onVolumeHudVisibility = { showVolumeHud = it },
+                        seekbarFollowPlayhead = settings.seekbarFollowPlayhead,
                     )
                 }
 
@@ -783,12 +784,29 @@ fun XmbNowPlayingScreen(
                             .zIndex(2f),
                     )
 
-                    // Right: Mode Flick & Play/Pause Flick
+                    // Right: Queue Flick, Mode Flick & Play/Pause Flick
                     Row(
                         modifier = Modifier.align(buttonsAlign).padding(start = if (anchor == 0) gap else 0.dp, end = if (anchor == 2) gap else 0.dp),
                         horizontalArrangement = Arrangement.spacedBy(if (adaptive.isTinyScreen) 8.dp else 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        QueueFlickButton(
+                            size = navBtnSize,
+                            tapAction = settings.queueTapAction,
+                            swipeUp = settings.queueSwipeUpAction,
+                            swipeDown = settings.queueSwipeDownAction,
+                            swipeLeft = settings.queueSwipeLeftAction,
+                            swipeRight = settings.queueSwipeRightAction,
+                            onOpenQueue = { showQueueSheet = true },
+                            onClearQueue = onClearUpNext,
+                            onCycleMode = { latestOnCycleMode(1) },
+                            onSkipPrevious = latestOnSkipPrevious,
+                            onSkipNext = latestOnSkipNext,
+                            onToggleLyrics = latestOnToggleLyrics,
+                            onOpenLibrary = latestOnNavigateLibrary,
+                            onOpenEq = latestOnNavigateEq,
+                            onOpenAbCompare = { showAbCompareSheet = true },
+                        )
                         var modeDragX by remember { mutableFloatStateOf(0f) }
                         var modeDragY by remember { mutableFloatStateOf(0f) }
                         val modeOffsetX by animateFloatAsState(
@@ -822,10 +840,20 @@ fun XmbNowPlayingScreen(
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                                .pointerInput(Unit) {
+                                .pointerInput(settings.shuffleTapAction) {
                                     detectTapGestures(onTap = {
                                         emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                                        latestOnCycleMode(1)
+                                        when (settings.shuffleTapAction) {
+                                            app.dazzit.player.data.TransportTapAction.DEFAULT,
+                                            app.dazzit.player.data.TransportTapAction.CYCLE_MODE -> latestOnCycleMode(1)
+                                            app.dazzit.player.data.TransportTapAction.OPEN_QUEUE,
+                                            app.dazzit.player.data.TransportTapAction.OPEN_HISTORY -> showQueueSheet = true
+                                            app.dazzit.player.data.TransportTapAction.TOGGLE_LYRICS -> latestOnToggleLyrics()
+                                            app.dazzit.player.data.TransportTapAction.OPEN_LIBRARY -> latestOnNavigateLibrary()
+                                            app.dazzit.player.data.TransportTapAction.OPEN_EQ -> latestOnNavigateEq()
+                                            app.dazzit.player.data.TransportTapAction.OPEN_AB_COMPARE -> showAbCompareSheet = true
+                                            app.dazzit.player.data.TransportTapAction.NONE -> Unit
+                                        }
                                     })
                                 }
                                 .pointerInput(Unit) {
@@ -1043,9 +1071,8 @@ fun XmbNowPlayingScreen(
     }
 
     if (showInfoSheet) {
-        ModalBottomSheet(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showInfoSheet = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             FileInfoSheet(
                 uiState = uiState,
@@ -1069,9 +1096,8 @@ fun XmbNowPlayingScreen(
     }
 
     if (showSmartDjSheet) {
-        ModalBottomSheet(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showSmartDjSheet = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             SmartDjSheet(
                 uiState = uiState,
@@ -1087,10 +1113,9 @@ fun XmbNowPlayingScreen(
     }
 
     if (showQueueSheet) {
-        ModalBottomSheet(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showQueueSheet = false },
             sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             QueueSheet(
                 uiState = uiState,
@@ -1121,9 +1146,8 @@ fun XmbNowPlayingScreen(
     }
 
     if (showPlaylistSheet) {
-        ModalBottomSheet(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showPlaylistSheet = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             AddToPlaylistSheet(
                 track = activeTrack,
@@ -1136,9 +1160,8 @@ fun XmbNowPlayingScreen(
     }
 
     if (showMoreSheet) {
-        ModalBottomSheet(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showMoreSheet = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             PlayerMoreActionsSheet(
                 track = activeTrack,

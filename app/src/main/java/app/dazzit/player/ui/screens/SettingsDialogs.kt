@@ -76,6 +76,8 @@ enum class GestureSlot {
     QUEUE_DOWN,
     QUEUE_LEFT,
     QUEUE_RIGHT,
+    SHUFFLE_TAP,
+    QUEUE_TAP,
 }
 
 enum class FadeTimerSlot(val title: String, val defaultSeconds: Int) {
@@ -97,6 +99,8 @@ fun GesturePickerSheet(
     onSelectQueueSwipeDown: (app.dazzit.player.data.QueueSwipeAction) -> Unit = {},
     onSelectQueueSwipeLeft: (app.dazzit.player.data.QueueSwipeAction) -> Unit = {},
     onSelectQueueSwipeRight: (app.dazzit.player.data.QueueSwipeAction) -> Unit = {},
+    onSelectShuffleTap: (app.dazzit.player.data.TransportTapAction) -> Unit = {},
+    onSelectQueueTap: (app.dazzit.player.data.TransportTapAction) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val sheetTitle = when (slot) {
@@ -108,6 +112,8 @@ fun GesturePickerSheet(
         GestureSlot.QUEUE_DOWN -> "Queue · Down"
         GestureSlot.QUEUE_LEFT -> "Queue · Left"
         GestureSlot.QUEUE_RIGHT -> "Queue · Right"
+        GestureSlot.SHUFFLE_TAP -> "Shuffle · Tap"
+        GestureSlot.QUEUE_TAP -> "Queue · Tap"
     }
     HigSheet(
         onDismissRequest = onDismiss,
@@ -161,6 +167,21 @@ fun GesturePickerSheet(
                         tag = "gesture_option_${slot.name.lowercase()}_${action.name.lowercase()}",
                         onSelect = {
                             if (isLeft) onSelectModeSwipeLeft(action) else onSelectModeSwipeRight(action)
+                            onDismiss()
+                        },
+                    )
+                }
+            } else if (slot == GestureSlot.SHUFFLE_TAP || slot == GestureSlot.QUEUE_TAP) {
+                val isShuffle = slot == GestureSlot.SHUFFLE_TAP
+                val currentAction = if (isShuffle) uiState.settings.shuffleTapAction else uiState.settings.queueTapAction
+                app.dazzit.player.data.TransportTapAction.entries.forEach { action ->
+                    GestureOptionRow(
+                        title = action.title,
+                        selected = action == currentAction,
+                        isDefault = action == app.dazzit.player.data.TransportTapAction.DEFAULT,
+                        tag = "gesture_option_${slot.name.lowercase()}_${action.name.lowercase()}",
+                        onSelect = {
+                            if (isShuffle) onSelectShuffleTap(action) else onSelectQueueTap(action)
                             onDismiss()
                         },
                     )
