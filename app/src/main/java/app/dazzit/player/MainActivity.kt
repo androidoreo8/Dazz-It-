@@ -622,43 +622,44 @@ class MainActivity : ComponentActivity() {
                 }
                 launchPendingUpdate?.let { rel ->
                     val updateScope = rememberCoroutineScope()
+                    var dlProgress by remember(rel.latestVersion) { mutableStateOf<Int?>(null) }
+                    var dlStatus by remember(rel.latestVersion) { mutableStateOf<String?>(null) }
                     app.dazzit.player.ui.components.GitHubUpdateChangelogDialog(
                         result = rel,
+                        downloadProgress = dlProgress,
+                        downloadStatus = dlStatus,
                         onUpdate = {
-                            launchPendingUpdate = null
                             val url = rel.releasePageUrl
                             if (url.endsWith(".apk", ignoreCase = true)) {
                                 if (!app.dazzit.player.core.InAppApkInstaller.canInstallPackages(shellContext)) {
-                                    android.widget.Toast.makeText(
-                                        shellContext,
-                                        "Allow \"Install unknown apps\" then tap Update again",
-                                        android.widget.Toast.LENGTH_LONG,
-                                    ).show()
+                                    dlStatus = "Allow \"Install unknown apps\" then tap Update again"
                                     app.dazzit.player.core.InAppApkInstaller.openInstallPermissionSettings(shellContext)
                                 } else {
-                                    android.widget.Toast.makeText(
-                                        shellContext,
-                                        "Downloading ${rel.latestVersion}…",
-                                        android.widget.Toast.LENGTH_SHORT,
-                                    ).show()
+                                    dlProgress = 0
+                                    dlStatus = "Starting download…"
                                     updateScope.launch {
                                         val dl = app.dazzit.player.core.InAppApkInstaller.downloadApk(
                                             context = shellContext,
                                             apkUrl = url,
                                             versionTag = rel.latestVersion,
+                                            onProgress = { pct ->
+                                                dlProgress = pct
+                                                dlStatus = "$pct% downloaded"
+                                            },
                                         )
                                         dl.onSuccess { apkFile ->
+                                            dlProgress = 100
+                                            dlStatus = "Opening installer…"
                                             app.dazzit.player.core.InAppApkInstaller.launchInstaller(shellContext, apkFile)
+                                            launchPendingUpdate = null
                                         }.onFailure { err ->
-                                            android.widget.Toast.makeText(
-                                                shellContext,
-                                                err.message ?: "Update download failed",
-                                                android.widget.Toast.LENGTH_LONG,
-                                            ).show()
+                                            dlProgress = null
+                                            dlStatus = err.message ?: "Update download failed"
                                         }
                                     }
                                 }
                             } else if (url.isNotBlank()) {
+                                launchPendingUpdate = null
                                 runCatching {
                                     shellContext.startActivity(
                                         android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
@@ -669,7 +670,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onLater = {
                             launchPendingUpdate = null
-                            vm.snoozeUpdateLater()
+                            if (dlProgress == null) vm.snoozeUpdateLater()
                         },
                         onNeverRemind = {
                             launchPendingUpdate = null
@@ -1066,391 +1067,24 @@ class MainActivity : ComponentActivity() {
                             popEnterTransition = { motion.tabEnter() },
                             popExitTransition = { motion.sheetDownExit() },
                         ) {
-                            when (uiState.settings.playerUiStyle) {
-                                PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(
-                                    uiState = uiState,
-                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                    onMinimize = {
-                                        vm.showMiniplayer()
-                                        if (!navController.popBackStack()) {
-                                            navigateTopLevel(PrimaryNavTab.HOME)
-                                        }
-                                    },
-                                    onNavigateHome = { navigateTopLevel(PrimaryNavTab.HOME) },
-                                    onNavigateLibrary = { navigateTopLevel(PrimaryNavTab.LIBRARY) },
-                                    onNavigateEq = { navController.navigate(EqRoute) },
-                                    onNavigateProbe = { navController.navigate(ProbeRoute) },
-                                    onNavigateSettings = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
-                                    onTogglePlayPause = { vm.togglePlayPause() },
-                                    onSkipNext = { vm.skipNext() },
-                                    onSkipPrevious = { vm.skipPrevious() },
-                                    onStopAndReset = vm::stopAndReset,
-                                    onRestartTrack = vm::restartTrack,
-                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLyrics = vm::toggleLyrics,
-                                    onDockIndexChange = vm::setXmbDockIndex,
-                                    onPivotSmartDj = vm::pivotSmartDj,
-                                    onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                    onSetSmartDjVoice = vm::setSmartDjVoice,
-                                    onSetSmartTransitions = vm::setSmartTransitions,
-                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-                                    onToggleAutoRomanize = {
-                                        vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
-                                    },
-                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                    onViewLocalMetadata = handleViewLocalMetadata,
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleLikeTrack = vm::toggleLikeTrack,
-                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                    onCreatePlaylist = vm::createPlaylist,
-                                )
-                                PlayerUiStyle.CASSETTE -> CassetteNowPlayingScreen(
-                                    uiState = uiState,
-                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                    onMinimize = {
-                                        vm.showMiniplayer()
-                                        if (!navController.popBackStack()) {
-                                            navigateTopLevel(PrimaryNavTab.HOME)
-                                        }
-                                    },
-                                    onNavigateHome = { navigateTopLevel(PrimaryNavTab.HOME) },
-                                    onNavigateLibrary = { navigateTopLevel(PrimaryNavTab.LIBRARY) },
-                                    onNavigateEq = { navController.navigate(EqRoute) },
-                                    onNavigateProbe = { navController.navigate(ProbeRoute) },
-                                    onNavigateSettings = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
-                                    onTogglePlayPause = { vm.togglePlayPause(bypassMechanicalGate = true) },
-                                    onCommitMechanicalPlayback = vm::commitMechanicalPlayback,
-                                    onCancelMechanicalPlayback = vm::cancelMechanicalGate,
-                                    onSkipNext = { vm.skipNext() },
-                                    onSkipPrevious = { vm.skipPrevious() },
-                                    onStopAndReset = vm::stopAndReset,
-                                    onRestartTrack = vm::restartTrack,
-                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLyrics = vm::toggleLyrics,
-                                    onDockIndexChange = vm::setXmbDockIndex,
-                                    onPivotSmartDj = vm::pivotSmartDj,
-                                    onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                    onSetSmartDjVoice = vm::setSmartDjVoice,
-                                    onSetSmartTransitions = vm::setSmartTransitions,
-                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-                                    onToggleAutoRomanize = {
-                                        vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
-                                    },
-                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                    onViewLocalMetadata = handleViewLocalMetadata,
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleLikeTrack = vm::toggleLikeTrack,
-                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                    onCreatePlaylist = vm::createPlaylist,
-                                    onRecordSimulationPosition = vm::recordCassetteSimulationPosition,
-                                    onClearSimulationPosition = vm::clearCassetteSimulationPosition,
-                                )
-                                PlayerUiStyle.VINYL -> VinylNowPlayingScreen(
-                                    uiState = uiState,
-                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                    onMinimize = {
-                                        vm.showMiniplayer()
-                                        if (!navController.popBackStack()) {
-                                            navigateTopLevel(PrimaryNavTab.HOME)
-                                        }
-                                    },
-                                    onNavigateHome = { navigateTopLevel(PrimaryNavTab.HOME) },
-                                    onNavigateLibrary = { navigateTopLevel(PrimaryNavTab.LIBRARY) },
-                                    onNavigateEq = { navController.navigate(EqRoute) },
-                                    onNavigateProbe = { navController.navigate(ProbeRoute) },
-                                    onNavigateSettings = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
-                                    onTogglePlayPause = { vm.togglePlayPause(bypassMechanicalGate = true) },
-                                    onCommitMechanicalPlayback = vm::commitMechanicalPlayback,
-                                    onCancelMechanicalPlayback = vm::cancelMechanicalGate,
-                                    onSkipNext = { vm.skipNext() },
-                                    onSkipPrevious = { vm.skipPrevious() },
-                                    onStopAndReset = vm::stopAndReset,
-                                    onRestartTrack = vm::restartTrack,
-                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLyrics = vm::toggleLyrics,
-                                    onDockIndexChange = vm::setXmbDockIndex,
-                                    onPivotSmartDj = vm::pivotSmartDj,
-                                    onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                    onSetSmartDjVoice = vm::setSmartDjVoice,
-                                    onSetSmartTransitions = vm::setSmartTransitions,
-                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-                                    onToggleAutoRomanize = {
-                                        vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
-                                    },
-                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                    onViewLocalMetadata = handleViewLocalMetadata,
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleLikeTrack = vm::toggleLikeTrack,
-                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                    onCreatePlaylist = vm::createPlaylist,
-                                )
-                                PlayerUiStyle.APPLE_MUSIC -> AppleMusicNowPlayingScreen(
-                                    uiState = uiState,
-                                    onBack = {
-                                        vm.showMiniplayer()
-                                        if (!navController.popBackStack()) {
-                                            navigateTopLevel(PrimaryNavTab.HOME)
-                                        }
-                                    },
-                                    onTogglePlay = { vm.togglePlayPause(bypassMechanicalGate = true) },
-                                    onPrevious = { vm.skipPrevious() },
-                                    onNext = { vm.skipNext() },
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLike = { vm.toggleLikeTrack(uiState.activeTrack) },
-                                    onOpenLyrics = vm::toggleLyrics,
-                                    onOpenQueue = { navigateTopLevel(PrimaryNavTab.LIBRARY) },
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleQueueAutoContinue = vm::setQueueAutoContinueEnabled,
-                                )
-                                PlayerUiStyle.CD_PLAYER -> CdPlayerNowPlayingScreen(
-                                    uiState = uiState,
-                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                    onMinimize = {
-                                        vm.showMiniplayer()
-                                        if (!navController.popBackStack()) {
-                                            navigateTopLevel(PrimaryNavTab.HOME)
-                                        }
-                                    },
-                                    onNavigateHome = { navigateTopLevel(PrimaryNavTab.HOME) },
-                                    onNavigateLibrary = { navigateTopLevel(PrimaryNavTab.LIBRARY) },
-                                    onNavigateEq = { navController.navigate(EqRoute) },
-                                    onNavigateProbe = { navController.navigate(ProbeRoute) },
-                                    onNavigateSettings = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
-                                    onTogglePlayPause = { vm.togglePlayPause(bypassMechanicalGate = true) },
-                                    onCommitMechanicalPlayback = vm::commitMechanicalPlayback,
-                                    onCancelMechanicalPlayback = vm::cancelMechanicalGate,
-                                    onSkipNext = { vm.skipNext() },
-                                    onSkipPrevious = { vm.skipPrevious() },
-                                    onStopAndReset = vm::stopAndReset,
-                                    onRestartTrack = vm::restartTrack,
-                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLyrics = vm::toggleLyrics,
-                                    onDockIndexChange = vm::setXmbDockIndex,
-                                    onPivotSmartDj = vm::pivotSmartDj,
-                                    onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                    onSetSmartDjVoice = vm::setSmartDjVoice,
-                                    onSetSmartTransitions = vm::setSmartTransitions,
-                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-                                    onToggleAutoRomanize = {
-                                        vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
-                                    },
-                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                    onViewLocalMetadata = handleViewLocalMetadata,
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleLikeTrack = vm::toggleLikeTrack,
-                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                    onCreatePlaylist = vm::createPlaylist,
-                                )
-                                PlayerUiStyle.CD_TRAY -> CdTrayNowPlayingScreen(
-                                    uiState = uiState,
-                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                    onMinimize = {
-                                        vm.showMiniplayer()
-                                        if (!navController.popBackStack()) {
-                                            navigateTopLevel(PrimaryNavTab.HOME)
-                                        }
-                                    },
-                                    onNavigateHome = { navigateTopLevel(PrimaryNavTab.HOME) },
-                                    onNavigateLibrary = { navigateTopLevel(PrimaryNavTab.LIBRARY) },
-                                    onNavigateEq = { navController.navigate(EqRoute) },
-                                    onNavigateProbe = { navController.navigate(ProbeRoute) },
-                                    onNavigateSettings = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
-                                    onTogglePlayPause = { vm.togglePlayPause(bypassMechanicalGate = true) },
-                                    onCommitMechanicalPlayback = vm::commitMechanicalPlayback,
-                                    onCancelMechanicalPlayback = vm::cancelMechanicalGate,
-                                    onSkipNext = { vm.skipNext() },
-                                    onSkipPrevious = { vm.skipPrevious() },
-                                    onStopAndReset = vm::stopAndReset,
-                                    onRestartTrack = vm::restartTrack,
-                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLyrics = vm::toggleLyrics,
-                                    onDockIndexChange = vm::setXmbDockIndex,
-                                    onPivotSmartDj = vm::pivotSmartDj,
-                                    onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                    onSetSmartDjVoice = vm::setSmartDjVoice,
-                                    onSetSmartTransitions = vm::setSmartTransitions,
-                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-                                    onToggleAutoRomanize = {
-                                        vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
-                                    },
-                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                    onViewLocalMetadata = handleViewLocalMetadata,
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleLikeTrack = vm::toggleLikeTrack,
-                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                    onCreatePlaylist = vm::createPlaylist,
-                                )
-                                PlayerUiStyle.DAZU_OSU -> app.dazzit.player.ui.screens.DazuOsuVisualizerScreen(
-                                    uiState = uiState,
-                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                    onMinimize = {
-                                        vm.showMiniplayer()
-                                        if (!navController.popBackStack()) navigateTopLevel(PrimaryNavTab.HOME)
-                                    },
-                                    onNavigateHome = { navigateTopLevel(PrimaryNavTab.HOME) },
-                                    onNavigateLibrary = { navigateTopLevel(PrimaryNavTab.LIBRARY) },
-                                    onNavigateEq = { navController.navigate(EqRoute) },
-                                    onNavigateProbe = { navController.navigate(ProbeRoute) },
-                                    onNavigateSettings = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
-                                    onTogglePlayPause = { vm.togglePlayPause() },
-                                    onSkipNext = { vm.skipNext() },
-                                    onSkipPrevious = { vm.skipPrevious() },
-                                    onStopAndReset = vm::stopAndReset,
-                                    onRestartTrack = vm::restartTrack,
-                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLyrics = vm::toggleLyrics,
-                                    onDockIndexChange = vm::setXmbDockIndex,
-                                    onPivotSmartDj = vm::pivotSmartDj,
-                                    onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                    onSetSmartDjVoice = vm::setSmartDjVoice,
-                                    onSetSmartTransitions = vm::setSmartTransitions,
-                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-                                    onToggleAutoRomanize = { vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics) },
-                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                    onViewLocalMetadata = handleViewLocalMetadata,
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleLikeTrack = vm::toggleLikeTrack,
-                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                    onCreatePlaylist = vm::createPlaylist,
-                                    onToggleInteractiveMode = { enabled ->
-                                        vm.setDazuVisualizerConfig(uiState.settings.dazuVisualizerConfig.copy(interactiveMode = enabled))
-                                    },
-                                    onUpdateConfig = { nextCfg -> vm.setDazuVisualizerConfig(nextCfg) },
-                                )
-                                PlayerUiStyle.DAZHU_GD -> app.dazzit.player.ui.screens.DazhuGdVisualizerScreen(
-                                    uiState = uiState,
-                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                    onMinimize = {
-                                        vm.showMiniplayer()
-                                        if (!navController.popBackStack()) navigateTopLevel(PrimaryNavTab.HOME)
-                                    },
-                                    onNavigateHome = { navigateTopLevel(PrimaryNavTab.HOME) },
-                                    onNavigateLibrary = { navigateTopLevel(PrimaryNavTab.LIBRARY) },
-                                    onNavigateEq = { navController.navigate(EqRoute) },
-                                    onNavigateProbe = { navController.navigate(ProbeRoute) },
-                                    onNavigateSettings = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
-                                    onTogglePlayPause = { vm.togglePlayPause() },
-                                    onSkipNext = { vm.skipNext() },
-                                    onSkipPrevious = { vm.skipPrevious() },
-                                    onStopAndReset = vm::stopAndReset,
-                                    onRestartTrack = vm::restartTrack,
-                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLyrics = vm::toggleLyrics,
-                                    onDockIndexChange = vm::setXmbDockIndex,
-                                    onPivotSmartDj = vm::pivotSmartDj,
-                                    onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                    onSetSmartDjVoice = vm::setSmartDjVoice,
-                                    onSetSmartTransitions = vm::setSmartTransitions,
-                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-                                    onToggleAutoRomanize = { vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics) },
-                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                    onViewLocalMetadata = handleViewLocalMetadata,
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleLikeTrack = vm::toggleLikeTrack,
-                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                    onCreatePlaylist = vm::createPlaylist,
-                                    onToggleInteractiveMode = { enabled ->
-                                        vm.setDazhuVisualizerConfig(uiState.settings.dazhuVisualizerConfig.copy(interactiveMode = enabled))
-                                    },
-                                )
-                                PlayerUiStyle.DEFAULT -> XmbNowPlayingScreen(
-                                    uiState = uiState,
-                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                    onMinimize = {
-                                        vm.showMiniplayer()
-                                        if (!navController.popBackStack()) {
-                                            navigateTopLevel(PrimaryNavTab.HOME)
-                                        }
-                                    },
-                                    onNavigateHome = { navigateTopLevel(PrimaryNavTab.HOME) },
-                                    onNavigateLibrary = { navigateTopLevel(PrimaryNavTab.LIBRARY) },
-                                    onNavigateEq = { navController.navigate(EqRoute) },
-                                    onNavigateProbe = { navController.navigate(ProbeRoute) },
-                                    onNavigateSettings = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
-                                    onTogglePlayPause = { vm.togglePlayPause() },
-                                    onSkipNext = { vm.skipNext() },
-                                    onSkipPrevious = { vm.skipPrevious() },
-                                    onStopAndReset = vm::stopAndReset,
-                                    onRestartTrack = vm::restartTrack,
-                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLyrics = vm::toggleLyrics,
-                                    onDockIndexChange = vm::setXmbDockIndex,
-                                    onPivotSmartDj = vm::pivotSmartDj,
-                                    onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                    onSetSmartDjVoice = vm::setSmartDjVoice,
-                                    onSetSmartTransitions = vm::setSmartTransitions,
-                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-                                    onToggleAutoRomanize = {
-                                        vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
-                                    },
-                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                    onViewLocalMetadata = handleViewLocalMetadata,
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleLikeTrack = vm::toggleLikeTrack,
-                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                    onCreatePlaylist = vm::createPlaylist,
-                                )
-                            }
+                            app.dazzit.player.ui.components.NowPlayingDeckHost(
+                                uiState = uiState,
+                                vm = vm,
+                                onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
+                                onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
+                                onMinimize = {
+                                    vm.showMiniplayer()
+                                    if (!navController.popBackStack()) {
+                                        navigateTopLevel(PrimaryNavTab.HOME)
+                                    }
+                                },
+                                onNavigateHome = { navigateTopLevel(PrimaryNavTab.HOME) },
+                                onNavigateLibrary = { navigateTopLevel(PrimaryNavTab.LIBRARY) },
+                                onNavigateEq = { navController.navigate(EqRoute) },
+                                onNavigateProbe = { navController.navigate(ProbeRoute) },
+                                onNavigateSettings = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
+                                onViewLocalMetadata = handleViewLocalMetadata,
+                            )
                         }
 
                         composable<LibraryRoute> {
@@ -2166,517 +1800,39 @@ class MainActivity : ComponentActivity() {
                                     sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
                                 }
                             }
-                            when (uiState.settings.playerUiStyle) {
-                                PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(
-                                    uiState = uiState,
-                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                    onMinimize = { isPlayerExpanded = false },
-                                    onNavigateHome = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.HOME)
-                                    },
-                                    onNavigateLibrary = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.LIBRARY)
-                                    },
-                                    onNavigateEq = {
-                                        returnToPlayerAfterEq = true
-                                        isPlayerExpanded = false
-                                        navController.navigate(EqRoute)
-                                    },
-                                    onNavigateProbe = {
-                                        isPlayerExpanded = false
-                                        navController.navigate(ProbeRoute)
-                                    },
-                                    onNavigateSettings = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.SETTINGS)
-                                    },
-                                    onTogglePlayPause = { vm.togglePlayPause() },
-                                    onSkipNext = { vm.skipNext() },
-                                    onSkipPrevious = { vm.skipPrevious() },
-                                    onStopAndReset = vm::stopAndReset,
-                                    onRestartTrack = vm::restartTrack,
-                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLyrics = vm::toggleLyrics,
-                                    onDockIndexChange = vm::setXmbDockIndex,
-                                    onPivotSmartDj = vm::pivotSmartDj,
-                                    onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                    onSetSmartDjVoice = vm::setSmartDjVoice,
-                                    onSetSmartTransitions = vm::setSmartTransitions,
-                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-                                    onToggleAutoRomanize = {
-                                        vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
-                                    },
-                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                    onViewLocalMetadata = handleViewLocalMetadata,
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleLikeTrack = vm::toggleLikeTrack,
-                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                    onCreatePlaylist = vm::createPlaylist,
-                                    sharedVisibilityScope = this@AnimatedVisibility,
-                                    onSheetDragDelta = handleSheetDragDelta,
-                                    onSheetDragEnd = handleSheetDragEnd,
-                                    onSheetDragCancel = handleSheetDragCancel,
-                                )
-                                PlayerUiStyle.CASSETTE -> CassetteNowPlayingScreen(
-                                    uiState = uiState,
-                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                    onMinimize = { isPlayerExpanded = false },
-                                    onNavigateHome = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.HOME)
-                                    },
-                                    onNavigateLibrary = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.LIBRARY)
-                                    },
-                                    onNavigateEq = {
-                                        returnToPlayerAfterEq = true
-                                        isPlayerExpanded = false
-                                        navController.navigate(EqRoute)
-                                    },
-                                    onNavigateProbe = {
-                                        isPlayerExpanded = false
-                                        navController.navigate(ProbeRoute)
-                                    },
-                                    onNavigateSettings = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.SETTINGS)
-                                    },
-                                    onTogglePlayPause = { vm.togglePlayPause(bypassMechanicalGate = true) },
-                                    onCommitMechanicalPlayback = vm::commitMechanicalPlayback,
-                                    onCancelMechanicalPlayback = vm::cancelMechanicalGate,
-                                    onSkipNext = { vm.skipNext() },
-                                    onSkipPrevious = { vm.skipPrevious() },
-                                    onStopAndReset = vm::stopAndReset,
-                                    onRestartTrack = vm::restartTrack,
-                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLyrics = vm::toggleLyrics,
-                                    onDockIndexChange = vm::setXmbDockIndex,
-                                    onPivotSmartDj = vm::pivotSmartDj,
-                                    onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                    onSetSmartDjVoice = vm::setSmartDjVoice,
-                                    onSetSmartTransitions = vm::setSmartTransitions,
-                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-                                    onToggleAutoRomanize = {
-                                        vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
-                                    },
-                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                    onViewLocalMetadata = handleViewLocalMetadata,
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleLikeTrack = vm::toggleLikeTrack,
-                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                    onCreatePlaylist = vm::createPlaylist,
-                                    sharedVisibilityScope = this@AnimatedVisibility,
-                                    onSheetDragDelta = handleSheetDragDelta,
-                                    onSheetDragEnd = handleSheetDragEnd,
-                                    onSheetDragCancel = handleSheetDragCancel,
-                                    onRecordSimulationPosition = vm::recordCassetteSimulationPosition,
-                                    onClearSimulationPosition = vm::clearCassetteSimulationPosition,
-                                )
-                                PlayerUiStyle.VINYL -> VinylNowPlayingScreen(
-                                    uiState = uiState,
-                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                    onMinimize = { isPlayerExpanded = false },
-                                    onNavigateHome = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.HOME)
-                                    },
-                                    onNavigateLibrary = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.LIBRARY)
-                                    },
-                                    onNavigateEq = {
-                                        returnToPlayerAfterEq = true
-                                        isPlayerExpanded = false
-                                        navController.navigate(EqRoute)
-                                    },
-                                    onNavigateProbe = {
-                                        isPlayerExpanded = false
-                                        navController.navigate(ProbeRoute)
-                                    },
-                                    onNavigateSettings = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.SETTINGS)
-                                    },
-                                    onTogglePlayPause = { vm.togglePlayPause(bypassMechanicalGate = true) },
-                                    onCommitMechanicalPlayback = vm::commitMechanicalPlayback,
-                                    onCancelMechanicalPlayback = vm::cancelMechanicalGate,
-                                    onSkipNext = { vm.skipNext() },
-                                    onSkipPrevious = { vm.skipPrevious() },
-                                    onStopAndReset = vm::stopAndReset,
-                                    onRestartTrack = vm::restartTrack,
-                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLyrics = vm::toggleLyrics,
-                                    onDockIndexChange = vm::setXmbDockIndex,
-                                    onPivotSmartDj = vm::pivotSmartDj,
-                                    onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                    onSetSmartDjVoice = vm::setSmartDjVoice,
-                                    onSetSmartTransitions = vm::setSmartTransitions,
-                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-                                    onToggleAutoRomanize = {
-                                        vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
-                                    },
-                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                    onViewLocalMetadata = handleViewLocalMetadata,
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleLikeTrack = vm::toggleLikeTrack,
-                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                    onCreatePlaylist = vm::createPlaylist,
-                                    sharedVisibilityScope = this@AnimatedVisibility,
-                                    onSheetDragDelta = handleSheetDragDelta,
-                                    onSheetDragEnd = handleSheetDragEnd,
-                                    onSheetDragCancel = handleSheetDragCancel,
-                                )
-                                PlayerUiStyle.APPLE_MUSIC -> AppleMusicNowPlayingScreen(
-                                    uiState = uiState,
-                                    onBack = { isPlayerExpanded = false },
-                                    onTogglePlay = { vm.togglePlayPause(bypassMechanicalGate = true) },
-                                    onPrevious = { vm.skipPrevious() },
-                                    onNext = { vm.skipNext() },
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLike = { vm.toggleLikeTrack(uiState.activeTrack) },
-                                    onOpenLyrics = vm::toggleLyrics,
-                                    onOpenQueue = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.LIBRARY)
-                                    },
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleQueueAutoContinue = vm::setQueueAutoContinueEnabled,
-                                    onSheetDragDelta = handleSheetDragDelta,
-                                    onSheetDragEnd = handleSheetDragEnd,
-                                    onSheetDragCancel = handleSheetDragCancel,
-                                )
-                                PlayerUiStyle.CD_PLAYER -> CdPlayerNowPlayingScreen(
-                                    uiState = uiState,
-                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                    onMinimize = { isPlayerExpanded = false },
-                                    onNavigateHome = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.HOME)
-                                    },
-                                    onNavigateLibrary = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.LIBRARY)
-                                    },
-                                    onNavigateEq = {
-                                        returnToPlayerAfterEq = true
-                                        isPlayerExpanded = false
-                                        navController.navigate(EqRoute)
-                                    },
-                                    onNavigateProbe = {
-                                        isPlayerExpanded = false
-                                        navController.navigate(ProbeRoute)
-                                    },
-                                    onNavigateSettings = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.SETTINGS)
-                                    },
-                                    onTogglePlayPause = { vm.togglePlayPause(bypassMechanicalGate = true) },
-                                    onCommitMechanicalPlayback = vm::commitMechanicalPlayback,
-                                    onCancelMechanicalPlayback = vm::cancelMechanicalGate,
-                                    onSkipNext = { vm.skipNext() },
-                                    onSkipPrevious = { vm.skipPrevious() },
-                                    onStopAndReset = vm::stopAndReset,
-                                    onRestartTrack = vm::restartTrack,
-                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLyrics = vm::toggleLyrics,
-                                    onDockIndexChange = vm::setXmbDockIndex,
-                                    onPivotSmartDj = vm::pivotSmartDj,
-                                    onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                    onSetSmartDjVoice = vm::setSmartDjVoice,
-                                    onSetSmartTransitions = vm::setSmartTransitions,
-                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-                                    onToggleAutoRomanize = {
-                                        vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
-                                    },
-                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                    onViewLocalMetadata = handleViewLocalMetadata,
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleLikeTrack = vm::toggleLikeTrack,
-                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                    onCreatePlaylist = vm::createPlaylist,
-                                    sharedVisibilityScope = this@AnimatedVisibility,
-                                    onSheetDragDelta = handleSheetDragDelta,
-                                    onSheetDragEnd = handleSheetDragEnd,
-                                    onSheetDragCancel = handleSheetDragCancel,
-                                )
-                                PlayerUiStyle.CD_TRAY -> CdTrayNowPlayingScreen(
-                                    uiState = uiState,
-                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                    onMinimize = { isPlayerExpanded = false },
-                                    onNavigateHome = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.HOME)
-                                    },
-                                    onNavigateLibrary = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.LIBRARY)
-                                    },
-                                    onNavigateEq = {
-                                        returnToPlayerAfterEq = true
-                                        isPlayerExpanded = false
-                                        navController.navigate(EqRoute)
-                                    },
-                                    onNavigateProbe = {
-                                        isPlayerExpanded = false
-                                        navController.navigate(ProbeRoute)
-                                    },
-                                    onNavigateSettings = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.SETTINGS)
-                                    },
-                                    onTogglePlayPause = { vm.togglePlayPause(bypassMechanicalGate = true) },
-                                    onCommitMechanicalPlayback = vm::commitMechanicalPlayback,
-                                    onCancelMechanicalPlayback = vm::cancelMechanicalGate,
-                                    onSkipNext = { vm.skipNext() },
-                                    onSkipPrevious = { vm.skipPrevious() },
-                                    onStopAndReset = vm::stopAndReset,
-                                    onRestartTrack = vm::restartTrack,
-                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLyrics = vm::toggleLyrics,
-                                    onDockIndexChange = vm::setXmbDockIndex,
-                                    onPivotSmartDj = vm::pivotSmartDj,
-                                    onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                    onSetSmartDjVoice = vm::setSmartDjVoice,
-                                    onSetSmartTransitions = vm::setSmartTransitions,
-                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-                                    onToggleAutoRomanize = {
-                                        vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
-                                    },
-                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                    onViewLocalMetadata = handleViewLocalMetadata,
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleLikeTrack = vm::toggleLikeTrack,
-                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                    onCreatePlaylist = vm::createPlaylist,
-                                    sharedVisibilityScope = this@AnimatedVisibility,
-                                    onSheetDragDelta = handleSheetDragDelta,
-                                    onSheetDragEnd = handleSheetDragEnd,
-                                    onSheetDragCancel = handleSheetDragCancel,
-                                )
-                                PlayerUiStyle.DAZU_OSU -> app.dazzit.player.ui.screens.DazuOsuVisualizerScreen(
-                                    uiState = uiState,
-                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                    onMinimize = { isPlayerExpanded = false },
-                                    onNavigateHome = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.HOME)
-                                    },
-                                    onNavigateLibrary = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.LIBRARY)
-                                    },
-                                    onNavigateEq = {
-                                        returnToPlayerAfterEq = true
-                                        isPlayerExpanded = false
-                                        navController.navigate(EqRoute)
-                                    },
-                                    onNavigateProbe = {
-                                        isPlayerExpanded = false
-                                        navController.navigate(ProbeRoute)
-                                    },
-                                    onNavigateSettings = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.SETTINGS)
-                                    },
-                                    onTogglePlayPause = { vm.togglePlayPause() },
-                                    onSkipNext = { vm.skipNext() },
-                                    onSkipPrevious = { vm.skipPrevious() },
-                                    onStopAndReset = vm::stopAndReset,
-                                    onRestartTrack = vm::restartTrack,
-                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLyrics = vm::toggleLyrics,
-                                    onDockIndexChange = vm::setXmbDockIndex,
-                                    onPivotSmartDj = vm::pivotSmartDj,
-                                    onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                    onSetSmartDjVoice = vm::setSmartDjVoice,
-                                    onSetSmartTransitions = vm::setSmartTransitions,
-                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-                                    onToggleAutoRomanize = { vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics) },
-                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                    onViewLocalMetadata = handleViewLocalMetadata,
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleLikeTrack = vm::toggleLikeTrack,
-                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                    onCreatePlaylist = vm::createPlaylist,
-                                    onToggleInteractiveMode = { enabled ->
-                                        vm.setDazuVisualizerConfig(uiState.settings.dazuVisualizerConfig.copy(interactiveMode = enabled))
-                                    },
-                                    onUpdateConfig = { nextCfg -> vm.setDazuVisualizerConfig(nextCfg) },
-                                    sharedVisibilityScope = this@AnimatedVisibility,
-                                    // Disable swipe/drag-down minimize gestures inside dazu! so slider drags never close the player
-                                    onSheetDragDelta = null,
-                                    onSheetDragEnd = null,
-                                    onSheetDragCancel = null,
-                                )
-                                PlayerUiStyle.DAZHU_GD -> app.dazzit.player.ui.screens.DazhuGdVisualizerScreen(
-                                    uiState = uiState,
-                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                    onMinimize = { isPlayerExpanded = false },
-                                    onNavigateHome = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.HOME)
-                                    },
-                                    onNavigateLibrary = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.LIBRARY)
-                                    },
-                                    onNavigateEq = {
-                                        returnToPlayerAfterEq = true
-                                        isPlayerExpanded = false
-                                        navController.navigate(EqRoute)
-                                    },
-                                    onNavigateProbe = {
-                                        isPlayerExpanded = false
-                                        navController.navigate(ProbeRoute)
-                                    },
-                                    onNavigateSettings = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.SETTINGS)
-                                    },
-                                    onTogglePlayPause = { vm.togglePlayPause() },
-                                    onSkipNext = { vm.skipNext() },
-                                    onSkipPrevious = { vm.skipPrevious() },
-                                    onStopAndReset = vm::stopAndReset,
-                                    onRestartTrack = vm::restartTrack,
-                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLyrics = vm::toggleLyrics,
-                                    onDockIndexChange = vm::setXmbDockIndex,
-                                    onPivotSmartDj = vm::pivotSmartDj,
-                                    onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                    onSetSmartDjVoice = vm::setSmartDjVoice,
-                                    onSetSmartTransitions = vm::setSmartTransitions,
-                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-                                    onToggleAutoRomanize = { vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics) },
-                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                    onViewLocalMetadata = handleViewLocalMetadata,
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleLikeTrack = vm::toggleLikeTrack,
-                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                    onCreatePlaylist = vm::createPlaylist,
-                                    onToggleInteractiveMode = { enabled ->
-                                        vm.setDazhuVisualizerConfig(uiState.settings.dazhuVisualizerConfig.copy(interactiveMode = enabled))
-                                    },
-                                    sharedVisibilityScope = this@AnimatedVisibility,
-                                    onSheetDragDelta = handleSheetDragDelta,
-                                    onSheetDragEnd = handleSheetDragEnd,
-                                    onSheetDragCancel = handleSheetDragCancel,
-                                )
-                                PlayerUiStyle.DEFAULT -> XmbNowPlayingScreen(
-                                    uiState = uiState,
-                                    onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
-                                    onMinimize = { isPlayerExpanded = false },
-                                    onNavigateHome = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.HOME)
-                                    },
-                                    onNavigateLibrary = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.LIBRARY)
-                                    },
-                                    onNavigateEq = {
-                                        returnToPlayerAfterEq = true
-                                        isPlayerExpanded = false
-                                        navController.navigate(EqRoute)
-                                    },
-                                    onNavigateProbe = {
-                                        isPlayerExpanded = false
-                                        navController.navigate(ProbeRoute)
-                                    },
-                                    onNavigateSettings = {
-                                        isPlayerExpanded = false
-                                        navigateTopLevel(PrimaryNavTab.SETTINGS)
-                                    },
-                                    onTogglePlayPause = { vm.togglePlayPause() },
-                                    onSkipNext = { vm.skipNext() },
-                                    onSkipPrevious = { vm.skipPrevious() },
-                                    onStopAndReset = vm::stopAndReset,
-                                    onRestartTrack = vm::restartTrack,
-                                    onCyclePlaybackMode = vm::cyclePlaybackMode,
-                                    onSeekTo = vm::seekTo,
-                                    onVolumeChange = vm::setVolume,
-                                    onToggleLyrics = vm::toggleLyrics,
-                                    onDockIndexChange = vm::setXmbDockIndex,
-                                    onPivotSmartDj = vm::pivotSmartDj,
-                                    onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                    onSetSmartDjVoice = vm::setSmartDjVoice,
-                                    onSetSmartTransitions = vm::setSmartTransitions,
-                                    onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
-                                    onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-                                    onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-                                    onToggleAutoRomanize = {
-                                        vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
-                                    },
-                                    onAdjustLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                    onViewLocalMetadata = handleViewLocalMetadata,
-                                    onPlayFromUpNext = vm::playFromUpNext,
-                                    onRemoveFromUpNext = vm::removeFromUpNext,
-                                    onMoveUpNext = vm::moveUpNext,
-                                    onClearUpNext = vm::clearUpNext,
-                                    onToggleLikeTrack = vm::toggleLikeTrack,
-                                    onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                    onCreatePlaylist = vm::createPlaylist,
-                                    sharedVisibilityScope = this@AnimatedVisibility,
-                                    onSheetDragDelta = handleSheetDragDelta,
-                                    onSheetDragEnd = handleSheetDragEnd,
-                                    onSheetDragCancel = handleSheetDragCancel,
-                                )
-                            }
+                            app.dazzit.player.ui.components.NowPlayingDeckHost(
+                                uiState = uiState,
+                                vm = vm,
+                                onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
+                                onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
+                                onMinimize = { isPlayerExpanded = false },
+                                onNavigateHome = {
+                                    isPlayerExpanded = false
+                                    navigateTopLevel(PrimaryNavTab.HOME)
+                                },
+                                onNavigateLibrary = {
+                                    isPlayerExpanded = false
+                                    navigateTopLevel(PrimaryNavTab.LIBRARY)
+                                },
+                                onNavigateEq = {
+                                    returnToPlayerAfterEq = true
+                                    isPlayerExpanded = false
+                                    navController.navigate(EqRoute)
+                                },
+                                onNavigateProbe = {
+                                    isPlayerExpanded = false
+                                    navController.navigate(ProbeRoute)
+                                },
+                                onNavigateSettings = {
+                                    isPlayerExpanded = false
+                                    navigateTopLevel(PrimaryNavTab.SETTINGS)
+                                },
+                                onViewLocalMetadata = handleViewLocalMetadata,
+                                sharedVisibilityScope = this@AnimatedVisibility,
+                                onSheetDragDelta = handleSheetDragDelta,
+                                onSheetDragEnd = handleSheetDragEnd,
+                                onSheetDragCancel = handleSheetDragCancel,
+                            )
                         }
                     }
                     }

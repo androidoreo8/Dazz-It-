@@ -309,8 +309,9 @@ private fun SmartLyricModelRow(
                 }
             }
             if (state?.downloading == true) {
-                LinearProgressIndicator(
-                    progress = { state.progress.coerceIn(0f, 1f) },
+                app.dazzit.player.ui.hig.HigProgressBar(
+                    progress = state.progress.coerceIn(0f, 1f),
+                    height = 5.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 4.dp),

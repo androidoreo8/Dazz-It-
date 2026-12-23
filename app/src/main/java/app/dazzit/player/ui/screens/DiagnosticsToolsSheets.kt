@@ -1157,8 +1157,9 @@ fun BatchEnrichSheet(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val frac = if (progress.total > 0) progress.processed.toFloat() / progress.total.toFloat() else 0f
-                    LinearProgressIndicator(
-                        progress = { frac.coerceIn(0f, 1f) },
+                    app.dazzit.player.ui.hig.HigProgressBar(
+                        progress = frac.coerceIn(0f, 1f),
+                        height = 6.dp,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(

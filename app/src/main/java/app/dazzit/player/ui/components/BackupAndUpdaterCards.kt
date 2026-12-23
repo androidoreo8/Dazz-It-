@@ -233,13 +233,18 @@ fun GitHubUpdateChangelogDialog(
     onUpdate: () -> Unit,
     onLater: () -> Unit,
     onNeverRemind: () -> Unit,
+    downloadProgress: Int? = null,
+    downloadStatus: String? = null,
 ) {
-    AlertDialog(
-        onDismissRequest = onLater,
+    val isDownloading = downloadProgress != null
+    val colors = app.dazzit.player.ui.hig.rememberHigColors()
+    app.dazzit.player.ui.hig.HigAlertDialog(
+        onDismissRequest = { if (!isDownloading) onLater() },
         title = {
             Text(
-                text = "Update ${result.latestVersion}",
-                fontWeight = FontWeight.SemiBold,
+                text = if (isDownloading) "Downloading ${result.latestVersion}" else "Update ${result.latestVersion}",
+                style = app.dazzit.player.ui.hig.HigType.headline,
+                color = colors.label,
             )
         },
         text = {
@@ -247,42 +252,71 @@ fun GitHubUpdateChangelogDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (result.publishedAt.isNotBlank()) {
+                if (isDownloading) {
+                    val pct = (downloadProgress ?: 0).coerceIn(0, 100)
                     Text(
-                        text = result.publishedAt,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = downloadStatus ?: "$pct% downloaded",
+                        style = app.dazzit.player.ui.hig.HigType.subheadline,
+                        color = colors.secondaryLabel,
+                    )
+                    app.dazzit.player.ui.hig.HigProgressBar(
+                        progress = pct / 100f,
+                        height = 8.dp,
+                        modifier = Modifier.testTag("update_dialog_progress_bar"),
+                    )
+                } else {
+                    if (result.publishedAt.isNotBlank()) {
+                        Text(
+                            text = result.publishedAt,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.secondaryLabel,
+                        )
+                    }
+                    Text(
+                        text = result.changelogMarkdown,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.label,
                     )
                 }
-                Text(
-                    text = result.changelogMarkdown,
-                    style = MaterialTheme.typography.bodySmall,
-                )
             }
         },
         confirmButton = {
-            Button(
-                onClick = onUpdate,
-                modifier = Modifier.testTag("update_dialog_update_button"),
-            ) {
-                Text("Update")
+            if (!isDownloading) {
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Update",
+                    onClick = onUpdate,
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                    size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
+                    modifier = Modifier.testTag("update_dialog_update_button"),
+                )
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(
-                    onClick = onNeverRemind,
-                    modifier = Modifier.testTag("update_dialog_never_remind_button"),
-                ) {
-                    Text("Never Remind")
-                }
-                TextButton(
+            if (isDownloading) {
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Hide",
                     onClick = onLater,
-                    modifier = Modifier.testTag("update_dialog_later_button"),
-                ) {
-                    Text("Later")
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
+                )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Skip",
+                        onClick = onNeverRemind,
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Plain,
+                        size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
+                        modifier = Modifier.testTag("update_dialog_never_remind_button"),
+                    )
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Later",
+                        onClick = onLater,
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                        size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
+                        modifier = Modifier.testTag("update_dialog_later_button"),
+                    )
                 }
             }
         },

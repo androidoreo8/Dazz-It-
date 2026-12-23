@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.1-beta.9: Persistent Update Download Tracker, Apple `HigProgressBar` / `HigProgressArc` & Refactoring Pass
+
+- **Apple Progress Primitives (`HigProgressBar.kt`):** Added spring-animated capsule linear `HigProgressBar` (downloads, updates, scans, backups) and semicircle `HigProgressArc` (meters/gauges), plus semantic **`HigProgressTone`** (`Accent` = theme `primary`, `Success` = `#30D158`, `Warning` = `#FF9F0A`, `Critical` = `#FF453A`). Wired semantic health-bar tones into Audio Fidelity Score (`XmbAudioPipeline.kt`) and Stream Receiver Buffer Health (`StreamReceiverScreen.kt`).
+- **Persistent In-Window Update Download Tracker (`BackupAndUpdaterCards.kt`, `MainActivity.kt`, `SettingsScreen.kt`):** Upgraded `GitHubUpdateChangelogDialog` to `HigAlertDialog`. Tapping **Update** keeps the dialog open and morphs it into a live download tracker with percentage readout and spring-animated `HigProgressBar`, then hands off cleanly to Android's package installer.
+- **Refactoring Pass (`NowPlayingDeckHost.kt`, `MainActivity.kt`, `ObbyShellChrome.kt`):** Extracted duplicated `when (uiState.settings.playerUiStyle)` blocks (route host + shared-element overlay) into a single `NowPlayingDeckHost.kt`, cutting **845 lines** from `MainActivity.kt` (`2,870 → 2,025`) while preserving every mechanical gate and `dazu!` drag-to-dismiss guard.
+- **App-Wide `HigProgressBar` & Obby Parity (`ObbyShellChrome.kt`, `SmartLyricSyncSettingsCard.kt`, `XmbAudioPipeline.kt`, `DiagnosticsToolsSheets.kt`, `InnerTubeLoginScreen.kt`, `SpotifyLoginScreen.kt`, `StreamReceiverScreen.kt`, `AGENTS.md`):** Replaced all 6 determinate `LinearProgressIndicator` calls plus `ObbyFloatingMiniplayer`'s raw progress bar with spring-animated `HigProgressBar`, and documented the **all-shell parity rule** (`Daxx` & `Obby` updated together) in `AGENTS.md`.
+
 ## v1.0.1-beta.8: Launch Update Popup, Max-Res Spectrogram & Faster Live Spectrograph, and Dazzer Points v2
 
 - **Launch Update Popup (`MainActivity.kt`):** Runs a silent once-per-launch `GitHubReleaseUpdater.checkLatestRelease(...)` after splash (respecting saved Update Channel, Later snooze, and Never Remind) and pops up `GitHubUpdateChangelogDialog` with direct **in-app APK download + install**.

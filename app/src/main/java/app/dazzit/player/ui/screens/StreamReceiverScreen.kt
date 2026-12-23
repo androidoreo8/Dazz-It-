@@ -427,12 +427,16 @@ fun StreamReceiverScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    LinearProgressIndicator(
-                                        progress = { bufferProgress },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(6.dp)
-                                            .clip(RoundedCornerShape(999.dp)),
+                                    val bufferTone = when {
+                                        bufferProgress >= 0.70f -> app.dazzit.player.ui.hig.HigProgressTone.Success
+                                        bufferProgress >= 0.30f -> app.dazzit.player.ui.hig.HigProgressTone.Warning
+                                        else -> app.dazzit.player.ui.hig.HigProgressTone.Critical
+                                    }
+                                    app.dazzit.player.ui.hig.HigProgressBar(
+                                        progress = bufferProgress,
+                                        height = 6.dp,
+                                        tone = bufferTone,
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
 

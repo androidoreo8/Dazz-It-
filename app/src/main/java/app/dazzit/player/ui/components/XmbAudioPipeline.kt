@@ -702,14 +702,17 @@ fun XmbAudioPipelineSheet(
                         }
                     }
 
-                    LinearProgressIndicator(
-                        progress = { (fidelityScore.score / 10f).coerceIn(0.1f, 1f) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp)),
-                        color = accent,
+                    val fidelityTone = when {
+                        fidelityScore.score >= 8 -> app.dazzit.player.ui.hig.HigProgressTone.Success
+                        fidelityScore.score >= 5 -> app.dazzit.player.ui.hig.HigProgressTone.Warning
+                        else -> app.dazzit.player.ui.hig.HigProgressTone.Critical
+                    }
+                    app.dazzit.player.ui.hig.HigProgressBar(
+                        progress = (fidelityScore.score / 10f).coerceIn(0.1f, 1f),
+                        height = 6.dp,
+                        tone = fidelityTone,
                         trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.fillMaxWidth(),
                     )
 
                     Text(

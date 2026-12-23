@@ -1854,17 +1854,23 @@ fun SettingsScreen(
                                     },
                                 )
                                 pendingRelease?.let { rel ->
+                                    var settingsDlProgress by remember(rel.latestVersion) { mutableStateOf<Int?>(null) }
+                                    var settingsDlStatus by remember(rel.latestVersion) { mutableStateOf<String?>(null) }
                                     app.dazzit.player.ui.components.GitHubUpdateChangelogDialog(
                                         result = rel,
+                                        downloadProgress = settingsDlProgress,
+                                        downloadStatus = settingsDlStatus,
                                         onUpdate = {
-                                            pendingRelease = null
                                             val url = rel.releasePageUrl
                                             if (url.endsWith(".apk", ignoreCase = true)) {
                                                 if (!app.dazzit.player.core.InAppApkInstaller.canInstallPackages(updaterCtx)) {
                                                     updateMsg = "Allow \"Install unknown apps\" then tap Update again"
+                                                    settingsDlStatus = updateMsg
                                                     app.dazzit.player.core.InAppApkInstaller.openInstallPermissionSettings(updaterCtx)
                                                 } else {
                                                     checkingUpdate = true
+                                                    settingsDlProgress = 0
+                                                    settingsDlStatus = "Starting download…"
                                                     updateMsg = "Downloading ${rel.latestVersion}… 0%"
                                                     updaterScope.launch {
                                                         val dl = app.dazzit.player.core.InAppApkInstaller.downloadApk(
@@ -1872,25 +1878,33 @@ fun SettingsScreen(
                                                             apkUrl = url,
                                                             versionTag = rel.latestVersion,
                                                             onProgress = { pct ->
+                                                                settingsDlProgress = pct
+                                                                settingsDlStatus = "$pct% downloaded"
                                                                 updateMsg = "Downloading ${rel.latestVersion}… $pct%"
                                                             },
                                                         )
                                                         checkingUpdate = false
                                                         dl.onSuccess { apkFile ->
+                                                            settingsDlProgress = 100
+                                                            settingsDlStatus = "Opening installer…"
                                                             updateMsg = "Opening installer for ${rel.latestVersion}…"
                                                             app.dazzit.player.core.InAppApkInstaller.launchInstaller(updaterCtx, apkFile)
+                                                            pendingRelease = null
                                                         }.onFailure { err ->
-                                                            updateMsg = err.message ?: "Download failed"
+                                                            settingsDlProgress = null
+                                                            settingsDlStatus = err.message ?: "Download failed"
+                                                            updateMsg = settingsDlStatus
                                                         }
                                                     }
                                                 }
                                             } else if (url.isNotBlank()) {
+                                                pendingRelease = null
                                                 uriHandler.openUri(url)
                                             }
                                         },
                                         onLater = {
                                             pendingRelease = null
-                                            onSnoozeUpdateLater()
+                                            if (settingsDlProgress == null) onSnoozeUpdateLater()
                                         },
                                         onNeverRemind = {
                                             pendingRelease = null

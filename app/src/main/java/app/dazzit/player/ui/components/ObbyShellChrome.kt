@@ -58,6 +58,7 @@ import app.dazzit.player.ui.hig.HigButtonSize
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.hig.HigCheckmark
 import app.dazzit.player.ui.hig.HigMaterial
+import app.dazzit.player.ui.hig.HigProgressBar
 import app.dazzit.player.ui.hig.HigRadius
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higHairline
@@ -441,12 +442,12 @@ fun ObbyFloatingMiniplayer(
                 }
             }
             if (progress > 0.002f) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth(progress)
-                        .height(2.dp)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)),
+                HigProgressBar(
+                    progress = progress,
+                    height = 2.5.dp,
+                    trackColor = Color.Transparent,
+                    fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                    modifier = Modifier.align(Alignment.BottomStart),
                 )
             }
         }

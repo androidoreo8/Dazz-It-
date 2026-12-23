@@ -262,8 +262,9 @@ fun SpotifyLoginScreen(
         )
 
         if (pageProgress in 1..99) {
-            LinearProgressIndicator(
-                progress = { pageProgress / 100f },
+            app.dazzit.player.ui.hig.HigProgressBar(
+                progress = pageProgress / 100f,
+                height = 3.dp,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
