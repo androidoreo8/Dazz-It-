@@ -30,6 +30,19 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.concurrent.ConcurrentHashMap
 
+enum class StreamQuality(val label: String, val maxBitrateKbps: Int) {
+    AUTO("Auto", 0),
+    DATA_SAVER("Low", 64),
+    STANDARD("Med", 128),
+    HIGH("High", 256),
+    BEST("Best", 1411);
+
+    companion object {
+        fun fromStoredName(raw: String?): StreamQuality =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: AUTO
+    }
+}
+
 @Serializable
 data class DeviceEqBinding(
     val presetName: String,
@@ -673,6 +686,9 @@ data class UserSettings(
     val spotifyCanvasOpacity: Float = 0.45f,
     val canvasOnNowPlayingPoster: Boolean = false,
     val canvasOnHomeHero: Boolean = false,
+    val trackArtworkVideoEnabled: Boolean = false,
+    val streamQualityWifi: StreamQuality = StreamQuality.HIGH,
+    val streamQualityCellular: StreamQuality = StreamQuality.STANDARD,
     val spotifyAutoSyncPlaylists: Boolean = false,
     val youtubeMusicAutoSyncPlaylists: Boolean = false,
     val showAudioCodecBadge: Boolean = false,
@@ -859,6 +875,9 @@ class SettingsRepository(private val context: Context) {
         val LIBRARY_SORT_BY = stringPreferencesKey("library_sort_by")
         val CANVAS_ON_NOW_PLAYING_POSTER = booleanPreferencesKey("canvas_on_now_playing_poster")
         val CANVAS_ON_HOME_HERO = booleanPreferencesKey("canvas_on_home_hero")
+        val TRACK_ARTWORK_VIDEO_ENABLED = booleanPreferencesKey("track_artwork_video_enabled")
+        val STREAM_QUALITY_WIFI = stringPreferencesKey("stream_quality_wifi")
+        val STREAM_QUALITY_CELLULAR = stringPreferencesKey("stream_quality_cellular")
         val DAZU_VISUALIZER_CONFIG_JSON = stringPreferencesKey("dazu_visualizer_config_json")
         val DAZHU_VISUALIZER_CONFIG_JSON = stringPreferencesKey("dazhu_visualizer_config_json")
         val GAPLESS_PLAYBACK_ENABLED = booleanPreferencesKey("gapless_playback_enabled")
@@ -1070,6 +1089,9 @@ class SettingsRepository(private val context: Context) {
             spotifyCanvasOpacity = (prefs[Keys.SPOTIFY_CANVAS_OPACITY] ?: 0.45f).coerceIn(0.10f, 0.90f),
             canvasOnNowPlayingPoster = prefs[Keys.CANVAS_ON_NOW_PLAYING_POSTER] ?: false,
             canvasOnHomeHero = prefs[Keys.CANVAS_ON_HOME_HERO] ?: false,
+            trackArtworkVideoEnabled = prefs[Keys.TRACK_ARTWORK_VIDEO_ENABLED] ?: false,
+            streamQualityWifi = prefs[Keys.STREAM_QUALITY_WIFI]?.let { StreamQuality.fromStoredName(it) } ?: StreamQuality.HIGH,
+            streamQualityCellular = prefs[Keys.STREAM_QUALITY_CELLULAR]?.let { StreamQuality.fromStoredName(it) } ?: StreamQuality.STANDARD,
             spotifyAutoSyncPlaylists = prefs[Keys.SPOTIFY_AUTO_SYNC_PLAYLISTS] ?: false,
             youtubeMusicAutoSyncPlaylists = prefs[Keys.YOUTUBE_MUSIC_AUTO_SYNC_PLAYLISTS] ?: false,
             showAudioCodecBadge = prefs[Keys.SHOW_AUDIO_CODEC_BADGE] ?: false,
@@ -1804,6 +1826,18 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setCanvasOnHomeHero(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.CANVAS_ON_HOME_HERO] = enabled }
+    }
+
+    suspend fun setTrackArtworkVideoEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.TRACK_ARTWORK_VIDEO_ENABLED] = enabled }
+    }
+
+    suspend fun setStreamQualityWifi(quality: StreamQuality) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.STREAM_QUALITY_WIFI] = quality.name }
+    }
+
+    suspend fun setStreamQualityCellular(quality: StreamQuality) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.STREAM_QUALITY_CELLULAR] = quality.name }
     }
 
     suspend fun setDazuVisualizerConfig(config: DazuVisualizerConfig) {

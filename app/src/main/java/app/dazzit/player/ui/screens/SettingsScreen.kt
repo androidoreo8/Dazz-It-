@@ -307,6 +307,9 @@ fun SettingsScreen(
     onPickCustomUiSound: () -> Unit = {},
     onSetShowBottomLyricsCaption: (Boolean) -> Unit = {},
     onSetLyricsCanvasBackdrop: (Boolean) -> Unit = {},
+    onSetTrackArtworkVideoEnabled: (Boolean) -> Unit = {},
+    onSetStreamQualityWifi: (app.dazzit.player.data.StreamQuality) -> Unit = {},
+    onSetStreamQualityCellular: (app.dazzit.player.data.StreamQuality) -> Unit = {},
     onSetOnlineLyricsEnabled: (Boolean) -> Unit = {},
     onSetLyricsProviders: (LyricsProvidersConfig) -> Unit = {},
     onMoveLyricProvider: (String, Int) -> Unit = { _, _ -> },
@@ -626,6 +629,9 @@ fun SettingsScreen(
                                     onSetLyricsAnimationStyle = onSetLyricsAnimationStyle,
                                     onSetShowBottomLyricsCaption = onSetShowBottomLyricsCaption,
                                     onSetLyricsCanvasBackdrop = onSetLyricsCanvasBackdrop,
+                onSetTrackArtworkVideoEnabled = onSetTrackArtworkVideoEnabled,
+                onSetStreamQualityWifi = onSetStreamQualityWifi,
+                onSetStreamQualityCellular = onSetStreamQualityCellular,
                                     onSetOnlineLyricsEnabled = onSetOnlineLyricsEnabled,
                                     onMoveLyricProvider = onMoveLyricProvider,
                                     onToggleLyricProvider = onToggleLyricProvider,
@@ -1217,6 +1223,9 @@ fun SettingsScreen(
                                         onSetLyricsAnimationStyle = onSetLyricsAnimationStyle,
                                         onSetShowBottomLyricsCaption = onSetShowBottomLyricsCaption,
                                         onSetLyricsCanvasBackdrop = onSetLyricsCanvasBackdrop,
+                onSetTrackArtworkVideoEnabled = onSetTrackArtworkVideoEnabled,
+                onSetStreamQualityWifi = onSetStreamQualityWifi,
+                onSetStreamQualityCellular = onSetStreamQualityCellular,
                                         onSetOnlineLyricsEnabled = onSetOnlineLyricsEnabled,
                                         onMoveLyricProvider = onMoveLyricProvider,
                                         onToggleLyricProvider = onToggleLyricProvider,
@@ -4280,6 +4289,9 @@ private fun LyricsCustomizationSection(
     onSetLyricsAnimationStyle: (LyricsAnimationStyle) -> Unit,
     onSetShowBottomLyricsCaption: (Boolean) -> Unit,
     onSetLyricsCanvasBackdrop: (Boolean) -> Unit,
+    onSetTrackArtworkVideoEnabled: (Boolean) -> Unit,
+    onSetStreamQualityWifi: (app.dazzit.player.data.StreamQuality) -> Unit,
+    onSetStreamQualityCellular: (app.dazzit.player.data.StreamQuality) -> Unit,
     onSetOnlineLyricsEnabled: (Boolean) -> Unit,
     onMoveLyricProvider: (String, Int) -> Unit,
     onToggleLyricProvider: (String, Boolean) -> Unit,
@@ -4356,6 +4368,41 @@ private fun LyricsCustomizationSection(
             checked = settings.lyricsCanvasBackdrop,
             tag = "${tagPrefix}lyrics_canvas_backdrop",
             onToggle = onSetLyricsCanvasBackdrop,
+        )
+        SettingsSwitchRow(
+            icon = Icons.Outlined.GraphicEq,
+            title = "Track Artwork Video",
+            checked = settings.trackArtworkVideoEnabled,
+            tag = "${tagPrefix}track_artwork_video",
+            onToggle = onSetTrackArtworkVideoEnabled,
+        )
+        SectionHeader("Streaming Quality", modifier = Modifier.padding(top = 6.dp))
+        Text(
+            text = "Wi-Fi",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        app.dazzit.player.ui.hig.HigSegmentedControl(
+            options = app.dazzit.player.data.StreamQuality.entries.map { it.label },
+            selectedIndex = settings.streamQualityWifi.ordinal,
+            onSelect = { idx -> onSetStreamQualityWifi(app.dazzit.player.data.StreamQuality.entries[idx]) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("${tagPrefix}stream_quality_wifi"),
+        )
+        Text(
+            text = "Cellular",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        app.dazzit.player.ui.hig.HigSegmentedControl(
+            options = app.dazzit.player.data.StreamQuality.entries.map { it.label },
+            selectedIndex = settings.streamQualityCellular.ordinal,
+            onSelect = { idx -> onSetStreamQualityCellular(app.dazzit.player.data.StreamQuality.entries[idx]) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("${tagPrefix}stream_quality_cellular"),
         )
         SettingsSwitchRow(
             icon = Icons.Outlined.CloudDownload,

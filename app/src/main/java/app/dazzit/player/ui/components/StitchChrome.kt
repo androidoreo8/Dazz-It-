@@ -131,6 +131,7 @@ import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -1552,11 +1553,49 @@ fun StitchPrimaryNavBar(
                 .height(adaptive.navBarMinHeight),
         ) {
             val totalWidth = maxWidth
-            val tabFullWidth = totalWidth / PrimaryNavTab.entries.size.toFloat()
+            val tabCount = PrimaryNavTab.entries.size
+            val tabFullWidth = totalWidth / tabCount.toFloat()
             val leftCollapsedWidth = adaptive.navBarMinHeight.coerceAtLeast(48.dp)
             val leftAnchorTabWidth = lerp(tabFullWidth, leftCollapsedWidth, effectiveCollapse)
             val collapsingOtherTabWidth = lerp(tabFullWidth, 0.dp, effectiveCollapse)
-            val inlineMiniWidth = (totalWidth - leftAnchorTabWidth - (collapsingOtherTabWidth * (PrimaryNavTab.entries.size - 1))).coerceAtLeast(0.dp)
+            val inlineMiniWidth = (totalWidth - leftAnchorTabWidth - (collapsingOtherTabWidth * (tabCount - 1))).coerceAtLeast(0.dp)
+
+            // Dual-edge liquid morphing selection capsule (matches ObbyFloatingIconNavBar physics)
+            val selectedTabIndex = activeTab.ordinal
+            val pillStartEdge = remember { Animatable(selectedTabIndex.toFloat()) }
+            val pillEndEdge = remember { Animatable((selectedTabIndex + 1).toFloat()) }
+            LaunchedEffect(selectedTabIndex, motion.enabled) {
+                val targetStart = selectedTabIndex.toFloat()
+                val targetEnd = (selectedTabIndex + 1).toFloat()
+                if (!motion.enabled) {
+                    pillStartEdge.snapTo(targetStart)
+                    pillEndEdge.snapTo(targetEnd)
+                } else {
+                    val movingRight = targetStart > pillStartEdge.value
+                    val leadSpec = spring<Float>(dampingRatio = 0.78f, stiffness = 560f)
+                    val trailSpec = spring<Float>(dampingRatio = 0.86f, stiffness = 340f)
+                    launch { pillStartEdge.animateTo(targetStart, if (movingRight) trailSpec else leadSpec) }
+                    launch { pillEndEdge.animateTo(targetEnd, if (movingRight) leadSpec else trailSpec) }
+                }
+            }
+            val indicatorAlpha = (1f - effectiveCollapse * 2.5f).coerceIn(0f, 1f)
+            if (indicatorAlpha > 0.01f) {
+                val pillInsetH = 8.dp
+                val pillHeight = (adaptive.navBarMinHeight - 10.dp).coerceIn(32.dp, 42.dp)
+                val span = (pillEndEdge.value - pillStartEdge.value).coerceAtLeast(0.85f)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .height(pillHeight)
+                        .width((tabFullWidth * span - pillInsetH * 2).coerceAtLeast(24.dp))
+                        .graphicsLayer {
+                            alpha = indicatorAlpha
+                            translationX = pillStartEdge.value * tabFullWidth.toPx() + pillInsetH.toPx()
+                        }
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -1641,7 +1680,7 @@ fun StitchPrimaryNavBar(
                                 .clickable(
                                     enabled = clickableEnabled,
                                     interactionSource = interactionSource,
-                                    indication = LocalIndication.current,
+                                    indication = null,
                                     role = Role.Tab,
                                     onClick = {
                                         if (disablePlayerTrigger && isCollapsedAnchor) {

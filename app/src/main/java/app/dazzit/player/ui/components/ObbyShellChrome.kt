@@ -1,6 +1,9 @@
 package app.dazzit.player.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -102,6 +105,7 @@ fun ObbyFloatingIconNavBar(
 ) {
     val colors = rememberHigColors()
     val haptic = LocalHapticFeedback.current
+    val motion = LocalDazzitMotion.current
     val pillShape = CircleShape
 
     val items: List<Triple<String, ImageVector, () -> Unit>> = remember(activeTab, onSelectTab, onOpenSearch) {
@@ -115,13 +119,46 @@ fun ObbyFloatingIconNavBar(
         }
     }
 
+    val selectedIndex = remember(items, activeTab) {
+        items.indexOfFirst { (label, _, _) ->
+            when (label) {
+                "Home" -> activeTab == PrimaryNavTab.HOME
+                "Library" -> activeTab == PrimaryNavTab.LIBRARY
+                "Settings" -> activeTab == PrimaryNavTab.SETTINGS
+                else -> false
+            }
+        }.coerceAtLeast(0)
+    }
+
+    // Dual-edge spring morph: leading edge darts ahead while trailing edge catches up
+    val startEdge = remember { Animatable(selectedIndex.toFloat()) }
+    val endEdge = remember { Animatable((selectedIndex + 1).toFloat()) }
+    LaunchedEffect(selectedIndex, motion.enabled) {
+        val targetStart = selectedIndex.toFloat()
+        val targetEnd = (selectedIndex + 1).toFloat()
+        if (!motion.enabled) {
+            startEdge.snapTo(targetStart)
+            endEdge.snapTo(targetEnd)
+        } else {
+            val movingRight = targetStart > startEdge.value
+            val leadSpec = spring<Float>(dampingRatio = 0.78f, stiffness = 560f)
+            val trailSpec = spring<Float>(dampingRatio = 0.86f, stiffness = 340f)
+            launch { startEdge.animateTo(targetStart, if (movingRight) trailSpec else leadSpec) }
+            launch { endEdge.animateTo(targetEnd, if (movingRight) leadSpec else trailSpec) }
+        }
+    }
+
+    val itemWidthDp = 56.dp
+    val itemSpacingDp = 10.dp
+    val stepDp = itemWidthDp + itemSpacingDp
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .graphicsLayer {
                     shadowElevation = 20.dp.toPx()
@@ -131,45 +168,68 @@ fun ObbyFloatingIconNavBar(
                 .higMaterial(material = HigMaterial.Thin, shape = pillShape)
                 .padding(horizontal = 10.dp, vertical = 8.dp)
                 .testTag("obby_floating_nav_bar"),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            items.forEach { (label, icon, action) ->
-                val isSelected = when (label) {
-                    "Home" -> activeTab == PrimaryNavTab.HOME
-                    "Library" -> activeTab == PrimaryNavTab.LIBRARY
-                    "Settings" -> activeTab == PrimaryNavTab.SETTINGS
-                    else -> false
-                }
-                Box(
-                    modifier = Modifier
-                        .size(width = 56.dp, height = 40.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-                            else Color.Transparent,
-                        )
-                        .semantics {
-                            contentDescription = label
-                            selected = isSelected
-                        }
-                        .higPressable(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                action()
-                            },
-                            role = Role.Tab,
-                            pressedScale = 0.92f,
-                        )
-                        .testTag("obby_nav_${label.lowercase()}"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = if (isSelected) MaterialTheme.colorScheme.primary else colors.secondaryLabel,
-                        modifier = Modifier.size(22.dp),
+            // Liquid morphing highlight pill sliding behind active icon
+            val leftPxFactor = startEdge.value
+            val rightPxFactor = endEdge.value
+            val widthSpan = (rightPxFactor - leftPxFactor).coerceAtLeast(0.85f)
+            Box(
+                modifier = Modifier
+                    .height(40.dp)
+                    .width(itemWidthDp + (stepDp * (widthSpan - 1f)).coerceAtLeast(0.dp))
+                    .graphicsLayer {
+                        translationX = leftPxFactor * stepDp.toPx()
+                    }
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(itemSpacingDp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items.forEachIndexed { index, (label, icon, action) ->
+                    val isSelected = index == selectedIndex
+                    val tint by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else colors.secondaryLabel,
+                        animationSpec = motion.springSpec(0.9f, 520f),
+                        label = "obbyNavTint_$label",
                     )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (isSelected) 1.08f else 1f,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+                        label = "obbyNavScale_$label",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = itemWidthDp, height = 40.dp)
+                            .clip(CircleShape)
+                            .semantics {
+                                contentDescription = label
+                                selected = isSelected
+                            }
+                            .higPressable(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    action()
+                                },
+                                role = Role.Tab,
+                                pressedScale = 0.92f,
+                            )
+                            .testTag("obby_nav_${label.lowercase()}"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = tint,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                },
+                        )
+                    }
                 }
             }
         }

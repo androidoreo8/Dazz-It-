@@ -22,11 +22,22 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.dazzit.player.stream.spotify.SpotifyClient
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 
+private fun isAllowedCanvasVideoSource(url: String): Boolean {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty()) return false
+    val isLocal = trimmed.startsWith("content://", ignoreCase = true) ||
+        trimmed.startsWith("file://", ignoreCase = true)
+    val isYoutubeFallback = trimmed.startsWith("https://", ignoreCase = true) &&
+        (trimmed.contains(".googlevideo.com/", ignoreCase = true) ||
+            trimmed.contains("youtube.com/", ignoreCase = true))
+    return isLocal || isYoutubeFallback || SpotifyClient.isAllowedSpotifyCanvasUrl(trimmed)
+}
+
 /**
- * Renders a muted, looping Spotify Canvas vertical video (`canvaz-cache`) as an ambient
- * Player UI backdrop. Validates URLs strictly against [SpotifyClient.isAllowedSpotifyCanvasUrl],
- * pauses automatically when playback pauses or animations are disabled, and releases [MediaPlayer]
- * cleanly when disposed or when the track changes.
+ * Renders a muted, looping Spotify Canvas (`canvaz-cache`) OR local per-track `.mp4` video loop
+ * as an ambient Player UI backdrop. Validates URLs strictly against [SpotifyClient.isAllowedSpotifyCanvasUrl]
+ * or local `content://` / `file://` URIs, pauses automatically when playback pauses or animations are
+ * disabled, and releases [MediaPlayer] cleanly when disposed or when the track changes.
  */
 @Composable
 fun SpotifyCanvasBackdrop(
@@ -38,7 +49,7 @@ fun SpotifyCanvasBackdrop(
 ) {
     val motion = LocalDazzitMotion.current
     val validUrl = remember(canvasUrl, enabled) {
-        if (enabled && !canvasUrl.isNullOrBlank() && SpotifyClient.isAllowedSpotifyCanvasUrl(canvasUrl)) {
+        if (enabled && !canvasUrl.isNullOrBlank() && isAllowedCanvasVideoSource(canvasUrl)) {
             canvasUrl
         } else {
             null
@@ -106,7 +117,11 @@ fun SpotifyCanvasBackdrop(
                                     setSurface(surface)
                                     setVolume(0f, 0f)
                                     isLooping = true
-                                    setDataSource(validUrl)
+                                    if (validUrl.startsWith("content://", ignoreCase = true)) {
+                                        setDataSource(ctx, android.net.Uri.parse(validUrl))
+                                    } else {
+                                        setDataSource(validUrl)
+                                    }
                                     setOnVideoSizeChangedListener { _, vw, vh ->
                                         applyCenterCropTransform(tv, tv.width.coerceAtLeast(width), tv.height.coerceAtLeast(height), vw, vh)
                                     }

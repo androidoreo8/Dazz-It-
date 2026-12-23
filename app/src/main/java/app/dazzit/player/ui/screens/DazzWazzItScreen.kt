@@ -1,6 +1,27 @@
 package app.dazzit.player.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import app.dazzit.player.core.AnimatedArtworkResolver
+import android.widget.Toast
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.drawToBitmap
+import app.dazzit.player.data.computeRangeSummary
+import app.dazzit.player.ui.ShareStatCardExporter
+import app.dazzit.player.ui.components.AppUiShell
+import app.dazzit.player.ui.components.LocalAppUiShell
+import app.dazzit.player.ui.components.SpotifyCanvasBackdrop
+import app.dazzit.player.ui.hig.HigProgressBar
+import app.dazzit.player.ui.hig.HigProgressTone
+import app.dazzit.player.ui.hig.HigSegmentedControl
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -90,44 +111,132 @@ fun DazzWazzItScreen(
     onSelectTrack: (LibraryTrack) -> Unit,
     onAddFiles: () -> Unit,
 ) {
-    val summary = uiState.dazzWazzItSummary
     val statsData = uiState.listeningStatsData
     var activeTab by remember { mutableStateOf(JournalTab.STORIES) }
     var selectedRange by remember { mutableStateOf(JournalRange.DAYS_30) }
-    val slideCount = 4
+    var compareAllTime by remember { mutableStateOf(true) }
+    val summary = remember(uiState.dazzWazzItSummary, statsData, compareAllTime) {
+        if (compareAllTime) uiState.dazzWazzItSummary
+        else computeRangeSummary(statsData, JournalRange.DAYS_30)
+    }
+    val slideCount = 10
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { slideCount })
     val scope = rememberCoroutineScope()
     val motion = LocalDazzitMotion.current
-    val activeTrack = uiState.activeTrack ?: uiState.queue.firstOrNull()
+    val context = LocalContext.current
+    val rootView = LocalView.current
+    val isObbyShell = LocalAppUiShell.current == AppUiShell.OBBY
+    val baseBg = if (isObbyShell) Color.Black else MaterialTheme.colorScheme.surface
+    val topTrackStat = summary.topTracks.firstOrNull()
+    val correlatedTopTrack = remember(topTrackStat, uiState.queue) {
+        if (topTrackStat == null) null
+        else uiState.queue.firstOrNull { it.id == topTrackStat.id }
+            ?: uiState.queue.firstOrNull {
+                it.title.equals(topTrackStat.title, ignoreCase = true) &&
+                    it.artist.equals(topTrackStat.artist, ignoreCase = true)
+            }
+    }
+    // Always correlate the animated hero cover to the track featured on the active slide
+    val activeTrack = when {
+        activeTab == JournalTab.STORIES && pagerState.currentPage in listOf(2, 7) -> correlatedTopTrack
+        else -> uiState.activeTrack ?: correlatedTopTrack ?: uiState.queue.firstOrNull()
+    }
+    val localCanvasUri = remember(activeTrack?.id, uiState.settings.trackArtworkVideoEnabled) {
+        if (uiState.settings.trackArtworkVideoEnabled && activeTrack != null) {
+            AnimatedArtworkResolver.getLocalCanvasUri(context, activeTrack.id)?.toString()
+        } else null
+    }
+    val heroVideoUrl = localCanvasUri ?: if (uiState.settings.trackArtworkVideoEnabled) uiState.activeSpotifyCanvasUrl else null
+
+    // Track-responsive ambient hero animation (slow breathing scale + gentle diagonal drift)
+    val heroTransition = rememberInfiniteTransition(label = "dazzWazzHero")
+    val heroScale by if (motion.enabled) {
+        heroTransition.animateFloat(
+            initialValue = 1.02f,
+            targetValue = 1.11f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 9000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "dazzWazzHeroScale",
+        )
+    } else {
+        remember { mutableStateOf(1.02f) }
+    }
+    val heroPanX by if (motion.enabled) {
+        heroTransition.animateFloat(
+            initialValue = -14f,
+            targetValue = 14f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "dazzWazzHeroPanX",
+        )
+    } else {
+        remember { mutableStateOf(0f) }
+    }
+    val heroPanY by if (motion.enabled) {
+        heroTransition.animateFloat(
+            initialValue = -10f,
+            targetValue = 10f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 10500, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "dazzWazzHeroPanY",
+        )
+    } else {
+        remember { mutableStateOf(0f) }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(baseBg)
             .testTag("dazz_wazz_it_screen"),
     ) {
         StitchTrackArtwork(
             uri = activeTrack?.uri,
             contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = heroScale
+                    scaleY = heroScale
+                    translationX = heroPanX
+                    translationY = heroPanY
+                },
         )
+
+        if (uiState.settings.trackArtworkVideoEnabled && heroVideoUrl != null) {
+            SpotifyCanvasBackdrop(
+                canvasUrl = heroVideoUrl,
+                isPlaying = uiState.isPlaying,
+                opacity = uiState.settings.spotifyCanvasOpacity,
+                enabled = true,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                        0.45f to MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                        1.0f to MaterialTheme.colorScheme.surface,
+                        0.0f to baseBg.copy(alpha = if (isObbyShell) 0.62f else 0.72f),
+                        0.45f to baseBg.copy(alpha = if (isObbyShell) 0.84f else 0.88f),
+                        1.0f to baseBg,
                     ),
                 ),
         )
 
-        XmbSilkWaveBackdrop(
-            modifier = Modifier.fillMaxSize(),
-            alpha = 0.34f,
-        )
+        if (!isObbyShell) {
+            XmbSilkWaveBackdrop(
+                modifier = Modifier.fillMaxSize(),
+                alpha = 0.34f,
+            )
+        }
 
         Column(
             modifier = Modifier
@@ -234,55 +343,68 @@ fun DazzWazzItScreen(
                             )
                         }
                         IconButton(
-                            onClick = onShare,
+                            onClick = {
+                                runCatching {
+                                    val bmp = rootView.drawToBitmap()
+                                    val ok = ShareStatCardExporter.savePageBitmapToGallery(
+                                        context,
+                                        bmp,
+                                        "${activeTab.name}_${pagerState.currentPage + 1}",
+                                    )
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) "Saved to Pictures/DazzIt" else "Could not save image",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier.testTag("dazz_wazz_it_save_image"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Download,
+                                contentDescription = "Save page image",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                runCatching {
+                                    val bmp = rootView.drawToBitmap()
+                                    ShareStatCardExporter.sharePageBitmap(
+                                        context,
+                                        bmp,
+                                        "${activeTab.name}_${pagerState.currentPage + 1}",
+                                    )
+                                }.onFailure { onShare() }
+                            },
                             modifier = Modifier.testTag("dazz_wazz_it_share"),
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Share,
-                                contentDescription = "Share recap",
+                                contentDescription = "Share page screenshot",
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
                 }
-                // Tempo-inspired journal mode switcher
-                Row(
+                // Apple-style draggable segmented mode switcher
+                HigSegmentedControl(
+                    options = JournalTab.entries.map { it.label },
+                    selectedIndex = activeTab.ordinal,
+                    onSelect = { idx -> activeTab = JournalTab.entries[idx] },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    JournalTab.entries.forEach { tab ->
-                        val isSelected = tab == activeTab
-                        Surface(
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(CircleShape)
-                                .clickable { activeTab = tab }
-                                .testTag("dazz_wazz_it_tab_${tab.name.lowercase()}"),
-                            shape = CircleShape,
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
-                            },
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            ) {
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                )
-                            }
-                        }
-                    }
+                        .testTag("dazz_wazz_it_tab_control"),
+                )
+                if (activeTab == JournalTab.STORIES) {
+                    HigSegmentedControl(
+                        options = listOf("All-Time", "Last 30 Days"),
+                        selectedIndex = if (compareAllTime) 0 else 1,
+                        onSelect = { idx -> compareAllTime = idx == 0 },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dazz_wazz_it_range_compare"),
+                    )
                 }
             }
 
@@ -321,7 +443,18 @@ fun DazzWazzItScreen(
                                 queue = uiState.queue,
                                 onSelectTrack = onSelectTrack,
                             )
-                            else -> AudioDnaStoryCard(summary = summary)
+                            3 -> AudioDnaStoryCard(summary = summary)
+                            4 -> DiscoveryLoyaltyStoryCard(summary = summary)
+                            5 -> ListeningRhythmStoryCard(summary = summary)
+                            6 -> TasteEraStoryCard(summary = summary, queue = uiState.queue)
+                            7 -> TopGenresStoryCard(queue = uiState.queue)
+                            8 -> MonthlyArtistSprintStoryCard(summary = summary)
+                            else -> CollectorsCardStorySlide(
+                                summary = summary,
+                                topTrackStat = topTrackStat,
+                                topTrack = correlatedTopTrack,
+                                onShare = onShare,
+                            )
                         }
                     }
                     JournalTab.TIMELINE -> JournalTimelineView(
@@ -896,5 +1029,411 @@ private fun EmptyStoryNotice(message: String) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/**
+ * Slide 5 (Apple Music Replay inspired): Discovery vs Loyalty balance.
+ */
+@Composable
+private fun DiscoveryLoyaltyStoryCard(summary: DazzWazzItSummary) {
+    val totalPlays = summary.totalPlays.coerceAtLeast(1)
+    val discoveryRatio = (summary.uniqueTracksCount.toFloat() / totalPlays.toFloat()).coerceIn(0f, 1f)
+    val loyaltyRatio = (1f - discoveryRatio).coerceIn(0f, 1f)
+    val archetype = when {
+        discoveryRatio >= 0.72f -> "Deep Explorer"
+        discoveryRatio >= 0.42f -> "Balanced Curator"
+        else -> "True Loyalist"
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("DISCOVERY VS LOYALTY", style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
+        Text(
+            text = archetype,
+            style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = "${summary.uniqueArtistsCount} artists and ${summary.uniqueTracksCount} unique tracks across ${summary.totalPlays} plays.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Discovery", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                    Text("${(discoveryRatio * 100).toInt()}%", style = MonoMdStyle, color = MaterialTheme.colorScheme.primary)
+                }
+                HigProgressBar(progress = discoveryRatio, height = 8.dp, tone = HigProgressTone.Accent)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Repeat Loyalty", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                    Text("${(loyaltyRatio * 100).toInt()}%", style = MonoMdStyle, color = Color(0xFF30D158))
+                }
+                HigProgressBar(progress = loyaltyRatio, height = 8.dp, tone = HigProgressTone.Success)
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            RecapMetricPill(label = "ARTISTS", value = "${summary.uniqueArtistsCount}", modifier = Modifier.weight(1f))
+            RecapMetricPill(label = "ACTIVE DAYS", value = "${summary.activeDaysCount}", modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/**
+ * Slide 6 (Spotify Wrapped inspired): 24-hour rhythm, persona & streak card.
+ */
+@Composable
+private fun ListeningRhythmStoryCard(summary: DazzWazzItSummary) {
+    val peak = (summary.hourlyPlays.maxOrNull() ?: 1).coerceAtLeast(1)
+    val badge = when (summary.peakHour) {
+        in 0..5 -> "Midnight Audiophile"
+        in 6..11 -> "Morning Ritualist"
+        in 12..17 -> "Daytime Focuser"
+        in 18..23 -> "Evening Listener"
+        else -> summary.listenerPersona
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("LISTENING RHYTHM", style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
+        Text(
+            text = badge,
+            style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = "Peak window: ${summary.peakHourLabel}. Keep the momentum going.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        // 24-hour mini capsule histogram
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(120.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f))
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            summary.hourlyPlays.forEachIndexed { hour, count ->
+                val frac = (count.toFloat() / peak.toFloat()).coerceIn(0.08f, 1f)
+                val isPeak = summary.peakHour == hour
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(frac)
+                        .clip(CircleShape)
+                        .background(
+                            if (isPeak) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                        ),
+                )
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            RecapMetricPill(label = "STREAK", value = "${summary.currentStreakDays}d", modifier = Modifier.weight(1f))
+            RecapMetricPill(label = "BEST STREAK", value = "${summary.longestStreakDays}d", modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/**
+ * Slide 7 (Spotify Wrapped Listening Age inspired): Catalog breadth & era snapshot.
+ */
+@Composable
+private fun TasteEraStoryCard(summary: DazzWazzItSummary, queue: List<LibraryTrack>) {
+    val hiResCount = queue.count { it.format.sampleRate >= 88200 || it.format.bitDepth > 16 }
+    val hiResShare = if (queue.isNotEmpty()) ((hiResCount * 100f) / queue.size).toInt() else 0
+    val persona = summary.listenerPersona.ifBlank { "Studio Explorer" }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("SONIC ARCHETYPE", style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
+        Text(
+            text = persona,
+            style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = "Peak chain format: ${summary.peakFormatLabel} • Top codec: ${summary.topCodec ?: "—"}.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Lossless Purity", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text("${summary.losslessPercent}%", style = MonoMdStyle, color = Color(0xFF30D158))
+            }
+            HigProgressBar(
+                progress = (summary.losslessPercent / 100f).coerceIn(0f, 1f),
+                height = 8.dp,
+                tone = when {
+                    summary.losslessPercent >= 75 -> HigProgressTone.Success
+                    summary.losslessPercent >= 35 -> HigProgressTone.Warning
+                    else -> HigProgressTone.Critical
+                },
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Hi-Res Library Share", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text("$hiResShare%", style = MonoMdStyle, color = MaterialTheme.colorScheme.primary)
+            }
+            HigProgressBar(
+                progress = (hiResShare / 100f).coerceIn(0f, 1f),
+                height = 8.dp,
+                tone = HigProgressTone.Accent,
+            )
+        }
+    }
+}
+
+/**
+ * Slide 8: Top Genres breakdown with animated capsule bars.
+ */
+@Composable
+private fun TopGenresStoryCard(queue: List<LibraryTrack>) {
+    val genreCounts = remember(queue) {
+        queue.map { track -> track.codec.name }
+            .groupingBy { it }.eachCount()
+            .entries.sortedByDescending { it.value }
+            .take(6)
+    }
+    val maxCount = (genreCounts.firstOrNull()?.value ?: 1).coerceAtLeast(1)
+    val tones = listOf(
+        HigProgressTone.Accent,
+        HigProgressTone.Success,
+        HigProgressTone.Warning,
+        HigProgressTone.Accent,
+        HigProgressTone.Success,
+        HigProgressTone.Warning,
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("TOP FORMATS", style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
+        Text(
+            text = genreCounts.firstOrNull()?.key ?: "Build your library",
+            style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (genreCounts.isEmpty()) {
+            EmptyStoryNotice("Add tracks to your library to unlock your format breakdown.")
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                genreCounts.forEachIndexed { idx, (genre, count) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(genre, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                            Text("$count tracks", style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        HigProgressBar(
+                            progress = (count.toFloat() / maxCount.toFloat()).coerceIn(0.08f, 1f),
+                            height = 7.dp,
+                            tone = tones[idx % tones.size],
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Slide 9 (Spotify Wrapped inspired): Top Artist Sprint ranking bars.
+ */
+@Composable
+private fun MonthlyArtistSprintStoryCard(summary: DazzWazzItSummary) {
+    val artists = summary.topArtists.take(5)
+    val maxPlays = (artists.firstOrNull()?.plays ?: 1).coerceAtLeast(1)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("ARTIST SPRINT", style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
+        Text(
+            text = artists.firstOrNull()?.artist ?: "No plays yet",
+            style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = "How your top artists stacked up across this window.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (artists.isEmpty()) {
+            EmptyStoryNotice("Play a few tracks to see your artist leaderboard.")
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                artists.forEachIndexed { idx, entry ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                text = "#${idx + 1}  ${entry.artist}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text("${entry.plays} plays", style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
+                        }
+                        HigProgressBar(
+                            progress = (entry.plays.toFloat() / maxPlays.toFloat()).coerceIn(0.08f, 1f),
+                            height = 7.dp,
+                            tone = if (idx == 0) HigProgressTone.Success else HigProgressTone.Accent,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Slide 10: Collector's dark obsidian recap card ready to share.
+ */
+@Composable
+private fun CollectorsCardStorySlide(
+    summary: DazzWazzItSummary,
+    topTrackStat: app.dazzit.player.data.TrackStatSummary?,
+    topTrack: LibraryTrack?,
+    onShare: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("COLLECTOR'S RECAP CARD", style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            Color(0xFF141418),
+                            Color(0xFF0A0A0D),
+                        ),
+                    ),
+                )
+                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), RoundedCornerShape(26.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StitchTrackArtwork(
+                    uri = topTrack?.uri,
+                    contentDescription = "Top track artwork",
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(16.dp)),
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "TOP PLAYED TRACK",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = topTrackStat?.title ?: topTrack?.title ?: "No plays yet",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // Always pair title and artist from the exact same track record
+                    Text(
+                        text = topTrackStat?.artist ?: topTrack?.artist ?: "Start listening",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RecapMetricPill(label = "TIME", value = summary.formattedDuration, modifier = Modifier.weight(1f))
+                RecapMetricPill(label = "LOSSLESS", value = "${summary.losslessPercent}%", modifier = Modifier.weight(1f))
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RecapMetricPill(label = "PLAYS", value = "${summary.totalPlays}", modifier = Modifier.weight(1f))
+                RecapMetricPill(label = "PEAK", value = summary.peakFormatLabel, modifier = Modifier.weight(1f))
+            }
+        }
+        Surface(
+            onClick = onShare,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .defaultMinSize(minHeight = 48.dp)
+                .fillMaxWidth(),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 12.dp)) {
+                Text(
+                    text = "Share Recap Card",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
+        }
     }
 }

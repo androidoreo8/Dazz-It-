@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.1-beta.10: Seamless Nav & Morphing Pills (`Daxx`/`Obby`), Artwork Video Toggle, Stream Quality & Dazz Wazz It! Overhaul
+
+- **Seamless Navigation & Liquid Morphing Pill (`MainActivity.kt`, `ObbyShellChrome.kt`, `StitchChrome.kt`):** Added `saveState = true` + `restoreState = true` to `navigateTopLevel(...)` so tab switching preserves scroll/state. Upgraded Home / Library / Settings transitions to directional spring glide (`±6%` / `∓5%`) + subtle depth scale (`0.985f → 1f`). Added a **dual-edge liquid morphing selection capsule** to both `ObbyFloatingIconNavBar` and `StitchPrimaryNavBar` and removed the boxy Android ripple from `Daxx`.
+- **Track Artwork Video Playback (default OFF) (`SpotifyCanvasLayer.kt`, `SettingsRepository.kt`, `SettingsScreen.kt`):** Added `trackArtworkVideoEnabled` (default `false`) supporting local `.mp4` `content://` / `file://` loops, Spotify Canvas (`canvaz-cache`), and muted YouTube Music fallback URLs.
+- **Streaming Quality Pickers (`SettingsRepository.kt`, `DazzitViewModel.kt`, `SettingsScreen.kt`):** Added separate **Wi-Fi** (`High` default) and **Cellular** (`Med` default) `StreamQuality` pickers (`Auto / Low / Med / High / Best`) using draggable `HigSegmentedControl`.
+- **Dazz Wazz It! ("That's what's it!") Overhaul (`DazzWazzItScreen.kt`, `ShareStatCardExporter.kt`):** Animated breathing/drifting hero cover (correlated strictly by `title` + `artist` to the featured track, never mismatched artwork/names) with `Obby` OLED `#000000` parity, draggable `HigSegmentedControl` tab switcher, **All-Time vs Last 30 Days** compare toggle, expanded **4 → 10 story slides** (Discovery vs Loyalty, 24h Rhythm & Streak, Sonic Archetype, Top Genres, Artist Sprint, Collector's Card), and one-tap **Save Image** (`Pictures/DazzIt`) + **Share Screenshot** of any page!
+
 ## v1.0.1-beta.9: Persistent Update Download Tracker, Apple `HigProgressBar` / `HigProgressArc` & Refactoring Pass
 
 - **Apple Progress Primitives (`HigProgressBar.kt`):** Added spring-animated capsule linear `HigProgressBar` (downloads, updates, scans, backups) and semicircle `HigProgressArc` (meters/gauges), plus semantic **`HigProgressTone`** (`Accent` = theme `primary`, `Success` = `#30D158`, `Warning` = `#FF9F0A`, `Critical` = `#FF453A`). Wired semantic health-bar tones into Audio Fidelity Score (`XmbAudioPipeline.kt`) and Stream Receiver Buffer Health (`StreamReceiverScreen.kt`).

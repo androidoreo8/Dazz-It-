@@ -3216,6 +3216,21 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun setAppUiShell(shell: app.dazzit.player.ui.components.AppUiShell) = appearance.setAppUiShell(shell)
     fun setLibrarySortBy(sortBy: app.dazzit.player.data.LibrarySortBy) = appearance.setLibrarySortBy(sortBy)
 
+    fun setTrackArtworkVideoEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(trackArtworkVideoEnabled = enabled)) }
+        viewModelScope.launch { settingsRepo.setTrackArtworkVideoEnabled(enabled) }
+    }
+
+    fun setStreamQualityWifi(quality: app.dazzit.player.data.StreamQuality) {
+        _uiState.update { it.copy(settings = it.settings.copy(streamQualityWifi = quality)) }
+        viewModelScope.launch { settingsRepo.setStreamQualityWifi(quality) }
+    }
+
+    fun setStreamQualityCellular(quality: app.dazzit.player.data.StreamQuality) {
+        _uiState.update { it.copy(settings = it.settings.copy(streamQualityCellular = quality)) }
+        viewModelScope.launch { settingsRepo.setStreamQualityCellular(quality) }
+    }
+
     fun setCanvasOnNowPlayingPoster(enabled: Boolean) {
         _uiState.update { it.copy(settings = it.settings.copy(canvasOnNowPlayingPoster = enabled)) }
         viewModelScope.launch { settingsRepo.setCanvasOnNowPlayingPoster(enabled) }

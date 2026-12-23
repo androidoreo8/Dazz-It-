@@ -499,7 +499,11 @@ class MainActivity : ComponentActivity() {
                 val startId = navController.graph.findStartDestination().id
                 navController.navigate(targetRoute) {
                     launchSingleTop = true
-                    popUpTo(startId) { inclusive = false }
+                    restoreState = true
+                    popUpTo(startId) {
+                        inclusive = false
+                        saveState = true
+                    }
                 }
             }
 
@@ -578,8 +582,8 @@ class MainActivity : ComponentActivity() {
                     HigSimpleAlertDialog(
                         title = "Exclusive USB",
                         message = "Lower your DAC volume first. Native DSD bypasses app volume and EQ. Allow for this connection?",
-                        confirmLabel = "Allow",
-                        dismissLabel = "Cancel",
+                        confirmLabel = "Dazzit!",
+                        dismissLabel = "Noddit",
                         onConfirm = { vm.confirmNative(true) },
                         onDismissRequest = { vm.confirmNative(false) },
                     )
@@ -965,8 +969,18 @@ class MainActivity : ComponentActivity() {
                             if (from >= 0 && to >= 0) {
                                 if (motion.enabled) {
                                     val dir = if (to >= from) 1 else -1
-                                    fadeIn(motion.microSpringSpec()) +
-                                        androidx.compose.animation.slideInHorizontally(motion.smoothSpringSpec()) { (it * 0.04f * dir).roundToInt() }
+                                    val speed = motion.clampedSpeed
+                                    val slideSpring = androidx.compose.animation.core.spring<androidx.compose.ui.unit.IntOffset>(
+                                        dampingRatio = 0.90f,
+                                        stiffness = (520f * speed * speed).coerceIn(260f, 2200f),
+                                    )
+                                    val scaleSpring = androidx.compose.animation.core.spring<Float>(
+                                        dampingRatio = 0.92f,
+                                        stiffness = (500f * speed * speed).coerceIn(260f, 2200f),
+                                    )
+                                    fadeIn(motion.springSpec(0.96f, 620f)) +
+                                        androidx.compose.animation.slideInHorizontally(slideSpring) { (it * 0.06f * dir).roundToInt() } +
+                                        androidx.compose.animation.scaleIn(scaleSpring, initialScale = 0.985f)
                                 } else androidx.compose.animation.EnterTransition.None
                             } else {
                                 motion.tabEnter(1)
@@ -978,8 +992,18 @@ class MainActivity : ComponentActivity() {
                             if (from >= 0 && to >= 0) {
                                 if (motion.enabled) {
                                     val dir = if (to >= from) -1 else 1
-                                    fadeOut(motion.microSpringSpec()) +
-                                        androidx.compose.animation.slideOutHorizontally(motion.smoothSpringSpec()) { (it * 0.03f * dir).roundToInt() }
+                                    val speed = motion.clampedSpeed
+                                    val slideSpring = androidx.compose.animation.core.spring<androidx.compose.ui.unit.IntOffset>(
+                                        dampingRatio = 0.90f,
+                                        stiffness = (520f * speed * speed).coerceIn(260f, 2200f),
+                                    )
+                                    val scaleSpring = androidx.compose.animation.core.spring<Float>(
+                                        dampingRatio = 0.92f,
+                                        stiffness = (500f * speed * speed).coerceIn(260f, 2200f),
+                                    )
+                                    fadeOut(motion.springSpec(0.96f, 700f)) +
+                                        androidx.compose.animation.slideOutHorizontally(slideSpring) { (it * 0.05f * dir).roundToInt() } +
+                                        androidx.compose.animation.scaleOut(scaleSpring, targetScale = 0.99f)
                                 } else androidx.compose.animation.ExitTransition.None
                             } else {
                                 motion.tabExit(-1)
@@ -991,8 +1015,18 @@ class MainActivity : ComponentActivity() {
                             if (from >= 0 && to >= 0) {
                                 if (motion.enabled) {
                                     val dir = if (to >= from) 1 else -1
-                                    fadeIn(motion.microSpringSpec()) +
-                                        androidx.compose.animation.slideInHorizontally(motion.smoothSpringSpec()) { (it * 0.04f * dir).roundToInt() }
+                                    val speed = motion.clampedSpeed
+                                    val slideSpring = androidx.compose.animation.core.spring<androidx.compose.ui.unit.IntOffset>(
+                                        dampingRatio = 0.90f,
+                                        stiffness = (520f * speed * speed).coerceIn(260f, 2200f),
+                                    )
+                                    val scaleSpring = androidx.compose.animation.core.spring<Float>(
+                                        dampingRatio = 0.92f,
+                                        stiffness = (500f * speed * speed).coerceIn(260f, 2200f),
+                                    )
+                                    fadeIn(motion.springSpec(0.96f, 620f)) +
+                                        androidx.compose.animation.slideInHorizontally(slideSpring) { (it * 0.06f * dir).roundToInt() } +
+                                        androidx.compose.animation.scaleIn(scaleSpring, initialScale = 0.985f)
                                 } else androidx.compose.animation.EnterTransition.None
                             } else {
                                 motion.tabEnter(-1)
@@ -1004,8 +1038,18 @@ class MainActivity : ComponentActivity() {
                             if (from >= 0 && to >= 0) {
                                 if (motion.enabled) {
                                     val dir = if (to >= from) -1 else 1
-                                    fadeOut(motion.microSpringSpec()) +
-                                        androidx.compose.animation.slideOutHorizontally(motion.smoothSpringSpec()) { (it * 0.03f * dir).roundToInt() }
+                                    val speed = motion.clampedSpeed
+                                    val slideSpring = androidx.compose.animation.core.spring<androidx.compose.ui.unit.IntOffset>(
+                                        dampingRatio = 0.90f,
+                                        stiffness = (520f * speed * speed).coerceIn(260f, 2200f),
+                                    )
+                                    val scaleSpring = androidx.compose.animation.core.spring<Float>(
+                                        dampingRatio = 0.92f,
+                                        stiffness = (500f * speed * speed).coerceIn(260f, 2200f),
+                                    )
+                                    fadeOut(motion.springSpec(0.96f, 700f)) +
+                                        androidx.compose.animation.slideOutHorizontally(slideSpring) { (it * 0.05f * dir).roundToInt() } +
+                                        androidx.compose.animation.scaleOut(scaleSpring, targetScale = 0.99f)
                                 } else androidx.compose.animation.ExitTransition.None
                             } else {
                                 motion.tabExit(1)
@@ -1214,6 +1258,9 @@ class MainActivity : ComponentActivity() {
                                 onPickCustomUiSound = { pickCustomUiSound.launch(arrayOf("audio/*")) },
                                 onSetShowBottomLyricsCaption = vm::setShowBottomLyricsCaption,
                                 onSetLyricsCanvasBackdrop = vm::setLyricsCanvasBackdrop,
+                                onSetTrackArtworkVideoEnabled = vm::setTrackArtworkVideoEnabled,
+                                onSetStreamQualityWifi = vm::setStreamQualityWifi,
+                                onSetStreamQualityCellular = vm::setStreamQualityCellular,
                                 onSetOnlineLyricsEnabled = vm::setOnlineLyricsEnabled,
                                 onSetLyricsProviders = vm::setLyricsProviders,
                                 onMoveLyricProvider = vm::moveLyricProvider,
@@ -1926,8 +1973,8 @@ class MainActivity : ComponentActivity() {
                         HigSimpleAlertDialog(
                             title = "Join Widdit?",
                             message = guest.name,
-                            confirmLabel = "Allow",
-                            dismissLabel = "Decline",
+                            confirmLabel = "Dazzit!",
+                            dismissLabel = "Noddit",
                             onConfirm = { vm.roster.decide(guest.id, true) },
                             onDismissRequest = { vm.roster.decide(guest.id, false) },
                         )
