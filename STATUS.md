@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.3-nightly.4: Fix Interactive **`A/B`** Button Across All Decks & Default Next to `Info`
+
+- **Default Placement (`PlayerUiConfig.kt`):** Moved `PlayerDockAction.AB_COMPARE` right next to `INFO` inside `DEFAULT_IDS` (`8 → 9` default actions; updated `CrateDiggingAndPolishTest.kt`).
+- **Interactive Fix (`AbCompareSheet.kt`, `XmbNowPlayingScreen.kt`, `AnalogPlayerChrome.kt`, `CoverFlowNowPlayingScreen.kt`):** Added shared `AbCompareSheetHost` and wired `"ab_compare"` inside `executeDockActionId(...)` across all player decks so tapping **`A/B`** opens the live HIG `AbCompareSheet` & `AbCompareResultsCard`.
+
 ## v1.0.3-nightly.3: Pipeline SW-Volume Label & Volume-Scaled Pulse, `PlaybackAutoRulesPrefs` & Seekbar Volume Tutorial Card
 
 - **Audio Pipeline (`XmbAudioPipeline.kt`):** Explicitly displays `"SW vol XX% (not bit-perfect)"` in amber when software volume attenuation is active; scales the pipeline pulse directly with volume (`0%` stopped → `1%` whisper → `100%` full glow).

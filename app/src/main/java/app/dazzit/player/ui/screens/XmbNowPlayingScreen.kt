@@ -182,6 +182,7 @@ fun XmbNowPlayingScreen(
     val settings = uiState.settings
     var showInfoSheet by remember { mutableStateOf(false) }
     var showPipelineSheet by remember { mutableStateOf(false) }
+    var showAbCompareSheet by remember { mutableStateOf(false) }
     var showSmartDjSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showPlaylistSheet by remember { mutableStateOf(false) }
@@ -271,6 +272,7 @@ fun XmbNowPlayingScreen(
     fun executeDockActionId(actionId: String) {
         when (actionId) {
             "info" -> showInfoSheet = true
+            "ab_compare" -> showAbCompareSheet = true
             "pipeline" -> showPipelineSheet = true
             "output" -> extraActions.onOpenOutputHub()
             "lyrics" -> onToggleLyrics()
@@ -1088,6 +1090,11 @@ fun XmbNowPlayingScreen(
         }
     }
 
+    app.dazzit.player.ui.components.AbCompareSheetHost(
+        visible = showAbCompareSheet,
+        uiState = uiState,
+        onDismiss = { showAbCompareSheet = false },
+    )
     if (showPipelineSheet) {
         XmbAudioPipelineSheet(
             uiState = uiState,

@@ -520,3 +520,75 @@ fun AbCompareSheet(
         }
     }
 }
+
+/**
+ * Self-contained host wiring [AbCompareSheet] and [AbCompareResultsCard] directly
+ * to any Now Playing deck with zero duplicated state boilerplate.
+ */
+@Composable
+fun AbCompareSheetHost(
+    visible: Boolean,
+    uiState: app.dazzit.player.ui.DazzitUiState,
+    onDismiss: () -> Unit,
+) {
+    if (!visible) return
+    val track = uiState.activeTrack ?: uiState.queue.firstOrNull() ?: return
+    val candidates = androidx.compose.runtime.remember(track.id, uiState.queue.size) {
+        app.dazzit.player.core.AbCompareEngine.findMatches(track, uiState.queue)
+    }
+    var abState by androidx.compose.runtime.remember(track.id) {
+        androidx.compose.runtime.mutableStateOf(
+            if (candidates.size >= 2) {
+                app.dazzit.player.core.AbCompareEngine.startSession(candidates[0], candidates[1], blindMode = false)
+            } else {
+                app.dazzit.player.core.AbCompareState(active = true, slotA = candidates.firstOrNull())
+            },
+        )
+    }
+    var showResults by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+
+    if (showResults) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showResults = false }) {
+            AbCompareResultsCard(
+                state = abState,
+                onDismiss = {
+                    showResults = false
+                    onDismiss()
+                },
+            )
+        }
+    } else {
+        AbCompareSheet(
+            visible = true,
+            state = abState,
+            candidates = candidates,
+            onDismiss = onDismiss,
+            onToggleActive = { on -> abState = abState.copy(active = on) },
+            onToggleSlot = { abState = app.dazzit.player.core.AbCompareEngine.toggleSlot(abState) },
+            onToggleBlindMode = { blind -> abState = abState.copy(blindMode = blind, revealed = !blind) },
+            onToggleLoudnessMatch = { lm -> abState = abState.copy(loudnessMatchEnabled = lm) },
+            onToggleBypassAllEq = { bp -> abState = abState.copy(bypassAllEq = bp) },
+            onSelectAutoSwitch = { iv -> abState = abState.copy(autoSwitchInterval = iv) },
+            onSelectTestLength = { len -> abState = abState.copy(testLength = len) },
+            onSelectDifficulty = { diff -> abState = abState.copy(difficulty = diff) },
+            onResetBlindScore = { abState = app.dazzit.player.core.AbCompareEngine.resetBlindScore(abState) },
+            onSelectDualDacMode = { mode -> abState = abState.copy(dualDacMode = mode) },
+            onSelectRouteA = { r -> abState = abState.copy(routeA = r) },
+            onSelectRouteB = { r -> abState = abState.copy(routeB = r) },
+            onToggleRouteSlot = { abState = app.dazzit.player.core.AbCompareEngine.toggleRouteSlot(abState) },
+            onSubmitBlindGuess = { guess ->
+                abState = if (abState.abxEnabled) {
+                    app.dazzit.player.core.AbCompareEngine.submitAbxGuess(abState, guess)
+                } else {
+                    app.dazzit.player.core.AbCompareEngine.submitBlindGuess(abState, guess)
+                }
+                if (abState.blindTrials >= abState.testLength.trials) {
+                    showResults = true
+                }
+            },
+            onPickSlotB = { cand ->
+                abState = abState.copy(slotB = cand, active = true)
+            },
+        )
+    }
+}

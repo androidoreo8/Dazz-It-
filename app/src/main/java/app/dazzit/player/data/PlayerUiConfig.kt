@@ -619,6 +619,7 @@ enum class PlayerDockAction(
     companion object {
         val DEFAULT_IDS: List<String> = listOf(
             INFO.id,
+            AB_COMPARE.id,
             PIPELINE.id,
             OUTPUT.id,
             LYRICS.id,
