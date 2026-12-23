@@ -111,7 +111,7 @@ class CrateDiggingAndPolishTest {
     @Test
     fun playerDockActionsNormalizationAndComplementaryMorePartitionCleanly() {
         assertEquals(8, PlayerDockAction.DEFAULT_IDS.size)
-        assertEquals(21, PlayerDockAction.entries.size)
+        assertEquals(22, PlayerDockAction.entries.size)
 
         val normalized = PlayerDockAction.normalizeDockIds(listOf("share", "unknown_id", "share", "lyrics"))
         assertEquals(listOf("share", "lyrics"), normalized)

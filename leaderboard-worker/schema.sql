@@ -1,0 +1,19 @@
+CREATE TABLE IF NOT EXISTS leaderboard_entries (
+  device_id TEXT PRIMARY KEY,
+  handle TEXT NOT NULL,
+  total_minutes INTEGER NOT NULL DEFAULT 0,
+  streak_days INTEGER NOT NULL DEFAULT 0,
+  lossless_pct INTEGER NOT NULL DEFAULT 0,
+  abx_best_pct INTEGER NOT NULL DEFAULT 0,
+  abx_xp INTEGER NOT NULL DEFAULT 0,
+  dazu_high_score INTEGER NOT NULL DEFAULT 0,
+  dazhu_high_score INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_lb_minutes ON leaderboard_entries(total_minutes DESC);
+CREATE INDEX IF NOT EXISTS idx_lb_streak ON leaderboard_entries(streak_days DESC);
+CREATE INDEX IF NOT EXISTS idx_lb_lossless ON leaderboard_entries(lossless_pct DESC);
+CREATE INDEX IF NOT EXISTS idx_lb_abx_pct ON leaderboard_entries(abx_best_pct DESC, abx_xp DESC);
+CREATE INDEX IF NOT EXISTS idx_lb_dazu ON leaderboard_entries(dazu_high_score DESC);
+CREATE INDEX IF NOT EXISTS idx_lb_dazhu ON leaderboard_entries(dazhu_high_score DESC);

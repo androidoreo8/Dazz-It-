@@ -35,6 +35,10 @@ object BlindSpoilerMessages {
         "Zero-peeking policy enforced by sheer judgment.",
         "If you need the codec badge to hear it, we have news for you.",
         "Blindfold stays on until you commit.",
+        "Stop trying to inspect element on your own ears.",
+        "No cheating. The Nyquist theorem is watching you.",
+        "Metadata is a crutch. Walk it off.",
+        "Even your headphones are judging that click.",
     )
 
     fun pick(seed: Int): String = quips[((seed % quips.size) + quips.size) % quips.size]
@@ -54,6 +58,10 @@ object BlindResultTaunts {
         "Suspiciously clean run. Did you bribe the DAC?",
         "Perfect score? Cool. Now try it with your eyes actually closed.",
         "Not a single miss. Honestly rude to the rest of us.",
+        "Did you just flex on an algorithm? Bold.",
+        "100%. Someone check if they hid a reference DAC in their pocket.",
+        "Yeah yeah, we get it, you hear the air around the snare.",
+        "Perfect score unlocked. Still not letting you skip the next trial.",
     )
     private val highTaunts = listOf(
         "Not terrible. Your expensive gear finally feels slightly justified.",
@@ -62,6 +70,10 @@ object BlindResultTaunts {
         "Okay, we'll let you keep the audiophile card... for now.",
         "Strong ears. Too bad you still can't beat the algorithm every time.",
         "Solid science right there. Your forums will be mildly proud.",
+        "Nice work — your wallet can exhale slightly today.",
+        "Wait, you actually heard that? Respect, reluctantly.",
+        "Almost flawless. One slip keeps you humble.",
+        "You passed the vibe check and the p-value check.",
     )
     private val midTaunts = listOf(
         "Respectable coin flipping. Maybe try opening your other ear.",
@@ -70,6 +82,10 @@ object BlindResultTaunts {
         "A coin would like its credit back.",
         "Truly balanced: equal parts genius and wild guessing.",
         "p-value says 'try again after coffee'.",
+        "Mid score for mid listening. Fair trade.",
+        "Right down the middle — literally zero bragging rights.",
+        "Could be golden ears, could be pure chaos. Hard to say.",
+        "Congrats on achieving peak 'I think I heard something maybe'.",
     )
     private val lowTaunts = listOf(
         "Yikes. At least the placebo effect is free.",
@@ -79,6 +95,9 @@ object BlindResultTaunts {
         "Those cables cost more than my rent and this is what we got?",
         "Your frequency response chart is crying in the corner.",
         "Bold strategy: trusting vibes over physics.",
+        "Try taking the foam tips out of the box before listening.",
+        "Have you considered that the difference might be in your head?",
+        "That score just saved you $400 on your next upgrade.",
     )
 
     private val zeroTaunts = listOf(
@@ -114,22 +133,93 @@ object BlindResultTaunts {
         return pool[((seed % pool.size) + pool.size) % pool.size]
     }
 
+    private val routeModeSuffixes = listOf(
+        " [Route A/B — cables and antennas exposed.]",
+        " [Wired vs wireless truth serum.]",
+        " [Bluetooth compression sends its regards.]",
+        " [Copper vs airwave showdown complete.]",
+        " [Wi-Fi cast vs wire — no favorites played.]",
+        " [Packet loss didn't even need to show up.]",
+        " [Bluetooth codec ego officially humbled.]",
+    )
+    private val dualDacSuffixes = listOf(
+        " [Dual-DAC flexing detected.]",
+        " [Two crystal oscillators, one verdict.]",
+        " [Master clock privilege tested.]",
+        " [Both dongles sweating right now.]",
+        " [Two DAC chips entered, one ear left standing.]",
+        " [Hardware brag rights pending review.]",
+        " [ASRC slave kept up nicely though.]",
+    )
+    private val abxSuffixes = listOf(
+        " [ABX verified — science approved.]",
+        " [X didn't lie, only guesses did.]",
+        " [Blindfold + math = zero mercy.]",
+        " [Mystery X laughs at your confidence.]",
+        " [Peer-reviewed by pure spite.]",
+        " [Binomial math never forgets.]",
+        " [Scientific double-blind seal applied.]",
+    )
+    private val easySuffixes = listOf(
+        " (Easy mode though — take a deep breath.)",
+        " (Unlimited time and still sweating?)",
+        " (Training wheels still attached.)",
+        " (No timer pressure, pure lounge vibes.)",
+        " (Relax, nobody's clocking you.)",
+        " (Full controls unlocked — zero excuses.)",
+        " (Warm-up round officially recorded.)",
+    )
+    private val normalSuffixes = listOf(
+        " (25s timer kept it spicy.)",
+        " (Random song roulette approved.)",
+        " (Just enough pressure to make it interesting.)",
+        " (No warm-ups, random track dropped.)",
+        " (Balanced chaos achieved.)",
+        " (Standard science, slightly sweaty.)",
+    )
+    private val hardSuffixes = listOf(
+        " [HARD mode, locked controls — no excuses.]",
+        " [12s blitz — pure instinct.]",
+        " [Auto-clip only — zero rewind mercy.]",
+        " [Your pause button is on vacation.]",
+        " [Blink once and the clip is gone.]",
+        " [True ear reflex test passed? Maybe.]",
+    )
+    private val proSuffixes = listOf(
+        " [PRO 7s blitz — respect the adrenaline.]",
+        " [7 seconds to glory or shame.]",
+        " [Speed-run audiophile energy.]",
+        " [No scrubbing, no mercy, pure chaos.]",
+        " [Heartbeat faster than the sample rate.]",
+        " [Only studio legends survive 7 seconds.]",
+    )
+
+    private fun pickFrom(list: List<String>, seed: Int): String =
+        list[((seed % list.size) + list.size) % list.size]
+
     /** Context-aware taunt factoring in difficulty, AB vs ABX, Dual-DAC/Route, and settings choices. */
     fun pickContextual(state: AbCompareState, seed: Int): String {
         val base = pickForScore(state.accuracyPercent, state.blindTrials, seed)
         // Exact number Easter eggs stand alone with zero extra suffix.
         if (state.accuracyPercent in setOf(6, 42, 67, 68, 69)) return base
-        val suffix = when {
+        val settingSuffix = when {
             !state.bypassAllEq -> " (EQ was still ON — bold cheating strategy.)"
             !state.loudnessMatchEnabled -> " (Loudness Match OFF — louder always wins, huh?)"
-            state.difficulty == AbDifficulty.PRO -> " [PRO 7s blitz — respect the adrenaline.]"
-            state.difficulty == AbDifficulty.HARD -> " [HARD mode, locked controls — no excuses.]"
-            state.difficulty == AbDifficulty.EASY && state.accuracyPercent == 100 -> " (It was Easy mode though, relax.)"
-            state.dualDacMode != DualDacMode.OFF -> " [Dual-DAC flexing detected.]"
-            state.abxEnabled -> " [ABX verified — science approved.]"
             else -> ""
         }
-        return base + suffix
+        val modeSuffix = when {
+            state.dualDacMode != DualDacMode.OFF -> pickFrom(dualDacSuffixes, seed)
+            state.abxEnabled -> pickFrom(abxSuffixes, seed)
+            state.routeA != state.routeB -> pickFrom(routeModeSuffixes, seed)
+            else -> ""
+        }
+        val diffSuffix = when (state.difficulty) {
+            AbDifficulty.PRO -> pickFrom(proSuffixes, seed + 1)
+            AbDifficulty.HARD -> pickFrom(hardSuffixes, seed + 1)
+            AbDifficulty.NORMAL -> pickFrom(normalSuffixes, seed + 1)
+            AbDifficulty.EASY -> if (state.accuracyPercent == 100 || state.blindTrials >= 4) pickFrom(easySuffixes, seed + 1) else ""
+        }
+        return base + settingSuffix + modeSuffix + diffSuffix
     }
 }
 

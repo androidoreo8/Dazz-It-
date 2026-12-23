@@ -25,7 +25,33 @@ data class LeaderboardPackEntry(
 
 object LeaderboardPackCodec {
     private const val PREFIX = "DAZZL1:"
-    private const val MAX_ENTRIES = 40
+    private const val COMPACT_PREFIX = "DAZZC1:"
+    /** Single QR keeps a crisp scan density (~100 friends with compact CSV + deflate). */
+    const val QR_MAX_ENTRIES = 100
+    /** `.dazzl` file / text share comfortably handles thousands of friends (~25 KB / 1,000 friends). */
+    const val FILE_MAX_ENTRIES = 5_000
+    private const val MAX_ENTRIES = FILE_MAX_ENTRIES
+
+    /** Ultra-compact CSV + deflate format (`DAZZC1:`) ideal for single QR codes (~80–100 friends). */
+    fun encodeCompactQr(entries: List<LeaderboardPackEntry>): String {
+        val csv = buildString {
+            entries.take(QR_MAX_ENTRIES).forEachIndexed { idx, e ->
+                if (idx > 0) append('\n')
+                val cleanHandle = e.handle.replace('\t', ' ').replace('\n', ' ').take(20).ifBlank { "Listener" }
+                append(cleanHandle).append('\t')
+                append(e.totalMinutes.coerceAtLeast(0)).append('\t')
+                append(e.streakDays.coerceAtLeast(0)).append('\t')
+                append(e.losslessPct.coerceIn(0, 100)).append('\t')
+                append(e.abxBestPct.coerceIn(0, 100)).append('\t')
+                append(e.abxXp.coerceAtLeast(0)).append('\t')
+                append(e.dazuHighScore.coerceAtLeast(0)).append('\t')
+                append(e.dazhuHighScore.coerceAtLeast(0))
+            }
+        }
+        val compressed = deflate(csv.toByteArray(Charsets.UTF_8))
+        val b64 = Base64.encodeToString(compressed, Base64.NO_WRAP or Base64.URL_SAFE)
+        return "$COMPACT_PREFIX$b64"
+    }
 
     fun encode(entries: List<LeaderboardPackEntry>): String {
         val arr = JSONArray()
@@ -50,6 +76,31 @@ object LeaderboardPackCodec {
 
     fun decode(raw: String): List<LeaderboardPackEntry> {
         val cleaned = raw.trim()
+        if (cleaned.startsWith(COMPACT_PREFIX, ignoreCase = true)) {
+            val payload = cleaned.substring(COMPACT_PREFIX.length).trim()
+            if (payload.isEmpty()) return emptyList()
+            return runCatching {
+                val compressed = Base64.decode(payload, Base64.NO_WRAP or Base64.URL_SAFE)
+                val csv = String(inflate(compressed), Charsets.UTF_8)
+                csv.lineSequence()
+                    .filter { it.isNotBlank() }
+                    .take(MAX_ENTRIES)
+                    .mapNotNull { line ->
+                        val p = line.split('\t')
+                        if (p.size < 8) return@mapNotNull null
+                        LeaderboardPackEntry(
+                            handle = p[0].take(20).ifBlank { "Friend" },
+                            totalMinutes = p[1].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                            streakDays = p[2].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                            losslessPct = p[3].toIntOrNull()?.coerceIn(0, 100) ?: 0,
+                            abxBestPct = p[4].toIntOrNull()?.coerceIn(0, 100) ?: 0,
+                            abxXp = p[5].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                            dazuHighScore = p[6].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                            dazhuHighScore = p[7].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                        )
+                    }.toList()
+            }.getOrDefault(emptyList())
+        }
         if (!cleaned.startsWith(PREFIX, ignoreCase = true)) return emptyList()
         val payload = cleaned.substring(PREFIX.length).trim()
         if (payload.isEmpty()) return emptyList()

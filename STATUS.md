@@ -1,5 +1,13 @@
 # Status
 
+## v1.0.3-nightly.2: Fix `CrateDiggingAndPolishTest` (21 → 22), Animated `67%` Seesaw Hands, `DAZZC1:` Compact QR, `AbCompareQuips` & Cloudflare Worker Scaffold
+
+- **Fixed `CrateDiggingAndPolishTest`:** Updated `PlayerDockAction.entries.size` assertion from `21` → **`22`** (only failure out of 305 tests in `v1.0.3-nightly.1` CI).
+- **Animated `67%` Easter Egg (`AbCompareResultsCard.kt`):** Emoji-only **`🫴  🫴`** seesaw (right hand flipped horizontally with `scaleX = -1f`, right rises first and left rises as it drops).
+- **`DAZZC1:` Compact QR + 5,000-Entry `.dazzl` File Pack (`LeaderboardPackCodec.kt`).**
+- **Cloudflare Workers + D1 Global Leaderboard Scaffold (`leaderboard-worker/`, `CloudflareLeaderboardClient.kt`, `docs/LEADERBOARDS-SETUP.md`).**
+- **Expanded Quips & Suffixes (`AbCompareQuips.kt`, `AbCompareEngine.kt`):** 50 lines each for spoiler/perfect/zero + 28 extra mode/difficulty suffix lines.
+
 ## v1.0.3-nightly.1: Rolled Patch After `.9`, Shareable A/B Results Card, `ABX %` Leaderboard & `DAZZL1:` Group QR Pack
 
 - **Patch Roll (`AGENTS.md` scheme):** Rolled `v1.0.2-nightly.9` → **`v1.0.3-nightly.1`** (`versionCode = 26`).

@@ -1,6 +1,12 @@
 package app.dazzit.player.ui.components
 
 import android.widget.Toast
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,11 +20,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -120,12 +128,47 @@ fun AbCompareResultsCard(
             style = MonoMdStyle.copy(fontWeight = FontWeight.SemiBold),
             color = colors.label,
         )
-        Text(
-            text = taunt,
-            style = HigType.headline,
-            color = colors.accent,
-            textAlign = TextAlign.Center,
-        )
+        if (state.accuracyPercent == 67) {
+            val seesaw = rememberInfiniteTransition(label = "abx67Seesaw")
+            val phase by seesaw.animateFloat(
+                initialValue = -1f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 600, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "abx67Phase",
+            )
+            // Right hand goes up first (negative Y), left hand goes up as right goes down; right hand flipped horizontally.
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(vertical = 4.dp),
+            ) {
+                Text(
+                    text = "🫴",
+                    fontSize = 30.sp,
+                    modifier = Modifier.graphicsLayer {
+                        translationY = phase * 9.dp.toPx()
+                    },
+                )
+                Text(
+                    text = "🫴",
+                    fontSize = 30.sp,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = -1f
+                        translationY = -phase * 9.dp.toPx()
+                    },
+                )
+            }
+        } else {
+            Text(
+                text = taunt,
+                style = HigType.headline,
+                color = colors.accent,
+                textAlign = TextAlign.Center,
+            )
+        }
         Text(
             text = "${state.scoreVerdict} · ${state.confidenceLabel}",
             style = HigType.caption1,
