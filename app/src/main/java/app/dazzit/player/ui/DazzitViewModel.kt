@@ -361,11 +361,56 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
             checkDacConnection()
             refreshActiveOutputDevice(autoApplyEq = true)
+            val rules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())
+            val st = _uiState.value
+            if (!st.isPlaying && st.activeTrack != null) {
+                val hasBt = addedDevices.any {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                }
+                val hasDac = addedDevices.any {
+                    it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                        it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+                }
+                val hasWired = addedDevices.any {
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                }
+                if ((rules.resumeOnBtConnect && hasBt) ||
+                    (rules.resumeOnDacConnect && hasDac) ||
+                    (rules.resumeOnWiredConnect && hasWired)
+                ) {
+                    mainHandler.post { togglePlayPause(bypassMechanicalGate = true) }
+                }
+            }
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
             checkDacConnection()
             refreshActiveOutputDevice(autoApplyEq = true)
+            val rules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())
+            if (_uiState.value.isPlaying) {
+                val lostBt = removedDevices.any {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                }
+                val lostDac = removedDevices.any {
+                    it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                        it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+                }
+                val lostWired = removedDevices.any {
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                }
+                if ((rules.pauseOnBtDisconnect && lostBt) ||
+                    (rules.pauseOnDacDisconnect && lostDac) ||
+                    (rules.pauseOnWiredDisconnect && lostWired)
+                ) {
+                    mainHandler.post { togglePlayPause() }
+                }
+            }
         }
     }
 

@@ -390,6 +390,56 @@ enum class PlaySwipeAction(
  * Customizable horizontal swipe actions for the Now Playing Shuffle / Mode button.
  * Default for both directions is [UNASSIGNED].
  */
+/**
+ * Customizable 4-direction swipe actions for the Now Playing Queue button.
+ * Default for every direction is [UNASSIGNED].
+ */
+enum class QueueSwipeAction(
+    val title: String,
+    val subtitle: String,
+) {
+    UNASSIGNED(
+        title = "None",
+        subtitle = "Ignore swipe",
+    ),
+    OPEN_QUEUE(
+        title = "Open Queue",
+        subtitle = "Up Next list",
+    ),
+    OPEN_HISTORY(
+        title = "Open History",
+        subtitle = "Recently played",
+    ),
+    CLEAR_QUEUE(
+        title = "Clear Queue",
+        subtitle = "Remove upcoming tracks",
+    ),
+    SHUFFLE_QUEUE(
+        title = "Shuffle Queue",
+        subtitle = "Randomize upcoming order",
+    ),
+    PREVIOUS_TRACK(
+        title = "Previous Track",
+        subtitle = "Skip back",
+    ),
+    NEXT_TRACK(
+        title = "Next Track",
+        subtitle = "Skip ahead",
+    ),
+    TOGGLE_LYRICS(
+        title = "Toggle Lyrics",
+        subtitle = "Artwork or lyrics",
+    ),
+    OPEN_LIBRARY(
+        title = "Open Library",
+        subtitle = "Tracks and queue",
+    ),
+    OPEN_EQ(
+        title = "Open Equalizer",
+        subtitle = "Parametric EQ",
+    ),
+}
+
 enum class ModeSwipeAction(
     val title: String,
     val subtitle: String,

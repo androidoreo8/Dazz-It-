@@ -1,5 +1,13 @@
 # Status
 
+## v1.0.4-nightly.1: Rolled Patch After `.9`, Live BT/DAC/Wired Auto Rules, Cloudflare Server URL Config, `QueueSwipeAction` & Dual-DAC Handoff Coordinator
+
+- **Patch Roll (`AGENTS.md` scheme):** Rolled `v1.0.3-nightly.9` → **`v1.0.4-nightly.1`** (`versionCode = 35`).
+- **Live `PlaybackAutoRules` Device Hooks (`DazzitViewModel.kt`):** `audioDeviceCallback` now executes `pauseOnBtDisconnect`, `resumeOnBtConnect`, `pauseOnDacDisconnect`, `resumeOnDacConnect`, `pauseOnWiredDisconnect`, and `resumeOnWiredConnect` on live hot-plug/disconnect events. *(Pairs with live Volume `0%`/`>0%`.)*
+- **Cloudflare Global Leaderboard Server Config (`DazzWazzitLeaderboardTab.kt`):** Added **`Configure Global Server (Cloudflare)`** dialog wired directly to `CloudflareLeaderboardClient.getEndpointUrl` / `setEndpointUrl`.
+- **`QueueSwipeAction` Schema (`SettingsRepository.kt`):** Added 4-direction `QueueSwipeAction` enum (`None` default) alongside `PlaySwipeAction` and `ModeSwipeAction`.
+- **Dual-DAC Master-Clock Handoff Coordinator (`AbCompareEngine.kt`):** Added `DualDacMasterClockCoordinator.planHandoff(...)` for phase-aligned glitch-free swaps between two USB DACs (`fidelity.rs` untouched).
+
 ## v1.0.3-nightly.9: Fixes `.8` CI (`TextButton`), Live `A/B` Audio Hooks & Spoiler Shields, 4-Direction Elastic Transport Tracking & **DazzU "Find My Target Graph"**
 
 - **Fixed `.8` CI Compile Error (`XmbAudioPipeline.kt`):** Replaced unresolved `TextButton` with `HigButton` in the Pipeline Blind Spoiler Shield.

@@ -328,6 +328,60 @@ internal fun DazzWazzitLeaderboardTab(
                 },
             )
         }
+        var showCloudflareDialog by remember { mutableStateOf(false) }
+        var cfUrlInput by remember {
+            mutableStateOf(app.dazzit.player.core.CloudflareLeaderboardClient.getEndpointUrl(packCtx))
+        }
+        if (showCloudflareDialog) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showCloudflareDialog = false },
+                title = { Text("Global Leaderboard Server") },
+                text = {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = cfUrlInput,
+                        onValueChange = { cfUrlInput = it.trim() },
+                        label = { Text("Cloudflare Worker URL") },
+                        placeholder = { Text("https://dazzit-lb.yourname.workers.dev") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Save",
+                        onClick = {
+                            app.dazzit.player.core.CloudflareLeaderboardClient.setEndpointUrl(packCtx, cfUrlInput)
+                            showCloudflareDialog = false
+                        },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                    )
+                },
+                dismissButton = {
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Cancel",
+                        onClick = { showCloudflareDialog = false },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    )
+                },
+            )
+        }
+        Surface(
+            onClick = { showCloudflareDialog = true },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier
+                .defaultMinSize(minHeight = 44.dp)
+                .fillMaxWidth()
+                .testTag("leaderboard_cloudflare_server"),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
+                Text(
+                    text = if (cfUrlInput.isBlank()) "Configure Global Server (Cloudflare)" else "Global Server Configured",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
         Surface(
             onClick = { showImportPackDialog = true },
             shape = CircleShape,
