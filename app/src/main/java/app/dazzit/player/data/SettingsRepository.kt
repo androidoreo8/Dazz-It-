@@ -648,6 +648,10 @@ data class UserSettings(
     val playSwipeDownAction: PlaySwipeAction = PlaySwipeAction.UNASSIGNED,
     val modeSwipeLeftAction: ModeSwipeAction = ModeSwipeAction.UNASSIGNED,
     val modeSwipeRightAction: ModeSwipeAction = ModeSwipeAction.UNASSIGNED,
+    val queueSwipeUpAction: QueueSwipeAction = QueueSwipeAction.UNASSIGNED,
+    val queueSwipeDownAction: QueueSwipeAction = QueueSwipeAction.UNASSIGNED,
+    val queueSwipeLeftAction: QueueSwipeAction = QueueSwipeAction.UNASSIGNED,
+    val queueSwipeRightAction: QueueSwipeAction = QueueSwipeAction.UNASSIGNED,
     val controlsFadeSeconds: Int = 5,
     val fadeSeekbar: Boolean = true,
     val fadeBottomButtons: Boolean = true,
@@ -826,6 +830,10 @@ class SettingsRepository(private val context: Context) {
         val PLAY_SWIPE_DOWN = stringPreferencesKey("play_swipe_down_action")
         val MODE_SWIPE_LEFT = stringPreferencesKey("mode_swipe_left_action")
         val MODE_SWIPE_RIGHT = stringPreferencesKey("mode_swipe_right_action")
+        val QUEUE_SWIPE_UP = stringPreferencesKey("queue_swipe_up_action")
+        val QUEUE_SWIPE_DOWN = stringPreferencesKey("queue_swipe_down_action")
+        val QUEUE_SWIPE_LEFT = stringPreferencesKey("queue_swipe_left_action")
+        val QUEUE_SWIPE_RIGHT = stringPreferencesKey("queue_swipe_right_action")
         val CONTROLS_FADE_SECONDS = intPreferencesKey("controls_fade_seconds")
         val FADE_SEEKBAR = booleanPreferencesKey("fade_seekbar")
         val FADE_BOTTOM_BUTTONS = booleanPreferencesKey("fade_bottom_buttons")
@@ -1004,6 +1012,14 @@ class SettingsRepository(private val context: Context) {
         val modeRightName = prefs[Keys.MODE_SWIPE_RIGHT] ?: ModeSwipeAction.UNASSIGNED.name
         val modeSwipeRightAction = ModeSwipeAction.entries.firstOrNull { it.name == modeRightName }
             ?: ModeSwipeAction.UNASSIGNED
+        val queueSwipeUpAction = QueueSwipeAction.entries.firstOrNull { it.name == prefs[Keys.QUEUE_SWIPE_UP] }
+            ?: QueueSwipeAction.UNASSIGNED
+        val queueSwipeDownAction = QueueSwipeAction.entries.firstOrNull { it.name == prefs[Keys.QUEUE_SWIPE_DOWN] }
+            ?: QueueSwipeAction.UNASSIGNED
+        val queueSwipeLeftAction = QueueSwipeAction.entries.firstOrNull { it.name == prefs[Keys.QUEUE_SWIPE_LEFT] }
+            ?: QueueSwipeAction.UNASSIGNED
+        val queueSwipeRightAction = QueueSwipeAction.entries.firstOrNull { it.name == prefs[Keys.QUEUE_SWIPE_RIGHT] }
+            ?: QueueSwipeAction.UNASSIGNED
         UserSettings(
             libraryTheme = libraryTheme,
             defaultLibraryStyle = defaultLibraryStyle,
@@ -1012,6 +1028,10 @@ class SettingsRepository(private val context: Context) {
             playSwipeDownAction = playSwipeDownAction,
             modeSwipeLeftAction = modeSwipeLeftAction,
             modeSwipeRightAction = modeSwipeRightAction,
+            queueSwipeUpAction = queueSwipeUpAction,
+            queueSwipeDownAction = queueSwipeDownAction,
+            queueSwipeLeftAction = queueSwipeLeftAction,
+            queueSwipeRightAction = queueSwipeRightAction,
             controlsFadeSeconds = (prefs[Keys.CONTROLS_FADE_SECONDS] ?: 5).coerceAtLeast(0),
             fadeSeekbar = prefs[Keys.FADE_SEEKBAR] ?: true,
             fadeBottomButtons = prefs[Keys.FADE_BOTTOM_BUTTONS] ?: true,
@@ -1240,6 +1260,22 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setModeSwipeRightAction(action: ModeSwipeAction) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.MODE_SWIPE_RIGHT] = action.name }
+    }
+
+    suspend fun setQueueSwipeUpAction(action: QueueSwipeAction) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.QUEUE_SWIPE_UP] = action.name }
+    }
+
+    suspend fun setQueueSwipeDownAction(action: QueueSwipeAction) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.QUEUE_SWIPE_DOWN] = action.name }
+    }
+
+    suspend fun setQueueSwipeLeftAction(action: QueueSwipeAction) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.QUEUE_SWIPE_LEFT] = action.name }
+    }
+
+    suspend fun setQueueSwipeRightAction(action: QueueSwipeAction) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.QUEUE_SWIPE_RIGHT] = action.name }
     }
 
     suspend fun setWidditDisplayName(name: String) {

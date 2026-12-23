@@ -456,9 +456,14 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         override fun onFocusLost() {
             mainHandler.post {
                 val state = _uiState.value
+                val autoRules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())
                 if (state.settings.usbPolicy.release == UsbRelease.FOCUS) {
                     localEngine.focusLost = true
                     if (state.isPlaying && state.activeTrack?.codec?.isDsd() == true) togglePlayPause()
+                }
+                if (autoRules.pauseOnOtherMediaStart && state.isPlaying) {
+                    togglePlayPause()
+                    setTransientStatus("Paused · Other media active")
                 }
             }
         }
@@ -469,7 +474,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
         override fun onBecomingNoisy() {
             mainHandler.post {
-                if (_uiState.value.isPlaying) {
+                val autoRules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())
+                val allowPause = autoRules.pauseOnBtDisconnect || autoRules.pauseOnDacDisconnect || autoRules.pauseOnWiredDisconnect
+                if (allowPause && _uiState.value.isPlaying) {
                     togglePlayPause()
                     setTransientStatus("Paused · Output disconnected")
                 }

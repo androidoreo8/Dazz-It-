@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.4-nightly.2: Live Other-Media Audio Focus Auto Rules, Full `QueueSwipeAction` DataStore Persistence & Spotlight Tutorial Halo
+
+- **Live `PlaybackAutoRules` Audio Focus / Becoming-Noisy Hooks (`DazzitViewModel.kt`):** Wired `pauseOnOtherMediaStart` in `onFocusLost()` and honored disconnect rules in `onBecomingNoisy()`. *(Now Volume `0%`/`>0%`, BT, USB DAC, Wired, Becoming Noisy, and Other Media Focus are all live.)*
+- **Full `QueueSwipeAction` Persistence (`SettingsRepository.kt`):** Added `QUEUE_SWIPE_UP/DOWN/LEFT/RIGHT` DataStore keys, `UserSettings` fields, and `setQueueSwipe*` setters.
+- **Spotlight Tutorial Halo (`FirstLaunchGesturesTutorial.kt`):** Added spring-pulsing spotlight coach-mark halo + `1 / 4` step counter to every onboarding card.
+
 ## v1.0.4-nightly.1: Rolled Patch After `.9`, Live BT/DAC/Wired Auto Rules, Cloudflare Server URL Config, `QueueSwipeAction` & Dual-DAC Handoff Coordinator
 
 - **Patch Roll (`AGENTS.md` scheme):** Rolled `v1.0.3-nightly.9` → **`v1.0.4-nightly.1`** (`versionCode = 35`).

@@ -39,8 +39,8 @@ android {
         val origin = providers.environmentVariable("DAZZIT_AUTH_ORIGIN").orNull.orEmpty()
         require(origin.isEmpty() || origin.matches(Regex("https://[a-zA-Z0-9.-]+")))
         buildConfigField("String", "AUTH_ORIGIN", "\"$origin\"")
-        versionCode = 35
-        versionName = "1.0.4-nightly.1"
+        versionCode = 36
+        versionName = "1.0.4-nightly.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

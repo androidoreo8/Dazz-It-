@@ -156,20 +156,51 @@ fun FirstLaunchGesturesTutorialDialog(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    // Interactive spotlight coach-mark halo
+                    val pulseScale = remember { Animatable(1f) }
+                    LaunchedEffect(pagerState.currentPage, motion.enabled) {
+                        if (motion.enabled) {
+                            pulseScale.snapTo(0.86f)
+                            pulseScale.animateTo(1.12f, springSpec)
+                            pulseScale.animateTo(1f, springSpec)
+                        } else {
+                            pulseScale.snapTo(1f)
+                        }
+                    }
                     Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                        modifier = Modifier.size(68.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = card.icon,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(28.dp),
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .graphicsLayer {
+                                    scaleX = pulseScale.value
+                                    scaleY = pulseScale.value
+                                }
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                         )
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = card.icon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
                     }
+                    Text(
+                        text = "${page + 1} / ${cards.size}",
+                        style = HigType.caption2,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     Text(
                         text = card.title,
                         style = HigType.title3,
