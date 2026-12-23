@@ -22,7 +22,7 @@ import java.io.FileOutputStream
 /**
  * Generates a crisp 1080×1350 shareable PNG stat card into cacheDir/share_cards/
  * and shares it via FileProvider with zero storage permissions.
- * Also supports capturing & saving/sharing any Dazz Wazz It! page screenshot.
+ * Also supports capturing & saving/sharing any Dazz Wazzit! page screenshot.
  */
 object ShareStatCardExporter {
 
@@ -35,10 +35,10 @@ object ShareStatCardExporter {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, "My Dazz Wazz It! listening recap")
+            putExtra(Intent.EXTRA_TEXT, "My Dazz Wazzit! listening recap")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(intent, "Share Dazz Wazz It! page").apply {
+        val chooser = Intent.createChooser(intent, "Share Dazz Wazzit! page").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(chooser)
@@ -118,7 +118,7 @@ object ShareStatCardExporter {
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             letterSpacing = 0.14f
         }
-        canvas.drawText("DAZZ WAZZ IT! · ${range.label.uppercase()}", 92f, 128f, monoPaint)
+        canvas.drawText("DAZZ WAZZIT! · ${range.label.uppercase()}", 92f, 128f, monoPaint)
 
         val personaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#CBD5E1")
@@ -289,7 +289,7 @@ object ShareStatCardExporter {
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "Dazz It! — Dazz Wazz It! (${range.label})")
+                putExtra(Intent.EXTRA_SUBJECT, "Dazz It! — Dazz Wazzit! (${range.label})")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(intent, "Share Stat Card"))

@@ -19,6 +19,12 @@ import app.dazzit.player.ui.ShareStatCardExporter
 import app.dazzit.player.ui.components.AppUiShell
 import app.dazzit.player.ui.components.LocalAppUiShell
 import app.dazzit.player.ui.components.SpotifyCanvasBackdrop
+import app.dazzit.player.core.LeaderboardMetric
+import app.dazzit.player.core.RecapLeaderboardCode
+import app.dazzit.player.core.RecapLeaderboardEntry
+import app.dazzit.player.core.RecapLeaderboardStore
+import app.dazzit.player.ui.hig.HigArmAndConfirmButton
+import app.dazzit.player.ui.hig.HigProgressArc
 import app.dazzit.player.ui.hig.HigProgressBar
 import app.dazzit.player.ui.hig.HigProgressTone
 import app.dazzit.player.ui.hig.HigSegmentedControl
@@ -101,6 +107,7 @@ private enum class JournalTab(val label: String) {
     HEATMAP("Heatmap"),
     TRENDS("Trends"),
     CARD("Card"),
+    LEADERBOARD("Ranking"),
 }
 
 @Composable
@@ -112,7 +119,19 @@ fun DazzWazzItScreen(
     onAddFiles: () -> Unit,
 ) {
     val statsData = uiState.listeningStatsData
+    val leaderboardContext = LocalContext.current
+    var competitors by remember {
+        mutableStateOf(RecapLeaderboardStore.loadCompetitors(leaderboardContext))
+    }
+    var leaderboardMetric by remember { mutableStateOf(LeaderboardMetric.MINUTES) }
+    val visibleTabs = remember(competitors.size) {
+        if (competitors.isNotEmpty()) JournalTab.entries
+        else JournalTab.entries.filter { it != JournalTab.LEADERBOARD }
+    }
     var activeTab by remember { mutableStateOf(JournalTab.STORIES) }
+    if (activeTab == JournalTab.LEADERBOARD && competitors.isEmpty()) {
+        activeTab = JournalTab.STORIES
+    }
     var selectedRange by remember { mutableStateOf(JournalRange.DAYS_30) }
     var compareAllTime by remember { mutableStateOf(true) }
     val summary = remember(uiState.dazzWazzItSummary, statsData, compareAllTime) {
@@ -315,7 +334,7 @@ fun DazzWazzItScreen(
                             )
                         }
                         Text(
-                            text = "Dazz Wazz It!",
+                            text = "Dazz Wazzit!",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -389,9 +408,9 @@ fun DazzWazzItScreen(
                 }
                 // Apple-style draggable segmented mode switcher
                 HigSegmentedControl(
-                    options = JournalTab.entries.map { it.label },
-                    selectedIndex = activeTab.ordinal,
-                    onSelect = { idx -> activeTab = JournalTab.entries[idx] },
+                    options = visibleTabs.map { it.label },
+                    selectedIndex = visibleTabs.indexOf(activeTab).coerceAtLeast(0),
+                    onSelect = { idx -> activeTab = visibleTabs[idx.coerceIn(visibleTabs.indices)] },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("dazz_wazz_it_tab_control"),
@@ -474,6 +493,40 @@ fun DazzWazzItScreen(
                         onSelectRange = { selectedRange = it },
                         onFallbackShareText = onShare,
                     )
+                    JournalTab.LEADERBOARD -> {
+                        val selfEntry = remember(summary, leaderboardContext) {
+                            RecapLeaderboardEntry(
+                                handle = RecapLeaderboardStore.loadSelfHandle(leaderboardContext),
+                                totalMinutes = summary.totalMinutes,
+                                streakDays = summary.currentStreakDays,
+                                losslessPct = summary.losslessPercent,
+                                topArtist = summary.topArtists.firstOrNull()?.artist ?: "—",
+                                topTrack = summary.topTracks.firstOrNull()?.title ?: "—",
+                                isSelf = true,
+                            )
+                        }
+                        DazzWazzitLeaderboardTab(
+                            selfEntry = selfEntry,
+                            competitors = competitors,
+                            metric = leaderboardMetric,
+                            onSelectMetric = { leaderboardMetric = it },
+                            onRemoveCompetitor = { handle ->
+                                RecapLeaderboardStore.removeCompetitor(leaderboardContext, handle)
+                                competitors = RecapLeaderboardStore.loadCompetitors(leaderboardContext)
+                            },
+                            onShareSelfCode = {
+                                val code = RecapLeaderboardCode.encode(selfEntry)
+                                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(android.content.Intent.EXTRA_SUBJECT, "Dazz It! Friend Ranking Code")
+                                    putExtra(android.content.Intent.EXTRA_TEXT, code)
+                                }
+                                leaderboardContext.startActivity(
+                                    android.content.Intent.createChooser(intent, "Share Dazz Ranking Code"),
+                                )
+                            },
+                        )
+                    }
                 }
             }
 

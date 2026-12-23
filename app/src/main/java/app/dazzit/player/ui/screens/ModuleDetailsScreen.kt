@@ -366,7 +366,7 @@ fun ModuleDetailsScreen(
                                                     },
                                                 )
                                             }
-                                            Switch(
+                                            app.dazzit.player.ui.hig.HigSwitch(
                                                 checked = isAllowed,
                                                 onCheckedChange = { checked ->
                                                     onToggleHostAllowed(host, checked)

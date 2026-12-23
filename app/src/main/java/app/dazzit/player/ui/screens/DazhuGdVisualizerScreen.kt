@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -106,15 +107,27 @@ object DazhuLevelGenerator {
     ): List<DazhuLevelElement> {
         val safeDuration = durationMs.coerceIn(15_000L, 3_600_000L)
         val rng = Random(seed * 97 + 23)
+        // Use song's detected BPM for native beat spacing instead of a fixed 500 ms (120 BPM) grid.
+        val bpm = (vibeProfile?.bpmEstimate ?: 120f).coerceIn(68f, 195f)
+        val beatMs = (60_000f / bpm).toLong().coerceIn(308L, 882L)
         val effDensity = (obstacleDensity * (vibeProfile?.densityScale ?: 1f)).coerceIn(0.35f, 1.85f)
         val portalCooldown = (vibeProfile?.portalCooldownBeats ?: 16).coerceAtLeast(8)
-        val startBeat = ((vibeProfile?.introHoldMs ?: 2000L) / 500L).toInt().coerceAtLeast(4)
+        val startBeat = ((vibeProfile?.introHoldMs ?: 2000L) / beatMs).toInt().coerceAtLeast(4)
         val elements = ArrayList<DazhuLevelElement>()
         val pattern = rng.nextInt(4)
         var id = 0
         var mode = DazhuVehicleMode.CUBE
-        for (beat in startBeat until ((safeDuration - 750) / 500).toInt()) {
-            val t = beat * 500L
+        val totalBeats = ((safeDuration - 750L) / beatMs).toInt()
+        for (beat in startBeat until totalBeats) {
+            val t = beat * beatMs
+            val phrase = (beat / 16) % 4 // 0=verse, 1=build, 2=drop, 3=breather
+            val phraseDensityScale = when (phrase) {
+                0 -> 0.85f
+                1 -> 1.05f
+                2 -> 1.25f
+                else -> 0.72f
+            }
+            val localDensity = (effDensity * phraseDensityScale).coerceIn(0.35f, 1.85f)
             val slot = beat % portalCooldown
             if (enableModePortals && slot == 0) {
                 mode = DazhuVehicleMode.entries[(beat / portalCooldown) % 4]
@@ -130,22 +143,29 @@ object DazhuLevelGenerator {
             // Keep a clear beat on each side of a vehicle change.
             if (enableModePortals && (slot == 1 || slot == portalCooldown - 1)) continue
             val accent = (beat / 4 + pattern) % 4
-            if (beat % 2 != 0 && (effDensity < .8f ||
-                (effDensity <= 1.2f && beat % 4 != accent))) continue
-            if (effDensity < 0.6f && beat % 4 != 0) continue
+            if (beat % 2 != 0 && (localDensity < .8f ||
+                (localDensity <= 1.2f && beat % 4 != accent))) continue
+            if (localDensity < 0.6f && beat % 4 != 0) continue
             if (mode == DazhuVehicleMode.CUBE) {
-                val kind = when ((beat + accent) % 8) {
+                val kind = when ((beat + accent + phrase) % 8) {
                     0 -> DazhuFeatureKind.JUMP_PAD_YELLOW
                     2, 6 -> DazhuFeatureKind.DOUBLE_SPIKE
                     3 -> DazhuFeatureKind.JUMP_ORB_PINK
                     5 -> DazhuFeatureKind.JUMP_ORB_YELLOW
+                    4 -> if (phrase == 2) DazhuFeatureKind.PLATFORM else DazhuFeatureKind.SPIKE
                     else -> DazhuFeatureKind.SPIKE
                 }
                 val orb = kind == DazhuFeatureKind.JUMP_ORB_YELLOW || kind == DazhuFeatureKind.JUMP_ORB_PINK
-                elements += DazhuLevelElement(id++, t, kind, if (orb) .42f else 0f)
+                val elev = when {
+                    orb -> .36f
+                    kind == DazhuFeatureKind.PLATFORM -> .24f
+                    else -> 0f
+                }
+                val width = if (kind == DazhuFeatureKind.PLATFORM) beatMs else 0L
+                elements += DazhuLevelElement(id++, t, kind, elev, width)
                 if (orb) elements += DazhuLevelElement(id++, t, DazhuFeatureKind.SPIKE)
             } else {
-                val at = if (mode == DazhuVehicleMode.UFO && beat % 2 == 1) t + 250 else t
+                val at = if (mode == DazhuVehicleMode.UFO && beat % 2 == 1) t + (beatMs / 2L) else t
                 val path = computeAutoPilotElevation(mode, at, emptyList(), .5f)
                 val side = if (path < .5f) 1 else -1
                 elements += DazhuLevelElement(id++, at, DazhuFeatureKind.SAWBLADE, path + side * .33f)
@@ -154,7 +174,7 @@ object DazhuLevelGenerator {
                     if (other in .04f.. .96f) {
                         elements += DazhuLevelElement(id++, at, DazhuFeatureKind.SAWBLADE, other)
                     } else if (side < 0) {
-                        elements += DazhuLevelElement(id++, at, DazhuFeatureKind.PLATFORM, .10f, 250L)
+                        elements += DazhuLevelElement(id++, at, DazhuFeatureKind.PLATFORM, .10f, beatMs / 2L)
                     }
                 }
             }
@@ -299,9 +319,11 @@ fun DazhuGdVisualizerScreen(
         onSheetDragCancel = onSheetDragCancel,
         fullScreenWhenControlsFade = true,
     ) { track, _, _ ->
+        val dazhuGlobalCtx = androidx.compose.ui.platform.LocalContext.current
+        val dazhuGlobalOffsetMs = remember { app.dazzit.player.ui.components.RhythmSyncPrefs.loadDazhuOffsetMs(dazhuGlobalCtx) }
         DazhuRunnerStage(
             track = track,
-            positionMs = uiState.positionMs,
+            positionMs = (uiState.positionMs + dazhuGlobalOffsetMs).coerceAtLeast(0L),
             durationMs = uiState.durationMs.coerceAtLeast(track?.durationMs ?: 180_000L),
             isPlaying = uiState.isPlaying,
             cfg = cfg,
@@ -328,8 +350,15 @@ private fun DazhuRunnerStage(
         )
     }
     var sourceMs by remember(track?.id) { mutableLongStateOf(positionMs) }
+    val courseImportCtx = androidx.compose.ui.platform.LocalContext.current
+    val customCourse = remember(track?.title, track?.artist) {
+        val t = track?.title.orEmpty()
+        if (t.isBlank()) null
+        else app.dazzit.player.core.DazhuCourseImporter.loadForTrack(courseImportCtx, t, track?.artist.orEmpty())
+    }
     val measured = visualScore(track, 1f, isPlaying) { sourceMs }
-    val elements = remember(measured, track?.id, durationMs, cfg.obstacleDensity, cfg.enableModePortals, baseVibe.category) {
+    val elements = remember(customCourse, measured, track?.id, durationMs, cfg.obstacleDensity, cfg.enableModePortals, baseVibe.category) {
+        if (!customCourse.isNullOrEmpty()) return@remember customCourse
         if (measured.isNotEmpty()) return@remember visualCourse(measured, cfg.enableModePortals, cfg.obstacleDensity)
         DazhuLevelGenerator.generate(
             seed = (track?.id ?: "dazhu").hashCode(),
@@ -396,17 +425,21 @@ private fun DazhuRunnerStage(
     LaunchedEffect(isPlaying, track?.id, cfg.interactiveMode, elements) {
         if (!isPlaying) return@LaunchedEffect
         val clock = VisualizerClock()
+        val fixedDt = 1f / 240f // 240 Hz decoupled physics tick (consistent across 30–185 Hz displays)
+        var accumulator = 0f
+        var coyoteTimer = 0f
+        var jumpBufferTimer = 0f
+        var wasPressing = false
         while (true) {
             withFrameNanos { ns ->
-                sourceMs += clock.advance(ns)
+                val rawFrameMs = clock.advance(ns)
+                sourceMs += rawFrameMs
                 val liveRms = LiveAudioTelemetryBus.currentRmsLevel()
-                val previousPosition = smoothPosMs
                 smoothPosMs = if (measured.isEmpty()) grid.advance(sourceMs, liveRms) else sourceMs
-                val dt = ((smoothPosMs - previousPosition) / 1000f).coerceIn(0f, .075f)
-                val nearby = elements.subList(
-                    elements.firstAt(smoothPosMs - longestElement) { it.timeMs },
-                    elements.firstAt(smoothPosMs + 271L) { it.timeMs },
-                )
+                val dt = (rawFrameMs / 1000f).coerceIn(0f, 0.05f)
+                val nearStart = elements.firstAt(smoothPosMs - longestElement) { it.timeMs }
+                val nearEnd = elements.firstAt(smoothPosMs + 271L) { it.timeMs }
+                val nearby = elements.subList(nearStart, nearEnd)
 
                 audioEnergy = audioEnergy * 0.80f + liveRms * 0.20f
                 liveBpm = measured.firstOrNull()?.let { 60000f / it.periodMs } ?: grid.currentBpm
@@ -427,37 +460,101 @@ private fun DazhuRunnerStage(
                 if (hitFlash > 0f) hitFlash = (hitFlash - dt * 3.5f).coerceAtLeast(0f)
 
                 if (cfg.interactiveMode) {
-                    when (currentMode) {
-                        DazhuVehicleMode.CUBE -> {
-                            if (isPressing && playerElev <= 0.01f) {
-                                playerVel = 3.5f
+                    val justPressed = isPressing && !wasPressing
+                    wasPressing = isPressing
+                    if (justPressed) jumpBufferTimer = 0.110f // 110 ms pre-landing jump buffer
+                    accumulator = (accumulator + dt).coerceAtMost(0.05f)
+                    while (accumulator >= fixedDt) {
+                        accumulator -= fixedDt
+                        if (jumpBufferTimer > 0f) jumpBufferTimer -= fixedDt
+                        if (playerElev <= 0.012f) {
+                            coyoteTimer = 0.075f // 75 ms coyote window
+                        } else if (coyoteTimer > 0f) {
+                            coyoteTimer -= fixedDt
+                        }
+
+                        // Jump pad auto-bounce & orb forgiveness windows
+                        var padTriggered = false
+                        var orbTriggered = false
+                        for (i in nearStart until nearEnd) {
+                            val el = elements[i]
+                            val delta = abs(el.timeMs - smoothPosMs)
+                            if (el.kind == DazhuFeatureKind.JUMP_PAD_YELLOW && delta < 48L && playerElev < 0.12f) {
+                                padTriggered = true
+                            } else if ((el.kind == DazhuFeatureKind.JUMP_ORB_YELLOW || el.kind == DazhuFeatureKind.JUMP_ORB_PINK) &&
+                                delta < 90L && abs(playerElev - el.elevationNorm) < 0.24f && (justPressed || jumpBufferTimer > 0f)
+                            ) {
+                                orbTriggered = true
                             }
-                            playerVel -= 14.6f * dt
-                            playerElev = (playerElev + playerVel * dt).coerceIn(0f, 0.90f)
-                            if (playerElev <= 0f) playerVel = 0f
                         }
-                        DazhuVehicleMode.SHIP -> {
-                            val accel = if (isPressing) 3.4f else -3.1f
-                            playerVel = (playerVel + accel * dt).coerceIn(-1.4f, 1.4f)
-                            playerElev = (playerElev + playerVel * dt).coerceIn(0.02f, 0.90f)
+                        if (padTriggered) {
+                            playerVel = 4.5f
+                            coyoteTimer = 0f
+                            jumpBufferTimer = 0f
+                        } else if (orbTriggered) {
+                            playerVel = 3.9f
+                            jumpBufferTimer = 0f
                         }
-                        DazhuVehicleMode.WAVE -> {
-                            val slope = if (isPressing) 1.55f else -1.55f
-                            playerElev = (playerElev + slope * dt).coerceIn(0.02f, 0.90f)
-                        }
-                        DazhuVehicleMode.UFO -> {
-                            if (isPressing && playerVel < 0.2f) {
-                                playerVel = 1.95f
+
+                        when (currentMode) {
+                            DazhuVehicleMode.CUBE -> {
+                                if ((isPressing || jumpBufferTimer > 0f) && coyoteTimer > 0f) {
+                                    playerVel = 3.55f
+                                    coyoteTimer = 0f
+                                    jumpBufferTimer = 0f
+                                }
+                                playerVel -= 14.6f * fixedDt
+                                playerElev = (playerElev + playerVel * fixedDt).coerceIn(0f, 0.90f)
+                                if (playerElev <= 0f) playerVel = 0f
                             }
-                            playerVel -= 6.2f * dt
-                            playerElev = (playerElev + playerVel * dt).coerceIn(0f, 0.90f)
+                            DazhuVehicleMode.SHIP -> {
+                                val accel = if (isPressing) 3.4f else -3.1f
+                                playerVel = (playerVel + accel * fixedDt).coerceIn(-1.4f, 1.4f)
+                                val nextElev = playerElev + playerVel * fixedDt
+                                if (nextElev <= 0.02f) {
+                                    playerElev = 0.02f
+                                    if (playerVel < 0f) playerVel = 0f
+                                } else if (nextElev >= 0.90f) {
+                                    playerElev = 0.90f
+                                    if (playerVel > 0f) playerVel = 0f
+                                } else {
+                                    playerElev = nextElev
+                                }
+                            }
+                            DazhuVehicleMode.WAVE -> {
+                                val slope = if (isPressing) 1.55f else -1.55f
+                                playerElev = (playerElev + slope * fixedDt).coerceIn(0.02f, 0.90f)
+                            }
+                            DazhuVehicleMode.UFO -> {
+                                // Edge-only tap hop (no unintended hold-to-auto-hop).
+                                if (justPressed) {
+                                    playerVel = 1.98f
+                                }
+                                playerVel -= 6.2f * fixedDt
+                                val nextElev = playerElev + playerVel * fixedDt
+                                if (nextElev <= 0f) {
+                                    playerElev = 0f
+                                    if (playerVel < 0f) playerVel = 0f
+                                } else if (nextElev >= 0.90f) {
+                                    playerElev = 0.90f
+                                    if (playerVel > 0f) playerVel = 0f
+                                } else {
+                                    playerElev = nextElev
+                                }
+                            }
                         }
                     }
-                    // Lightweight collision check against spikes for streak/attempt feedback
-                    val colliding = nearby.any { el ->
-                        (el.kind == DazhuFeatureKind.SPIKE || el.kind == DazhuFeatureKind.DOUBLE_SPIKE) &&
-                            abs(el.timeMs - smoothPosMs) < 55L &&
-                            playerElev < 0.14f
+                    // Tighter, fairer spike hitbox check
+                    var colliding = false
+                    for (i in nearStart until nearEnd) {
+                        val el = elements[i]
+                        if ((el.kind == DazhuFeatureKind.SPIKE || el.kind == DazhuFeatureKind.DOUBLE_SPIKE) &&
+                            abs(el.timeMs - smoothPosMs) < 46L &&
+                            playerElev < 0.125f
+                        ) {
+                            colliding = true
+                            break
+                        }
                     }
                     if (colliding && hitFlash <= 0.05f) {
                         attempts++
@@ -529,6 +626,11 @@ private fun DazhuRunnerStage(
             dimAlpha = cfg.backgroundDimAlpha,
         )
 
+        // Pre-allocated paths so 60–185 Hz Canvas frames allocate zero geometry objects.
+        val reusableSpikePath = remember { Path() }
+        val reusableTrailPath = remember { Path() }
+        val reusableDartPath = remember { Path() }
+
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -550,23 +652,66 @@ private fun DazhuRunnerStage(
             val playerX = w * 0.26f
             val pxPerMs = (w * 0.78f) / scrollWindowMs.toFloat()
             val modeAccent = currentMode.accent
+            val oneDp = 1.dp.toPx()
+            val twoDp = 2.dp.toPx()
+            val threeDp = 3.dp.toPx()
 
-            // Beat-synced parallax neon background grid
+            // Subtle beat-kick camera pulse + damped crash shake
+            val beatZoom = 1f + (audioEnergy * 0.018f).coerceAtMost(0.032f)
+            val shakeX = if (hitFlash > 0.05f) sin(now * 0.11f) * hitFlash * 10.dp.toPx() else 0f
+            val shakeY = if (hitFlash > 0.05f) cos(now * 0.14f) * hitFlash * 6.dp.toPx() else 0f
+
+            withTransform({
+                translate(left = shakeX, top = shakeY)
+                scale(scaleX = beatZoom, scaleY = beatZoom, pivot = Offset(w * 0.5f, (ceilingY + groundY) * 0.5f))
+            }) {
+
+            // Multi-layer parallax neon background grid
             if (cfg.showGroundPulse) {
+                val farStep = 96.dp.toPx()
+                val farOffset = -((now * 0.025f * cfg.scrollSpeed) % farStep)
+                val farAlpha = 0.04f + audioEnergy * 0.07f
+                var fx = farOffset
+                while (fx < w) {
+                    drawRect(
+                        color = modeAccent.copy(alpha = farAlpha),
+                        topLeft = Offset(fx, ceilingY),
+                        size = Size(14.dp.toPx(), playH),
+                    )
+                    fx += farStep
+                }
+
                 val gridStep = 36.dp.toPx()
                 val offsetX = -((now * 0.08f * cfg.scrollSpeed) % gridStep)
                 val gridAlpha = 0.08f + audioEnergy * 0.14f
                 var gx = offsetX
                 while (gx < w) {
-                    drawLine(modeAccent.copy(alpha = gridAlpha), Offset(gx, ceilingY), Offset(gx, groundY), strokeWidth = 1.dp.toPx())
+                    drawLine(modeAccent.copy(alpha = gridAlpha), Offset(gx, ceilingY), Offset(gx, groundY), strokeWidth = oneDp)
                     gx += gridStep
                 }
                 var gy = ceilingY
                 while (gy <= groundY) {
-                    drawLine(modeAccent.copy(alpha = gridAlpha * 0.7f), Offset(0f, gy), Offset(w, gy), strokeWidth = 1.dp.toPx())
+                    drawLine(modeAccent.copy(alpha = gridAlpha * 0.7f), Offset(0f, gy), Offset(w, gy), strokeWidth = oneDp)
                     gy += gridStep
                 }
             }
+
+            // Mirrored ceiling deck + glowing neon rail (frames Ship/Wave/UFO corridor clearly)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color(0xFF060914).copy(alpha = 0.90f), modeAccent.copy(alpha = 0.18f + audioEnergy * 0.14f)),
+                    startY = 0f,
+                    endY = ceilingY,
+                ),
+                topLeft = Offset.Zero,
+                size = Size(w, ceilingY),
+            )
+            drawLine(
+                color = modeAccent.copy(alpha = 0.78f),
+                start = Offset(0f, ceilingY),
+                end = Offset(w, ceilingY),
+                strokeWidth = (2.dp.toPx() + audioEnergy * 1.4.dp.toPx()),
+            )
 
             // Ground deck + glowing neon horizon line
             drawRect(
@@ -585,6 +730,17 @@ private fun DazhuRunnerStage(
                 strokeWidth = (2.5.dp.toPx() + audioEnergy * 2.dp.toPx()),
             )
 
+            // World-synced foreground speed ticks along ground & ceiling locked to exact pxPerMs speed
+            val tickStepMs = 260f
+            val tickStepPx = tickStepMs * pxPerMs
+            val tickOffset = -((now.toFloat() * pxPerMs) % tickStepPx)
+            var txTick = tickOffset
+            while (txTick < w) {
+                drawLine(modeAccent.copy(alpha = 0.28f), Offset(txTick, groundY + twoDp), Offset(txTick - 8.dp.toPx(), groundY + 12.dp.toPx()), strokeWidth = 1.5.dp.toPx())
+                drawLine(modeAccent.copy(alpha = 0.20f), Offset(txTick, ceilingY - twoDp), Offset(txTick - 8.dp.toPx(), ceilingY - 10.dp.toPx()), strokeWidth = 1.2.dp.toPx())
+                txTick += tickStepPx
+            }
+
             // Draw level obstacles, pads, orbs, sawblades, and mode portals once rhythm is ready
             val unit = (playH * 0.145f).coerceIn(18.dp.toPx(), 34.dp.toPx())
             val from = elements.firstAt(now - ((playerX + unit * 4f) / pxPerMs).toLong() - 1) { it.timeMs }
@@ -597,37 +753,39 @@ private fun DazhuRunnerStage(
 
                 when (el.kind) {
                     DazhuFeatureKind.SPIKE -> {
-                        val p = Path().apply {
-                            moveTo(x - unit * 0.48f, baseY)
-                            lineTo(x, baseY - unit * 0.96f)
-                            lineTo(x + unit * 0.48f, baseY)
-                            close()
-                        }
-                        drawPath(p, Color(0xFF0B1022).copy(alpha = 0.94f))
-                        drawPath(p, Color(0xFFF472B6), style = Stroke(2.dp.toPx()))
+                        reusableSpikePath.reset()
+                        reusableSpikePath.moveTo(x - unit * 0.48f, baseY)
+                        reusableSpikePath.lineTo(x, baseY - unit * 0.96f)
+                        reusableSpikePath.lineTo(x + unit * 0.48f, baseY)
+                        reusableSpikePath.close()
+                        // 2-pass silhouette: outer neon bloom + crisp high-contrast core
+                        drawPath(reusableSpikePath, Color(0xFFF472B6).copy(alpha = 0.26f), style = Stroke(6.dp.toPx()))
+                        drawPath(reusableSpikePath, Color(0xFF0E0819).copy(alpha = 0.96f))
+                        drawPath(reusableSpikePath, Color(0xFFFF7AD0), style = Stroke(twoDp))
                     }
                     DazhuFeatureKind.DOUBLE_SPIKE -> {
-                        listOf(-unit * 0.45f, unit * 0.45f).forEach { dx ->
-                            val p = Path().apply {
-                                moveTo(x + dx - unit * 0.44f, baseY)
-                                lineTo(x + dx, baseY - unit * 0.92f)
-                                lineTo(x + dx + unit * 0.44f, baseY)
-                                close()
-                            }
-                            drawPath(p, Color(0xFF0B1022).copy(alpha = 0.94f))
-                            drawPath(p, Color(0xFFF472B6), style = Stroke(2.dp.toPx()))
+                        for (pass in 0..1) {
+                            val dx = if (pass == 0) -unit * 0.45f else unit * 0.45f
+                            reusableSpikePath.reset()
+                            reusableSpikePath.moveTo(x + dx - unit * 0.44f, baseY)
+                            reusableSpikePath.lineTo(x + dx, baseY - unit * 0.92f)
+                            reusableSpikePath.lineTo(x + dx + unit * 0.44f, baseY)
+                            reusableSpikePath.close()
+                            drawPath(reusableSpikePath, Color(0xFFF472B6).copy(alpha = 0.26f), style = Stroke(6.dp.toPx()))
+                            drawPath(reusableSpikePath, Color(0xFF0E0819).copy(alpha = 0.96f))
+                            drawPath(reusableSpikePath, Color(0xFFFF7AD0), style = Stroke(twoDp))
                         }
                     }
                     DazhuFeatureKind.PLATFORM -> {
                         val pw = (el.widthMs * pxPerMs).coerceAtLeast(unit * 1.4f)
                         drawRoundRect(
-                            color = Color(0xFF0F172A).copy(alpha = 0.92f),
+                            color = Color(0xFF0F172A).copy(alpha = 0.94f),
                             topLeft = Offset(x, baseY - unit * 0.35f),
                             size = Size(pw, unit * 0.55f),
                             cornerRadius = CornerRadius(4.dp.toPx()),
                         )
                         drawRoundRect(
-                            color = modeAccent.copy(alpha = 0.9f),
+                            color = modeAccent.copy(alpha = 0.94f),
                             topLeft = Offset(x, baseY - unit * 0.35f),
                             size = Size(pw, unit * 0.55f),
                             cornerRadius = CornerRadius(4.dp.toPx()),
@@ -635,6 +793,15 @@ private fun DazhuRunnerStage(
                         )
                     }
                     DazhuFeatureKind.JUMP_PAD_YELLOW -> {
+                        val nearFlare = if (abs(el.timeMs - now) < 70L) 0.45f else 0f
+                        drawArc(
+                            color = Color(0xFFFACC15).copy(alpha = 0.28f + nearFlare),
+                            startAngle = 180f,
+                            sweepAngle = 180f,
+                            useCenter = true,
+                            topLeft = Offset(x - unit * 0.65f, baseY - unit * 0.46f),
+                            size = Size(unit * 1.3f, unit * 0.92f),
+                        )
                         drawArc(
                             color = Color(0xFFFACC15),
                             startAngle = 180f,
@@ -646,27 +813,39 @@ private fun DazhuRunnerStage(
                     }
                     DazhuFeatureKind.JUMP_ORB_YELLOW, DazhuFeatureKind.JUMP_ORB_PINK -> {
                         val col = if (el.kind == DazhuFeatureKind.JUMP_ORB_YELLOW) Color(0xFFFACC15) else Color(0xFFF472B6)
+                        val orbCenter = Offset(x, baseY - unit * 0.5f)
                         val orbR = unit * (0.40f + audioEnergy * 0.08f)
-                        drawCircle(col.copy(alpha = 0.9f), radius = orbR, center = Offset(x, baseY - unit * 0.5f))
-                        drawCircle(Color.White, radius = orbR * 1.38f, center = Offset(x, baseY - unit * 0.5f), style = Stroke(1.8.dp.toPx()))
+                        val pulseR = orbR * (1.38f + sin(now * 0.012f) * 0.14f)
+                        val nearFlare = if (abs(el.timeMs - now) < 70L) 0.35f else 0f
+                        drawCircle(col.copy(alpha = 0.25f + nearFlare), radius = pulseR * 1.15f, center = orbCenter)
+                        drawCircle(col.copy(alpha = 0.92f), radius = orbR, center = orbCenter)
+                        drawCircle(Color.White, radius = pulseR, center = orbCenter, style = Stroke(1.8.dp.toPx()))
                     }
                     DazhuFeatureKind.SAWBLADE -> {
                         val c = Offset(x, baseY)
                         val r = unit * 0.68f
-                        rotate((now * 0.35f) % 360f, pivot = c) {
+                        rotate((now * 0.38f) % 360f, pivot = c) {
                             for (i in 0 until 8) {
                                 val a = i * (PI.toFloat() / 4f)
-                                drawLine(
-                                    color = Color(0xFFFB7185),
-                                    start = Offset(c.x + cos(a) * r * 0.3f, c.y + sin(a) * r * 0.3f),
-                                    end = Offset(c.x + cos(a) * r * 1.15f, c.y + sin(a) * r * 1.15f),
-                                    strokeWidth = 3.dp.toPx(),
-                                    cap = StrokeCap.Round,
-                                )
+                                val tipX = c.x + cos(a) * r * 1.22f
+                                val tipY = c.y + sin(a) * r * 1.22f
+                                val leftX = c.x + cos(a - 0.22f) * r * 0.68f
+                                val leftY = c.y + sin(a - 0.22f) * r * 0.68f
+                                val rightX = c.x + cos(a + 0.22f) * r * 0.68f
+                                val rightY = c.y + sin(a + 0.22f) * r * 0.68f
+                                reusableSpikePath.reset()
+                                reusableSpikePath.moveTo(leftX, leftY)
+                                reusableSpikePath.lineTo(tipX, tipY)
+                                reusableSpikePath.lineTo(rightX, rightY)
+                                reusableSpikePath.close()
+                                drawPath(reusableSpikePath, Color(0xFFFB7185))
                             }
                         }
                         drawCircle(Color(0xFF0E1324), radius = r * 0.72f, center = c)
-                        drawCircle(Color.White.copy(alpha = 0.85f), radius = r * 0.72f, center = c, style = Stroke(2.dp.toPx()))
+                        drawCircle(Color.White.copy(alpha = 0.88f), radius = r * 0.72f, center = c, style = Stroke(twoDp))
+                        rotate((-now * 0.22f) % 360f, pivot = c) {
+                            drawCircle(Color(0xFFFB7185).copy(alpha = 0.6f), radius = r * 0.36f, center = c, style = Stroke(1.5.dp.toPx()))
+                        }
                     }
                     DazhuFeatureKind.PORTAL_SHIP,
                     DazhuFeatureKind.PORTAL_WAVE,
@@ -681,43 +860,68 @@ private fun DazhuRunnerStage(
                             DazhuFeatureKind.PORTAL_CUBE -> DazhuVehicleMode.CUBE.accent
                             else -> Color(0xFFA855F7)
                         }
+                        val pTop = ceilingY + playH * 0.12f
+                        val pH = playH * 0.76f
                         drawOval(
-                            color = pCol.copy(alpha = 0.25f),
-                            topLeft = Offset(x - unit * 0.42f, ceilingY + playH * 0.14f),
-                            size = Size(unit * 0.84f, playH * 0.72f),
+                            color = pCol.copy(alpha = 0.16f + audioEnergy * 0.10f),
+                            topLeft = Offset(x - unit * 0.65f, pTop),
+                            size = Size(unit * 1.3f, pH),
+                        )
+                        drawOval(
+                            color = pCol.copy(alpha = 0.34f),
+                            topLeft = Offset(x - unit * 0.42f, pTop),
+                            size = Size(unit * 0.84f, pH),
                         )
                         drawOval(
                             color = pCol,
-                            topLeft = Offset(x - unit * 0.42f, ceilingY + playH * 0.14f),
-                            size = Size(unit * 0.84f, playH * 0.72f),
-                            style = Stroke(3.dp.toPx()),
+                            topLeft = Offset(x - unit * 0.42f, pTop),
+                            size = Size(unit * 0.84f, pH),
+                            style = Stroke(threeDp),
+                        )
+                        drawOval(
+                            color = Color.White.copy(alpha = 0.75f),
+                            topLeft = Offset(x - unit * 0.28f, pTop + pH * 0.08f),
+                            size = Size(unit * 0.56f, pH * 0.84f),
+                            style = Stroke(1.2.dp.toPx()),
                         )
                     }
                 }
             }
 
-            // Neon ribbon / jagged 45-degree Wave trail behind vehicle
+            // Dual-pass neon ribbon / jagged 45-degree Wave trail behind vehicle
             if (trailPoints.size >= 2) {
-                val trailPath = Path()
+                reusableTrailPath.reset()
                 trailPoints.forEachIndexed { idx, elev ->
                     val frac = idx.toFloat() / (trailPoints.size - 1).coerceAtLeast(1)
                     val tx = playerX - (1f - frac) * (w * 0.24f)
                     val ty = groundY - elev * playH - unit * 0.48f
-                    if (idx == 0) trailPath.moveTo(tx, ty) else trailPath.lineTo(tx, ty)
+                    if (idx == 0) reusableTrailPath.moveTo(tx, ty) else reusableTrailPath.lineTo(tx, ty)
                 }
                 drawPath(
-                    path = trailPath,
-                    color = modeAccent.copy(alpha = if (currentMode == DazhuVehicleMode.WAVE) 0.92f else 0.52f),
+                    path = reusableTrailPath,
+                    color = modeAccent.copy(alpha = if (currentMode == DazhuVehicleMode.WAVE) 0.42f else 0.24f),
                     style = Stroke(
-                        width = if (currentMode == DazhuVehicleMode.WAVE) 5.dp.toPx() else 3.5.dp.toPx(),
+                        width = if (currentMode == DazhuVehicleMode.WAVE) 10.dp.toPx() else 7.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    ),
+                )
+                drawPath(
+                    path = reusableTrailPath,
+                    color = if (currentMode == DazhuVehicleMode.WAVE) Color.White.copy(alpha = 0.92f) else modeAccent.copy(alpha = 0.85f),
+                    style = Stroke(
+                        width = if (currentMode == DazhuVehicleMode.WAVE) 3.5.dp.toPx() else 2.6.dp.toPx(),
                         cap = StrokeCap.Round,
                     ),
                 )
             }
 
-            // Player vehicle icon (Cube / Ship / Wave Dart / UFO)
+            // Player vehicle icon (Cube / Ship / Wave Dart / UFO) with pitch tilt
             val playerCenter = Offset(playerX, groundY - playerElev * playH - unit * 0.50f)
             val vehicleCol = if (hitFlash > 0.1f) Color(0xFFF87171) else modeAccent
+            val tiltDeg = if (trailPoints.size >= 2) {
+                val delta = trailPoints.last() - trailPoints[trailPoints.lastIndex - 1]
+                (-delta * 160f).coerceIn(-36f, 36f)
+            } else 0f
             when (currentMode) {
                 DazhuVehicleMode.CUBE -> {
                     val rot = if (playerElev > 0.02f) (now * 0.45f) % 360f else 0f
@@ -742,41 +946,50 @@ private fun DazhuRunnerStage(
                     }
                 }
                 DazhuVehicleMode.WAVE -> {
-                    val dart = Path().apply {
-                        moveTo(playerCenter.x + unit * 0.56f, playerCenter.y)
-                        lineTo(playerCenter.x - unit * 0.44f, playerCenter.y - unit * 0.40f)
-                        lineTo(playerCenter.x - unit * 0.24f, playerCenter.y)
-                        lineTo(playerCenter.x - unit * 0.44f, playerCenter.y + unit * 0.40f)
-                        close()
+                    rotate(tiltDeg, pivot = playerCenter) {
+                        reusableDartPath.reset()
+                        reusableDartPath.moveTo(playerCenter.x + unit * 0.56f, playerCenter.y)
+                        reusableDartPath.lineTo(playerCenter.x - unit * 0.44f, playerCenter.y - unit * 0.40f)
+                        reusableDartPath.lineTo(playerCenter.x - unit * 0.24f, playerCenter.y)
+                        reusableDartPath.lineTo(playerCenter.x - unit * 0.44f, playerCenter.y + unit * 0.40f)
+                        reusableDartPath.close()
+                        drawPath(reusableDartPath, vehicleCol)
+                        drawPath(reusableDartPath, Color.White, style = Stroke(twoDp))
                     }
-                    drawPath(dart, vehicleCol)
-                    drawPath(dart, Color.White, style = Stroke(2.dp.toPx()))
                 }
                 DazhuVehicleMode.SHIP -> {
-                    drawRoundRect(
-                        color = vehicleCol,
-                        topLeft = Offset(playerCenter.x - unit * 0.55f, playerCenter.y - unit * 0.26f),
-                        size = Size(unit * 1.1f, unit * 0.52f),
-                        cornerRadius = CornerRadius(8.dp.toPx()),
-                    )
-                    drawCircle(Color.White, radius = unit * 0.24f, center = Offset(playerCenter.x + unit * 0.08f, playerCenter.y - unit * 0.24f))
+                    rotate(tiltDeg * 0.7f, pivot = playerCenter) {
+                        if (isPressing) {
+                            drawCircle(Color(0xFFFACC15).copy(alpha = 0.75f), radius = unit * 0.22f, center = Offset(playerCenter.x - unit * 0.62f, playerCenter.y))
+                        }
+                        drawRoundRect(
+                            color = vehicleCol,
+                            topLeft = Offset(playerCenter.x - unit * 0.55f, playerCenter.y - unit * 0.26f),
+                            size = Size(unit * 1.1f, unit * 0.52f),
+                            cornerRadius = CornerRadius(8.dp.toPx()),
+                        )
+                        drawCircle(Color.White, radius = unit * 0.24f, center = Offset(playerCenter.x + unit * 0.08f, playerCenter.y - unit * 0.24f))
+                    }
                 }
                 DazhuVehicleMode.UFO -> {
-                    drawOval(
-                        color = vehicleCol,
-                        topLeft = Offset(playerCenter.x - unit * 0.56f, playerCenter.y - unit * 0.18f),
-                        size = Size(unit * 1.12f, unit * 0.42f),
-                    )
-                    drawArc(
-                        color = Color.White.copy(alpha = 0.88f),
-                        startAngle = 180f,
-                        sweepAngle = 180f,
-                        useCenter = true,
-                        topLeft = Offset(playerCenter.x - unit * 0.32f, playerCenter.y - unit * 0.44f),
-                        size = Size(unit * 0.64f, unit * 0.52f),
-                    )
+                    rotate(tiltDeg * 0.35f, pivot = playerCenter) {
+                        drawOval(
+                            color = vehicleCol,
+                            topLeft = Offset(playerCenter.x - unit * 0.56f, playerCenter.y - unit * 0.18f),
+                            size = Size(unit * 1.12f, unit * 0.42f),
+                        )
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.88f),
+                            startAngle = 180f,
+                            sweepAngle = 180f,
+                            useCenter = true,
+                            topLeft = Offset(playerCenter.x - unit * 0.32f, playerCenter.y - unit * 0.44f),
+                            size = Size(unit * 0.64f, unit * 0.52f),
+                        )
+                    }
                 }
             }
+            } // end withTransform
         }
 
         // Top HUD chips: Playable toggle + active mode badge

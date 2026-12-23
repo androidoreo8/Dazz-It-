@@ -525,7 +525,7 @@ class MainActivity : ComponentActivity() {
                 val activeTrack = uiState.activeTrack ?: uiState.queue.firstOrNull()
                 val recap = uiState.dazzWazzItSummary
                 val summary = buildString {
-                    append("Dazz It! — 2026 Dazz Wazz It!")
+                    append("Dazz It! — 2026 Dazz Wazzit!")
                     if (recap.totalPlays > 0) {
                         append("\n${recap.formattedDuration} listened · ${recap.losslessPercent}% lossless")
                         recap.topArtists.firstOrNull()?.let { append("\nTop Artist: ${it.artist}") }
@@ -541,10 +541,10 @@ class MainActivity : ComponentActivity() {
                 }
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "Dazz It! — Dazz Wazz It!")
+                    putExtra(Intent.EXTRA_SUBJECT, "Dazz It! — Dazz Wazzit!")
                     putExtra(Intent.EXTRA_TEXT, summary)
                 }
-                startActivity(Intent.createChooser(shareIntent, "Share Dazz Wazz It!"))
+                startActivity(Intent.createChooser(shareIntent, "Share Dazz Wazzit!"))
             }
 
             LaunchedEffect(uiState.transientStatus, uiState.settings.hudFadeSeconds) {
@@ -759,7 +759,7 @@ class MainActivity : ComponentActivity() {
                         dest?.hasRoute<StreamReceiverRoute>() == true -> "Screen: DAC It!"
                         dest?.hasRoute<PlayerUiStudioRoute>() == true -> "Screen: Player UI Studio"
                         dest?.hasRoute<LibraryUiStudioRoute>() == true -> "Screen: Library UI Studio"
-                        dest?.hasRoute<DazzWazzItRoute>() == true -> "Screen: Dazz Wazz It!"
+                        dest?.hasRoute<DazzWazzItRoute>() == true -> "Screen: Dazz Wazzit!"
                         else -> "Screen: Home"
                     }
                     PerformanceTelemetry.setActiveLocation(activeLocation)

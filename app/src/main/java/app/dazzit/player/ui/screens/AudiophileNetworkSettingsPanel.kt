@@ -119,7 +119,7 @@ fun GaplessAndReplayGainCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = settings.gaplessPlaybackEnabled,
                     onCheckedChange = vm::setGaplessPlaybackEnabled,
                     modifier = Modifier.testTag("settings_gapless_toggle"),
@@ -196,7 +196,7 @@ fun GaplessAndReplayGainCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(
+                    app.dazzit.player.ui.hig.HigSwitch(
                         checked = settings.replayGainPreventClipping,
                         onCheckedChange = { guard ->
                             vm.setReplayGainSettings(

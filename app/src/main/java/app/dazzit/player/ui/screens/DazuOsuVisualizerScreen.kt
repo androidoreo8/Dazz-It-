@@ -405,10 +405,12 @@ fun DazuOsuVisualizerScreen(
     val cfg: DazuVisualizerConfig = uiState.settings.dazuVisualizerConfig
     val isPlayableFullscreen = cfg.interactiveMode && cfg.fullscreenPlayable
 
+    val dazuGlobalCtx = androidx.compose.ui.platform.LocalContext.current
+    val dazuGlobalOffsetMs = remember { app.dazzit.player.ui.components.RhythmSyncPrefs.loadDazuOffsetMs(dazuGlobalCtx) }
     val stageContent: @Composable () -> Unit = {
         DazuPlayfieldStage(
             track = uiState.activeTrack,
-            positionMs = uiState.positionMs,
+            positionMs = (uiState.positionMs + dazuGlobalOffsetMs).coerceAtLeast(0L),
             durationMs = uiState.durationMs.coerceAtLeast(uiState.activeTrack?.durationMs ?: 180_000L),
             isPlaying = uiState.isPlaying,
             cfg = cfg,
@@ -515,7 +517,57 @@ private fun DazuPlayfieldStage(
     ) {
         Triple(track?.id ?: track?.title ?: "dazu", durationMs, Triple(cfg.difficultyTier, cfg.approachSpeed, cfg.circleScale))
     }
-    val initialBeatmap = remember(beatmapKey) {
+    val osuImportCtx = androidx.compose.ui.platform.LocalContext.current
+    val importedOsuMap = remember(track?.title, track?.artist) {
+        val t = track?.title.orEmpty()
+        if (t.isBlank()) null
+        else app.dazzit.player.core.ImportedOsuStore.loadForTrack(osuImportCtx, t, track?.artist.orEmpty())
+    }
+    val initialBeatmap = remember(beatmapKey, importedOsuMap) {
+        if (importedOsuMap != null && importedOsuMap.objects.isNotEmpty()) {
+            val objs = importedOsuMap.objects.sortedBy { it.timeMs }.mapIndexed { idx, o ->
+                val nx = o.x.coerceIn(0.08f, 0.92f)
+                val ny = o.y.coerceIn(0.10f, 0.90f)
+                val kind = when {
+                    o.isSpinner -> OsuObjectKind.SPINNER
+                    o.isSlider -> OsuObjectKind.SLIDER
+                    else -> OsuObjectKind.CIRCLE
+                }
+                OsuCompiledObject(
+                    id = idx,
+                    kind = kind,
+                    sliderKind = OsuSliderKind.LINEAR,
+                    patternKind = if (kind == OsuObjectKind.SPINNER) OsuPatternKind.SPINNER else OsuPatternKind.FLOW,
+                    timeMs = o.timeMs,
+                    endTimeMs = o.endTimeMs.coerceAtLeast(o.timeMs),
+                    x = nx,
+                    y = ny,
+                    endX = nx,
+                    endY = ny,
+                    repeats = 1,
+                    stackDepth = 0,
+                    comboNumber = (idx % 8) + 1,
+                    comboColorIndex = (idx / 8) % 4,
+                    newCombo = idx % 8 == 0,
+                    sliderPoints = if (kind == OsuObjectKind.SLIDER) listOf(OsuPoint(nx, ny), OsuPoint((nx + 0.08f).coerceAtMost(0.92f), ny)) else emptyList(),
+                    pixelLength = if (kind == OsuObjectKind.SLIDER) 80f else 0f,
+                )
+            }
+            val ar = importedOsuMap.approachRate.coerceIn(2f, 10f)
+            val preemptMs = (1800L - ((ar - 2f) * 165f).toLong()).coerceIn(450L, 1800L)
+            return@remember OsuCompiledBeatmap(
+                seedHash = (importedOsuMap.title + importedOsuMap.artist).hashCode().toLong(),
+                bpm = baseVibe.bpmEstimate,
+                approachRate = ar,
+                circleSize = importedOsuMap.circleSize.coerceIn(2f, 7f),
+                circleRadiusPx = 38f * cfg.circleScale,
+                preemptMs = preemptMs,
+                fadeInMs = (preemptMs * 2L / 3L).coerceAtLeast(250L),
+                durationMs = durationMs.coerceAtLeast(objs.lastOrNull()?.endTimeMs ?: 180_000L),
+                objects = objs,
+                cursorKeyframes = objs.map { OsuCursorKeyframe(it.timeMs, it.x, it.y) },
+            )
+        }
         val analysis = if (measured.isNotEmpty()) {
             OsuBeatmapEngine.buildAnalysisFromScan(measured, durationMs)
         } else {
@@ -533,8 +585,8 @@ private fun DazuPlayfieldStage(
     // Lock the beatmap once generated so live streaming telemetry updates never wipe,
     // renumber, or teleport visible circles/sliders mid-song. If a real scan finishes
     // after a placeholder vibe map was shown, only replace objects strictly in the future.
-    var lockedBeatmap by remember(beatmapKey) { mutableStateOf(initialBeatmap) }
-    var upgradedFromScan by remember(beatmapKey) { mutableStateOf(measured.isNotEmpty()) }
+    var lockedBeatmap by remember(beatmapKey, importedOsuMap) { mutableStateOf(initialBeatmap) }
+    var upgradedFromScan by remember(beatmapKey, importedOsuMap) { mutableStateOf(measured.isNotEmpty() || importedOsuMap != null) }
     LaunchedEffect(beatmapKey, measured.isNotEmpty()) {
         if (!upgradedFromScan && measured.isNotEmpty()) {
             val cutoffMs = sourceMs + 1600L

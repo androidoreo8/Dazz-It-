@@ -1146,7 +1146,7 @@ private fun ActiveWidditRoomCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(
+                    app.dazzit.player.ui.hig.HigSwitch(
                         checked = room.allowGuestControl,
                         onCheckedChange = onToggleGuestControl,
                         modifier = Modifier.testTag("widdit_guest_control_switch"),

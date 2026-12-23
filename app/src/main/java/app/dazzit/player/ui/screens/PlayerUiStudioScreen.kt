@@ -1018,17 +1018,19 @@ fun PlayerUiStudioScreen(
                                             importCtx.contentResolver.openInputStream(uri)?.use { stream ->
                                                 if (name.endsWith(".osz")) {
                                                     val maps = app.dazzit.player.core.OsuBeatmapImporter.parseOszArchive(stream)
+                                                    maps.forEach { app.dazzit.player.core.ImportedOsuStore.save(importCtx, it) }
                                                     val first = maps.firstOrNull()
                                                     val msg = if (first != null) {
-                                                        "Imported ${maps.size} map(s): ${first.title} (${first.objects.size} objects)"
+                                                        "Saved ${maps.size} map(s) for dazu!: ${first.title} (${first.objects.size} objects)"
                                                     } else "No beatmaps found in archive"
                                                     android.widget.Toast.makeText(importCtx, msg, android.widget.Toast.LENGTH_LONG).show()
                                                 } else {
                                                     val text = stream.bufferedReader(Charsets.UTF_8).readText()
                                                     val map = app.dazzit.player.core.OsuBeatmapImporter.parseOsuText(text)
+                                                    app.dazzit.player.core.ImportedOsuStore.save(importCtx, map)
                                                     android.widget.Toast.makeText(
                                                         importCtx,
-                                                        "Imported ${map.title} [${map.version}] (${map.objects.size} objects)",
+                                                        "Saved for dazu!: ${map.title} [${map.version}] (${map.objects.size} objects)",
                                                         android.widget.Toast.LENGTH_LONG,
                                                     ).show()
                                                 }
@@ -1049,6 +1051,38 @@ fun PlayerUiStudioScreen(
                                         .testTag("dazu_import_beatmap_button"),
                                 ) {
                                     Text("Import Beatmap (.osu / .osz)")
+                                }
+                                val dazhuCoursePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+                                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                                ) { uri ->
+                                    if (uri != null) {
+                                        runCatching {
+                                            importCtx.contentResolver.openInputStream(uri)?.use { stream ->
+                                                val text = stream.bufferedReader(Charsets.UTF_8).readText()
+                                                val title = uiState.activeTrack?.title ?: "default"
+                                                val artist = uiState.activeTrack?.artist ?: ""
+                                                val count = app.dazzit.player.core.DazhuCourseImporter.saveForTrack(importCtx, title, artist, text)
+                                                val msg = if (count > 0) {
+                                                    "Saved $count dazhu elements for $title"
+                                                } else "No valid dazhu elements found (.json or .csv)"
+                                                android.widget.Toast.makeText(importCtx, msg, android.widget.Toast.LENGTH_LONG).show()
+                                            }
+                                        }.onFailure { err ->
+                                            android.widget.Toast.makeText(
+                                                importCtx,
+                                                "Course import failed: ${err.message}",
+                                                android.widget.Toast.LENGTH_LONG,
+                                            ).show()
+                                        }
+                                    }
+                                }
+                                androidx.compose.material3.OutlinedButton(
+                                    onClick = { dazhuCoursePicker.launch(arrayOf("*/*")) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("dazhu_import_course_button"),
+                                ) {
+                                    Text("Import dazhu Course (.json / .csv)")
                                 }
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.TouchApp,

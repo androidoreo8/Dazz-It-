@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,6 +53,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -888,17 +891,24 @@ fun SettingsScreen(
                     }
 
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val categoryListState = rememberLazyListState()
                         val oneUiHeaderHeight = if (maxHeight < 280.dp) {
                             (maxHeight * 0.28f).coerceAtLeast(52.dp)
                         } else {
                             (maxHeight * 0.48f).coerceIn(136.dp, 350.dp)
                         }
                         LazyColumn(
+                            state = categoryListState,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .nestedScroll(collapseState.nestedScrollConnection)
                                 .testTag("settings_category_list_${category.name.lowercase()}"),
-                            contentPadding = PaddingValues(horizontal = adaptive.horizontalPadding, vertical = 10.dp),
+                            contentPadding = PaddingValues(
+                                start = adaptive.horizontalPadding,
+                                end = adaptive.horizontalPadding + 14.dp,
+                                top = 10.dp,
+                                bottom = 10.dp,
+                            ),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             item(key = "oneui_half_header_${category.name}") {
@@ -1523,6 +1533,7 @@ fun SettingsScreen(
                                                 valueRange = 0f..120f,
                                                 steps = 119,
                                                 onValueChangeFinished = { onUsbPolicy(policy.copy(delaySeconds = seconds.roundToInt())) },
+                                                modifier = Modifier.fillMaxWidth().padding(end = 36.dp),
                                             )
                                         }
                                         androidx.compose.material3.OutlinedButton(onClick = onReleaseUsb) {
@@ -2502,6 +2513,10 @@ fun SettingsScreen(
                         }
                         }
                     }
+                        SettingsRightEdgeScrollRail(
+                            listState = categoryListState,
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                        )
                 }
                 }
                 }
@@ -3212,6 +3227,7 @@ private fun AnimationSpeedSliderCard(
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(end = 36.dp)
                 .testTag("settings_animation_speed_slider"),
         )
     }
@@ -3307,7 +3323,7 @@ internal fun SelectableOptionCard(
 }
 
 @Composable
-private fun FadeTargetChip(
+internal fun FadeTargetChip(
     label: String,
     checked: Boolean,
     tag: String,
@@ -3545,7 +3561,7 @@ internal fun SectionHeader(title: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun FactLine(label: String, value: String) {
+internal fun FactLine(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(
             text = label,
@@ -3565,7 +3581,7 @@ private fun FactLine(label: String, value: String) {
 }
 
 @Composable
-private fun SettingsNavRow(
+internal fun SettingsNavRow(
     icon: ImageVector,
     title: String,
     value: String,
@@ -3901,865 +3917,6 @@ private fun StartupPageRow(
 }
 
 @Composable
-private fun DiagnosticsActionRow(
-    onCopyReport: () -> Unit,
-    onResetStats: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .defaultMinSize(minHeight = 48.dp)
-                .applePressScale(0.97f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                .clickable(onClick = onCopyReport)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-                .testTag("diagnostics_copy_report"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.ContentCopy,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = "  Copy Report",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .defaultMinSize(minHeight = 48.dp)
-                .applePressScale(0.97f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-                .clickable(onClick = onResetStats)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-                .testTag("diagnostics_reset_stats"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.RestartAlt,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = "  Reset",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-    }
-}
-
-@Composable
-private fun DiagnosticsOverviewCard(telemetry: TelemetrySnapshot) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(16.dp)
-            .testTag("diagnostics_overview_card"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        FactLine("Screen Profile", telemetry.screenProfileLabel)
-        FactLine("Active Location", telemetry.currentLocation)
-        FactLine(
-            "Memory Heap",
-            String.format(Locale.US, "%.1f / %.0f MB", telemetry.heapUsedMb, telemetry.heapMaxMb),
-        )
-        FactLine(
-            "Art Cache",
-            "${telemetry.artHitRatePercent}% (${telemetry.artCacheHits} hits / ${telemetry.artCacheMisses} miss)",
-        )
-        FactLine("Total Frames", "${telemetry.totalFramesRecorded}")
-
-        telemetry.worstLocation?.let { worst ->
-            val highlightColor = when {
-                worst.lagginessScore >= 45f -> MaterialTheme.colorScheme.error
-                worst.lagginessScore >= 20f -> MaterialTheme.colorScheme.tertiary
-                else -> MaterialTheme.colorScheme.primary
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(highlightColor.copy(alpha = 0.14f))
-                    .border(1.dp, highlightColor.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Primary Bottleneck",
-                        style = MonoSmStyle,
-                        color = highlightColor,
-                    )
-                    Text(
-                        text = worst.location,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    text = String.format(
-                        Locale.US,
-                        "%.1f ms · %.0f%% jank",
-                        worst.avgFrameMs,
-                        worst.jankPercent,
-                    ),
-                    style = MonoSmStyle,
-                    color = highlightColor,
-                )
-            }
-        } ?: Text(
-            text = "Browse to record frame timings.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun DiagnosticsLocationCard(stat: LocationPerfStats) {
-    val statusColor = when {
-        stat.frameCount < 10 -> MaterialTheme.colorScheme.onSurfaceVariant
-        stat.lagginessScore >= 45f -> MaterialTheme.colorScheme.error
-        stat.lagginessScore >= 20f -> MaterialTheme.colorScheme.tertiary
-        else -> MaterialTheme.colorScheme.primary
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(
-                width = 1.dp,
-                color = statusColor.copy(alpha = 0.30f),
-                shape = RoundedCornerShape(14.dp),
-            )
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .testTag("diagnostics_loc_${stat.location.lowercase().replace(' ', '_')}"),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stat.location,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = stat.statusLabel.uppercase(),
-                style = MonoSmStyle,
-                color = statusColor,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(statusColor.copy(alpha = 0.14f))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = String.format(
-                    Locale.US,
-                    "Avg %.1f ms · Max %.1f ms",
-                    stat.avgFrameMs,
-                    stat.maxFrameMs,
-                ),
-                style = MonoSmStyle,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = String.format(
-                    Locale.US,
-                    "%.0f fps · %.1f%% slow",
-                    stat.estFps,
-                    stat.jankPercent,
-                ),
-                style = MonoSmStyle,
-                color = statusColor,
-            )
-        }
-        Text(
-            text = String.format(
-                Locale.US,
-                "Layout %.2f ms · Draw %.2f ms · %d frames (%d slow / %d jank)",
-                stat.avgLayoutMs,
-                stat.avgDrawMs,
-                stat.frameCount,
-                stat.slowFrames,
-                stat.jankFrames,
-            ),
-            style = MonoSmStyle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun DiagnosticsOperationsCard(ops: List<FeatureOpStats>) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(16.dp)
-            .testTag("diagnostics_ops_card"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ops.forEach { op ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "${op.feature} (${op.callCount}×)",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = String.format(Locale.US, "%.1f ms avg · %.1f max", op.avgMs, op.maxMs),
-                    style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LyricsFontScaleSliderCard(
-    fontScale: Float,
-    onScaleChange: (Float) -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.FormatSize,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-            )
-            Text(
-                text = "Lyrics Size",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = String.format(Locale.US, "%.2f×", fontScale.coerceIn(0.80f, 1.45f)),
-                style = MonoSmStyle,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.testTag("settings_lyrics_font_scale_value"),
-            )
-        }
-        Slider(
-            value = fontScale.coerceIn(0.80f, 1.45f),
-            onValueChange = { raw ->
-                val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.80f, 1.45f)
-                onScaleChange(snapped)
-            },
-            valueRange = 0.80f..1.45f,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("settings_lyrics_font_scale_slider"),
-        )
-    }
-}
-
-@Composable
-private fun UiSoundVolumeSliderCard(
-    enabled: Boolean,
-    volume: Float,
-    onVolumeChange: (Float) -> Unit,
-) {
-    val motion = LocalDazzitMotion.current
-    val contentAlpha by animateFloatAsState(
-        targetValue = if (enabled) 1f else 0.55f,
-        animationSpec = motion.tweenSpec(200),
-        label = "uiSoundVolAlpha",
-    )
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .alpha(contentAlpha),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.VolumeUp,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-            )
-            Text(
-                text = "Sound Volume",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = "${(volume.coerceIn(0.05f, 1f) * 100f).roundToInt()}%",
-                style = MonoSmStyle,
-                color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("settings_ui_sound_volume_value"),
-            )
-        }
-        Slider(
-            value = volume.coerceIn(0.05f, 1f),
-            onValueChange = { raw ->
-                val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.05f, 1f)
-                onVolumeChange(snapped)
-            },
-            enabled = enabled,
-            valueRange = 0.05f..1f,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("settings_ui_sound_volume_slider"),
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun LyricsCustomizationSection(
-    settings: app.dazzit.player.data.UserSettings,
-    tagPrefix: String,
-    onSetAutoRomanizeLyrics: (Boolean) -> Unit,
-    onSetSwapRomanizationAsMain: (Boolean) -> Unit,
-    onSetMiniLyricsStyle: (MiniLyricsStyle) -> Unit,
-    onSetLyricsAnimationStyle: (LyricsAnimationStyle) -> Unit,
-    onSetShowBottomLyricsCaption: (Boolean) -> Unit,
-    onSetLyricsCanvasBackdrop: (Boolean) -> Unit,
-    onSetTrackArtworkVideoEnabled: (Boolean) -> Unit,
-    onSetPlayAlongsideOtherApps: (Boolean) -> Unit,
-    onSetStreamQualityWifi: (app.dazzit.player.data.StreamQuality) -> Unit,
-    onSetStreamQualityCellular: (app.dazzit.player.data.StreamQuality) -> Unit,
-    onSetOnlineLyricsEnabled: (Boolean) -> Unit,
-    onMoveLyricProvider: (String, Int) -> Unit,
-    onToggleLyricProvider: (String, Boolean) -> Unit,
-    onAddCustomLyricProvider: (String, String) -> Boolean,
-    onRemoveCustomLyricProvider: (String) -> Unit,
-    onSetLyricsWindowStyle: (LyricsWindowStyle) -> Unit,
-    onSetLyricsBehavior: (LyricsBehaviorConfig) -> Unit,
-    onSetLyricsOffsetMs: (Int) -> Unit,
-    onSetLyricsCenterAligned: (Boolean) -> Unit,
-    onSetLyricsFontScale: (Float) -> Unit,
-    onSetLyricsSaveDestination: (LyricsSaveDestination) -> Unit,
-    onClearLyricsCache: () -> Unit,
-) {
-    val normProviders = remember(settings.lyricsProviders) { settings.lyricsProviders.normalized() }
-    var customName by rememberSaveable { mutableStateOf("") }
-    var customUrl by rememberSaveable { mutableStateOf("") }
-    var customUrlError by remember { mutableStateOf<String?>(null) }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsSwitchRow(
-            icon = Icons.Outlined.Translate,
-            title = "Auto-Romanize (Context CJK)",
-            checked = settings.autoRomanizeLyrics,
-            tag = "${tagPrefix}lyrics_auto_romanize",
-            onToggle = onSetAutoRomanizeLyrics,
-        )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.Translate,
-            title = "Swap Romanization as Main Text",
-            checked = settings.swapRomanizationAsMain,
-            tag = "${tagPrefix}lyrics_swap_romanization",
-            onToggle = onSetSwapRomanizationAsMain,
-        )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.Subtitles,
-            title = "Bottom Captions",
-            checked = settings.showBottomLyricsCaption,
-            tag = "${tagPrefix}lyrics_bottom_caption",
-            onToggle = onSetShowBottomLyricsCaption,
-        )
-        SectionHeader("Mini-Lyrics Window Look", modifier = Modifier.padding(top = 4.dp))
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            MiniLyricsStyle.entries.forEach { miniStyle ->
-                FadeTargetChip(
-                    label = miniStyle.title,
-                    checked = settings.miniLyricsStyle == miniStyle,
-                    tag = "${tagPrefix}mini_lyrics_style_${miniStyle.name.lowercase(Locale.US)}",
-                    onToggle = { onSetMiniLyricsStyle(miniStyle) },
-                )
-            }
-        }
-        SectionHeader("Lyrics Scroll Effect", modifier = Modifier.padding(top = 4.dp))
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            LyricsAnimationStyle.entries.forEach { animStyle ->
-                FadeTargetChip(
-                    label = animStyle.title,
-                    checked = settings.lyricsAnimationStyle == animStyle,
-                    tag = "${tagPrefix}lyrics_anim_${animStyle.name.lowercase(Locale.US)}",
-                    onToggle = { onSetLyricsAnimationStyle(animStyle) },
-                )
-            }
-        }
-        SettingsSwitchRow(
-            icon = Icons.Outlined.AutoAwesome,
-            title = "Canvas Backdrop",
-            checked = settings.lyricsCanvasBackdrop,
-            tag = "${tagPrefix}lyrics_canvas_backdrop",
-            onToggle = onSetLyricsCanvasBackdrop,
-        )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.GraphicEq,
-            title = "Track Artwork Video",
-            checked = settings.trackArtworkVideoEnabled,
-            tag = "${tagPrefix}track_artwork_video",
-            onToggle = onSetTrackArtworkVideoEnabled,
-        )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.Apps,
-            title = "Play Alongside Other Apps",
-            checked = settings.playAlongsideOtherApps,
-            tag = "${tagPrefix}play_alongside_other_apps",
-            onToggle = onSetPlayAlongsideOtherApps,
-        )
-        SectionHeader("Streaming Quality", modifier = Modifier.padding(top = 6.dp))
-        Text(
-            text = "Wi-Fi",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        app.dazzit.player.ui.hig.HigSegmentedControl(
-            options = app.dazzit.player.data.StreamQuality.entries.map { it.label },
-            selectedIndex = settings.streamQualityWifi.ordinal,
-            onSelect = { idx -> onSetStreamQualityWifi(app.dazzit.player.data.StreamQuality.entries[idx]) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("${tagPrefix}stream_quality_wifi"),
-        )
-        Text(
-            text = "Cellular",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        app.dazzit.player.ui.hig.HigSegmentedControl(
-            options = app.dazzit.player.data.StreamQuality.entries.map { it.label },
-            selectedIndex = settings.streamQualityCellular.ordinal,
-            onSelect = { idx -> onSetStreamQualityCellular(app.dazzit.player.data.StreamQuality.entries[idx]) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("${tagPrefix}stream_quality_cellular"),
-        )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.CloudDownload,
-            title = "Online Lyrics",
-            checked = settings.onlineLyricsEnabled,
-            tag = "${tagPrefix}lyrics_online",
-            onToggle = onSetOnlineLyricsEnabled,
-        )
-
-        SectionHeader("Lyrics Window UI", modifier = Modifier.padding(top = 6.dp))
-        LyricsWindowStyle.entries.forEach { windowStyle ->
-            SelectableOptionCard(
-                icon = Icons.Outlined.Lyrics,
-                title = windowStyle.title,
-                subtitle = windowStyle.subtitle,
-                badge = windowStyle.badge,
-                selected = settings.lyricsWindowStyle == windowStyle,
-                tag = "${tagPrefix}lyrics_window_${windowStyle.name.lowercase(Locale.US)}",
-                onClick = { onSetLyricsWindowStyle(windowStyle) },
-            )
-        }
-
-        SectionHeader("Lyrics Scroll & Display Behavior", modifier = Modifier.padding(top = 6.dp))
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            LyricsBehaviorMode.entries.forEach { mode ->
-                FadeTargetChip(
-                    label = mode.title,
-                    checked = settings.lyricsBehavior.mode == mode,
-                    tag = "${tagPrefix}lyrics_behavior_mode_${mode.name.lowercase(Locale.US)}",
-                    onToggle = { onSetLyricsBehavior(settings.lyricsBehavior.withMode(mode)) },
-                )
-            }
-        }
-        val behavior = settings.lyricsBehavior
-        SettingsSwitchRow(
-            icon = Icons.Outlined.Waves,
-            title = "Word Scroll Sweep",
-            checked = behavior.wordSweepEnabled,
-            tag = "${tagPrefix}lyrics_behavior_word_sweep",
-            onToggle = { onSetLyricsBehavior(behavior.copy(wordSweepEnabled = it)) },
-        )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.VisibilityOff,
-            title = "Line Disappear (Past Lines)",
-            checked = behavior.lineDisappearPast,
-            tag = "${tagPrefix}lyrics_behavior_line_disappear",
-            onToggle = { onSetLyricsBehavior(behavior.copy(lineDisappearPast = it)) },
-        )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.BlurOn,
-            title = "Progressive Line Fade",
-            checked = behavior.progressiveLineFade,
-            tag = "${tagPrefix}lyrics_behavior_progressive_fade",
-            onToggle = { onSetLyricsBehavior(behavior.copy(progressiveLineFade = it)) },
-        )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.Subtitles,
-            title = "Only One Line",
-            checked = behavior.singleLineOnly,
-            tag = "${tagPrefix}lyrics_behavior_single_line",
-            onToggle = { onSetLyricsBehavior(behavior.copy(singleLineOnly = it)) },
-        )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.BlurOn,
-            title = "Blur Inactive Lines",
-            checked = behavior.blurInactiveLines,
-            tag = "${tagPrefix}lyrics_behavior_blur_inactive",
-            onToggle = { onSetLyricsBehavior(behavior.copy(blurInactiveLines = it)) },
-        )
-
-        SectionHeader("Lyrics Timing Offset (Delay / Advance)", modifier = Modifier.padding(top = 6.dp))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Timer,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Text(
-                        text = "Offset",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                val offsetSign = if (settings.lyricsOffsetMs > 0) "+" else ""
-                val offsetSummary = when {
-                    settings.lyricsOffsetMs > 0 -> "$offsetSign${settings.lyricsOffsetMs} ms (Earlier)"
-                    settings.lyricsOffsetMs < 0 -> "${settings.lyricsOffsetMs} ms (Later)"
-                    else -> "0 ms"
-                }
-                Text(
-                    text = offsetSummary,
-                    style = MonoSmStyle,
-                    color = if (settings.lyricsOffsetMs != 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("${tagPrefix}lyrics_offset_value"),
-                )
-            }
-            Slider(
-                value = settings.lyricsOffsetMs.coerceIn(-5_000, 5_000).toFloat(),
-                onValueChange = { raw ->
-                    val snapped = ((raw / 50f).roundToInt() * 50).coerceIn(-5_000, 5_000)
-                    onSetLyricsOffsetMs(snapped)
-                },
-                valueRange = -5_000f..5_000f,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("${tagPrefix}lyrics_offset_slider"),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedButton(
-                    onClick = { onSetLyricsOffsetMs((settings.lyricsOffsetMs - 100).coerceIn(-5_000, 5_000)) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("${tagPrefix}lyrics_offset_minus_100"),
-                ) {
-                    Icon(Icons.Outlined.Remove, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("-0.1s")
-                }
-                OutlinedButton(
-                    onClick = { onSetLyricsOffsetMs(0) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("${tagPrefix}lyrics_offset_reset"),
-                ) {
-                    Text("Reset 0ms")
-                }
-                OutlinedButton(
-                    onClick = { onSetLyricsOffsetMs((settings.lyricsOffsetMs + 100).coerceIn(-5_000, 5_000)) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("${tagPrefix}lyrics_offset_plus_100"),
-                ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("+0.1s")
-                }
-            }
-        }
-
-        SettingsSwitchRow(
-            icon = Icons.Outlined.FormatAlignCenter,
-            title = "Center Align",
-            checked = settings.lyricsCenterAligned,
-            tag = "${tagPrefix}lyrics_center_align",
-            onToggle = onSetLyricsCenterAligned,
-        )
-        LyricsFontScaleSliderCard(
-            fontScale = settings.lyricsFontScale,
-            onScaleChange = onSetLyricsFontScale,
-        )
-
-        SectionHeader("Provider Priority (Local Always First)", modifier = Modifier.padding(top = 6.dp))
-        val customById = remember(normProviders.customProviders) {
-            normProviders.customProviders.associateBy { it.id }
-        }
-        normProviders.providerOrder.forEachIndexed { index, id ->
-            val custom = customById[id]
-            val title = custom?.name ?: BuiltInLyricProviders.displayTitle(id)
-            val subtitle = custom?.baseUrl ?: BuiltInLyricProviders.displaySubtitle(id)
-            val enabled = normProviders.isProviderEnabled(id)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 56.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .testTag("${tagPrefix}lyrics_provider_${id.lowercase(Locale.US)}"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "#${index + 1}",
-                    style = MonoSmStyle,
-                    color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                IconButton(
-                    onClick = { onMoveLyricProvider(id, -1) },
-                    enabled = index > 0,
-                    modifier = Modifier.testTag("${tagPrefix}lyrics_provider_up_${id.lowercase(Locale.US)}"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ArrowUpward,
-                        contentDescription = "Move $title up",
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                IconButton(
-                    onClick = { onMoveLyricProvider(id, 1) },
-                    enabled = index < normProviders.providerOrder.lastIndex,
-                    modifier = Modifier.testTag("${tagPrefix}lyrics_provider_down_${id.lowercase(Locale.US)}"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ArrowDownward,
-                        contentDescription = "Move $title down",
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                if (custom != null) {
-                    IconButton(
-                        onClick = { onRemoveCustomLyricProvider(id) },
-                        modifier = Modifier.testTag("${tagPrefix}lyrics_provider_delete_${id.lowercase(Locale.US)}"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = "Remove $title",
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-                HigSwitch(
-                    checked = enabled,
-                    onCheckedChange = { onToggleLyricProvider(id, it) },
-                    modifier = Modifier.testTag("${tagPrefix}lyrics_provider_toggle_${id.lowercase(Locale.US)}"),
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(14.dp)
-                .testTag("${tagPrefix}lyrics_add_provider_card"),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("Add Custom Lyric Provider URL", style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = "Supports LRCLIB-compatible base URLs or templates with {title}, {artist}, {album}.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedTextField(
-                value = customName,
-                onValueChange = { customName = it },
-                label = { Text("Provider Name (optional)") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("${tagPrefix}lyrics_custom_name_input"),
-            )
-            OutlinedTextField(
-                value = customUrl,
-                onValueChange = {
-                    customUrl = it
-                    customUrlError = null
-                },
-                label = { Text("https://example.com/api/search?q={title}+{artist}") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("${tagPrefix}lyrics_custom_url_input"),
-            )
-            if (customUrlError != null) {
-                Text(
-                    text = customUrlError.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            Button(
-                onClick = {
-                    val added = onAddCustomLyricProvider(customName, customUrl)
-                    if (added) {
-                        customName = ""
-                        customUrl = ""
-                        customUrlError = null
-                    } else {
-                        customUrlError = "Enter a valid http:// or https:// provider URL."
-                    }
-                },
-                modifier = Modifier
-                    .align(Alignment.End)
-                    .testTag("${tagPrefix}lyrics_custom_add_button"),
-            ) {
-                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Add Provider")
-            }
-        }
-
-        SectionHeader("Lyrics Save Location", modifier = Modifier.padding(top = 6.dp))
-        LyricsSaveDestination.entries.forEach { dest ->
-            SelectableOptionCard(
-                icon = Icons.Outlined.Lyrics,
-                title = dest.title,
-                subtitle = dest.subtitle,
-                badge = null,
-                selected = settings.lyricsSaveDestination == dest,
-                tag = "${tagPrefix}lyrics_dest_${dest.name.lowercase(Locale.US)}",
-                onClick = { onSetLyricsSaveDestination(dest) },
-            )
-        }
-        SettingsNavRow(
-            icon = Icons.Outlined.DeleteOutline,
-            title = "Clear Lyrics Cache",
-            value = "Clear",
-            onClick = onClearLyricsCache,
-            tag = "${tagPrefix}clear_lyrics_cache",
-        )
-    }
-}
-
-
-@Composable
 private fun DapSettingsRow() {
     val open = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     SettingsNavRow(Icons.Outlined.Tune, "DAP controls", "Buttons & Home", { open.value = true }, "settings_dap")
@@ -4773,5 +3930,39 @@ private fun PerformanceSwitch() {
     SettingsSwitchRow(Icons.Outlined.SlowMotionVideo, "Performance mode", state.value, "settings_performance") {
         state.value = it
         PlayerControls.prefs(context).edit().putBoolean("performance", it).apply()
+    }
+}
+
+/**
+ * Non-blocking right-edge scroll indicator paired with generous right-side slider padding
+ * so thumb-scrolling on the right margin scrolls smoothly without accidentally dragging sliders
+ * or blocking taps on switches and rows.
+ */
+@Composable
+private fun SettingsRightEdgeScrollRail(
+    listState: LazyListState,
+    modifier: Modifier = Modifier,
+) {
+    val showIndicator = listState.isScrollInProgress
+    val pillAlpha by animateFloatAsState(
+        targetValue = if (showIndicator) 0.34f else 0f,
+        animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
+        label = "settingsRightEdgeScrollAlpha",
+    )
+    if (pillAlpha <= 0.01f) return
+
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .padding(end = 5.dp),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(64.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = pillAlpha)),
+        )
     }
 }

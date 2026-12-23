@@ -1141,7 +1141,7 @@ fun BatchEnrichSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                app.dazzit.player.ui.hig.HigSwitch(
                     checked = skipExisting,
                     onCheckedChange = { skipExisting = it },
                 )
@@ -1270,7 +1270,7 @@ private fun AttributeCheckboxRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Checkbox(
+        app.dazzit.player.ui.hig.HigCheckbox(
             checked = checked,
             onCheckedChange = { onToggle() },
         )

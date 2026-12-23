@@ -1,0 +1,297 @@
+package app.dazzit.player.ui.screens
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import app.dazzit.player.core.AnimatedArtworkResolver
+import android.widget.Toast
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.drawToBitmap
+import app.dazzit.player.data.computeRangeSummary
+import app.dazzit.player.ui.ShareStatCardExporter
+import app.dazzit.player.ui.components.AppUiShell
+import app.dazzit.player.ui.components.LocalAppUiShell
+import app.dazzit.player.ui.components.SpotifyCanvasBackdrop
+import app.dazzit.player.core.LeaderboardMetric
+import app.dazzit.player.core.RecapLeaderboardCode
+import app.dazzit.player.core.RecapLeaderboardEntry
+import app.dazzit.player.core.RecapLeaderboardStore
+import app.dazzit.player.ui.hig.HigArmAndConfirmButton
+import app.dazzit.player.ui.hig.HigProgressArc
+import app.dazzit.player.ui.hig.HigProgressBar
+import app.dazzit.player.ui.hig.HigProgressTone
+import app.dazzit.player.ui.hig.HigSegmentedControl
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import app.dazzit.player.data.JournalRange
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.dazzit.player.data.DazzWazzItSummary
+import app.dazzit.player.data.formatWrappedDuration
+import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
+import app.dazzit.player.ui.theme.MonoMdStyle
+import app.dazzit.player.ui.theme.MonoSmStyle
+
+@Composable
+internal fun DazzWazzitLeaderboardTab(
+    selfEntry: RecapLeaderboardEntry,
+    competitors: List<RecapLeaderboardEntry>,
+    metric: LeaderboardMetric,
+    onSelectMetric: (LeaderboardMetric) -> Unit,
+    onRemoveCompetitor: (String) -> Unit,
+    onShareSelfCode: () -> Unit,
+) {
+    val ranked = remember(selfEntry, competitors, metric) {
+        RecapLeaderboardStore.ranked(selfEntry, competitors, metric)
+    }
+    val topPct = remember(selfEntry, competitors, metric) {
+        RecapLeaderboardStore.topPercentile(selfEntry, competitors, metric)
+    }
+    val topPctLabel = remember(topPct) {
+        RecapLeaderboardStore.formatTopPercentileLabel(topPct)
+    }
+    val arcProgress = (1f - (topPct / 100f)).coerceIn(0.08f, 1f)
+    val selfRank = (ranked.indexOfFirst { it.isSelf }.takeIf { it >= 0 } ?: 0) + 1
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .testTag("dazz_wazzit_leaderboard_tab"),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // Wrapped-style Top XX.X% Listener hero card
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(84.dp)) {
+                    HigProgressArc(
+                        progress = arcProgress,
+                        size = 84.dp,
+                        strokeWidth = 7.dp,
+                        tone = HigProgressTone.Accent,
+                    )
+                    Text(
+                        text = "#$selfRank",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = topPctLabel,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "Out of ${ranked.size} listeners by ${metric.label.lowercase()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "You: ${RecapLeaderboardStore.formatMetricValue(selfEntry, metric)}",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+
+        HigSegmentedControl(
+            options = LeaderboardMetric.entries.map { it.label },
+            selectedIndex = metric.ordinal,
+            onSelect = { idx -> onSelectMetric(LeaderboardMetric.entries[idx]) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("dazz_wazzit_leaderboard_metric"),
+        )
+
+        ranked.forEachIndexed { idx, entry ->
+            val rank = idx + 1
+            val isSelf = entry.isSelf
+            val maxVal = RecapLeaderboardStore.metricValue(ranked.first(), metric).coerceAtLeast(1)
+            val fillFrac = (RecapLeaderboardStore.metricValue(entry, metric).toFloat() / maxVal.toFloat()).coerceIn(0.05f, 1f)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (isSelf) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f)
+                },
+                border = if (isSelf) {
+                    androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                } else {
+                    null
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "#$rank",
+                            style = MonoMdStyle.copy(fontWeight = FontWeight.Bold),
+                            color = if (rank == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = entry.handle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (isSelf) {
+                                    Text(
+                                        text = "YOU",
+                                        style = MonoSmStyle.copy(fontSize = 10.sp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "${entry.topArtist} · ${entry.topTrack}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(
+                            text = RecapLeaderboardStore.formatMetricValue(entry, metric),
+                            style = MonoSmStyle.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    HigProgressBar(
+                        progress = fillFrac,
+                        height = 5.dp,
+                        tone = HigProgressTone.Accent,
+                        fillColor = if (isSelf) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (!isSelf) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            HigArmAndConfirmButton(
+                                idleLabel = "Remove",
+                                armedLabel = "Tap again to remove",
+                                onConfirm = { onRemoveCompetitor(entry.handle) },
+                                modifier = Modifier.testTag("leaderboard_remove_${entry.handle.lowercase().replace(' ', '_')}"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Surface(
+            onClick = onShareSelfCode,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .defaultMinSize(minHeight = 48.dp)
+                .fillMaxWidth(),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 12.dp)) {
+                Text(
+                    text = "Share My Ranking Code",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
+        }
+    }
+}

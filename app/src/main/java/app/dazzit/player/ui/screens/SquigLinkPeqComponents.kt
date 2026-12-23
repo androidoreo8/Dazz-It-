@@ -1051,7 +1051,7 @@ fun SquigLinkStudioCard(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text("Include Low / High Shelves", style = MaterialTheme.typography.bodySmall)
-                                Switch(
+                                app.dazzit.player.ui.hig.HigSwitch(
                                     checked = autoEqParams.useBassShelf || autoEqParams.useTrebleShelf,
                                     onCheckedChange = { enabled ->
                                         autoEqParams = autoEqParams.copy(

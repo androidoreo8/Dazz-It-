@@ -120,7 +120,7 @@
         <receiver
             android:name=".widget.DazzWazzItWidgetProvider"
             android:exported="false"
-            android:label="Dazz Wazz It!">
+            android:label="Dazz Wazzit!">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -185,6 +185,13 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/dazzit_trip_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".core.PackageReplacedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
         </receiver>
     </application>
 

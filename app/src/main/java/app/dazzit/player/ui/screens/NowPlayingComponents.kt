@@ -1631,7 +1631,7 @@ fun SmartDjSheet(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
-            Switch(
+            app.dazzit.player.ui.hig.HigSwitch(
                 checked = uiState.settings.smartDjVoice,
                 onCheckedChange = onToggleVoice,
             )
@@ -1659,7 +1659,7 @@ fun SmartDjSheet(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
-            Switch(
+            app.dazzit.player.ui.hig.HigSwitch(
                 checked = uiState.settings.smartTransitions,
                 onCheckedChange = onToggleTransitions,
             )

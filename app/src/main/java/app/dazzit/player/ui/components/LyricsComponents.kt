@@ -700,6 +700,7 @@ fun CanvasLyricsStage(
                                         lyrics = lyrics,
                                         activeLineIdx = activeLineIdx,
                                         effectivePosMs = effectivePosMs,
+                                        isPlaying = isPlaying,
                                         fontScale = fontScale,
                                         autoRomanize = autoRomanize,
                                         swapRomanizationAsMain = swapRomanizationAsMain,
@@ -712,6 +713,7 @@ fun CanvasLyricsStage(
                                         lyrics = lyrics,
                                         activeLineIdx = activeLineIdx,
                                         effectivePosMs = effectivePosMs,
+                                        isPlaying = isPlaying,
                                         fontScale = fontScale,
                                         autoRomanize = autoRomanize,
                                         swapRomanizationAsMain = swapRomanizationAsMain,
@@ -1626,17 +1628,29 @@ private fun JapaneseKaraokeBouncingBallViewport(
     lyrics: TrackLyrics,
     activeLineIdx: Int,
     effectivePosMs: Long,
+    isPlaying: Boolean,
     fontScale: Float,
     autoRomanize: Boolean,
     swapRomanizationAsMain: Boolean,
     romanizedLinesMap: Map<String, String>,
     songLanguageContext: CjkLanguageContext,
 ) {
-    val line = lyrics.lines.getOrNull(activeLineIdx) ?: lyrics.lines.firstOrNull() ?: return
-    val nextTimeMs = lyrics.lines.getOrNull(activeLineIdx + 1)?.timeMs
-    val progress = remember(line, effectivePosMs, nextTimeMs) {
-        LyricsResolver.lineProgressFraction(line, nextTimeMs, effectivePosMs)
-    }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var karaokeOffsetMs by remember { mutableStateOf(KaraokeSyncPrefs.loadGlobalOffsetMs(context)) }
+    val smoothPosState = rememberSmoothKaraokePositionMs(
+        effectivePosMs = effectivePosMs,
+        isPlaying = isPlaying,
+        globalOffsetMs = karaokeOffsetMs,
+    )
+
+    val safeIdx = activeLineIdx.coerceIn(0, (lyrics.lines.size - 1).coerceAtLeast(0))
+    val line = lyrics.lines.getOrNull(safeIdx) ?: lyrics.lines.firstOrNull() ?: return
+    val nextTimeMs = lyrics.lines.getOrNull(safeIdx + 1)?.timeMs
+    val lineStartMs = line.timeMs ?: 0L
+    val lineDurationMs = ((nextTimeMs ?: (lineStartMs + 3_500L)) - lineStartMs).coerceAtLeast(600L)
+    val paceFactor = remember(lineDurationMs) { KaraokeSyncPrefs.paceFactorForDurationMs(lineDurationMs) }
+    val bounceAmpDp = remember(paceFactor) { (19f / paceFactor.coerceIn(0.8f, 1.6f)).coerceIn(10f, 22f) }
+
     val romanized = if (autoRomanize) {
         romanizedLinesMap[line.text]
             ?: LyricsRomanizer.getCached(line.text, songLanguageContext)?.takeIf { it != line.text }
@@ -1647,10 +1661,12 @@ private fun JapaneseKaraokeBouncingBallViewport(
     val tokens = remember(primaryText) {
         primaryText.split(" ").filter { it.isNotBlank() }.ifEmpty { listOf(primaryText) }
     }
+    val smoothPos = smoothPosState.longValue
+    val progress = remember(line, nextTimeMs, smoothPos) {
+        LyricsResolver.lineProgressFraction(line, nextTimeMs, smoothPos)
+    }
     val activeFloatIdx = (tokens.size * progress).coerceIn(0f, (tokens.size - 0.001f).coerceAtLeast(0f))
     val wordIdx = activeFloatIdx.toInt().coerceIn(0, (tokens.size - 1).coerceAtLeast(0))
-    val hopFrac = (activeFloatIdx - wordIdx).coerceIn(0f, 1f)
-    val arcHeightDp = (sin(hopFrac * PI).toFloat() * 18f)
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val unsungColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f)
@@ -1688,13 +1704,25 @@ private fun JapaneseKaraokeBouncingBallViewport(
                     .height(34.dp),
             ) {
                 val trackW = maxWidth
-                val xFrac = if (tokens.size <= 1) progress else ((wordIdx + hopFrac) / tokens.size.toFloat()).coerceIn(0.05f, 0.95f)
-                val ballX = trackW * xFrac - 6.dp
-                val ballY = (22f - arcHeightDp).dp
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val ballSizePx = with(density) { 12.dp.toPx() }
+                val trackWidthPx = with(density) { trackW.toPx() }
+                val baseYPx = with(density) { 22.dp.toPx() }
+                val ampPx = with(density) { bounceAmpDp.dp.toPx() }
                 Box(
                     modifier = Modifier
-                        .offset(x = ballX.coerceAtLeast(0.dp), y = ballY)
                         .size(12.dp)
+                        .graphicsLayer {
+                            // Read smoothPosState inside the compositor phase only (30–185 Hz, zero relayout).
+                            val p = LyricsResolver.lineProgressFraction(line, nextTimeMs, smoothPosState.longValue)
+                            val fIdx = (tokens.size * p).coerceIn(0f, (tokens.size - 0.001f).coerceAtLeast(0f))
+                            val wIdx = fIdx.toInt().coerceIn(0, (tokens.size - 1).coerceAtLeast(0))
+                            val hop = (fIdx - wIdx).coerceIn(0f, 1f)
+                            val arc = sin(hop * PI).toFloat() * ampPx
+                            val xFrac = if (tokens.size <= 1) p else ((wIdx + hop) / tokens.size.toFloat()).coerceIn(0.05f, 0.95f)
+                            translationX = (trackWidthPx * xFrac - ballSizePx * 0.5f).coerceAtLeast(0f)
+                            translationY = baseYPx - arc
+                        }
                         .clip(CircleShape)
                         .background(primaryColor)
                         .testTag("japanese_karaoke_bouncing_ball"),
@@ -1718,6 +1746,14 @@ private fun JapaneseKaraokeBouncingBallViewport(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            KaraokeQuickOffsetBar(
+                offsetMs = karaokeOffsetMs,
+                onChange = { next ->
+                    val clamped = next.coerceIn(KaraokeSyncPrefs.MIN_OFFSET_MS, KaraokeSyncPrefs.MAX_OFFSET_MS)
+                    karaokeOffsetMs = clamped
+                    KaraokeSyncPrefs.saveGlobalOffsetMs(context, clamped)
+                },
+            )
         }
     }
 }
@@ -2431,18 +2467,27 @@ private fun MelodyKaraokeGuideViewport(
     lyrics: TrackLyrics,
     activeLineIdx: Int,
     effectivePosMs: Long,
+    isPlaying: Boolean,
     fontScale: Float,
     autoRomanize: Boolean,
     swapRomanizationAsMain: Boolean,
     romanizedLinesMap: Map<String, String>,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var karaokeOffsetMs by remember { mutableStateOf(KaraokeSyncPrefs.loadGlobalOffsetMs(context)) }
+    val smoothPosState = rememberSmoothKaraokePositionMs(
+        effectivePosMs = effectivePosMs,
+        isPlaying = isPlaying,
+        globalOffsetMs = karaokeOffsetMs,
+    )
+
     val lines = lyrics.lines
     val safeIdx = activeLineIdx.coerceIn(0, (lines.size - 1).coerceAtLeast(0))
     val activeLine = lines.getOrNull(safeIdx)
     val nextLine = lines.getOrNull(safeIdx + 1)
     val lineStart = activeLine?.timeMs ?: 0L
-    val lineEnd = (nextLine?.timeMs ?: (lineStart + 4200L)).coerceAtLeast(lineStart + 800L)
-    val progress = ((effectivePosMs - lineStart).toFloat() / (lineEnd - lineStart).toFloat()).coerceIn(0f, 1f)
+    val lineEnd = (nextLine?.timeMs ?: (lineStart + 4200L)).coerceAtLeast(lineStart + 600L)
+    val lineSpan = (lineEnd - lineStart).coerceAtLeast(1L).toFloat()
 
     // Deterministic decorative note bars per line index for the melody pitch guide
     val noteBars = remember(safeIdx, activeLine?.text) {
@@ -2464,7 +2509,7 @@ private fun MelodyKaraokeGuideViewport(
         verticalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Horizontal melody pitch guide with gliding playhead
+        // Horizontal melody pitch guide with vsync-locked gliding playhead (30–185 Hz, draw-phase only).
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2474,6 +2519,7 @@ private fun MelodyKaraokeGuideViewport(
                 .padding(horizontal = 10.dp, vertical = 10.dp),
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
+                val p = ((smoothPosState.longValue - lineStart).toFloat() / lineSpan).coerceIn(0f, 1f)
                 val staffColor = Color.White.copy(alpha = 0.20f)
                 val barColor = Color(0xFFFF9F0A)
                 for (r in 0..4) {
@@ -2489,7 +2535,7 @@ private fun MelodyKaraokeGuideViewport(
                     val y = size.height * (row / 4f)
                     val x0 = size.width * startFrac
                     val x1 = size.width * (startFrac + widthFrac)
-                    val alpha = if (progress >= startFrac) 1f else 0.65f
+                    val alpha = if (p >= startFrac) 1f else 0.65f
                     drawLine(
                         color = barColor.copy(alpha = alpha),
                         start = androidx.compose.ui.geometry.Offset(x0, y),
@@ -2498,7 +2544,7 @@ private fun MelodyKaraokeGuideViewport(
                         cap = androidx.compose.ui.graphics.StrokeCap.Round,
                     )
                 }
-                val playX = size.width * progress
+                val playX = size.width * p
                 drawLine(
                     color = Color.White.copy(alpha = 0.92f),
                     start = androidx.compose.ui.geometry.Offset(playX, 0f),
@@ -2536,7 +2582,6 @@ private fun MelodyKaraokeGuideViewport(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                val wipeFraction = if (isCurrent) progress else 0f
                 val fillTextColor = Color(0xFFFF3B5C)
                 Box {
                     Text(
@@ -2549,7 +2594,7 @@ private fun MelodyKaraokeGuideViewport(
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                     )
-                    if (isCurrent && wipeFraction > 0.01f) {
+                    if (isCurrent) {
                         Text(
                             text = mainText,
                             style = MaterialTheme.typography.headlineSmall.copy(
@@ -2560,8 +2605,11 @@ private fun MelodyKaraokeGuideViewport(
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             modifier = Modifier.drawWithContent {
-                                clipRect(right = size.width * wipeFraction) {
-                                    this@drawWithContent.drawContent()
+                                val wipe = ((smoothPosState.longValue - lineStart).toFloat() / lineSpan).coerceIn(0f, 1f)
+                                if (wipe > 0.004f) {
+                                    clipRect(right = size.width * wipe) {
+                                        this@drawWithContent.drawContent()
+                                    }
                                 }
                             },
                         )
@@ -2569,5 +2617,57 @@ private fun MelodyKaraokeGuideViewport(
                 }
             }
         }
+
+        KaraokeQuickOffsetBar(
+            offsetMs = karaokeOffsetMs,
+            onChange = { next ->
+                val clamped = next.coerceIn(KaraokeSyncPrefs.MIN_OFFSET_MS, KaraokeSyncPrefs.MAX_OFFSET_MS)
+                karaokeOffsetMs = clamped
+                KaraokeSyncPrefs.saveGlobalOffsetMs(context, clamped)
+            },
+        )
+    }
+}
+
+@Composable
+private fun KaraokeQuickOffsetBar(
+    offsetMs: Int,
+    onChange: (Int) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.30f))
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .testTag("karaoke_global_offset_bar"),
+    ) {
+        Text(
+            text = "−25ms",
+            style = MonoSmStyle.copy(fontSize = 11.sp),
+            color = Color.White.copy(alpha = 0.82f),
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable { onChange(offsetMs - 25) }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+        Text(
+            text = if (offsetMs >= 0) "Sync +${offsetMs}ms" else "Sync ${offsetMs}ms",
+            style = MonoSmStyle.copy(fontSize = 11.sp),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .clickable { onChange(KaraokeSyncPrefs.DEFAULT_LATENCY_LEAD_MS) }
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+        )
+        Text(
+            text = "+25ms",
+            style = MonoSmStyle.copy(fontSize = 11.sp),
+            color = Color.White.copy(alpha = 0.82f),
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable { onChange(offsetMs + 25) }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
     }
 }

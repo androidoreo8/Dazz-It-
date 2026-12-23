@@ -1,18 +1,30 @@
 package app.dazzit.player.ui.hig
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -72,5 +84,66 @@ fun HigCheckmark(
                 join = StrokeJoin.Round,
             ),
         )
+    }
+}
+
+/**
+ * Circular HIG-styled checkbox that replaces stock Material [androidx.compose.material3.Checkbox].
+ * Uses an animated fill, subtle border, haptic tick on toggle, and [HigCheckmark] draw-in.
+ */
+@Composable
+fun HigCheckbox(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    size: Dp = 22.dp,
+) {
+    val colors = rememberHigColors()
+    val haptics = LocalHapticFeedback.current
+    val fillColor by animateColorAsState(
+        targetValue = if (checked) colors.accent else Color.Transparent,
+        animationSpec = higSnappySpring(),
+        label = "higCheckboxFill",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            checked -> colors.accent
+            enabled -> colors.tertiaryLabel
+            else -> colors.separator
+        },
+        animationSpec = higSnappySpring(),
+        label = "higCheckboxBorder",
+    )
+    val interaction = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .clickable(
+                enabled = enabled,
+                role = Role.Checkbox,
+                interactionSource = interaction,
+                indication = null,
+            ) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(!checked)
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(fillColor)
+                .border(width = 1.6.dp, color = borderColor, shape = CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            HigCheckmark(
+                visible = checked,
+                color = Color.White,
+                size = size * 0.62f,
+            )
+        }
     }
 }

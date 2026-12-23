@@ -54,7 +54,7 @@ internal fun DapSettings(close: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Offer as Home app", Modifier.weight(1f))
-                    Switch(home, { enable ->
+                    app.dazzit.player.ui.hig.HigSwitch(home, { enable ->
                         val current = pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
                             PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
                         if (!enable && current?.packageName == context.packageName) {

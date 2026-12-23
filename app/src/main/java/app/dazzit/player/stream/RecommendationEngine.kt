@@ -154,7 +154,7 @@ internal object RecommendationEngine {
     ): List<HomeCardSlide> {
         val heroSlide = HomeCardSlide(
             id = "hero_dazz_wazz_it",
-            title = "Dazz wazz it!",
+            title = "Dazz Wazzit!",
             sourceTag = mode.title,
             isDazzWazzIt = true,
             localCoverUri = activeLocalTrack?.uri

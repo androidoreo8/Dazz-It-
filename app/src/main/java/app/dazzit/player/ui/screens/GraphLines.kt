@@ -72,7 +72,7 @@ internal fun GraphLineOptions(lines: GraphLines) {
         Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
             for (i in lines.names.indices) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = lines.shown[i], onCheckedChange = { value ->
+                    app.dazzit.player.ui.hig.HigCheckbox(checked = lines.shown[i], onCheckedChange = { value ->
                         lines.shown = lines.shown.toMutableList().also { it[i] = value }
                     })
                     FilterChip(selected == i, onClick = { selected = i }, label = { Text(lines.names[i]) },

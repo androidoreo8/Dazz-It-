@@ -358,7 +358,7 @@ fun SelectableBackupSettingsCard(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(
+                    app.dazzit.player.ui.hig.HigCheckbox(
                         checked = section in selectedSections,
                         onCheckedChange = { onToggleSection(section, it) },
                         modifier = Modifier.testTag("backup_cb_${section.name.lowercase()}"),

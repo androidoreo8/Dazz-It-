@@ -111,6 +111,12 @@ object InAppApkInstaller {
             return false
         }
         return runCatching {
+            // Mark that this update was initiated in-app so PackageReplacedReceiver re-opens the app.
+            context.getSharedPreferences(PackageReplacedReceiver.PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(PackageReplacedReceiver.KEY_PENDING_REOPEN, true)
+                .putLong(PackageReplacedReceiver.KEY_REQUESTED_AT_MS, System.currentTimeMillis())
+                .apply()
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",

@@ -225,7 +225,7 @@ private fun SmartLyricModelRow(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(
+                app.dazzit.player.ui.hig.HigCheckbox(
                     checked = checked,
                     onCheckedChange = onCheckedChange,
                     modifier = Modifier.testTag("smart_lyric_cb_${info.language.name.lowercase()}_${info.tier.name.lowercase()}"),
