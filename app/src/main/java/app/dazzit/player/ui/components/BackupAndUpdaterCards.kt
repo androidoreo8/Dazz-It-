@@ -194,33 +194,16 @@ fun GitHubUpdaterSettingsCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                app.dazzit.player.core.UpdateChannel.entries.forEach { ch ->
-                    val isSelected = ch == selectedChannel
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        border = if (isSelected) {
-                            androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
-                        } else {
-                            null
-                        },
-                        onClick = { onSelectChannel(ch) },
-                        modifier = Modifier.testTag("updater_channel_${ch.id}"),
-                    ) {
-                        Text(
-                            text = ch.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-            }
+            app.dazzit.player.ui.hig.HigSegmentedControl(
+                options = app.dazzit.player.core.UpdateChannel.entries.map { it.label },
+                selectedIndex = app.dazzit.player.core.UpdateChannel.entries.indexOf(selectedChannel).coerceAtLeast(0),
+                onSelect = { idx ->
+                    app.dazzit.player.core.UpdateChannel.entries.getOrNull(idx)?.let(onSelectChannel)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("updater_channel_segmented"),
+            )
             if (!statusMessage.isNullOrBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(

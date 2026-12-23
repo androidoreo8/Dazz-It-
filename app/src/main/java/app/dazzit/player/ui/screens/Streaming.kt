@@ -2529,14 +2529,16 @@ private fun ScrobblingCard(vm: DazzitViewModel) {
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        OutlinedTextField(
-                            value = authApiSecret,
-                            onValueChange = { authApiSecret = it; authError = null },
-                            label = { Text("Shared Secret") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        if (service != ScrobbleServiceType.LIBRE_FM) {
+                            OutlinedTextField(
+                                value = authApiSecret,
+                                onValueChange = { authApiSecret = it; authError = null },
+                                label = { Text("Shared Secret") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                     authError?.let { err ->
                         Text(
@@ -2644,13 +2646,15 @@ private fun DiscordRichPresenceCard(vm: DazzitViewModel) {
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = when (status.connectionState) {
-                            DiscordConnectionState.CONNECTED ->
+                        text = when {
+                            status.connectionState == DiscordConnectionState.CONNECTED ->
                                 "Connected${status.discordUsername?.let { " · $it" } ?: ""} · ${status.activeStatusLabel}"
-                            else -> "${status.connectionState.label}${if (!status.hasToken) " · No token" else ""}"
+                            status.hasToken ->
+                                "Linked${status.discordUsername?.let { " · $it" } ?: ""} · ${status.activeStatusLabel}"
+                            else -> "${status.connectionState.label} · Not linked"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (status.connectionState == DiscordConnectionState.CONNECTED) {
+                        color = if (status.connectionState == DiscordConnectionState.CONNECTED || status.hasToken) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -2728,9 +2732,9 @@ private fun DiscordRichPresenceCard(vm: DazzitViewModel) {
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(if (status.hasToken) "Reconnect Discord" else "Sign in with Discord")
+                    Text(if (status.hasToken || status.connectionState == DiscordConnectionState.CONNECTED) "Linked · Reconnect" else "Sign in with Discord")
                 }
-                if (status.hasToken) {
+                if (status.hasToken || status.connectionState == DiscordConnectionState.CONNECTED) {
                     TextButton(
                         onClick = vm::disconnectDiscord,
                         modifier = Modifier.testTag("discord_rp_disconnect_button"),
@@ -2787,6 +2791,17 @@ private fun DiscordRichPresenceCard(vm: DazzitViewModel) {
                 }
             }
 
+            OutlinedTextField(
+                value = config.appName,
+                onValueChange = { vm.setDiscordPresenceConfig(config.copy(appName = it)) },
+                label = { Text("Activity Name (\"Listening to ...\")") },
+                placeholder = { Text("Dazz It!") },
+                singleLine = true,
+                supportingText = { Text("Changes the \"Listening to ${config.appName.ifBlank { "Dazz It!" }}\" header in Discord.") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("discord_rp_app_name_input"),
+            )
             OutlinedTextField(
                 value = config.detailsTemplate,
                 onValueChange = { vm.setDiscordPresenceConfig(config.copy(detailsTemplate = it)) },

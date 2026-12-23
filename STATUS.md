@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.1-beta.4: `dazu!` Stability, Stream Cache Slider, Discord/Libre.fm Fixes, Segmented Controls & Apple Settings Margins
+
+- **`dazu!` Mid-Song Jump Fix (`DazuOsuVisualizerScreen.kt`):** Locked `osuBeatmap` per `(track, duration, tier, approachSpeed, circleScale)` so live `measured` telemetry updates never wipe, renumber, or teleport visible circles/sliders mid-song (first scan upgrades only future objects past `sourceMs + 1600ms`).
+- **Stream Cache Limit Slider (`Policy.kt`, `SongCache.kt`, `StorageAndSyncSettingsCards.kt`):** Replaced broken GB chips with a smooth slider (`50 MB → 10 GB → ∞ Unlimited`), editable custom MB number box, and `∞` chip.
+- **Discord & Libre.fm Fixes (`DiscordPresenceClient.kt`, `Streaming.kt`):** Fixed Discord status/button updates when linked/connected; added editable **Activity Name (`"Listening to ..."`)** input bound to `config.appName`; removed unnecessary `Shared Secret` field for **Libre.fm** (kept for Last.fm).
+- **Update Channel & Apple Margins (`BackupAndUpdaterCards.kt`, `SettingsScreen.kt`):** Upgraded Update Channel (`Stable / Beta / Nightly`, persisted via `SharedPreferences`) to draggable `HigSegmentedControl`, and applied Apple inset-grouped spacing (`20dp` horizontal, `18dp` section gaps, airy `SectionHeader` padding).
+
 ## v1.0.1-beta.3: `Obby` Full-App Shell (`Daxx` / `Obby`), Floating Chrome & Clean-Room Foundations
 
 - **Shell Registry & First-Launch Picker (`AppUiShellHost.kt`, `ObbyShellChrome.kt`, `MainActivity.kt`):** Renamed `XROSS_MEDIA_BAR` display title to **`"Daxx"`** and added **`AppUiShell.OBBY` (`"Obby"`)**. Added `FirstLaunchShellPickerDialog` (`ObbyShellPrefs`) shown once after splash; picking **`Obby`** on first startup auto-pairs Player UI with **Dazzle (`APPLE_MUSIC`)**.

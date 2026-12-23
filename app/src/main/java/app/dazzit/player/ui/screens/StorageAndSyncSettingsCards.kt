@@ -274,18 +274,78 @@ internal fun StorageAndDownloadsSettingsCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-            // Cache limit & clear cache
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Stream Cache Limit", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(1, 2, 5, 10).forEach { n ->
-                        FilterChip(
-                            selected = options.limitGb == n,
-                            onClick = { vm.streamOptions(options.copy(limitGb = n)) },
-                            label = { Text("$n GB") },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                        )
-                    }
+            // Cache limit (slider to ∞ + custom MB input) & clear cache
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val maxSliderMb = 10_240f
+                val unlimitedNotch = 10_500f
+                val sliderValue = if (options.isUnlimitedCache()) {
+                    unlimitedNotch
+                } else {
+                    options.limitMb.toFloat().coerceIn(50f, maxSliderMb)
+                }
+                val customInputState = androidx.compose.runtime.remember(options.limitMb) {
+                    androidx.compose.runtime.mutableStateOf(if (options.isUnlimitedCache()) "" else options.limitMb.toString())
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Stream Cache Limit", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = options.formattedCacheLimit(),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("stream_cache_limit_label"),
+                    )
+                }
+                androidx.compose.material3.Slider(
+                    value = sliderValue,
+                    onValueChange = { raw ->
+                        val nextMb = if (raw >= unlimitedNotch - 120f) {
+                            app.dazzit.player.stream.UNLIMITED_STREAM_CACHE_MB
+                        } else {
+                            (raw / 50f).toInt().coerceAtLeast(1) * 50
+                        }
+                        vm.streamOptions(options.copy(limitMb = nextMb))
+                    },
+                    valueRange = 50f..unlimitedNotch,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("stream_cache_limit_slider"),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = customInputState.value,
+                        onValueChange = { text: String ->
+                            val digits = text.filter { ch -> ch.isDigit() }.take(7)
+                            customInputState.value = digits
+                            val parsed = digits.toIntOrNull()
+                            if (parsed != null && parsed >= 10) {
+                                vm.streamOptions(options.copy(limitMb = parsed))
+                            }
+                        },
+                        label = { Text("Custom (MB)") },
+                        singleLine = true,
+                        placeholder = { Text("e.g. 500") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("stream_cache_custom_mb_input"),
+                    )
+                    FilterChip(
+                        selected = options.isUnlimitedCache(),
+                        onClick = {
+                            vm.streamOptions(options.copy(limitMb = app.dazzit.player.stream.UNLIMITED_STREAM_CACHE_MB))
+                        },
+                        label = { Text("∞") },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("stream_cache_unlimited_chip"),
+                    )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),

@@ -29,15 +29,22 @@ class SongCache(
         mixed = prefs.getBoolean("mixed", false),
         mode = CacheMode.entries.find { it.name == prefs.getString("mode", "") } ?: CacheMode.AUTO,
         limitGb = prefs.getInt("limit", 5),
+        limitMb = prefs.getInt("limit_mb", prefs.getInt("limit", 5) * 1000),
         bufferSeconds = prefs.getInt("buffer_seconds", DEFAULT_STREAM_BUFFER_SECONDS)
             .coerceIn(MIN_STREAM_BUFFER_SECONDS, MAX_STREAM_BUFFER_SECONDS),
     )
         set(value) {
-            val normalized = value.copy(bufferSeconds = value.clampedBufferSeconds())
+            val normalizedLimitMb = if (value.limitMb < 0) UNLIMITED_STREAM_CACHE_MB else value.limitMb.coerceAtLeast(1)
+            val normalized = value.copy(
+                limitMb = normalizedLimitMb,
+                limitGb = if (normalizedLimitMb < 0) value.limitGb else (normalizedLimitMb / 1000).coerceAtLeast(1),
+                bufferSeconds = value.clampedBufferSeconds(),
+            )
             field = normalized
             prefs.edit().putString("resolver", normalized.preferred.name).putBoolean("fallback", normalized.fallback)
                 .putBoolean("local", normalized.preferLocal).putBoolean("mixed", normalized.mixed)
                 .putString("mode", normalized.mode.name).putInt("limit", normalized.limitGb)
+                .putInt("limit_mb", normalized.limitMb)
                 .putInt("buffer_seconds", normalized.bufferSeconds).apply()
         }
 
@@ -45,11 +52,17 @@ class SongCache(
         .sortedByDescending { it.lastModified() }
 
     @Synchronized fun trim(limit: Int = settings.limitGb) {
-        if (limit == 0) epoch++
-        var remaining = limit * 1_000_000_000L
+        if (limit == 0) {
+            epoch++
+            for (dir in entries()) dir.deleteRecursively()
+            return
+        }
+        val mb = settings.limitMb
+        if (mb < 0) return // Unlimited cache
+        var remaining = mb.toLong() * 1_000_000L
         for (dir in entries()) {
             val size = dir.listFiles().orEmpty().sumOf { it.length() }
-            if (size > remaining || limit == 0) dir.deleteRecursively() else remaining -= size
+            if (size > remaining) dir.deleteRecursively() else remaining -= size
         }
     }
 

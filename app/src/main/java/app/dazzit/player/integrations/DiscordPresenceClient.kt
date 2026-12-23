@@ -252,7 +252,14 @@ class DiscordPresenceClient(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _status = MutableStateFlow(
-        DiscordStatusSnapshot(hasToken = tokenStore.loadToken() != null),
+        run {
+            val initialHasToken = tokenStore.loadToken() != null
+            DiscordStatusSnapshot(
+                connectionState = if (initialHasToken) DiscordConnectionState.CONNECTED else DiscordConnectionState.DISCONNECTED,
+                hasToken = initialHasToken,
+                activeStatusLabel = if (initialHasToken) "Linked (OAuth2)" else "Offline",
+            )
+        },
     )
     val status: StateFlow<DiscordStatusSnapshot> = _status.asStateFlow()
 

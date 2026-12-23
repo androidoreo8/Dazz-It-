@@ -505,8 +505,7 @@ private fun DazuPlayfieldStage(
     }
     var sourceMs by remember(track?.id) { mutableLongStateOf(positionMs) }
     val measured = visualScore(track, cfg.beatDensity, isPlaying) { sourceMs }
-    val osuBeatmap = remember(
-        measured,
+    val beatmapKey = remember(
         track?.id,
         durationMs,
         cfg.difficultyTier,
@@ -514,6 +513,9 @@ private fun DazuPlayfieldStage(
         cfg.circleScale,
         baseVibe.category,
     ) {
+        Triple(track?.id ?: track?.title ?: "dazu", durationMs, Triple(cfg.difficultyTier, cfg.approachSpeed, cfg.circleScale))
+    }
+    val initialBeatmap = remember(beatmapKey) {
         val analysis = if (measured.isNotEmpty()) {
             OsuBeatmapEngine.buildAnalysisFromScan(measured, durationMs)
         } else {
@@ -528,6 +530,29 @@ private fun DazuPlayfieldStage(
             circleScaleMult = cfg.circleScale,
         )
     }
+    // Lock the beatmap once generated so live streaming telemetry updates never wipe,
+    // renumber, or teleport visible circles/sliders mid-song. If a real scan finishes
+    // after a placeholder vibe map was shown, only replace objects strictly in the future.
+    var lockedBeatmap by remember(beatmapKey) { mutableStateOf(initialBeatmap) }
+    var upgradedFromScan by remember(beatmapKey) { mutableStateOf(measured.isNotEmpty()) }
+    LaunchedEffect(beatmapKey, measured.isNotEmpty()) {
+        if (!upgradedFromScan && measured.isNotEmpty()) {
+            val cutoffMs = sourceMs + 1600L
+            val scanned = OsuBeatmapEngine.generateBeatmapForTier(
+                trackKey = track?.id ?: track?.title ?: "dazu",
+                analysis = OsuBeatmapEngine.buildAnalysisFromScan(measured, durationMs),
+                audioFingerprint = durationMs xor (track?.title?.hashCode()?.toLong() ?: 0L),
+                tier = cfg.difficultyTier,
+                approachSpeedMult = cfg.approachSpeed,
+                circleScaleMult = cfg.circleScale,
+            )
+            val kept = lockedBeatmap.objects.filter { it.endTimeMs <= cutoffMs }
+            val future = scanned.objects.filter { it.timeMs > cutoffMs }
+            lockedBeatmap = scanned.copy(objects = (kept + future).sortedBy { it.timeMs })
+            upgradedFromScan = true
+        }
+    }
+    val osuBeatmap = lockedBeatmap
     val comboNumberPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE

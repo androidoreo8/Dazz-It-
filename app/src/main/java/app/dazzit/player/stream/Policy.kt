@@ -9,6 +9,7 @@ enum class Resolver { InnerTube, NewPipeExtractor }
 const val DEFAULT_STREAM_BUFFER_SECONDS = 15
 const val MIN_STREAM_BUFFER_SECONDS = 5
 const val MAX_STREAM_BUFFER_SECONDS = 60
+const val UNLIMITED_STREAM_CACHE_MB = -1
 
 data class StreamSettings(
     val preferred: Resolver = Resolver.InnerTube,
@@ -16,11 +17,21 @@ data class StreamSettings(
     val mixed: Boolean = false,
     val preferLocal: Boolean = true,
     val limitGb: Int = 5,
+    val limitMb: Int = limitGb * 1000,
     val mode: CacheMode = CacheMode.AUTO,
     val bufferSeconds: Int = DEFAULT_STREAM_BUFFER_SECONDS,
 ) {
     fun clampedBufferSeconds(): Int =
         bufferSeconds.coerceIn(MIN_STREAM_BUFFER_SECONDS, MAX_STREAM_BUFFER_SECONDS)
+
+    fun isUnlimitedCache(): Boolean = limitMb < 0
+
+    fun formattedCacheLimit(): String = when {
+        limitMb < 0 -> "∞ Unlimited"
+        limitMb >= 1000 && limitMb % 1000 == 0 -> "${limitMb / 1000} GB"
+        limitMb >= 1000 -> String.format(Locale.US, "%.1f GB (%d MB)", limitMb / 1000f, limitMb)
+        else -> "$limitMb MB"
+    }
 
     fun <T : Any> resolve(attempt: (Resolver) -> T): T {
         try {

@@ -523,8 +523,8 @@ fun SettingsScreen(
                             .nestedScroll(collapseState.nestedScrollConnection)
                             .observeVerticalScrollForChrome(collapseState)
                             .testTag("settings_search_results"),
-                        contentPadding = PaddingValues(horizontal = adaptive.horizontalPadding, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
                         var matchCount = 0
 
@@ -3456,7 +3456,7 @@ internal fun SectionHeader(title: String, modifier: Modifier = Modifier) {
         color = higColors.secondaryLabel,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.padding(start = 4.dp, bottom = 2.dp),
+        modifier = modifier.padding(start = 12.dp, top = 14.dp, bottom = 6.dp),
     )
 }
 
