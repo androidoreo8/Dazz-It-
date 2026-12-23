@@ -712,7 +712,7 @@ data class UserSettings(
     val directSourceStreamEnabled: Boolean = false,
     val smartLyricSyncEnabled: Boolean = false,
     val smartLyricEnabledModels: Set<String> = emptySet(),
-    val githubUpdaterRepoSlug: String = "",
+    val githubUpdaterRepoSlug: String = "androidoreo8/Dazz-It-",
     val updaterNeverRemindVersion: String = "",
     val updaterSnoozedUntilMs: Long = 0L,
 )
@@ -1111,7 +1111,7 @@ class SettingsRepository(private val context: Context) {
             directSourceStreamEnabled = prefs[Keys.DIRECT_SOURCE_STREAM_ENABLED] ?: false,
             smartLyricSyncEnabled = prefs[Keys.SMART_LYRIC_SYNC_ENABLED] ?: false,
             smartLyricEnabledModels = decodeOrDefault(prefs[Keys.SMART_LYRIC_ENABLED_MODELS_JSON]) { emptyList<String>() }.toSet(),
-            githubUpdaterRepoSlug = prefs[Keys.GITHUB_UPDATER_REPO_SLUG].orEmpty().trim(),
+            githubUpdaterRepoSlug = prefs[Keys.GITHUB_UPDATER_REPO_SLUG]?.trim()?.takeIf { it.isNotBlank() } ?: "androidoreo8/Dazz-It-",
             updaterNeverRemindVersion = prefs[Keys.UPDATER_NEVER_REMIND_VERSION].orEmpty().trim(),
             updaterSnoozedUntilMs = prefs[Keys.UPDATER_SNOOZED_UNTIL_MS] ?: 0L,
         )

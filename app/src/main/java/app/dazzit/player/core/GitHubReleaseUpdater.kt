@@ -53,6 +53,7 @@ enum class UpdateChannel(val id: String, val label: String) {
  * APK URL via system intent — never downloads/executes dynamic code inside the app.
  */
 object GitHubReleaseUpdater {
+    const val DEFAULT_REPO_SLUG = "androidoreo8/Dazz-It-"
     private const val PREFS_NAME = "dazzit_updater_prefs"
     private const val KEY_CHANNEL = "update_channel"
     private val json = Json { ignoreUnknownKeys = true }
@@ -125,12 +126,7 @@ object GitHubReleaseUpdater {
         snoozedUntilMs: Long,
         channel: UpdateChannel = UpdateChannel.STABLE,
     ): Result<CheckedUpdateResult> = withContext(Dispatchers.IO) {
-        val slug = normalizeSlug(repoSlug)
-        if (slug.isEmpty()) {
-            return@withContext Result.failure(
-                IllegalArgumentException("Enter a GitHub repository slug (owner/repo)."),
-            )
-        }
+        val slug = normalizeSlug(repoSlug).ifEmpty { DEFAULT_REPO_SLUG }
         runCatching {
             val endpointUrl = if (channel == UpdateChannel.STABLE) {
                 "https://api.github.com/repos/$slug/releases/latest"

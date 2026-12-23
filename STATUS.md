@@ -2,6 +2,7 @@
 
 ## v1.0.0-beta.2 (Started): DAP Direct Output (Internal Wired DAC Rate-Match & Vendor HAL Hint)
 
+- **Automatic Updater Repo & Pill Preview Cleanup (`GitHubReleaseUpdater.kt`, `SettingsRepository.kt`, `SettingsScreen.kt`):** Defaulted `githubUpdaterRepoSlug` to `androidoreo8/Dazz-It-` (with fallback to `DEFAULT_REPO_SLUG` when blank) so updates work automatically without manual repo entry, and removed the **Update Pill Preview** toggle from Settings.
 - **DAP Direct Output (`DapDirectOutput.kt`, `LocalAudioEngine.kt`, `SettingsScreen.kt`):** Added clean-room internal DAC direct-output helper targeting Android DAPs (including **Surfans F20 Pro+**, FiiO, HiBy, Shanling, iBasso, Cayin, Walkman). Routes `AudioTrack` explicitly to wired/line outputs when no USB DAC is connected, keeps track-matched sample rate & bit depth, exposes an opt-in safe `AudioManager.setParameters(key=value)` vendor hint hook, and surfaces a live diagnostic report under **Settings → DAC / Audio Output → DAP Direct Output** (searchable via `dap`, `surfans`, `fiio`, `hiby`, `shanling`, `ibasso`, `rate-match`, `internal dac`). Keeps `rust-core/src/fidelity.rs` strictly honest (never fakes `"Bit-Perfect"`).
 
 ## Beta 1 Patch: Dazzer Points Breakdown Window, Theme-Blue Toggles & Unit Test Sync

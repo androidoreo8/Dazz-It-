@@ -781,7 +781,6 @@ fun SettingsScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SettingsSwitchRow(Icons.Outlined.Security, "Allow HTTP for local servers", settings.allowLocalHttpForModules, "settings_search_allow_local_http", onSetAllowLocalHttpForModules)
                                     SettingsSwitchRow(Icons.Outlined.DarkMode, "Dark Surface", settings.darkTheme, "settings_search_dark_theme", onToggleDarkTheme)
-                                    SettingsSwitchRow(Icons.Outlined.CloudDownload, "Update Pill Preview", uiState.appUpdate.updateAvailable, "settings_search_app_update", onPreviewAppUpdate)
                                     SettingsSwitchRow(Icons.Outlined.Analytics, "Performance Telemetry", settings.performanceTelemetryEnabled, "settings_search_telemetry", onSetPerformanceTelemetryEnabled)
                                     val searchDazzerMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsStateWithLifecycle()
                                     SettingsNavRow(
@@ -1912,15 +1911,6 @@ fun SettingsScreen(
                                     value = settings.activeThemePackName ?: "JSON",
                                     onClick = { themeLauncher.launch(arrayOf("application/json", "text/plain")) },
                                     tag = "settings_import_custom_theme",
-                                )
-                            }
-                            item(key = "app_update_preview") {
-                                SettingsSwitchRow(
-                                    icon = Icons.Outlined.CloudDownload,
-                                    title = "Update Pill Preview",
-                                    checked = uiState.appUpdate.updateAvailable,
-                                    tag = "settings_preview_app_update_toggle",
-                                    onToggle = onPreviewAppUpdate,
                                 )
                             }
                             item(key = "grp_security_privacy") {
