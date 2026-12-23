@@ -497,7 +497,11 @@ fun XmbAudioPipelineSheet(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                TextButton(onClick = onDismiss) { Text("Back to listening") }
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Back to listening",
+                    onClick = onDismiss,
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                )
             }
         }
         return

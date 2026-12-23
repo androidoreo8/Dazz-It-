@@ -14,6 +14,10 @@ enum class AbSlot { A, B }
 object AbCompareSessionBus {
     var maskSpoilers: Boolean by androidx.compose.runtime.mutableStateOf(false)
     var spoilerSeed: Int by androidx.compose.runtime.mutableIntStateOf(0)
+    var bypassAllEqActive: Boolean by androidx.compose.runtime.mutableStateOf(false)
+    var onSwapTrackAtPosition: ((LibraryTrack, Long) -> Unit)? = null
+    var onApplyBypassAllEq: ((Boolean) -> Unit)? = null
+    var onSelectRoute: ((AbRouteTarget) -> Unit)? = null
 }
 
 enum class AbxChoice { A, B, X }

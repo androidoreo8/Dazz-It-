@@ -847,6 +847,18 @@ private data class StreamInfoRowItem(
     val onClick: (() -> Unit)? = null,
 )
 
+/**
+ * Apple-style rubber-band displacement curve for 4-direction transport button flicks.
+ * Keeps finger tracking physical and bounded in Up / Down / Left / Right directions.
+ */
+internal fun transportRubberBand(dragPx: Float, limitPx: Float = 28f): Float {
+    if (dragPx == 0f || limitPx <= 0f) return 0f
+    val c = 0.55f
+    val absD = kotlin.math.abs(dragPx)
+    val mag = (absD * limitPx * c) / (limitPx + c * absD)
+    return if (dragPx < 0f) -mag else mag
+}
+
 @Composable
 fun FileInfoSheet(
     uiState: DazzitUiState,
@@ -855,6 +867,36 @@ fun FileInfoSheet(
     onViewLocalMetadata: ((LibraryCategory, String) -> Unit)? = null,
     onDismiss: () -> Unit = {},
 ) {
+    if (app.dazzit.player.core.AbCompareSessionBus.maskSpoilers) {
+        val msg = remember(app.dazzit.player.core.AbCompareSessionBus.spoilerSeed) {
+            app.dazzit.player.core.BlindSpoilerMessages.pick(app.dazzit.player.core.AbCompareSessionBus.spoilerSeed)
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "AUDIO INFO HIDDEN",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = msg,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            app.dazzit.player.ui.hig.HigButton(
+                text = "Back to listening",
+                onClick = onDismiss,
+                style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+            )
+        }
+        return
+    }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val extraActions = LocalPlayerExtraActions.current

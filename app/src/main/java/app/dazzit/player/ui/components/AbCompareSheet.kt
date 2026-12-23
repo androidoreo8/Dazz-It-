@@ -548,10 +548,27 @@ fun AbCompareSheetHost(
     }
     var showResults by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
-    // Publish live spoiler-shield state to Lyrics, Audio Info & Pipeline sheets.
+    // Publish live spoiler-shield state & live audio path hooks to Lyrics, Audio Info, Pipeline, and ViewModel.
     androidx.compose.runtime.LaunchedEffect(abState.shouldMaskAudioSpoilers, abState.blindTrials) {
         app.dazzit.player.core.AbCompareSessionBus.maskSpoilers = abState.shouldMaskAudioSpoilers
         app.dazzit.player.core.AbCompareSessionBus.spoilerSeed = abState.blindTrials + track.id.hashCode()
+    }
+    androidx.compose.runtime.LaunchedEffect(abState.active, abState.bypassAllEq) {
+        val wantBypass = abState.active && abState.bypassAllEq
+        app.dazzit.player.core.AbCompareSessionBus.bypassAllEqActive = wantBypass
+        app.dazzit.player.core.AbCompareSessionBus.onApplyBypassAllEq?.invoke(wantBypass)
+    }
+    androidx.compose.runtime.LaunchedEffect(abState.active, abState.activeSlot) {
+        if (!abState.active) return@LaunchedEffect
+        val targetTrack = if (abState.activeSlot == app.dazzit.player.core.AbSlot.A) abState.slotA else abState.slotB
+        if (targetTrack != null && targetTrack.id != track.id) {
+            app.dazzit.player.core.AbCompareSessionBus.onSwapTrackAtPosition?.invoke(targetTrack, uiState.positionMs)
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(abState.active, abState.activeRouteSlot, abState.routeA, abState.routeB) {
+        if (!abState.active) return@LaunchedEffect
+        val route = if (abState.activeRouteSlot == app.dazzit.player.core.AbSlot.A) abState.routeA else abState.routeB
+        app.dazzit.player.core.AbCompareSessionBus.onSelectRoute?.invoke(route)
     }
 
     if (showResults) {

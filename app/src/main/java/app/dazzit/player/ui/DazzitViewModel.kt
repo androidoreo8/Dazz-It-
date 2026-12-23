@@ -850,6 +850,31 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         runCatching { corePlayer.setObserver(observer) }
         runCatching { UiSoundEngine.init(application) }
         PlaybackSessionBridge.registerTransport(sessionTransport)
+        // Wire live A/B & ABX Compare audio path hooks across all decks.
+        var savedEqBeforeAb: Boolean? = null
+        var savedGeqBeforeAb: Boolean? = null
+        app.dazzit.player.core.AbCompareSessionBus.onApplyBypassAllEq = { bypass ->
+            if (bypass) {
+                if (savedEqBeforeAb == null) {
+                    val cur = _uiState.value
+                    savedEqBeforeAb = cur.eqEnabled
+                    savedGeqBeforeAb = cur.settings.graphicEqEnabled
+                }
+                toggleEqEnabled(false)
+                setGraphicEqEnabled(false)
+            } else {
+                savedEqBeforeAb?.let { toggleEqEnabled(it) }
+                savedGeqBeforeAb?.let { setGraphicEqEnabled(it) }
+                savedEqBeforeAb = null
+                savedGeqBeforeAb = null
+            }
+        }
+        app.dazzit.player.core.AbCompareSessionBus.onSwapTrackAtPosition = { target, posMs ->
+            selectTrackAndPlay(target)
+            if (posMs > 0L) {
+                mainHandler.postDelayed({ seekTo(posMs) }, 220L)
+            }
+        }
         viewModelScope.launch {
             _uiState.map { it.activeTrack }.distinctUntilChanged { a, b -> sameSong(a, b) }.collect { song ->
                 lyricsJob?.cancel()

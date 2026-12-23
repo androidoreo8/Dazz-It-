@@ -135,6 +135,20 @@ fun BottomLyricsCaptionStrip(
     modifier: Modifier = Modifier,
 ) {
     if (!visible) return
+    if (app.dazzit.player.core.AbCompareSessionBus.maskSpoilers) {
+        val msg = remember(app.dazzit.player.core.AbCompareSessionBus.spoilerSeed) {
+            app.dazzit.player.core.BlindSpoilerMessages.pick(app.dazzit.player.core.AbCompareSessionBus.spoilerSeed)
+        }
+        Text(
+            text = msg,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+        return
+    }
     val motion = LocalDazzitMotion.current
     val effectivePosMs = (positionMs + lyricsOffsetMs).coerceAtLeast(0L)
     val isUnsynced = lyrics != null && !lyrics.isSynced && lyrics.lines.isNotEmpty()
@@ -395,6 +409,30 @@ fun CanvasLyricsStage(
     headerTrailing: @Composable (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    if (app.dazzit.player.core.AbCompareSessionBus.maskSpoilers) {
+        val msg = remember(app.dazzit.player.core.AbCompareSessionBus.spoilerSeed) {
+            app.dazzit.player.core.BlindSpoilerMessages.pick(app.dazzit.player.core.AbCompareSessionBus.spoilerSeed)
+        }
+        Box(
+            modifier = modifier.fillMaxSize().padding(32.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Blind A/B Active",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        return
+    }
     val motion = LocalDazzitMotion.current
     var showMetadataRetryDialog by remember { mutableStateOf(false) }
     var lastHandledFailureToken by remember { mutableIntStateOf(lyricsLookupFailedToken) }

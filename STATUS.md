@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.3-nightly.9: Fixes `.8` CI (`TextButton`), Live `A/B` Audio Hooks & Spoiler Shields, 4-Direction Elastic Transport Tracking & **DazzU "Find My Target Graph"**
+
+- **Fixed `.8` CI Compile Error (`XmbAudioPipeline.kt`):** Replaced unresolved `TextButton` with `HigButton` in the Pipeline Blind Spoiler Shield.
+- **#1 — 4-Direction Apple-Style Elastic Transport Tracking (`NowPlayingComponents.kt`, `XmbNowPlayingScreen.kt`, `AnalogPlayerChrome.kt`, `CoverFlowNowPlayingScreen.kt`):** Added `transportRubberBand(...)` + `higSnappySpring()` `graphicsLayer { translationX; translationY }` tracking across all 3 Now Playing decks (`Daxx` & `Obby` parity).
+- **#2 — Live `A/B` / `ABX` Audio Path Wiring & Complete Spoiler Shields (`AbCompareEngine.kt`, `AbCompareSheet.kt`, `DazzitViewModel.kt`, `LyricsComponents.kt`, `NowPlayingComponents.kt`):** Wired live `Bypass All EQ & DSP` (save & restore PEQ/GEQ), position-locked Slot A ↔ Slot B track swap, and route hook in `AbCompareSessionBus`; shielded **Lyrics** (`BottomLyricsCaptionStrip` & `CanvasLyricsStage`), **Audio Info** (`FileInfoSheet`), and **Pipeline** (`XmbAudioPipelineSheet`) with random `BlindSpoilerMessages` quips.
+- **#4 — DazzU "Find My Target Graph" (`SoundProfilePreferenceEngine.kt`, `DazzUSoundProfileScreen.kt`):** Required starting FR reference graph selector (5 clean-room curves), adaptive A/B test relative to that reference, mini FR curve preview, and persistent **Save Target Graph** library (`SharedPreferences`) for one-tap reuse.
+
 ## v1.0.3-nightly.8: Zero Stock `DropdownMenu`s Left (`HigPopoverMenu`) & Account-Menu `Friend Leaderboards` Entry
 
 - **Zero Stock `DropdownMenu(` Left:** Replaced all 6 remaining `DropdownMenu(...)` calls (`DapSettings.kt`, `LinkSettings.kt`, `PlayerControlOptions.kt`, `PlayerUiStudioScreen.kt`, `Streaming.kt` ×2) with **`HigPopoverMenu`**. (Now **0** stock `Switch`, `Checkbox`, `RadioButton`, or `DropdownMenu` left across the entire app!)

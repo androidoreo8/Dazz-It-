@@ -1240,6 +1240,16 @@ private fun CoverFlowTransportBar(
         ) {
             var modeDragX by remember { mutableFloatStateOf(0f) }
             var modeDragY by remember { mutableFloatStateOf(0f) }
+            val modeOffsetX by animateFloatAsState(
+                targetValue = transportRubberBand(modeDragX, 26f),
+                animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
+                label = "modeFlickX",
+            )
+            val modeOffsetY by animateFloatAsState(
+                targetValue = transportRubberBand(modeDragY, 26f),
+                animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
+                label = "modeFlickY",
+            )
             val modeIcon = when (uiState.playbackMode) {
                 PlaybackMode.SMART_SHUFFLE -> Icons.Outlined.ShuffleOn
                 PlaybackMode.SMART_DJ -> Icons.Outlined.AutoAwesome
@@ -1251,6 +1261,12 @@ private fun CoverFlowTransportBar(
             Box(
                 modifier = Modifier
                     .size(navBtnSize)
+                    .graphicsLayer {
+                        if (motion.enabled) {
+                            translationX = modeOffsetX
+                            translationY = modeOffsetY
+                        }
+                    }
                     .applePressScale(0.92f)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
