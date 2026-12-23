@@ -144,6 +144,7 @@ import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalPlayerUiSfx
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
+import app.dazzit.player.ui.theme.applePressScale
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.min

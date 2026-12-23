@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.5-nightly.1: Rolled Patch After `.9` — Fix Last 2 Imports (`fillMaxWidth`, `applePressScale`)
+
+- **Patch Roll (`AGENTS.md` scheme):** Rolled `v1.0.4-nightly.9` → **`v1.0.5-nightly.1`** (`versionCode = 44`).
+- **Fixed `.9` CI Errors (Only 2 imports across 21 files!):** Added `fillMaxWidth` in `AudioCodecBadge.kt` and `applePressScale` in `NowPlayingComponents.kt`. (`Rust checks (host)` including `usb::dual_dac` already passed `fmt`, `clippy`, and tests on the first try!)
+
 ## v1.0.4-nightly.9: Complete TODO Roll-Up — Zero Stock Material Controls/Dialogs/Sheets, Live `QueueFlickButton`, `seekbarFollowPlayhead`, Dual Play Counts, History Search/Swipe, Edge Fades & Rust `usb::dual_dac`
 
 - **Stock Material UI Sweep Complete:** `0` `Switch(`, `0` `Checkbox(`, `0` `RadioButton(`, `0` `DropdownMenu(`, `0` `AlertDialog(`, and `1` `ModalBottomSheet(` (only internal wrapper inside `HigSheet.kt`). Converted final 5 `AlertDialog`s (`AudioCodecBadge.kt`, `NowPlayingComponents.kt`, `LibraryScreen.kt` ×2, `DapSettings.kt` ×2) and all 19 `ModalBottomSheet` call sites across 6 files to `HigSheet`.
