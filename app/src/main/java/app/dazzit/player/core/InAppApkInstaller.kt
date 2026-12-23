@@ -6,12 +6,15 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
+import java.util.concurrent.TimeUnit
 
 /**
  * Direct-distribution in-app APK downloader and Android package-installer launcher.
@@ -19,6 +22,18 @@ import java.net.URL
  */
 object InAppApkInstaller {
     private const val UPDATES_DIR = "updates"
+    private const val BUFFER_BYTES = 256 * 1024
+
+    // Dedicated HTTP/2 OkHttp client for fast CDN APK downloads
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
 
     fun canInstallPackages(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -49,55 +64,42 @@ object InAppApkInstaller {
             val safeName = versionTag.replace(Regex("[^a-zA-Z0-9._-]"), "_")
             val dest = File(dir, "dazzit-$safeName.apk")
 
-            var currentUrl = apkUrl
-            var conn: HttpURLConnection
-            var redirects = 0
-            while (true) {
-                conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                    instanceFollowRedirects = true
-                    connectTimeout = 15_000
-                    readTimeout = 30_000
-                    setRequestProperty("User-Agent", "Dazzit-Android-Updater")
-                }
-                val code = conn.responseCode
-                if (code in 300..399 && redirects < 5) {
-                    val loc = conn.getHeaderField("Location").orEmpty()
-                    conn.disconnect()
-                    if (loc.isBlank()) error("Redirect without Location header")
-                    currentUrl = loc
-                    redirects++
-                    continue
-                }
-                if (code !in 200..299) {
-                    conn.disconnect()
-                    error("APK download failed (HTTP $code)")
-                }
-                break
-            }
+            val req = Request.Builder()
+                .url(apkUrl)
+                .header("User-Agent", "Dazzit-Android-Updater")
+                .header("Accept-Encoding", "identity")
+                .build()
 
-            val total = conn.contentLengthLong
-            var readTotal = 0L
-            var lastPct = -1
-            conn.inputStream.use { input ->
-                FileOutputStream(dest).use { output ->
-                    val buf = ByteArray(32 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        output.write(buf, 0, n)
-                        readTotal += n
-                        if (total > 0L) {
-                            val pct = ((readTotal * 100L) / total).toInt().coerceIn(0, 100)
-                            if (pct != lastPct) {
-                                lastPct = pct
-                                onProgress(pct)
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("APK download failed (HTTP ${resp.code})")
+                val body = resp.body ?: error("Empty APK response body")
+                val total = body.contentLength()
+                var readTotal = 0L
+                var lastPct = -1
+                var lastEmitMs = 0L
+
+                body.byteStream().use { input ->
+                    BufferedOutputStream(FileOutputStream(dest), BUFFER_BYTES).use { output ->
+                        val buf = ByteArray(BUFFER_BYTES)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                            readTotal += n
+                            if (total > 0L) {
+                                val pct = ((readTotal * 100L) / total).toInt().coerceIn(0, 100)
+                                val now = SystemClock.elapsedRealtime()
+                                if (pct != lastPct && (pct == 100 || now - lastEmitMs >= 80L)) {
+                                    lastPct = pct
+                                    lastEmitMs = now
+                                    onProgress(pct)
+                                }
                             }
                         }
+                        output.flush()
                     }
-                    output.flush()
                 }
             }
-            conn.disconnect()
             require(dest.length() > 100_000L) { "Downloaded APK is too small (${dest.length()} bytes)" }
             dest
         }

@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.1-beta.12: First-Launch Gestures Tutorial & 1-Tap Bottom Bar Slot Remap Picker
+
+- **First-Launch Swipe Gestures Tutorial (`FirstLaunchGesturesTutorial.kt`, `MainActivity.kt`):** Added a sleek, skippable 3-card onboarding sheet (using `HigMaterial.Thick`, `HigButton`, and `Dazzit!` voice) shown once after the shell picker across both `Daxx` and `Obby`. Teaches Play/Pause swipe skip, Queue & Shuffle shortcuts, and Player UI Studio customization.
+- **1-Tap Slot Remap Picker (`PlayerUiStudioScreen.kt`):** Tap any active button label (including **`Queue`**) inside `PlayerDockActionsCustomizerCard` to swap it in place with any other `PlayerDockAction` without losing its position.
+- **Faster In-App APK Downloader (`InAppApkInstaller.kt`):** Replaced raw `HttpURLConnection` (HTTP/1.1, 32 KB unbuffered writes) with **OkHttp (HTTP/2)** + **256 KB buffered streaming** (`BufferedOutputStream`) + `80ms`-throttled progress callbacks.
+
 ## v1.0.1-beta.11: Auto-Update `BETA` Default Fix, `Up Next | History` in QueueSheet, Dock Button Sizing & Recap Leaderboard Codes
 
 - **Auto-Update Popup Fix (`GitHubReleaseUpdater.kt`, `MainActivity.kt`):** Default `loadChannel(...)` to `UpdateChannel.BETA` when running a `beta` build (fixes pre-releases being ignored by `STABLE` default), and re-trigger launch update check on `(splashOverlayActive, showFirstLaunchShellPicker)`.

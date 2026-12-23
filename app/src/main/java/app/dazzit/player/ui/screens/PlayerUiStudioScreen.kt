@@ -2560,14 +2560,44 @@ private fun PlayerDockActionsCustomizerCard(
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.width(22.dp),
                             )
-                            Text(
-                                text = action.label,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
+                            var remapMenuExpanded by remember(action.id, index) { mutableStateOf(false) }
+                            Box(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = action.label,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { remapMenuExpanded = true }
+                                        .padding(vertical = 8.dp)
+                                        .testTag("dock_action_remap_${action.id}"),
+                                )
+                                androidx.compose.material3.DropdownMenu(
+                                    expanded = remapMenuExpanded,
+                                    onDismissRequest = { remapMenuExpanded = false },
+                                ) {
+                                    PlayerDockAction.entries.forEach { candidate ->
+                                        androidx.compose.material3.DropdownMenuItem(
+                                            text = { Text(candidate.label) },
+                                            onClick = {
+                                                remapMenuExpanded = false
+                                                val next = normalizedIds.toMutableList()
+                                                val existingIdx = next.indexOf(candidate.id)
+                                                if (existingIdx >= 0 && existingIdx != index) {
+                                                    val old = next[index]
+                                                    next[index] = candidate.id
+                                                    next[existingIdx] = old
+                                                } else {
+                                                    next[index] = candidate.id
+                                                }
+                                                onUpdateIds(next)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                             IconButton(
                                 onClick = {
                                     if (canMoveUp) {

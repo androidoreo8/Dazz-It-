@@ -1,0 +1,232 @@
+package app.dazzit.player.ui.components
+
+import android.content.Context
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.dazzit.player.ui.hig.ContinuousRoundedShape
+import app.dazzit.player.ui.hig.HigButton
+import app.dazzit.player.ui.hig.HigButtonSize
+import app.dazzit.player.ui.hig.HigButtonStyle
+import app.dazzit.player.ui.hig.HigMaterial
+import app.dazzit.player.ui.hig.HigRadius
+import app.dazzit.player.ui.hig.HigType
+import app.dazzit.player.ui.hig.higMaterial
+import app.dazzit.player.ui.hig.higSnappySpring
+import app.dazzit.player.ui.hig.rememberHigColors
+import app.dazzit.player.ui.theme.LocalDazzitMotion
+import kotlinx.coroutines.launch
+
+object GesturesTutorialPrefs {
+    private const val PREFS_NAME = "dazzit_tutorial_prefs"
+    private const val KEY_SHOWN = "first_launch_gestures_tutorial_shown"
+
+    fun hasShown(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SHOWN, false)
+
+    fun markShown(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_SHOWN, true)
+            .apply()
+    }
+}
+
+private data class TutorialCardData(
+    val icon: ImageVector,
+    val title: String,
+    val body: String,
+)
+
+/**
+ * Clean, skippable 3-card onboarding sheet teaching users about swipe gestures
+ * on the bottom player buttons and where to customize them.
+ * Shares HIG materials across both `Daxx` and `Obby`.
+ */
+@Composable
+fun FirstLaunchGesturesTutorialDialog(
+    onDismiss: () -> Unit,
+) {
+    val colors = rememberHigColors()
+    val motion = LocalDazzitMotion.current
+    val scope = rememberCoroutineScope()
+    val shape = remember { ContinuousRoundedShape(HigRadius.sheet) }
+    val scale = remember { Animatable(if (motion.enabled) 0.93f else 1f) }
+    val alpha = remember { Animatable(if (motion.enabled) 0f else 1f) }
+    val springSpec = higSnappySpring<Float>()
+
+    LaunchedEffect(Unit) {
+        if (motion.enabled) {
+            launch { scale.animateTo(1f, springSpec) }
+            launch { alpha.animateTo(1f, springSpec) }
+        } else {
+            scale.snapTo(1f)
+            alpha.snapTo(1f)
+        }
+    }
+
+    val cards = remember {
+        listOf(
+            TutorialCardData(
+                icon = Icons.Outlined.PlayCircle,
+                title = "Swipe Play / Pause",
+                body = "Tap to play or pause. Swipe Left or Right to skip tracks, and swipe Up or Down for custom shortcuts.",
+            ),
+            TutorialCardData(
+                icon = Icons.AutoMirrored.Outlined.QueueMusic,
+                title = "Queue & Shuffle Controls",
+                body = "Tap Queue for Up Next and History. Every transport button supports custom swipe directions in Settings → Transport Gestures.",
+            ),
+            TutorialCardData(
+                icon = Icons.Outlined.Tune,
+                title = "Make the Bar Yours",
+                body = "Reorder, swap, and resize bottom player buttons anytime inside Player UI Studio.",
+            ),
+        )
+    }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { cards.size })
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                    this.alpha = alpha.value
+                    shadowElevation = 24.dp.toPx()
+                    this.shape = shape
+                    clip = false
+                }
+                .higMaterial(material = HigMaterial.Thick, shape = shape)
+                .padding(20.dp)
+                .testTag("first_launch_gestures_tutorial"),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxWidth(),
+            ) { page ->
+                val card = cards[page]
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = card.icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                    Text(
+                        text = card.title,
+                        style = HigType.title3,
+                        color = colors.label,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = card.body,
+                        style = HigType.subheadline,
+                        color = colors.secondaryLabel,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+
+            // Minimal dot indicator
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(cards.size) { idx ->
+                    val active = idx == pagerState.currentPage
+                    Box(
+                        modifier = Modifier
+                            .size(width = if (active) 18.dp else 6.dp, height = 6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (active) MaterialTheme.colorScheme.primary
+                                else colors.tertiaryLabel.copy(alpha = 0.45f),
+                            ),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (pagerState.currentPage < cards.lastIndex) {
+                    HigButton(
+                        text = "Skip",
+                        onClick = onDismiss,
+                        style = HigButtonStyle.Gray,
+                        size = HigButtonSize.Medium,
+                        modifier = Modifier.weight(1f).height(44.dp),
+                    )
+                    HigButton(
+                        text = "Next",
+                        onClick = {
+                            scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                        },
+                        style = HigButtonStyle.Filled,
+                        size = HigButtonSize.Medium,
+                        modifier = Modifier.weight(1f).height(44.dp),
+                    )
+                } else {
+                    HigButton(
+                        text = "Dazzit!",
+                        onClick = onDismiss,
+                        style = HigButtonStyle.Filled,
+                        size = HigButtonSize.Large,
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                    )
+                }
+            }
+        }
+    }
+}

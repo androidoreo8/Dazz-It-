@@ -592,6 +592,9 @@ class MainActivity : ComponentActivity() {
                 var showFirstLaunchShellPicker by remember {
                     mutableStateOf(!app.dazzit.player.ui.components.ObbyShellPrefs.hasPickedOnFirstLaunch(shellContext))
                 }
+                var showFirstLaunchTutorial by remember {
+                    mutableStateOf(!app.dazzit.player.ui.components.GesturesTutorialPrefs.hasShown(shellContext))
+                }
                 if (showFirstLaunchShellPicker && !splashOverlayActive) {
                     app.dazzit.player.ui.components.FirstLaunchShellPickerDialog(
                         currentShell = uiState.settings.appUiShell,
@@ -606,9 +609,17 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
+                if (!showFirstLaunchShellPicker && showFirstLaunchTutorial && !splashOverlayActive) {
+                    app.dazzit.player.ui.components.FirstLaunchGesturesTutorialDialog(
+                        onDismiss = {
+                            app.dazzit.player.ui.components.GesturesTutorialPrefs.markShown(shellContext)
+                            showFirstLaunchTutorial = false
+                        },
+                    )
+                }
                 var launchPendingUpdate by remember { mutableStateOf<app.dazzit.player.core.CheckedUpdateResult?>(null) }
-                LaunchedEffect(splashOverlayActive, showFirstLaunchShellPicker) {
-                    if (!splashOverlayActive && !showFirstLaunchShellPicker) {
+                LaunchedEffect(splashOverlayActive, showFirstLaunchShellPicker, showFirstLaunchTutorial) {
+                    if (!splashOverlayActive && !showFirstLaunchShellPicker && !showFirstLaunchTutorial) {
                         val channel = app.dazzit.player.core.GitHubReleaseUpdater.loadChannel(shellContext)
                         val res = app.dazzit.player.core.GitHubReleaseUpdater.checkLatestRelease(
                             repoSlug = uiState.settings.githubUpdaterRepoSlug,
