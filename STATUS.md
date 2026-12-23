@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.1-beta.14: `"Karaoke"` Rename & New `"Melody Karaoke"` Pitch-Guide Mode
+
+- **Renamed `"Japanese Karaoke"` → `"Karaoke"` (`LibraryUiConfig.kt`):** Kept enum ID `JAPANESE_KARAOKE` untouched so saved user preferences never reset.
+- **New `"Melody Karaoke"` Mode (`LibraryUiConfig.kt`, `LyricsComponents.kt`):** Added `MELODY_KARAOKE("Melody Karaoke", "Guide")` featuring horizontal staff lines with orange melody note bars & gliding white playhead, secondary ruby text rendered above the main line, stacked 2-line stanza, and left-to-right red highlight wipe.
+
 ## v1.0.1-beta.13: De-Branded UI Labels, `Stage Overlap` Lyric Mode & Romanized-as-Main Default ON
 
 - **De-Branded User-Facing Labels (`LibraryUiConfig.kt`, `LyricsConfig.kt`, `PlayerUiConfig.kt`, `AppUiShellHost.kt`):** Replaced third-party brand labels in UI copy while keeping enum IDs/DataStore keys unchanged so saved settings never reset (`"Apple Flow"` → **`"Dazzle Flow"`**, `"Apple Music"` → **`"Dazzle"`**, `"Apple-Style Blurred"` → **`"Dazzle Blurred"`**, `"Portable Walkman"` → **`"Portable Deck"`**, `"XMB Crystal"` → **`"Daxx Crystal"`**, removed `"Sony PS3 / PSP Go"`).

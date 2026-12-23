@@ -18,6 +18,9 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -692,6 +695,18 @@ fun CanvasLyricsStage(
 
                         Box(modifier = Modifier.fillMaxSize()) {
                             when {
+                                animationStyle == LyricsAnimationStyle.MELODY_KARAOKE -> {
+                                    MelodyKaraokeGuideViewport(
+                                        lyrics = lyrics,
+                                        activeLineIdx = activeLineIdx,
+                                        effectivePosMs = effectivePosMs,
+                                        fontScale = fontScale,
+                                        autoRomanize = autoRomanize,
+                                        swapRomanizationAsMain = swapRomanizationAsMain,
+                                        romanizedLinesMap = romanizedLinesMap,
+                                    )
+                                }
+
                                 animationStyle == LyricsAnimationStyle.JAPANESE_KARAOKE -> {
                                     JapaneseKaraokeBouncingBallViewport(
                                         lyrics = lyrics,
@@ -2402,4 +2417,157 @@ fun formatLyricsOffsetBadge(offsetMs: Int): String {
     if (offsetMs == 0) return "Sync 0.0s"
     val sign = if (offsetMs > 0) "+" else ""
     return String.format(Locale.US, "%s%.1fs", sign, offsetMs / 1000f)
+}
+
+/**
+ * Dreamy karaoke pitch-guide viewport inspired by reference clip 2:
+ * - Thin horizontal staff lines at top with orange melody bars and a gliding white playhead
+ * - Soft ambient translucent glow + stacked multi-line stanza
+ * - Secondary (romanized or native) text rendered cleanly above the main line
+ * - Left-to-right red highlight wipe progressing smoothly with playback
+ */
+@Composable
+private fun MelodyKaraokeGuideViewport(
+    lyrics: TrackLyrics,
+    activeLineIdx: Int,
+    effectivePosMs: Long,
+    fontScale: Float,
+    autoRomanize: Boolean,
+    swapRomanizationAsMain: Boolean,
+    romanizedLinesMap: Map<String, String>,
+) {
+    val lines = lyrics.lines
+    val safeIdx = activeLineIdx.coerceIn(0, (lines.size - 1).coerceAtLeast(0))
+    val activeLine = lines.getOrNull(safeIdx)
+    val nextLine = lines.getOrNull(safeIdx + 1)
+    val lineStart = activeLine?.timeMs ?: 0L
+    val lineEnd = (nextLine?.timeMs ?: (lineStart + 4200L)).coerceAtLeast(lineStart + 800L)
+    val progress = ((effectivePosMs - lineStart).toFloat() / (lineEnd - lineStart).toFloat()).coerceIn(0f, 1f)
+
+    // Deterministic decorative note bars per line index for the melody pitch guide
+    val noteBars = remember(safeIdx, activeLine?.text) {
+        val seed = (activeLine?.text.orEmpty().hashCode() xor (safeIdx * 7919))
+        List(7) { i ->
+            val raw = ((seed + i * 2654435761L) and 0xFFL).toFloat() / 255f
+            val start = (i / 7f) + 0.02f
+            val width = (0.08f + raw * 0.06f).coerceAtMost((1f - start).coerceAtLeast(0.04f))
+            val row = (raw * 4f).toInt().coerceIn(0, 4)
+            Triple(start, width, row)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .testTag("melody_karaoke_viewport"),
+        verticalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // Horizontal melody pitch guide with gliding playhead
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.Black.copy(alpha = 0.28f))
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val staffColor = Color.White.copy(alpha = 0.20f)
+                val barColor = Color(0xFFFF9F0A)
+                for (r in 0..4) {
+                    val y = size.height * (r / 4f)
+                    drawLine(
+                        color = staffColor,
+                        start = androidx.compose.ui.geometry.Offset(0f, y),
+                        end = androidx.compose.ui.geometry.Offset(size.width, y),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
+                noteBars.forEach { (startFrac, widthFrac, row) ->
+                    val y = size.height * (row / 4f)
+                    val x0 = size.width * startFrac
+                    val x1 = size.width * (startFrac + widthFrac)
+                    val alpha = if (progress >= startFrac) 1f else 0.65f
+                    drawLine(
+                        color = barColor.copy(alpha = alpha),
+                        start = androidx.compose.ui.geometry.Offset(x0, y),
+                        end = androidx.compose.ui.geometry.Offset(x1, y),
+                        strokeWidth = 5.dp.toPx(),
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    )
+                }
+                val playX = size.width * progress
+                drawLine(
+                    color = Color.White.copy(alpha = 0.92f),
+                    start = androidx.compose.ui.geometry.Offset(playX, 0f),
+                    end = androidx.compose.ui.geometry.Offset(playX, size.height),
+                    strokeWidth = 2.dp.toPx(),
+                )
+            }
+        }
+
+        // Stacked active + next lyric stanza with ruby/secondary text above
+        val visibleIndices = listOfNotNull(
+            safeIdx.takeIf { it in lines.indices },
+            (safeIdx + 1).takeIf { it in lines.indices },
+        )
+        visibleIndices.forEach { idx ->
+            val line = lines[idx]
+            val romaji = if (autoRomanize) romanizedLinesMap[line.text]?.takeIf { it.isNotBlank() } else null
+            val mainText = if (swapRomanizationAsMain && romaji != null) romaji else line.text
+            val topRubyText = if (swapRomanizationAsMain && romaji != null) line.text else romaji
+            val isCurrent = idx == safeIdx
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (!topRubyText.isNullOrBlank()) {
+                    Text(
+                        text = topRubyText,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = (13f * fontScale).sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = if (isCurrent) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.45f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val wipeFraction = if (isCurrent) progress else 0f
+                val fillTextColor = Color(0xFFFF3B5C)
+                Box {
+                    Text(
+                        text = mainText,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = (24f * fontScale).sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = if (isCurrent) Color.White else Color.White.copy(alpha = 0.62f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                    )
+                    if (isCurrent && wipeFraction > 0.01f) {
+                        Text(
+                            text = mainText,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontSize = (24f * fontScale).sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = fillTextColor,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            modifier = Modifier.drawWithContent {
+                                clipRect(right = size.width * wipeFraction) {
+                                    this@drawWithContent.drawContent()
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

@@ -233,7 +233,8 @@ enum class LyricsAnimationStyle(
     PER_WORD_LIFT("Per-Word Lift", "Lift"),
     PER_LINE_LIFT("Per-Line Lift", "Lift"),
     GLOW_RISE("Glow & Rise", "Glow"),
-    JAPANESE_KARAOKE("Japanese Karaoke", "Ball"),
+    JAPANESE_KARAOKE("Karaoke", "Ball"),
+    MELODY_KARAOKE("Melody Karaoke", "Guide"),
     ;
 
     companion object {
