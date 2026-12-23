@@ -645,6 +645,13 @@ class LocalAudioEngine(
                         }
                     if (usbOut != null) {
                         created.preferredDevice = usbOut
+                    } else {
+                        DapDirectOutput.configureAudioTrack(
+                            context = context,
+                            audioManager = audioManager,
+                            track = created,
+                            hasUsbPreferred = false,
+                        )
                     }
                     created.play()
                     track = created

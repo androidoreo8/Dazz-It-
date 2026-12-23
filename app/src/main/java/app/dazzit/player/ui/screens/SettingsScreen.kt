@@ -675,7 +675,7 @@ fun SettingsScreen(
                         }
 
                         // AUDIO / DAC
-                        if (matches("dac", "usb", "probe", "bit-perfect", "direct usb", "dsd", "dop", "scan", "add & scan", "facts", "buffer")) {
+                        if (matches("dac", "usb", "probe", "bit-perfect", "direct usb", "dsd", "dop", "scan", "add & scan", "facts", "buffer", "dap", "surfans", "fiio", "hiby", "shanling", "ibasso", "rate-match", "internal dac")) {
                             matchCount++
                             item(key = "srch_dac") {
                                 val realCount = uiState.queue.count { !it.isReferenceTone }
@@ -1416,6 +1416,57 @@ fun SettingsScreen(
                                         tag = "settings_tier_b_toggle",
                                         onToggle = onSetTierBUsbExclusiveEnabled,
                                     )
+                                    val dapCtx = androidx.compose.ui.platform.LocalContext.current
+                                    val dapAudioMgr = remember(dapCtx) {
+                                        dapCtx.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+                                    }
+                                    var dapCfg by remember(dapCtx) {
+                                        mutableStateOf(app.dazzit.player.hardware.DapDirectOutput.loadConfig(dapCtx))
+                                    }
+                                    val dapReport = remember(dapCfg.enabled, dapCfg.vendorHint) {
+                                        app.dazzit.player.hardware.DapDirectOutput.buildReport(dapCtx, dapAudioMgr)
+                                    }
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Usb,
+                                        title = "DAP Direct Output",
+                                        checked = dapCfg.enabled,
+                                        tag = "settings_dap_direct_toggle",
+                                        onToggle = { enabled ->
+                                            val updated = dapCfg.copy(enabled = enabled)
+                                            dapCfg = updated
+                                            app.dazzit.player.hardware.DapDirectOutput.saveConfig(dapCtx, updated)
+                                        },
+                                    )
+                                    if (dapCfg.enabled) {
+                                        FactLine(
+                                            "DAP Status",
+                                            "${dapReport.deviceLabel} · ${dapReport.androidVersionLabel} · ${dapReport.activeWiredOutput}",
+                                        )
+                                        FactLine("Output Truth", dapReport.summary)
+                                        var draftHint by remember(dapCfg.vendorHint) { mutableStateOf(dapCfg.vendorHint) }
+                                        OutlinedTextField(
+                                            value = draftHint,
+                                            onValueChange = { draftHint = it },
+                                            label = { Text("Vendor HAL hint (optional, e.g. key=value)") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("settings_dap_vendor_hint_input"),
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val updated = dapCfg.copy(vendorHint = draftHint.trim())
+                                                    dapCfg = updated
+                                                    app.dazzit.player.hardware.DapDirectOutput.saveConfig(dapCtx, updated)
+                                                    app.dazzit.player.hardware.DapDirectOutput.applyVendorDirectHint(dapAudioMgr, updated)
+                                                },
+                                                modifier = Modifier.testTag("settings_dap_vendor_hint_apply"),
+                                            ) {
+                                                Text("Apply Hint")
+                                            }
+                                        }
+                                    }
                                     SettingsSwitchRow(
                                         icon = Icons.Outlined.Usb,
                                         title = "Open Connect",

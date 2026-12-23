@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.0-beta.2 (Started): DAP Direct Output (Internal Wired DAC Rate-Match & Vendor HAL Hint)
+
+- **DAP Direct Output (`DapDirectOutput.kt`, `LocalAudioEngine.kt`, `SettingsScreen.kt`):** Added clean-room internal DAC direct-output helper targeting Android DAPs (including **Surfans F20 Pro+**, FiiO, HiBy, Shanling, iBasso, Cayin, Walkman). Routes `AudioTrack` explicitly to wired/line outputs when no USB DAC is connected, keeps track-matched sample rate & bit depth, exposes an opt-in safe `AudioManager.setParameters(key=value)` vendor hint hook, and surfaces a live diagnostic report under **Settings → DAC / Audio Output → DAP Direct Output** (searchable via `dap`, `surfans`, `fiio`, `hiby`, `shanling`, `ibasso`, `rate-match`, `internal dac`). Keeps `rust-core/src/fidelity.rs` strictly honest (never fakes `"Bit-Perfect"`).
+
 ## Beta 1 Patch: Dazzer Points Breakdown Window, Theme-Blue Toggles & Unit Test Sync
 
 - **Dazzer Points Breakdown Window (`DazzerPoints.kt`, `AudioCodecBadge.kt`, `NowPlayingComponents.kt`):** Enriched `DazzerPointsResult` with structured breakdown scores (`sourceScore`, `headroomScore`, `dynamicsScore`, `clippingPenalty`, technical metadata, and mastering notes). Added `DazzerPointsBreakdownDialog` with score bars, technical details, mastering notes, and inline **Off / Number / Grade / Both** display-mode chips — opened both by **tapping the Dazzer Points circle/pill** below the fidelity pill and from the new **Dazzer Points** card at the top of the player **Audio Info** (`FileInfoSheet`).
