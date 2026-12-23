@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.4-nightly.7: Batch `AlertDialog` → `HigSheet` Migration (8 Total Converted Since `.4`)
+
+- **Converted 4 More Stock `AlertDialog`s to `HigSheet` + `HigButton`:** `OutputCastWidditSheet.kt`, `AudioAnalysisSheet.kt`, `FolderFileManager.kt`, and `StreamingScrobblingCard.kt`. (Down from `24` → **`16`** `AlertDialog(` left across the app; `0` stock `Switch`, `Checkbox`, `RadioButton`, or `DropdownMenu`.)
+
 ## v1.0.4-nightly.6: More `AlertDialog` → `HigSheet` Migrations (`StreamingDiscordCard`, `StreamingConnectCards`)
 
 - **Migrated 2 More Stock `AlertDialog`s to `HigSheet` + `HigButton`:** Converted **Discord Gateway Token** (`StreamingDiscordCard.kt`) and **Connect Spotify with `sp_dc`** (`StreamingConnectCards.kt`). (Drops remaining `AlertDialog(` count from `24` → **`20`** including `.5`'s two in `DazzWazzitLeaderboardTab`.)

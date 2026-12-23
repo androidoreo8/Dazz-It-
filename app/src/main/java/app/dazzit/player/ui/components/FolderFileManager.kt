@@ -169,6 +169,7 @@ fun buildFolderLevel(
  * nested navigation, one-tap Smart Playlist creation from folder metadata,
  * direct YouTube Music & Spotify sync triggers, and simplified M3U8 export.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun FolderFileManagerBrowser(
     tracks: List<LibraryTrack>,
@@ -462,71 +463,70 @@ fun FolderFileManagerBrowser(
         val albumCount = remember(folderTracks) {
             folderTracks.map { it.album }.filter { it.isNotBlank() }.distinct().size
         }
-        AlertDialog(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { smartPlaylistDialogFolder = null },
-            title = { Text("Smart Playlist: $folderName") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "${folderTracks.size} tracks · $artistCount artists · $albumCount albums",
-                        style = MonoSmStyle,
-                        color = MaterialTheme.colorScheme.primary,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Smart Playlist: $folderName", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "${folderTracks.size} tracks · $artistCount artists · $albumCount albums",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "Uses each local track's title, artist, album, and duration metadata to match and sync directly to YouTube Music or Spotify, or save as a folder M3U8 file.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                app.dazzit.player.ui.hig.HigButton(
+                    text = if (youtubeSignedIn) "Create & Sync to YouTube Music" else "Save & Sync (Sign into YT Music)",
+                    onClick = {
+                        onSyncPlaylistToYoutubeMusic(folderName, folderTracks)
+                        smartPlaylistDialogFolder = null
+                    },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                app.dazzit.player.ui.hig.HigButton(
+                    text = if (spotifyReady) "Create & Sync to Spotify" else "Save & Sync (Connect Spotify)",
+                    onClick = {
+                        onSyncPlaylistToSpotify(folderName, folderTracks)
+                        smartPlaylistDialogFolder = null
+                    },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Export Folder as M3U8",
+                    onClick = {
+                        onExportFolderM3u8(folderName, folderTracks)
+                        smartPlaylistDialogFolder = null
+                    },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Cancel",
+                        onClick = { smartPlaylistDialogFolder = null },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                        modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        text = "Uses each local track's title, artist, album, and duration metadata to match and sync directly to YouTube Music or Spotify, or save as a folder M3U8 file.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Save Local Only",
+                        onClick = {
+                            onCreateSmartPlaylist(folderName, folderTracks)
+                            smartPlaylistDialogFolder = null
+                        },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                        modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Button(
-                        onClick = {
-                            onSyncPlaylistToYoutubeMusic(folderName, folderTracks)
-                            smartPlaylistDialogFolder = null
-                        },
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (youtubeSignedIn) "Create & Sync to YouTube Music" else "Save & Sync (Sign into YT Music)")
-                    }
-                    FilledTonalButton(
-                        onClick = {
-                            onSyncPlaylistToSpotify(folderName, folderTracks)
-                            smartPlaylistDialogFolder = null
-                        },
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.Outlined.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (spotifyReady) "Create & Sync to Spotify" else "Save & Sync (Connect Spotify)")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            onExportFolderM3u8(folderName, folderTracks)
-                            smartPlaylistDialogFolder = null
-                        },
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.Outlined.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Export Folder as M3U8")
-                    }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    onCreateSmartPlaylist(folderName, folderTracks)
-                    smartPlaylistDialogFolder = null
-                }) {
-                    Text("Save Local Only")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { smartPlaylistDialogFolder = null }) {
-                    Text("Cancel")
-                }
-            },
-        )
+            }
+        }
     }
 }
 

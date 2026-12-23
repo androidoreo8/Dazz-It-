@@ -513,14 +513,23 @@ fun AudioAnalysisSheet(
 
     val topic = infoTopic
     if (topic != null) {
-        AlertDialog(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { infoTopic = null },
-            title = { Text(topic.first) },
-            text = { Text(topic.second) },
-            confirmButton = {
-                TextButton(onClick = { infoTopic = null }) { Text("Got it") }
-            },
-        )
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(topic.first, style = MaterialTheme.typography.titleMedium)
+                Text(topic.second, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Got it",
+                    onClick = { infoTopic = null },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 

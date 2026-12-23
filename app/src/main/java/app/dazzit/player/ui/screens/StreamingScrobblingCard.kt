@@ -176,6 +176,7 @@ import java.io.File
 import kotlin.math.roundToInt
 
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun ScrobblingCard(vm: DazzitViewModel) {
     val uiState by vm.uiState.collectAsStateWithLifecycle()
@@ -371,103 +372,108 @@ internal fun ScrobblingCard(vm: DazzitViewModel) {
     }
 
     activeLoginService?.let { service ->
-        AlertDialog(
+        app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { if (!authBusy) activeLoginService = null },
-            title = { Text("Connect ${service.displayName}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (service == ScrobbleServiceType.LISTENBRAINZ) {
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Connect ${service.displayName}", style = MaterialTheme.typography.titleMedium)
+                if (service == ScrobbleServiceType.LISTENBRAINZ) {
+                    OutlinedTextField(
+                        value = listenBrainzToken,
+                        onValueChange = { listenBrainzToken = it; authError = null },
+                        label = { Text("ListenBrainz User Token") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("listenbrainz_token_input"),
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = authUsername,
+                        onValueChange = { authUsername = it; authError = null },
+                        label = { Text("Username") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = authPassword,
+                        onValueChange = { authPassword = it; authError = null },
+                        label = { Text("Password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = authApiKey,
+                        onValueChange = { authApiKey = it; authError = null },
+                        label = { Text("API Key") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (service != ScrobbleServiceType.LIBRE_FM) {
                         OutlinedTextField(
-                            value = listenBrainzToken,
-                            onValueChange = { listenBrainzToken = it; authError = null },
-                            label = { Text("ListenBrainz User Token") },
+                            value = authApiSecret,
+                            onValueChange = { authApiSecret = it; authError = null },
+                            label = { Text("Shared Secret") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("listenbrainz_token_input"),
-                        )
-                    } else {
-                        OutlinedTextField(
-                            value = authUsername,
-                            onValueChange = { authUsername = it; authError = null },
-                            label = { Text("Username") },
-                            singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = authPassword,
-                            onValueChange = { authPassword = it; authError = null },
-                            label = { Text("Password") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = authApiKey,
-                            onValueChange = { authApiKey = it; authError = null },
-                            label = { Text("API Key") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        if (service != ScrobbleServiceType.LIBRE_FM) {
-                            OutlinedTextField(
-                                value = authApiSecret,
-                                onValueChange = { authApiSecret = it; authError = null },
-                                label = { Text("Shared Secret") },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                    authError?.let { err ->
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
                         )
                     }
                 }
-            },
-            confirmButton = {
-                Button(
-                    enabled = !authBusy,
-                    onClick = {
-                        authBusy = true
-                        authError = null
-                        if (service == ScrobbleServiceType.LISTENBRAINZ) {
-                            vm.connectListenBrainz(listenBrainzToken) { res ->
-                                authBusy = false
-                                res.onSuccess { activeLoginService = null }
-                                    .onFailure { authError = it.message ?: "Validation failed" }
-                            }
-                        } else {
-                            vm.connectAudioscrobbler(
-                                service = service,
-                                username = authUsername,
-                                password = authPassword,
-                                apiKey = authApiKey,
-                                apiSecret = authApiSecret,
-                            ) { res ->
-                                authBusy = false
-                                res.onSuccess { activeLoginService = null }
-                                    .onFailure { authError = it.message ?: "Sign-in failed" }
-                            }
-                        }
-                    },
-                ) {
-                    Text(if (authBusy) "Connecting…" else "Connect")
+                authError?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !authBusy,
-                    onClick = { activeLoginService = null },
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Cancel")
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Cancel",
+                        enabled = !authBusy,
+                        onClick = { activeLoginService = null },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                        modifier = Modifier.weight(1f),
+                    )
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = if (authBusy) "Connecting…" else "Connect",
+                        enabled = !authBusy,
+                        onClick = {
+                            authBusy = true
+                            authError = null
+                            if (service == ScrobbleServiceType.LISTENBRAINZ) {
+                                vm.connectListenBrainz(listenBrainzToken) { res ->
+                                    authBusy = false
+                                    res.onSuccess { activeLoginService = null }
+                                        .onFailure { authError = it.message ?: "Validation failed" }
+                                }
+                            } else {
+                                vm.connectAudioscrobbler(
+                                    service = service,
+                                    username = authUsername,
+                                    password = authPassword,
+                                    apiKey = authApiKey,
+                                    apiSecret = authApiSecret,
+                                ) { res ->
+                                    authBusy = false
+                                    res.onSuccess { activeLoginService = null }
+                                        .onFailure { authError = it.message ?: "Sign-in failed" }
+                                }
+                            }
+                        },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-            },
-        )
+            }
+        }
     }
 }

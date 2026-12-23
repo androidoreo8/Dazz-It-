@@ -138,16 +138,34 @@ fun OutputCastWidditSheet(
 
     var selectedTab by remember { mutableStateOf(OutputHubTab.OUTPUT) }
     var confirmSwitch by remember { mutableStateOf(false) }
-    if (confirmSwitch) androidx.compose.material3.AlertDialog(
+    if (confirmSwitch) app.dazzit.player.ui.hig.HigSheet(
         onDismissRequest = { confirmSwitch = false },
-        title = { Text("Stop DAC It! to use Widdit?") },
-        confirmButton = { androidx.compose.material3.TextButton({
-            confirmSwitch = false
-            if (streamBusy) stopStream()
-            selectedTab = OutputHubTab.WIDDIT
-        }) { Text("Stop stream") } },
-        dismissButton = { androidx.compose.material3.TextButton({ confirmSwitch = false }) { Text("Keep streaming") } },
-    )
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Stop DAC It! to use Widdit?", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Keep streaming",
+                    onClick = { confirmSwitch = false },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    modifier = Modifier.weight(1f),
+                )
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Stop stream",
+                    onClick = {
+                        confirmSwitch = false
+                        if (streamBusy) stopStream()
+                        selectedTab = OutputHubTab.WIDDIT
+                    },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Destructive,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
     var offline by remember(offlineActive) { mutableStateOf(offlineActive) }
     var refreshNonce by remember { mutableIntStateOf(0) }
     var selectedEndpointId by remember { mutableStateOf<Int?>(null) }
