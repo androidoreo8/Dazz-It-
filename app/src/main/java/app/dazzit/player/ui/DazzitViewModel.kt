@@ -3161,6 +3161,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             }
         }
     }
+    private val systemVolumeObserver = object : android.database.ContentObserver(mainHandler) {
+        override fun onChange(selfChange: Boolean) {
+            syncSystemStreamVolume()
+        }
+    }
 
     private fun registerSystemVolumeObserver() {
         if (systemVolumeReceiverRegistered) return
@@ -3169,11 +3174,18 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             getApplication<Application>().registerReceiver(
                 systemVolumeReceiver,
                 filter,
-                android.content.Context.RECEIVER_NOT_EXPORTED,
+                android.content.Context.RECEIVER_EXPORTED,
             )
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             getApplication<Application>().registerReceiver(systemVolumeReceiver, filter)
+        }
+        runCatching {
+            getApplication<Application>().contentResolver.registerContentObserver(
+                android.provider.Settings.System.CONTENT_URI,
+                true,
+                systemVolumeObserver,
+            )
         }
         systemVolumeReceiverRegistered = true
     }
@@ -3181,6 +3193,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private fun unregisterSystemVolumeObserver() {
         if (!systemVolumeReceiverRegistered) return
         runCatching { getApplication<Application>().unregisterReceiver(systemVolumeReceiver) }
+        runCatching { getApplication<Application>().contentResolver.unregisterContentObserver(systemVolumeObserver) }
         systemVolumeReceiverRegistered = false
     }
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -248,9 +249,13 @@ fun GitHubUpdateChangelogDialog(
             )
         },
         text = {
+            val maxChangelogHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.42f)
+                .dp
+                .coerceIn(120.dp, 320.dp)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = maxChangelogHeight)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
