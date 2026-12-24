@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.5-nightly.12 · Dazu! continuity
+
+Carry steady subdivisions across pattern changes. Mix curved and straight slides of varying lengths with short rolling pickups. Check perceived pacing on device.
+
 ## v1.0.5-nightly.11 · Dazu! jump timing
 
 Expert and Expert+ favor wide jumps with brief rolling passages. Single slides fit between attacks with a reserved exit interval. Lower tiers keep their previous timing. Verify visual speed and readability on device.

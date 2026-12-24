@@ -61,11 +61,25 @@ class DazuSectionsTest {
                 val pairs = objects.zipWithNext().filter { (a, b) -> a.flick && b.flick }
                 val slides = pairs.filter { it.first.kind == OsuObjectKind.SLIDER }
                 assertTrue(slides.size >= 8)
+                assertTrue(slides.map { it.first.sliderKind }.distinct().size >= 3)
+                assertTrue(slides.map { it.first.pixelLength.toInt() }.distinct().size >= 3)
                 assertTrue(slides.all { (a, b) -> a.endTimeMs - a.timeMs in 28L..72L && b.timeMs - a.endTimeMs >= 32L })
                 val step = 15000L / bpm
                 assertTrue(pairs.count { (a, b) -> b.timeMs - a.timeMs in step..step + 1 } > pairs.size * .9)
             }
         }
+    }
+
+    @Test fun steadyBeatsKeepMovingAcrossPatternChangesButLeaveBreaks() {
+        val notes = (0 until 96).filterNot { it in 48..53 }.map {
+            OsuOnset(it * 400L, 1, .8f, .5f, .9f, 45, if (it < 64) .6f else .96f)
+        }
+        val profile = OsuAnalysisProfile(150f, 0L, 38400L, emptyList(), notes)
+        val objects = OsuBeatmapEngine.generateBeatmapForTier("steady", profile, 123L, DazuDifficultyTier.EXPERT_PLUS).objects
+        assertTrue(objects.none { it.timeMs in 18801L until 21600L })
+        val gaps = objects.zipWithNext().map { (a, b) -> b.timeMs - a.timeMs }
+        assertEquals(1, gaps.count { it > 150L })
+        assertTrue(objects.any { it.patternKind == OsuPatternKind.STREAM })
     }
 
     @Test fun repeatedLinesNeedSeparatedTimestamps() {

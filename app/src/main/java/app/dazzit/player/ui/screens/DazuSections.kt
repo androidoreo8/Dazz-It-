@@ -103,17 +103,18 @@ internal class DazuSections(profile: OsuAnalysisProfile) {
     private fun jumpChain(ms: Long, plus: Boolean): Boolean {
         val i = bar(ms)
         if (i >= count || hits[i] == 0) return false
-        if (flick(ms, plus)) return true
+        // A rolling pickup at the end of selected peak bars.
+        if (flick(ms, plus)) return !(plus && i % 4 == 3 && (ms - origin) / barMs - i >= .75)
         if (energy[i] < .43f && !fluid[i]) return false
         // Leave short rolling answers between jump phrases, especially on
         // percussion-led tracks. Strong hooks get the longer jump phrase.
         val phase = (ms - origin) / barMs - i
         val rolling = fluid[i] && repeated[i] == 0
-        val breakLength = if (plus) .375 else .5
+        val breakLength = if (plus) .375 else .4375
         return when (i % 4) {
             1 -> phase >= breakLength
             3 -> !rolling || phase < 1 - breakLength
-            2 -> plus || !rolling || phase >= .25
+            2 -> true
             else -> true
         }
     }
@@ -150,6 +151,35 @@ internal class DazuSections(profile: OsuAnalysisProfile) {
             }
         }
         result.sortBy { it.timeMs }
-        return result
+        // Response phrases may have lost their subdivisions in the earlier
+        // expansion. Carry the pulse across the join, including across a
+        // single missing attack only when both sides confirm the same pulse.
+        val paced = ArrayList<OsuOnset>(result.size)
+        for ((i, a) in result.withIndex()) {
+            paced.add(a)
+            val b = result.getOrNull(i + 1) ?: break
+            val gap = b.timeMs - a.timeMs
+            if (gap < floorMs * 2 || gap > beatMs * 2.05f ||
+                minOf(a.energyNorm, b.energyNorm) < .35f) continue
+            val left = a.timeMs - (result.getOrNull(i - 1)?.timeMs ?: a.timeMs)
+            val right = (result.getOrNull(i + 2)?.timeMs ?: b.timeMs) - b.timeMs
+            val pulse = (left + right) / 2f
+            val missed = pulse >= floorMs && kotlin.math.abs(left - right) <= pulse * .15f &&
+                kotlin.math.abs(gap - 2 * pulse) <= pulse * .15f
+            val step = beatMs / (if (expertPlus || flick(a.timeMs, false)) 4 else 2)
+            val steps = when {
+                missed && gap > step * 1.6f -> 2
+                gap > beatMs * 1.05f || gap < step * 1.8f -> continue
+                else -> (gap / step).roundToLong().coerceIn(2, 4)
+            }
+            if (gap / steps < floorMs) continue
+            for (j in 1L until steps) {
+                val ms = a.timeMs + gap * j / steps
+                val jump = jumpChain(ms, expertPlus)
+                paced.add(a.copy(timeMs = ms, subdivision = if (jump) 2 else 4,
+                    sustainMs = 0, flick = jump))
+            }
+        }
+        return paced
     }
 }
