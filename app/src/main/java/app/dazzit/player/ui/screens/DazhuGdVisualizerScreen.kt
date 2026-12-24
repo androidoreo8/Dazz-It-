@@ -1046,5 +1046,22 @@ private fun DazhuRunnerStage(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }
+        // Minimal icon-only fullscreen toggle next to the bottom-left close player button
+        var dazhuFullscreen by remember { mutableStateOf(false) }
+        androidx.compose.material3.IconButton(
+            onClick = { dazhuFullscreen = !dazhuFullscreen },
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 74.dp, bottom = 18.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .testTag("dazhu_fullscreen_icon_btn"),
+        ) {
+            androidx.compose.material3.Icon(
+                imageVector = if (dazhuFullscreen) androidx.compose.material.icons.Icons.Rounded.FullscreenExit
+                else androidx.compose.material.icons.Icons.Rounded.Fullscreen,
+                contentDescription = if (dazhuFullscreen) "Exit fullscreen" else "Enter fullscreen",
+                tint = Color.White.copy(alpha = 0.92f),
+            )
+        }
     }
 }

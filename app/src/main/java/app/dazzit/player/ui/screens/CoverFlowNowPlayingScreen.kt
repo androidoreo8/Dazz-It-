@@ -458,6 +458,7 @@ fun CoverFlowNowPlayingScreen(
                                         draggingDown = false
                                     },
                                     onVerticalDrag = { c, d ->
+                                        if (settings.playerUiStyle == PlayerUiStyle.DAZU_OSU || settings.playerUiStyle == PlayerUiStyle.DAZHU_GD) return@detectVerticalDragGestures
                                         c.consume()
                                         velocityTracker.addPosition(c.uptimeMillis, c.position)
                                         dragY += d
@@ -569,6 +570,9 @@ fun CoverFlowNowPlayingScreen(
                                 onVolumeChange = onVolumeChange,
                                 onVolumeHudVisibility = { showVolumeHud = it },
                                 seekbarFollowPlayhead = settings.seekbarFollowPlayhead,
+                                bufferedFraction = if (uiState.streamBufferMs > 0 && uiState.durationMs > 0L) {
+                                    ((uiState.positionMs + uiState.streamBufferMs).toFloat() / uiState.durationMs.toFloat()).coerceIn(0f, 1f)
+                                } else 0f,
                             )
                         }
                         CoverFlowTransportBar(
@@ -643,6 +647,7 @@ fun CoverFlowNowPlayingScreen(
                                         draggingDown = false
                                     },
                                     onVerticalDrag = { c, d ->
+                                        if (settings.playerUiStyle == PlayerUiStyle.DAZU_OSU || settings.playerUiStyle == PlayerUiStyle.DAZHU_GD) return@detectVerticalDragGestures
                                         c.consume()
                                         velocityTracker.addPosition(c.uptimeMillis, c.position)
                                         dragY += d
@@ -744,6 +749,9 @@ fun CoverFlowNowPlayingScreen(
                                 onVolumeChange = onVolumeChange,
                                 onVolumeHudVisibility = { showVolumeHud = it },
                                 seekbarFollowPlayhead = settings.seekbarFollowPlayhead,
+                                bufferedFraction = if (uiState.streamBufferMs > 0 && uiState.durationMs > 0L) {
+                                    ((uiState.positionMs + uiState.streamBufferMs).toFloat() / uiState.durationMs.toFloat()).coerceIn(0f, 1f)
+                                } else 0f,
                             )
                         }
                         CoverFlowTransportBar(

@@ -1,5 +1,16 @@
 # Status
 
+## v1.0.5-nightly.3: Buffered Seekbar, Live `DownloadingQueueCard`, `dazu!`/`dazhu` Fullscreen & Close-Gesture Locks, `dazhu` Import/Export Moved to `dazhu` Settings (Release-Only)
+
+- **3-Segment Buffered Seekbar (`NowPlayingComponents.kt`, all 3 decks):** Renders **Played / Buffered / Remaining** using live `uiState.streamBufferMs` ahead of `positionMs`.
+- **Live `DownloadingQueueCard` (`DownloadingQueueCard.kt`):** Dark HIG download queue card (`DOWNLOADING (N)`, `Cancel all`, artwork, status, progress bar, `%`, per-item cancel) + `DownloadingQueueBus`.
+- **`dazu!` & `dazhu` Fullscreen & Close-Gesture Fixes:**
+  - Moved both fullscreen buttons to **bottom-left next to the close/minimize player button**.
+  - Pressing fullscreen in **`dazu!`** no longer forces `interactiveMode = true` — respects the Playable switch in `dazu!` settings.
+  - Disabled vertical drag-to-close gestures in `AnalogPlayerChrome`, `XmbNowPlayingScreen`, and `CoverFlowNowPlayingScreen` while `dazu!` or `dazhu` is active.
+- **Moved `dazhu` Imports/Exports (`PlayerUiStudioScreen.kt`):** Relocated `Import dazhu Course (.json / .csv)` out of `dazu!` into **`dazhu`'s own settings card**, and added **`Export dazhu Course (.json)`** right below it.
+- **Also includes all of `v1.0.5-nightly.2`:** Audio Analysis parity + `768×384` bitmap spectrogram, redundant lyrics dedupe, `Play Alongside` moved to Audio with bit-perfect notice, 3-item scrollable Settings tabs, and responsive artwork Now Playing widget.
+
 ## v1.0.5-nightly.2: Audio Analysis Parity + `768×384` Bitmap Spectrogram, Lyrics Dedupe, `Play Alongside` Moved to Audio, 3-Item Scrollable Settings Tabs & Responsive Artwork Widget
 
 - **Audio Analysis & Spectrogram Upgrade (`DetailedAudioAnalyzer.kt`, `AudioAnalysisSheet.kt`):**

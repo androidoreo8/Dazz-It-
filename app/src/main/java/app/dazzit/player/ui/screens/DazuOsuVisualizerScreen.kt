@@ -1401,7 +1401,8 @@ private fun DazuPlayfieldStage(
             }
         }
 
-        // Minimal icon-only fullscreen toggle in the bottom-right corner
+        // Minimal icon-only fullscreen toggle next to the bottom-left close player button.
+        // Does NOT auto-enable playable mode — respects the Playable switch in dazu! settings.
         if (onUpdateConfig != null) {
             IconButton(
                 onClick = {
@@ -1409,14 +1410,13 @@ private fun DazuPlayfieldStage(
                     onUpdateConfig(
                         cfg.copy(
                             fullscreenPlayable = nextFullscreen,
-                            interactiveMode = if (nextFullscreen) true else cfg.interactiveMode,
                         ),
                     )
                 },
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
+                    .align(Alignment.BottomStart)
                     .navigationBarsPadding()
-                    .padding(end = 12.dp, bottom = 148.dp)
+                    .padding(start = 74.dp, bottom = 18.dp)
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = if (cfg.fullscreenPlayable) 0.65f else 0.42f))

@@ -410,6 +410,7 @@ fun SeekbarWithVolumeHud(
     onSeekScrubStep: ((targetMs: Long, deltaX: Float) -> Unit)? = null,
     onSeekScrubEnd: (() -> Unit)? = null,
     seekbarFollowPlayhead: Boolean = true,
+    bufferedFraction: Float = 0f,
 ) {
     val motion = LocalDazzitMotion.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
@@ -493,6 +494,7 @@ fun SeekbarWithVolumeHud(
                         onSeekScrubStep?.invoke(targetMs, dx) ?: emitPlayerSfx(PlayerUiSfx.UI_TICK)
                     },
                     onSeekScrubEnd = onSeekScrubEnd,
+                    bufferedFraction = bufferedFraction,
                 )
                 SeekbarStyle.GLOW_BEAM,
                 SeekbarStyle.TAPE_SPOOL,
@@ -541,6 +543,7 @@ private fun CenteredPlayheadSeekbar(
     onSeekScrubStep: (Long, Float) -> Unit,
     onSeekScrubEnd: (() -> Unit)?,
     followPlayhead: Boolean = true,
+    bufferedFraction: Float = 0f,
 ) {
     val motion = LocalDazzitMotion.current
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -700,6 +703,7 @@ private fun ClassicLinearSeekbar(
     onSeekScrubStep: (Long, Float) -> Unit,
     onSeekScrubEnd: (() -> Unit)?,
     followPlayhead: Boolean = true,
+    bufferedFraction: Float = 0f,
 ) {
     val motion = LocalDazzitMotion.current
     var isScrubbing by remember { mutableStateOf(false) }
@@ -782,6 +786,16 @@ private fun ClassicLinearSeekbar(
                 .clip(RoundedCornerShape(999.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         ) {
+            val safeBuf = bufferedFraction.coerceIn(progress, 1f)
+            if (safeBuf > progress) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(safeBuf)
+                        .height(trackHeightDp.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)),
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth(progress)

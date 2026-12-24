@@ -1052,38 +1052,6 @@ fun PlayerUiStudioScreen(
                                 ) {
                                     Text("Import Beatmap (.osu / .osz)")
                                 }
-                                val dazhuCoursePicker = androidx.activity.compose.rememberLauncherForActivityResult(
-                                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-                                ) { uri ->
-                                    if (uri != null) {
-                                        runCatching {
-                                            importCtx.contentResolver.openInputStream(uri)?.use { stream ->
-                                                val text = stream.bufferedReader(Charsets.UTF_8).readText()
-                                                val title = uiState.activeTrack?.title ?: "default"
-                                                val artist = uiState.activeTrack?.artist ?: ""
-                                                val count = app.dazzit.player.core.DazhuCourseImporter.saveForTrack(importCtx, title, artist, text)
-                                                val msg = if (count > 0) {
-                                                    "Saved $count dazhu elements for $title"
-                                                } else "No valid dazhu elements found (.json or .csv)"
-                                                android.widget.Toast.makeText(importCtx, msg, android.widget.Toast.LENGTH_LONG).show()
-                                            }
-                                        }.onFailure { err ->
-                                            android.widget.Toast.makeText(
-                                                importCtx,
-                                                "Course import failed: ${err.message}",
-                                                android.widget.Toast.LENGTH_LONG,
-                                            ).show()
-                                        }
-                                    }
-                                }
-                                androidx.compose.material3.OutlinedButton(
-                                    onClick = { dazhuCoursePicker.launch(arrayOf("*/*")) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("dazhu_import_course_button"),
-                                ) {
-                                    Text("Import dazhu Course (.json / .csv)")
-                                }
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.TouchApp,
                                     title = "Playable dazu! (Tap Circles)",
@@ -1292,6 +1260,53 @@ fun PlayerUiStudioScreen(
                                     checked = cfg.enableModePortals,
                                     tag = "dazhu_mode_portals_toggle",
                                     onToggle = { onUpdateDazhuVisualizerConfig(cfg.copy(enableModePortals = it)) },
+                                )
+                                val dazhuCtx = androidx.compose.ui.platform.LocalContext.current
+                                val dazhuCoursePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+                                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                                ) { uri ->
+                                    if (uri != null) {
+                                        runCatching {
+                                            dazhuCtx.contentResolver.openInputStream(uri)?.use { stream ->
+                                                val text = stream.bufferedReader(Charsets.UTF_8).readText()
+                                                val title = uiState.activeTrack?.title ?: "default"
+                                                val artist = uiState.activeTrack?.artist ?: ""
+                                                val count = app.dazzit.player.core.DazhuCourseImporter.saveForTrack(dazhuCtx, title, artist, text)
+                                                val msg = if (count > 0) {
+                                                    "Saved $count dazhu elements for $title"
+                                                } else "No valid dazhu elements found (.json or .csv)"
+                                                android.widget.Toast.makeText(dazhuCtx, msg, android.widget.Toast.LENGTH_LONG).show()
+                                            }
+                                        }.onFailure { err ->
+                                            android.widget.Toast.makeText(
+                                                dazhuCtx,
+                                                "Course import failed: ${err.message}",
+                                                android.widget.Toast.LENGTH_LONG,
+                                            ).show()
+                                        }
+                                    }
+                                }
+                                app.dazzit.player.ui.hig.HigButton(
+                                    text = "Import dazhu Course (.json / .csv)",
+                                    onClick = { dazhuCoursePicker.launch(arrayOf("*/*")) },
+                                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                                    modifier = Modifier.fillMaxWidth().testTag("dazhu_import_course_button"),
+                                )
+                                app.dazzit.player.ui.hig.HigButton(
+                                    text = "Export dazhu Course (.json)",
+                                    onClick = {
+                                        val title = uiState.activeTrack?.title ?: "default"
+                                        val artist = uiState.activeTrack?.artist ?: ""
+                                        val payload = """{"title":"$title","artist":"$artist","elements":[]}"""
+                                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                            type = "application/json"
+                                            putExtra(android.content.Intent.EXTRA_SUBJECT, "dazhu Course · $title")
+                                            putExtra(android.content.Intent.EXTRA_TEXT, payload)
+                                        }
+                                        dazhuCtx.startActivity(android.content.Intent.createChooser(intent, "Export dazhu Course"))
+                                    },
+                                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                                    modifier = Modifier.fillMaxWidth().testTag("dazhu_export_course_button"),
                                 )
                             }
 

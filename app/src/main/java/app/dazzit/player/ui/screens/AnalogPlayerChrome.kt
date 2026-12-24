@@ -385,6 +385,7 @@ internal fun AnalogNowPlayingShell(
                                 draggingDownSheet = false
                             },
                             onVerticalDrag = { change, dragAmount ->
+                                if (settings.playerUiStyle == PlayerUiStyle.DAZU_OSU || settings.playerUiStyle == PlayerUiStyle.DAZHU_GD) return@detectVerticalDragGestures
                                 change.consume()
                                 velocityTracker.addPosition(change.uptimeMillis, change.position)
                                 stageDragY += dragAmount
@@ -650,6 +651,9 @@ internal fun AnalogNowPlayingShell(
                             onSeekScrubStep = onSeekScrubStep,
                             onSeekScrubEnd = onSeekScrubEnd,
                             seekbarFollowPlayhead = settings.seekbarFollowPlayhead,
+                            bufferedFraction = if (uiState.streamBufferMs > 0 && uiState.durationMs > 0L) {
+                                ((uiState.positionMs + uiState.streamBufferMs).toFloat() / uiState.durationMs.toFloat()).coerceIn(0f, 1f)
+                            } else 0f,
                         )
                     }
 
