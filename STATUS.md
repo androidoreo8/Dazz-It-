@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.5-nightly.5: Fix Startup Auto-Update Check (Exact Same Path as "Check for Updates")
+
+- **Fixed Startup Auto-Update (`MainActivity.kt`):**
+  - Removed splash/tutorial gating & `delay(900L)` cancellation race so the check fires reliably on every cold startup keyed by `uiState.settings.githubUpdaterRepoSlug` (with fallback `"androidoreo8/Dazz-It-"`).
+  - Removed the extra `&& !checked.suppressedByPreference` gate so startup now behaves identically to tapping **Check for Updates** in Settings (`if (checked.updateAvailable) launchPendingUpdate = checked`).
+
 ## v1.0.5-nightly.4: Fix `.3` Imports (`PlayerUiStyle`, `Fullscreen`/`FullscreenExit`) (Release-Only)
 
 - **Fixed `.3` CI Errors:** Fully qualified `app.dazzit.player.data.PlayerUiStyle` in `AnalogPlayerChrome`, `CoverFlowNowPlayingScreen`, and `XmbNowPlayingScreen`; added `Fullscreen`/`FullscreenExit` icon imports in `DazhuGdVisualizerScreen`.

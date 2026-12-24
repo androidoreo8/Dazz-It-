@@ -618,28 +618,30 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 var launchPendingUpdate by remember { mutableStateOf<app.dazzit.player.core.CheckedUpdateResult?>(null) }
-                LaunchedEffect(splashOverlayActive, showFirstLaunchShellPicker, showFirstLaunchTutorial) {
-                    if (!splashOverlayActive && !showFirstLaunchShellPicker && !showFirstLaunchTutorial) {
-                        kotlinx.coroutines.delay(900L)
-                        val channel = app.dazzit.player.core.GitHubReleaseUpdater.loadChannel(shellContext)
-                        val res = app.dazzit.player.core.GitHubReleaseUpdater.checkLatestRelease(
-                            repoSlug = uiState.settings.githubUpdaterRepoSlug,
-                            currentVersion = BuildConfig.VERSION_NAME,
-                            neverRemindVersion = uiState.settings.updaterNeverRemindVersion,
-                            snoozedUntilMs = uiState.settings.updaterSnoozedUntilMs,
-                            channel = channel,
+                var launchCheckRanForSlug by remember { mutableStateOf<String?>(null) }
+                // Runs on app startup exactly like tapping "Check for Updates" in Settings.
+                LaunchedEffect(uiState.settings.githubUpdaterRepoSlug) {
+                    val slug = uiState.settings.githubUpdaterRepoSlug.ifBlank { "androidoreo8/Dazz-It-" }
+                    if (launchCheckRanForSlug == slug) return@LaunchedEffect
+                    launchCheckRanForSlug = slug
+                    val channel = app.dazzit.player.core.GitHubReleaseUpdater.loadChannel(shellContext)
+                    val res = app.dazzit.player.core.GitHubReleaseUpdater.checkLatestRelease(
+                        repoSlug = slug,
+                        currentVersion = BuildConfig.VERSION_NAME,
+                        neverRemindVersion = uiState.settings.updaterNeverRemindVersion,
+                        snoozedUntilMs = uiState.settings.updaterSnoozedUntilMs,
+                        channel = channel,
+                    )
+                    res.onSuccess { checked ->
+                        android.util.Log.i(
+                            "DazzItUpdater",
+                            "Startup check: cur=${BuildConfig.VERSION_NAME} latest=${checked.latestVersion} avail=${checked.updateAvailable} ch=${channel.id}",
                         )
-                        res.onSuccess { checked ->
-                            android.util.Log.i(
-                                "DazzItUpdater",
-                                "Launch check: cur=${BuildConfig.VERSION_NAME} latest=${checked.latestVersion} avail=${checked.updateAvailable} suppressed=${checked.suppressedByPreference} ch=${channel.id}",
-                            )
-                            if (checked.updateAvailable && !checked.suppressedByPreference) {
-                                launchPendingUpdate = checked
-                            }
-                        }.onFailure { err ->
-                            android.util.Log.w("DazzItUpdater", "Launch update check failed: ${err.message}")
+                        if (checked.updateAvailable) {
+                            launchPendingUpdate = checked
                         }
+                    }.onFailure { err ->
+                        android.util.Log.w("DazzItUpdater", "Startup update check failed: ${err.message}")
                     }
                 }
                 launchPendingUpdate?.let { rel ->
