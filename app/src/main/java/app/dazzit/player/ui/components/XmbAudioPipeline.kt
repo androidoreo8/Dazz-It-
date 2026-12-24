@@ -242,8 +242,10 @@ object XmbAudioPipelineTelemetry {
             deviceName.contains("earfun", ignoreCase = true) ||
             deviceName.contains("wh-", ignoreCase = true) ||
             deviceName.contains("wf-", ignoreCase = true)
+        val isDirectActive = uiState.outputStatus == OutputStatus.BIT_PERFECT ||
+            facts?.mixerBehaviorGranted == MixerBehavior.BIT_PERFECT
         val transportLabel = when {
-            uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled -> "USB Direct"
+            uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled && isDirectActive -> "USB Direct"
             uiState.usbDacName != null -> "USB Audio"
             isBluetooth -> "Bluetooth"
             else -> "Device"

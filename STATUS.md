@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.6-nightly.1: Direct USB Auto-Takeover & Accurate Pipeline Transport Label
+
+- **Patch Roll (`AGENTS.md` scheme):** Rolled `v1.0.5-nightly.9` → **`v1.0.6-nightly.1`** (`versionCode = 53`).
+- **Fixed Direct USB Clock Takeover (`DazzitViewModel.kt`):** Turning on **`Direct USB`** (`tierBUsbExclusiveEnabled`) now automatically enables `lockClockWithTakeover` for non-DSD playback instead of staying stuck on `usbTakeoverEnabled = false` and falling back to Android's system mixer.
+- **Accurate Pipeline Label (`XmbAudioPipeline.kt`):** Show **`USB Direct`** only when `OutputStatus.BIT_PERFECT` or `MixerBehavior.BIT_PERFECT` is actually active; otherwise show **`USB Audio`** so the pipeline never claims `USB Direct · system mixer`.
+
 ## v1.0.5-nightly.7: Fix `uiState.showLyrics` Ref for Keep-Screen-On in Player Decks
 
 - **Fixed `.6` CI Error:** Changed `showLyrics` → `uiState.showLyrics` in `AnalogPlayerChrome.kt` and `XmbNowPlayingScreen.kt`.

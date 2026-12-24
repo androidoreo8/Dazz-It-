@@ -1701,7 +1701,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     withContext(Dispatchers.IO) {
                         usbProbe.prepareConnectedDacForFormat(
                             wantFormat = track.format,
-                            lockClockWithTakeover = stateSnapshot.usbTakeoverEnabled && !isDsdSource,
+                            lockClockWithTakeover = (stateSnapshot.usbTakeoverEnabled || stateSnapshot.settings.tierBUsbExclusiveEnabled) && !isDsdSource,
                             isDsd = isDsdSource,
                             dsdMode = dsdMode,
                         )
@@ -1757,7 +1757,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         ) {
             val tierBPrep = usbProbe.prepareConnectedDacForFormat(
                 wantFormat = track.format,
-                lockClockWithTakeover = stateSnapshot.usbTakeoverEnabled && !isDsdSource,
+                lockClockWithTakeover = (stateSnapshot.usbTakeoverEnabled || stateSnapshot.settings.tierBUsbExclusiveEnabled) && !isDsdSource,
                 isDsd = isDsdSource,
                 dsdMode = dsdMode,
             )
