@@ -20,6 +20,7 @@ internal fun lyricHooks(lyrics: TrackLyrics?, offset: Int): List<Long> {
 }
 
 internal class DazuSections(profile: OsuAnalysisProfile) {
+    private val original = profile.onsets
     private val barMs = 240000.0 / profile.bpm.coerceIn(45f, 360f)
     private val origin = profile.beatOffsetMs
     fun bar(time: Long) = ((time - origin) / barMs).toInt().coerceAtLeast(0)
@@ -96,12 +97,25 @@ internal class DazuSections(profile: OsuAnalysisProfile) {
     fun flick(ms: Long, expertPlus: Boolean): Boolean {
         val i = bar(ms)
         if (i >= count || !peaks[i]) return false
-        val beat = (((ms - origin) / barMs - i) * 4).toInt()
-        // Dense rolling percussion gets a shorter break than accent-led music.
-        val length = (if (fluid[i]) 2 else 4) - (if (expertPlus) 0 else 1)
-        val returningHook = repeated[i] > 0
-        if (i % 4 == 2 && !returningHook && peaks.getOrNull(i-1) == true) return false
-        return beat < length || returningHook && beat == 3
+        return expertPlus || (ms - origin) / barMs - i < .875
+    }
+
+    private fun jumpChain(ms: Long, plus: Boolean): Boolean {
+        val i = bar(ms)
+        if (i >= count || hits[i] == 0) return false
+        if (flick(ms, plus)) return true
+        if (energy[i] < .43f && !fluid[i]) return false
+        // Leave short rolling answers between jump phrases, especially on
+        // percussion-led tracks. Strong hooks get the longer jump phrase.
+        val phase = (ms - origin) / barMs - i
+        val rolling = fluid[i] && repeated[i] == 0
+        val breakLength = if (plus) .375 else .5
+        return when (i % 4) {
+            1 -> phase >= breakLength
+            3 -> !rolling || phase < 1 - breakLength
+            2 -> plus || !rolling || phase >= .25
+            else -> true
+        }
     }
 
     fun calmBeforePeak(ms: Long): Boolean {
@@ -111,23 +125,31 @@ internal class DazuSections(profile: OsuAnalysisProfile) {
             energy[i + 1] - energy[i] > .20f
     }
 
-    // Pick a real onset around each half beat. Leave the last beat of selected
-    // bars free for a short stream, then snap back into a different shape.
+    // Keep the original attacks in jump phrases. Only subdivide musical gaps,
+    // never a break, and retain the existing stream fills in response phrases.
     fun arrange(source: List<OsuOnset>, beatMs: Float, expertPlus: Boolean): List<OsuOnset> {
         val result = ArrayList<OsuOnset>(source.size)
-        val spacing = (beatMs * .5f).roundToLong().coerceIn(110L, 310L)
+        source.filterTo(result) { !jumpChain(it.timeMs, expertPlus) }
+        val floorMs = if (expertPlus) 58L else 80L
         var last = -10000L
-        for (o in source) {
-            val dt = o.timeMs - last
-            val jump = flick(o.timeMs, expertPlus)
-            if (jump) {
-                if (dt < spacing * .8f) continue
-                result.add(o.copy(flick = true, subdivision = 2, sustainMs = 0))
-            } else {
-                result.add(o)
-            }
+        for ((index, o) in original.withIndex()) {
+            if (!jumpChain(o.timeMs, expertPlus) || o.timeMs - last < floorMs) continue
+            result.add(o.copy(flick = true, subdivision = 2, sustainMs = 0))
             last = o.timeMs
+            val next = original.getOrNull(index + 1) ?: break
+            val gap = next.timeMs - last
+            if (gap > beatMs * 1.5f || o.energyNorm < .46f) continue
+            val divisor = if (expertPlus || flick(last, false)) 4 else 2
+            var steps = (gap * divisor / beatMs).roundToLong().coerceIn(1, 6)
+            while (steps > 1 && gap / steps < floorMs) steps--
+            for (j in 1L until steps) {
+                val time = o.timeMs + gap * j / steps
+                if (!jumpChain(time, expertPlus)) break
+                result.add(o.copy(timeMs = time, flick = true, subdivision = 2, sustainMs = 0))
+                last = time
+            }
         }
+        result.sortBy { it.timeMs }
         return result
     }
 }

@@ -126,12 +126,14 @@ data class OsuCompiledObject(
     val newCombo: Boolean,
     val sliderPoints: List<OsuPoint>,
     val pixelLength: Float,
+    val flick: Boolean = false,
 )
 
 data class OsuCursorKeyframe(
     val timeMs: Long,
     val x: Float,
     val y: Float,
+    val flick: Boolean = false,
 )
 
 data class OsuCompiledBeatmap(
@@ -490,6 +492,7 @@ object OsuBeatmapEngine {
 
         for ((idx, onset) in analysis.onsets.withIndex()) {
             val minGap = when {
+                onset.flick && objects.lastOrNull()?.let { it.flick && it.kind == OsuObjectKind.SLIDER } == true -> 32L
                 onset.subdivision >= 4 && densityScale >= 1.6f -> 25L
                 onset.subdivision >= 4 -> 38L
                 else -> 50L
@@ -632,7 +635,8 @@ object OsuBeatmapEngine {
                     4 -> -2.85f
                     else -> 2.14f
                 }
-                val reach = minOf(dtMs * 2.35f, 210f + onset.energyNorm * 132f)
+                val reach = minOf(dtMs * (if (densityScale >= 1.6f) 4.4f else 3.5f),
+                    155f + onset.energyNorm * 210f)
                 val aim = flowAngle + turn * spinSign
                 // Prefer the intended angle, rotate inward instead of clamping at a wall.
                 var best = Float.NEGATIVE_INFINITY
@@ -782,11 +786,17 @@ object OsuBeatmapEngine {
                     (onset.sustainMs >= beatMs * 0.72f || phraseRng.nextFloat() < 0.16f)
             }
 
-            val room = minOf(nextDtMs - 50L, analysis.durationMs - onset.timeMs)
+            val exitGap = if (onset.flick && analysis.onsets.getOrNull(idx + 1)?.flick == true) 32L else 50L
+            val room = minOf(nextDtMs - exitGap, analysis.durationMs - onset.timeMs)
             val shortPair = prevWasSlider && onset.midStrength > .58f &&
                 onset.sustainMs >= beatMs * .45f && !isFast && comboNum % 4 == 2
-            if (!onset.flick && !gentleRun && (wantsKickslider || wantsSustainSlider || shortPair) && room >= 95L) {
-                val sliderDur = minOf(room, if (wantsKickslider || shortPair) {
+            // A single short slide occupies part of one jump interval. Reserve
+            // at least 32 ms for the exit so no next attack is lost.
+            val snapSlider = onset.flick && !prevWasSlider && flickNumber % 7 == 0 &&
+                nextDtMs in 60L..240L && room >= 28L &&
+                (onset.timeMs - analysis.beatOffsetMs) % (beatMs * 4f) >= beatMs
+            if (snapSlider || (!onset.flick && !gentleRun && (wantsKickslider || wantsSustainSlider || shortPair) && room >= 95L)) {
+                val sliderDur = minOf(room, if (snapSlider) 72L else if (wantsKickslider || shortPair) {
                     (beatMs * 0.42f).coerceIn(135f, 240f).toLong()
                 } else {
                     val maxBeatMult = if (phraseMode == OsuPhraseMode.MELODIC_CALM) 2.2f else 1.75f
@@ -804,7 +814,7 @@ object OsuBeatmapEngine {
                     else -> 1
                 }
                 val targetLen = ((sliderDur / repeats) * svPxPerMs).coerceIn(36f, 185f)
-                val sliderKind = if (shortPair) OsuSliderKind.LINEAR else if (phraseMode == OsuPhraseMode.MELODIC_CALM) {
+                val sliderKind = if (snapSlider || shortPair) OsuSliderKind.LINEAR else if (phraseMode == OsuPhraseMode.MELODIC_CALM) {
                     val r = rng.nextFloat()
                     when {
                         r < 0.42f -> OsuSliderKind.PERFECT_CIRCLE
@@ -825,9 +835,10 @@ object OsuBeatmapEngine {
                 objects.add(
                     OsuCompiledObject(
                         id = idCounter++,
+                        flick = onset.flick,
                         kind = OsuObjectKind.SLIDER,
                         sliderKind = sliderKind,
-                        patternKind = if (wantsKickslider) OsuPatternKind.KICKSLIDER else OsuPatternKind.SUSTAIN_SLIDER,
+                        patternKind = if (snapSlider || wantsKickslider) OsuPatternKind.KICKSLIDER else OsuPatternKind.SUSTAIN_SLIDER,
                         timeMs = onset.timeMs,
                         endTimeMs = onset.timeMs + sliderDur,
                         x = nextX,
@@ -857,6 +868,7 @@ object OsuBeatmapEngine {
                 objects.add(
                     OsuCompiledObject(
                         id = idCounter++,
+                        flick = onset.flick,
                         kind = OsuObjectKind.CIRCLE,
                         sliderKind = OsuSliderKind.LINEAR,
                         patternKind = patternKind,
@@ -1475,7 +1487,7 @@ object OsuBeatmapEngine {
         val kfs = ArrayList<OsuCursorKeyframe>(objects.size * 3 + 2)
         kfs.add(OsuCursorKeyframe(0L, OsuBeatmapConstants.PLAYFIELD_WIDTH * 0.5f, OsuBeatmapConstants.PLAYFIELD_HEIGHT * 0.5f))
         for (obj in objects) {
-            kfs.add(OsuCursorKeyframe(obj.timeMs, obj.x, obj.y))
+            kfs.add(OsuCursorKeyframe(obj.timeMs, obj.x, obj.y, obj.flick))
             if (obj.kind == OsuObjectKind.SPINNER && obj.endTimeMs > obj.timeMs) {
                 // Always emit an exit keyframe at spinner end so cursor never teleports afterward.
                 kfs.add(
@@ -1560,7 +1572,12 @@ object OsuBeatmapEngine {
         val span = (k2.timeMs - k1.timeMs).coerceAtLeast(1L).toFloat()
         val rawU = ((nowMs - k1.timeMs).toFloat() / span).coerceIn(0f, 1f)
         // Continuous flow on tight streams (<= 145ms); Flash & Hogan minimum-jerk on jumps.
-        val u = if (span <= 145f ||
+        val snap = k2.flick && span <= 500f
+        val u = if (snap) {
+            val travel = minOf(span * .8f, 78f)
+            val v = (1f + (nowMs - k2.timeMs) / travel).coerceIn(0f, 1f)
+            v * v * (3f - 2f * v)
+        } else if (span <= 145f ||
             proficiency == app.dazzit.player.data.DazuProficiencyPreset.PERFECT_SS_DANSER ||
             proficiency == app.dazzit.player.data.DazuProficiencyPreset.PERFECT_SS_DACKER
         ) {
@@ -1572,7 +1589,7 @@ object OsuBeatmapEngine {
         var y = catmullRom(k0.y, k1.y, k2.y, k3.y, u)
         // Pro+ players move from A to B with minimal effort & minimal curve (straighter line).
         // Dacker is 100% pure robotic straight-line point-to-point aim.
-        val straightBlend = when (proficiency) {
+        val straightBlend = if (snap) .95f else when (proficiency) {
             app.dazzit.player.data.DazuProficiencyPreset.BEGINNER -> 0f
             app.dazzit.player.data.DazuProficiencyPreset.AVERAGE -> 0.40f
             app.dazzit.player.data.DazuProficiencyPreset.PRO -> 0.82f

@@ -46,6 +46,28 @@ class DazuSectionsTest {
         }
     }
 
+    @Test fun densePhrasesFavorJumpsWithShortSlidesOnTheSameGrid() {
+        for (bpm in listOf(120, 180, 240)) {
+            val notes = (0 until 384).map { i ->
+                val energy = listOf(.52f, .75f, .62f, .96f)[i / 96]
+                OsuOnset(15000L * i / bpm, if (i % 4 == 0) 1 else 4, .8f, .5f, .9f, 45, energy)
+            }
+            val profile = OsuAnalysisProfile(bpm.toFloat(), 0L, 5760000L / bpm, emptyList(), notes)
+            for (tier in listOf(DazuDifficultyTier.EXPERT, DazuDifficultyTier.EXPERT_PLUS)) {
+                val objects = OsuBeatmapEngine.generateBeatmapForTier("dense-$bpm", profile, 1L, tier).objects
+                assertTrue(objects.count { it.flick && it.kind == OsuObjectKind.CIRCLE } > objects.size / 2)
+                assertTrue(objects.zipWithNext().all { (a, b) -> a.endTimeMs < b.timeMs })
+                if (tier != DazuDifficultyTier.EXPERT_PLUS) continue
+                val pairs = objects.zipWithNext().filter { (a, b) -> a.flick && b.flick }
+                val slides = pairs.filter { it.first.kind == OsuObjectKind.SLIDER }
+                assertTrue(slides.size >= 8)
+                assertTrue(slides.all { (a, b) -> a.endTimeMs - a.timeMs in 28L..72L && b.timeMs - a.endTimeMs >= 32L })
+                val step = 15000L / bpm
+                assertTrue(pairs.count { (a, b) -> b.timeMs - a.timeMs in step..step + 1 } > pairs.size * .9)
+            }
+        }
+    }
+
     @Test fun repeatedLinesNeedSeparatedTimestamps() {
         val words = listOf(LyricLine(1000L, "Repeat me!"), LyricLine(2000L, "Echo"),
             LyricLine(3000L, "Echo"), LyricLine(23000L, "repeat me"))
