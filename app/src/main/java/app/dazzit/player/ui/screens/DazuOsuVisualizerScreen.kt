@@ -417,6 +417,9 @@ fun DazuOsuVisualizerScreen(
     val stageContent: @Composable () -> Unit = {
         DazuPlayfieldStage(
             track = uiState.activeTrack,
+            hooks = remember(uiState.activeTrack?.id, uiState.activeLyrics, uiState.settings.lyricsOffsetMs) {
+                lyricHooks(uiState.activeLyrics, uiState.settings.lyricsOffsetMs)
+            },
             positionMs = (uiState.positionMs + dazuGlobalOffsetMs).coerceAtLeast(0L),
             durationMs = uiState.durationMs.coerceAtLeast(uiState.activeTrack?.durationMs ?: 180_000L),
             isPlaying = uiState.isPlaying,
@@ -498,6 +501,7 @@ fun DazuOsuVisualizerScreen(
 
 @Composable
 private fun DazuPlayfieldStage(
+    hooks: List<Long>,
     track: LibraryTrack?,
     positionMs: Long,
     durationMs: Long,
@@ -515,7 +519,7 @@ private fun DazuPlayfieldStage(
         )
     }
     var sourceMs by remember(track?.id) { mutableLongStateOf(positionMs) }
-    val measured = visualScore(track, cfg.beatDensity, isPlaying) { sourceMs }
+    val (measured, complete) = visualTiming(track, cfg.beatDensity, isPlaying) { sourceMs }
     val beatmapKey = remember(
         track?.id,
         durationMs,
@@ -577,14 +581,14 @@ private fun DazuPlayfieldStage(
                 cursorKeyframes = objs.map { OsuCursorKeyframe(it.timeMs, it.x, it.y) },
             )
         }
-        val analysis = if (measured.isNotEmpty()) {
+        val analysis = if (complete) {
             OsuBeatmapEngine.buildAnalysisFromScan(measured, durationMs)
         } else {
             OsuBeatmapEngine.buildAnalysisFromVibe(baseVibe, durationMs)
         }
         OsuBeatmapEngine.generateBeatmapForTier(
             trackKey = track?.id ?: track?.title ?: "dazu",
-            analysis = analysis,
+            analysis = analysis.copy(hooks = hooks, vibe = baseVibe.category),
             audioFingerprint = durationMs xor (track?.title?.hashCode()?.toLong() ?: 0L),
             tier = cfg.difficultyTier,
             approachSpeedMult = cfg.approachSpeed,
@@ -595,23 +599,48 @@ private fun DazuPlayfieldStage(
     // renumber, or teleport visible circles/sliders mid-song. If a real scan finishes
     // after a placeholder vibe map was shown, only replace objects strictly in the future.
     var lockedBeatmap by remember(beatmapKey, importedOsuMap) { mutableStateOf(initialBeatmap) }
-    var upgradedFromScan by remember(beatmapKey, importedOsuMap) { mutableStateOf(measured.isNotEmpty() || importedOsuMap != null) }
-    LaunchedEffect(beatmapKey, measured.isNotEmpty()) {
-        if (!upgradedFromScan && measured.isNotEmpty()) {
-            val cutoffMs = sourceMs + 1600L
+    val history = remember(beatmapKey) { ArrayList<uniffi.dazzit_core.VisualNote>() }
+    var appliedHooks by remember(beatmapKey) { mutableStateOf(hooks) }
+    var fullScanApplied by remember(beatmapKey) { mutableStateOf(complete) }
+    LaunchedEffect(beatmapKey, measured, complete, hooks, importedOsuMap) {
+        if (importedOsuMap != null || (fullScanApplied && appliedHooks == hooks)) return@LaunchedEffect
+        val live = !complete && measured.isNotEmpty()
+        if (!live && !complete && appliedHooks == hooks) return@LaunchedEffect
+        val start = sourceMs
+        if (live) {
+            // Keep recent musical context for ranking streamed choruses. Projected
+            // notes replace only their own window, never the rest of the song.
+            val from = measured.first().timeMs
+            history.removeAll { it.timeMs >= from || it.timeMs < start - 120000L }
+            history.addAll(measured)
+        }
+        val notes = if (live) history.toList() else measured
+        val prior = lockedBeatmap
+        val updated = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val profile = if (notes.isEmpty()) OsuBeatmapEngine.buildAnalysisFromVibe(baseVibe, durationMs)
+                else OsuBeatmapEngine.buildAnalysisFromScan(notes, durationMs)
             val scanned = OsuBeatmapEngine.generateBeatmapForTier(
                 trackKey = track?.id ?: track?.title ?: "dazu",
-                analysis = OsuBeatmapEngine.buildAnalysisFromScan(measured, durationMs),
+                analysis = profile.copy(hooks = hooks, vibe = baseVibe.category),
                 audioFingerprint = durationMs xor (track?.title?.hashCode()?.toLong() ?: 0L),
                 tier = cfg.difficultyTier,
                 approachSpeedMult = cfg.approachSpeed,
                 circleScaleMult = cfg.circleScale,
             )
-            val kept = lockedBeatmap.objects.filter { it.endTimeMs <= cutoffMs }
-            val future = scanned.objects.filter { it.timeMs > cutoffMs }
-            lockedBeatmap = scanned.copy(objects = (kept + future).sortedBy { it.timeMs })
-            upgradedFromScan = true
+            val cutoff = start + maxOf(1600L, prior.preemptMs)
+            val kept = prior.objects.takeWhile { it.timeMs <= cutoff }
+            val after = maxOf(cutoff, (kept.lastOrNull()?.endTimeMs ?: 0L) + 50L)
+            val until = if (live) notes.last().timeMs else Long.MAX_VALUE
+            val fresh = scanned.objects.filter { it.timeMs > after && it.timeMs <= until }
+            if (live && fresh.isEmpty()) return@withContext prior
+            val tail = if (live) prior.objects.dropWhile { it.timeMs <= maxOf(until, fresh.last().endTimeMs + 50L) }
+                else emptyList()
+            val objects = (kept + fresh + tail).mapIndexed { i, o -> if (o.id == i) o else o.copy(id = i) }
+            scanned.copy(objects = objects, cursorKeyframes = OsuBeatmapEngine.buildCursorKeyframes(objects))
         }
+        lockedBeatmap = updated
+        appliedHooks = hooks
+        fullScanApplied = complete
     }
     val osuBeatmap = lockedBeatmap
     val comboNumberPaint = remember {

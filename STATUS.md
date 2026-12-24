@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.5-nightly.10 · Dazu! section-aware generation
+
+Rank bars by measured energy, attacks and onset density. Repeated synced lyric lines reinforce returning hooks. Reserve wide flick chains for peak sections on Expert and Expert+, favor flowing runs on lower tiers, and restrict spinners to sustained calm transitions. Streamed projections retain two minutes of history. Imported maps and audio playback are unchanged.
+
+
 ## v1.0.5-nightly.7: Fix `uiState.showLyrics` Ref for Keep-Screen-On in Player Decks
 
 - **Fixed `.6` CI Error:** Changed `showLyrics` → `uiState.showLyrics` in `AnalogPlayerChrome.kt` and `XmbNowPlayingScreen.kt`.
