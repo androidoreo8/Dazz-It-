@@ -2,7 +2,7 @@
 
 ## v1.0.5-nightly.13 · Dazu! slow passages
 
-Keep nightly.12 fast chorus pacing. In sparse lower-energy passages, use the original attack times and sustain lengths instead of expanding gaps. Verify against real songs.
+Keep nightly.12 fast chorus pacing. In sparse lower-energy passages, use the original attack times and sustain lengths instead of expanding gaps. A rising bar can add half-beat pickups on regular pulses just before a chorus. Verify against real songs.
 
 ## v1.0.5-nightly.12 · Dazu! continuity
 

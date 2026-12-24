@@ -94,6 +94,17 @@ class DazuSectionsTest {
         assertTrue(objects.count { it.timeMs >= 2000 && it.flick } > 32)
     }
 
+    @Test fun crescendoAddsPickupsOnlyBeforeTheFastSection() {
+        val notes = (0 until 20).map {
+            OsuOnset(400L * it, 1, .7f, .5f, .8f, 40, listOf(.42f, .61f, .95f, .96f, .96f)[it / 4])
+        }
+        val profile = OsuAnalysisProfile(150f, 0L, 8000L, emptyList(), notes)
+        val mapped = OsuBeatmapEngine.generateBeatmapForTier("rise", profile, 11L, DazuDifficultyTier.EXPERT_PLUS).objects
+        assertEquals(listOf(0L, 400L, 800L, 1200L, 1600L, 2000L, 2400L, 2600L, 2800L, 3000L),
+            mapped.filter { it.timeMs < 3200 }.map { it.timeMs })
+        assertTrue(mapped.count { it.timeMs in 3200L until 4800L } >= 14)
+    }
+
     @Test fun repeatedLinesNeedSeparatedTimestamps() {
         val words = listOf(LyricLine(1000L, "Repeat me!"), LyricLine(2000L, "Echo"),
             LyricLine(3000L, "Echo"), LyricLine(23000L, "repeat me"))

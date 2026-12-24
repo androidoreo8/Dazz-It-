@@ -32,6 +32,7 @@ internal class DazuSections(profile: OsuAnalysisProfile) {
     private val strength = FloatArray(count)
     private val fluid = BooleanArray(count)
     private val peaks = BooleanArray(count)
+    private val buildup = BooleanArray(count)
     private val followAttacks = BooleanArray(count)
     private val fast = IntArray(count)
     private val punch = FloatArray(count)
@@ -95,6 +96,15 @@ internal class DazuSections(profile: OsuAnalysisProfile) {
                 else -> DazuSection.VERSE
             }
             if (strong) chorusSeen = true
+        }
+        // Only bridge a measured crescendo. No ramp across silence, a flat
+        // verse or a sudden cut. Dense percussion already has its own rhythm.
+        for (i in 1 until count - 1) {
+            if (hits[i] !in 2..8 || hits[i - 1] == 0 || hits[i + 1] == 0 ||
+                peaks[i] || energy[i] > .8f || fast[i] * 2 >= hits[i]) continue
+            buildup[i] = energy[i] - energy[i - 1] >= .045f &&
+                energy[i + 1] - energy[i] >= .045f &&
+                (peaks[i + 1] || sections[i + 1] == DazuSection.CHORUS)
         }
     }
 
@@ -186,10 +196,24 @@ internal class DazuSections(profile: OsuAnalysisProfile) {
                     sustainMs = 0, flick = jump))
             }
         }
-        if (followAttacks.none { it }) return paced
-        fun melodic(o: OsuOnset) = followAttacks.getOrNull(bar(o.timeMs)) == true
+        if (followAttacks.none { it } && buildup.none { it }) return paced
+        fun melodic(o: OsuOnset): Boolean {
+            val i = bar(o.timeMs)
+            return i < count && (followAttacks[i] || buildup[i])
+        }
         val arranged = paced.filterNotTo(ArrayList(paced.size), ::melodic)
         original.filterTo(arranged, ::melodic)
+        // A single pickup between two established pulses, never over a rest.
+        for (index in 1 until original.lastIndex) {
+            val a = original[index]
+            val i = bar(a.timeMs)
+            if (buildup.getOrNull(i) != true || (a.timeMs - origin) / barMs - i < .5) continue
+            val gap = original[index + 1].timeMs - a.timeMs
+            val previous = a.timeMs - original[index - 1].timeMs
+            if (gap !in (beatMs * .8f).toLong()..(beatMs * 1.1f).toLong() ||
+                kotlin.math.abs(gap - previous) > gap * .12f || a.sustainMs > gap / 2) continue
+            arranged.add(a.copy(timeMs = a.timeMs + gap / 2, subdivision = 2, sustainMs = 0))
+        }
         arranged.sortBy { it.timeMs }
         return arranged
     }
