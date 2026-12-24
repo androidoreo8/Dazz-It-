@@ -199,7 +199,7 @@ internal fun AnalogNowPlayingShell(
     val ksoRules = remember(ksoCtx) { app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx) }
     app.dazzit.player.core.KeepScreenOnEffect(
         enabled = ksoRules.preventSleepInPlayer ||
-            (showLyrics && ksoRules.preventSleepInLyricsFullscreen),
+            (uiState.showLyrics && ksoRules.preventSleepInLyricsFullscreen),
     )
     var showInfoSheet by remember { mutableStateOf(false) }
     var showPipelineSheet by remember { mutableStateOf(false) }

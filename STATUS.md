@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.5-nightly.7: Fix `uiState.showLyrics` Ref for Keep-Screen-On in Player Decks
+
+- **Fixed `.6` CI Error:** Changed `showLyrics` → `uiState.showLyrics` in `AnalogPlayerChrome.kt` and `XmbNowPlayingScreen.kt`.
+
 ## v1.0.5-nightly.6: Fix `dazu!` Fullscreen Lock + 3 Keep-Screen-On Toggles (All Default Off)
 
 - **Fixed `dazu!` Fullscreen Lock (`DazuOsuVisualizerScreen.kt`, `PlayerUiStudioScreen.kt`):**
