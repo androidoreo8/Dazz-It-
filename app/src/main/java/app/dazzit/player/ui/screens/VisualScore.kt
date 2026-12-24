@@ -92,8 +92,13 @@ internal fun visualCourse(notes: List<VisualNote>, portals: Boolean, density: Fl
 
 @Composable
 internal fun visualScore(track: LibraryTrack?, density: Float, playing: Boolean, clock: () -> Long): List<VisualNote> {
+    return visualTiming(track, density, playing, clock).first
+}
+
+@Composable
+internal fun visualTiming(track: LibraryTrack?, density: Float, playing: Boolean, clock: () -> Long): Pair<List<VisualNote>, Boolean> {
     val local = localScore(track, density)
-    if (local.isNotEmpty()) return local
+    if (local.isNotEmpty()) return local to true
     val currentClock by rememberUpdatedState(clock)
     var projected by remember(track?.id, density) { mutableStateOf(emptyList<VisualNote>()) }
     LaunchedEffect(track?.id, density, playing) {
@@ -163,5 +168,5 @@ internal fun visualScore(track: LibraryTrack?, density: Float, playing: Boolean,
             projected = next
         }
     }
-    return projected
+    return projected to false
 }

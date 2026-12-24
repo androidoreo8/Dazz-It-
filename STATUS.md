@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.6-nightly.2 · Dazu! phrase timing
+
+Carries forward nightly.12 visualizer features onto v1.0.6-nightly.1. Sparse and sustained passages follow source attacks. Energy and density lifts before a refrain guide pre-chorus pickups. The default visual offset advances by 125 ms unless already calibrated. Validate by listening on hardware.
+
 ## v1.0.6-nightly.1: Direct USB Auto-Takeover & Accurate Pipeline Transport Label
 
 - **Patch Roll (`AGENTS.md` scheme):** Rolled `v1.0.5-nightly.9` → **`v1.0.6-nightly.1`** (`versionCode = 53`).
