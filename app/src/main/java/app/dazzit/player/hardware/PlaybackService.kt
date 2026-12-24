@@ -210,14 +210,17 @@ class PlaybackService : Service() {
 
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         val transport = PlaybackSessionBridge.currentTransport() ?: return@OnAudioFocusChangeListener
-        if (focusChange < 0) transport.onFocusLost()
+        if (focusChange == AudioManager.AUDIOFOCUS_LOSS || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+            transport.onFocusLost()
+        }
         when (focusChange) {
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasAudioFocus = true
                 transport.onAudioFocusDuck(false)
                 transport.onFocusGained()
                 val autoRules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(this)
-                if (resumeOnFocusGain && autoRules.resumeOnOtherMediaStop) {
+                val snap = PlaybackSessionBridge.currentSnapshot()
+                if (resumeOnFocusGain && autoRules.resumeOnOtherMediaStop && snap.track != null && !snap.isPlaying) {
                     resumeOnFocusGain = false
                     transport.onPlayFromSession()
                 } else {

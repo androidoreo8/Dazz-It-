@@ -2,6 +2,8 @@ package app.dazzit.player.ui.screens
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material3.FilterChip
@@ -987,6 +989,9 @@ fun SquigLinkStudioCard(
                             SquigParamSliderRow(
                                 label = "Filter Bands",
                                 valueText = "${autoEqParams.bandCount} / ${PeqEngine.MAX_BANDS}",
+                                numericText = autoEqParams.bandCount.toString(),
+                                unitLabel = "/ ${PeqEngine.MAX_BANDS}",
+                                isInteger = true,
                                 value = autoEqParams.bandCount.toFloat(),
                                 range = 1f..PeqEngine.MAX_BANDS.toFloat(),
                                 onChange = {
@@ -999,11 +1004,17 @@ fun SquigLinkStudioCard(
                             SquigParamSliderRow(
                                 label = "Min Frequency",
                                 valueText = "${autoEqParams.minFreqHz.roundToInt()} Hz",
+                                numericText = autoEqParams.minFreqHz.roundToInt().toString(),
+                                unitLabel = "Hz",
+                                isInteger = true,
                                 value = (ln(autoEqParams.minFreqHz.coerceIn(1f, 2000f)) / ln(2000f)).coerceIn(0f, 1f),
                                 range = 0f..1f,
                                 onChange = { t ->
                                     val hz = 1f * 2000f.pow(t)
                                     autoEqParams = autoEqParams.copy(minFreqHz = hz).clamped()
+                                },
+                                onNumericCommit = { hz ->
+                                    autoEqParams = autoEqParams.copy(minFreqHz = hz.coerceIn(1f, 2000f)).clamped()
                                 },
                                 tag = "squig_autoeq_min_freq_slider",
                             )
@@ -1012,11 +1023,17 @@ fun SquigLinkStudioCard(
                             SquigParamSliderRow(
                                 label = "Max Frequency",
                                 valueText = "${autoEqParams.maxFreqHz.roundToInt()} Hz",
+                                numericText = autoEqParams.maxFreqHz.roundToInt().toString(),
+                                unitLabel = "Hz",
+                                isInteger = true,
                                 value = (ln(autoEqParams.maxFreqHz.coerceIn(100f, 28_000f) / 100f) / ln(28_000f / 100f)).coerceIn(0f, 1f),
                                 range = 0f..1f,
                                 onChange = { t ->
                                     val hz = 100f * (28_000f / 100f).pow(t)
                                     autoEqParams = autoEqParams.copy(maxFreqHz = hz).clamped()
+                                },
+                                onNumericCommit = { hz ->
+                                    autoEqParams = autoEqParams.copy(maxFreqHz = hz.coerceIn(100f, 28_000f)).clamped()
                                 },
                                 tag = "squig_autoeq_max_freq_slider",
                             )
@@ -1025,10 +1042,16 @@ fun SquigLinkStudioCard(
                             SquigParamSliderRow(
                                 label = "Gain Limit (±)",
                                 valueText = String.format(Locale.US, "±%.1f dB", autoEqParams.maxGainDb),
+                                numericText = String.format(Locale.US, "%.1f", autoEqParams.maxGainDb),
+                                unitLabel = "dB",
                                 value = autoEqParams.maxGainDb,
                                 range = 1f..PeqEngine.MAX_UI_GAIN_DB,
                                 onChange = { g ->
                                     autoEqParams = autoEqParams.copy(minGainDb = -g, maxGainDb = g).clamped()
+                                },
+                                onNumericCommit = { g ->
+                                    val clamped = g.coerceIn(1f, PeqEngine.MAX_UI_GAIN_DB)
+                                    autoEqParams = autoEqParams.copy(minGainDb = -clamped, maxGainDb = clamped).clamped()
                                 },
                                 tag = "squig_autoeq_gain_slider",
                             )
@@ -1037,10 +1060,15 @@ fun SquigLinkStudioCard(
                             SquigParamSliderRow(
                                 label = "Max Q Factor",
                                 valueText = String.format(Locale.US, "%.2f (min %.2f)", autoEqParams.maxQ, autoEqParams.minQ),
+                                numericText = String.format(Locale.US, "%.2f", autoEqParams.maxQ),
+                                unitLabel = "Q",
                                 value = autoEqParams.maxQ,
                                 range = 0.5f..PeqEngine.MAX_Q,
                                 onChange = { q ->
                                     autoEqParams = autoEqParams.copy(maxQ = q).clamped()
+                                },
+                                onNumericCommit = { q ->
+                                    autoEqParams = autoEqParams.copy(maxQ = q.coerceIn(0.5f, PeqEngine.MAX_Q)).clamped()
                                 },
                                 tag = "squig_autoeq_max_q_slider",
                             )
@@ -1113,18 +1141,102 @@ private fun SquigParamSliderRow(
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit,
     tag: String,
+    numericText: String = "",
+    unitLabel: String = "",
+    isInteger: Boolean = false,
+    onNumericCommit: ((Float) -> Unit)? = null,
 ) {
+    val focusManager = LocalFocusManager.current
+    var draft by remember { mutableStateOf(numericText) }
+    var isFocused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(numericText, isFocused) {
+        if (!isFocused && numericText.isNotEmpty() && draft != numericText) {
+            draft = numericText
+        }
+    }
+
+    fun commitDraft(text: String) {
+        val parsed = text.trim().replace(',', '.').toFloatOrNull() ?: run {
+            draft = numericText
+            return
+        }
+        if (onNumericCommit != null) {
+            onNumericCommit(parsed)
+        } else {
+            onChange(parsed.coerceIn(range.start, range.endInclusive))
+        }
+    }
+
     Column {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(valueText, style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            if (numericText.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { next ->
+                            val filtered = next.filter { ch ->
+                                ch.isDigit() || (!isInteger && (ch == '.' || ch == ','))
+                            }
+                            draft = filtered
+                            val parsed = filtered.replace(',', '.').toFloatOrNull()
+                            if (parsed != null && onNumericCommit == null && parsed in range.start..range.endInclusive) {
+                                onChange(parsed)
+                            }
+                        },
+                        singleLine = true,
+                        textStyle = MonoSmStyle.copy(color = MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (isInteger) KeyboardType.Number else KeyboardType.Decimal,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                commitDraft(draft)
+                                focusManager.clearFocus()
+                            },
+                        ),
+                        modifier = Modifier
+                            .width(88.dp)
+                            .onFocusChanged { state ->
+                                if (isFocused && !state.isFocused) {
+                                    commitDraft(draft)
+                                }
+                                isFocused = state.isFocused
+                            }
+                            .testTag("${tag}_input"),
+                    )
+                    if (unitLabel.isNotEmpty()) {
+                        Text(
+                            text = unitLabel,
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                Text(valueText, style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
+            }
         }
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onChange,
+            onValueChange = { v ->
+                isFocused = false
+                onChange(v)
+            },
             valueRange = range,
             modifier = Modifier.testTag(tag),
         )

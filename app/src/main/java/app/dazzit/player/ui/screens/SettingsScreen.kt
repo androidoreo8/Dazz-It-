@@ -595,13 +595,13 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                        if (matches("performance", "animation", "speed", "status bar", "battery", "startup", "remaining", "wave overlay", "center player", "chrome")) {
+                        if (matches("performance", "animation", "speed", "status bar", "battery", "startup", "startup page", "remaining", "remaining time", "time", "wave overlay", "center player", "chrome", "audio codec logo", "codec", "logo", "hi-res", "hires", "badge", "keep screen on", "prevent sleep", "sleep", "fullscreen", "lyrics fullscreen", "auto pause", "auto resume", "pause", "resume", "bluetooth", "wired", "dac disconnect", "other media", "volume")) {
                             matchCount++
                             item(key = "srch_display_chrome") {
                                 SectionHeader("Display & Chrome")
                                 Spacer(Modifier.height(6.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (matches("performance", "animation", "speed")) {
+                                    if (matches("performance", "animation", "speed", "keep screen on", "prevent sleep", "sleep", "fullscreen", "lyrics fullscreen", "auto pause", "auto resume", "pause", "resume", "bluetooth", "wired", "dac disconnect", "other media", "volume")) {
                                         PerformanceSwitch()
                                     SectionHeader("Auto Pause / Resume", modifier = Modifier.padding(top = 6.dp))
                                     PlaybackAutoRulesCard()
@@ -653,7 +653,7 @@ fun SettingsScreen(
                                     if (matches("startup", "page")) {
                                         StartupPageRow(settings.startupPageMode, onSetStartupPageMode)
                                     }
-                                    if (matches("remaining", "time", "wave", "center player")) {
+                                    if (matches("remaining", "remaining time", "time", "wave", "wave overlay", "center player", "audio codec logo", "codec", "logo", "hi-res", "hires", "badge", "player nav")) {
                                         SettingsSwitchRow(Icons.Outlined.Schedule, "Remaining Time", settings.showRemainingTime, "settings_search_remaining_time", onSetShowRemainingTime)
                                         SettingsSwitchRow(Icons.Outlined.Waves, "Wave Overlay", settings.showArtworkWaveOverlay, "settings_search_wave_overlay", onSetShowArtworkWaveOverlay)
                                         SettingsSwitchRow(Icons.Outlined.Verified, "Audio Codec Logo", settings.showAudioCodecBadge, "settings_search_audio_codec_badge", onSetShowAudioCodecBadge)
@@ -732,7 +732,7 @@ fun SettingsScreen(
                         }
 
                         // AUDIO / DAC
-                        if (matches("dac", "usb", "probe", "bit-perfect", "direct usb", "dsd", "dop", "scan", "add & scan", "facts", "buffer", "dap", "surfans", "fiio", "hiby", "shanling", "ibasso", "rate-match", "internal dac")) {
+                        if (matches("dac", "usb", "probe", "bit-perfect", "direct usb", "dsd", "dop", "scan", "add & scan", "facts", "buffer", "dap", "surfans", "fiio", "hiby", "shanling", "ibasso", "rate-match", "internal dac", "play alongside other apps", "alongside", "other apps", "dac it", "output & usb", "audio & dac")) {
                             matchCount++
                             item(key = "srch_dac") {
                                 val realCount = uiState.queue.count { !it.isReferenceTone }
@@ -830,7 +830,7 @@ fun SettingsScreen(
                         }
 
                         // ADVANCED
-                        if (matches("update", "dark", "theme", "telemetry", "diagnostic", "report", "memory", "fps", "jank", "metadata", "cover", "duplicate", "enrich", "batch", "security", "privacy", "terms", "tos", "legal", "about", "issue", "bug", "support", "contact", "http", "local server", "sandbox", "ssrf", "dazzer", "points", "score", "grade", "badge", "crash", "log")) {
+                        if (matches("update", "auto update", "check for updates", "dark", "dark surface", "theme", "telemetry", "performance telemetry", "diagnostic", "report", "memory", "fps", "jank", "metadata", "cover", "differing metadata", "duplicate", "potential duplicates", "enrich", "batch", "security", "privacy", "terms", "tos", "legal", "about", "issue", "bug", "support", "contact", "http", "allow http", "local server", "sandbox", "ssrf", "dazzer", "dazzer points badge", "points", "score", "grade", "badge", "crash", "log")) {
                             matchCount++
                             item(key = "srch_advanced") {
                                 SectionHeader("Advanced & Diagnostics")
@@ -3760,21 +3760,42 @@ internal fun SectionHeader(title: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun FactLine(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = value,
-            style = MonoMdStyle,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    if (value.length > 22) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = value,
+                style = MonoMdStyle,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f, fill = false).padding(end = 12.dp),
+            )
+            Text(
+                text = value,
+                style = MonoMdStyle,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

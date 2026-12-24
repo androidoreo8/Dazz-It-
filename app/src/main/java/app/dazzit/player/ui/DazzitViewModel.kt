@@ -421,7 +421,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 val st = _uiState.value
                 if (st.isMechanicalGatePending) {
                     commitMechanicalPlayback(st.mechanicalGateToken)
-                } else if (!st.isPlaying) {
+                } else if (!st.isPlaying && st.activeTrack != null) {
                     togglePlayPause(bypassMechanicalGate = true)
                 }
             }
@@ -939,6 +939,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 .distinctUntilChanged().collect { syncMediaSession(force = true) }
         }
         runCatching { audioManager.registerAudioDeviceCallback(audioDeviceCallback, mainHandler) }
+        runCatching { registerSystemVolumeObserver() }
+        runCatching { syncSystemStreamVolume() }
         runCatching { refreshActiveOutputDevice(autoApplyEq = false) }
         runCatching { usbProbe.startHotPlugMonitor() }
         initialUsbScanDone = true
@@ -1080,6 +1082,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         PlaybackSessionBridge.unregisterTransport(sessionTransport)
         PlaybackSessionBridge.stopService(getApplication())
         runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
+        runCatching { unregisterSystemVolumeObserver() }
         smartDjVoice.release()
         pcmReceiverOutput.stop()
         receiverServer.stop()
@@ -3146,6 +3149,48 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun restartTrack() {
         seekTo(0L)
         _uiState.update { it.copy(transientStatus = "Restarted") }
+    }
+
+    private var systemVolumeReceiverRegistered = false
+    private val systemVolumeReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
+            if (intent?.action != "android.media.VOLUME_CHANGED_ACTION") return
+            val stream = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)
+            if (stream == android.media.AudioManager.STREAM_MUSIC || stream == -1) {
+                syncSystemStreamVolume()
+            }
+        }
+    }
+
+    private fun registerSystemVolumeObserver() {
+        if (systemVolumeReceiverRegistered) return
+        val filter = android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            getApplication<Application>().registerReceiver(
+                systemVolumeReceiver,
+                filter,
+                android.content.Context.RECEIVER_NOT_EXPORTED,
+            )
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            getApplication<Application>().registerReceiver(systemVolumeReceiver, filter)
+        }
+        systemVolumeReceiverRegistered = true
+    }
+
+    private fun unregisterSystemVolumeObserver() {
+        if (!systemVolumeReceiverRegistered) return
+        runCatching { getApplication<Application>().unregisterReceiver(systemVolumeReceiver) }
+        systemVolumeReceiverRegistered = false
+    }
+
+    private fun syncSystemStreamVolume() {
+        val max = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val cur = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).coerceIn(0, max)
+        val vol01 = (cur.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+        if (kotlin.math.abs(_uiState.value.volume - vol01) > 0.001f) {
+            _uiState.update { it.copy(volume = vol01) }
+        }
     }
 
     fun setVolume(volume01: Float) {
