@@ -117,6 +117,20 @@ class DazuSectionsTest {
         assertTrue(objects.any { it.flick && it.timeMs >= 8400L })
     }
 
+    @Test fun aRisingPhraseLeadsIntoTheChorusWithoutForcingAFlatVerseToBuild() {
+        fun form(levels: List<Float>): DazuSections {
+            val notes = levels.flatMapIndexed { bar, level ->
+                (0..3).map { OsuOnset(bar * 1600L + it * 400L, 1, .7f, .5f, .8f, 40, level) }
+            }
+            return DazuSections(OsuAnalysisProfile(150f, 0L, levels.size * 1600L, emptyList(), notes))
+        }
+        val rise = form(listOf(.3f, .38f, .47f, .56f, .65f, .95f, .96f, .96f))
+        assertEquals(DazuSection.PRE_CHORUS, rise.at(3200L))
+        assertEquals(DazuSection.PRE_CHORUS, rise.at(6400L))
+        val cut = form(listOf(.4f, .4f, .4f, .4f, .4f, .95f, .96f, .96f))
+        assertEquals(DazuSection.VERSE, cut.at(6400L))
+    }
+
     @Test fun repeatedLinesNeedSeparatedTimestamps() {
         val words = listOf(LyricLine(1000L, "Repeat me!"), LyricLine(2000L, "Echo"),
             LyricLine(3000L, "Echo"), LyricLine(23000L, "repeat me"))

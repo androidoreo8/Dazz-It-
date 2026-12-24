@@ -3,7 +3,7 @@ package app.dazzit.player.ui.screens
 import app.dazzit.player.hardware.TrackLyrics
 import kotlin.math.roundToLong
 
-internal enum class DazuSection { INTRO, VERSE, HOOK, CHORUS, BRIDGE, CLIMAX, OUTRO }
+internal enum class DazuSection { INTRO, VERSE, PRE_CHORUS, HOOK, CHORUS, BRIDGE, CLIMAX, OUTRO }
 
 internal fun lyricHooks(lyrics: TrackLyrics?, offset: Int): List<Long> {
     if (lyrics?.isSynced != true) return emptyList()
@@ -75,7 +75,8 @@ internal class DazuSections(profile: OsuAnalysisProfile) {
                 .20f * (strength.getOrNull(i+1) ?: strength[i])
         }
         val best = scores.maxOrNull() ?: 0f
-        var chorusSeen = false
+        var chorusRuns = 0
+        var inChorus = false
         for (i in sections.indices) {
             val e = energy[i]
             val hook = repeated[i] > 0 || (i > 0 && repeated[i-1] > 0)
@@ -96,19 +97,37 @@ internal class DazuSections(profile: OsuAnalysisProfile) {
                 hook -> DazuSection.HOOK
                 i < 2 -> DazuSection.INTRO
                 i >= count - 3 -> DazuSection.OUTRO
-                chorusSeen && e < mean - .12f -> DazuSection.BRIDGE
+                chorusRuns >= 2 && e < mean - .12f -> DazuSection.BRIDGE
                 else -> DazuSection.VERSE
             }
-            if (strong) chorusSeen = true
+            val chorus = sections[i] == DazuSection.CHORUS || peak
+            if (chorus && !inChorus) chorusRuns++
+            inChorus = chorus
         }
-        // Only bridge a measured crescendo. No ramp across silence, a flat
-        // verse or a sudden cut. Dense percussion already has its own rhythm.
-        for (i in 1 until count - 1) {
-            if (hits[i] !in 2..8 || hits[i - 1] == 0 || hits[i + 1] == 0 ||
-                peaks[i] || energy[i] > .8f || fast[i] * 2 >= hits[i]) continue
-            buildup[i] = energy[i] - energy[i - 1] >= .045f &&
-                energy[i + 1] - energy[i] >= .045f &&
-                (peaks[i + 1] || sections[i + 1] == DazuSection.CHORUS)
+        // Read backward from a refrain or peak. Only extend a pre-chorus
+        // through a continuous lift in energy or rhythmic density.
+        for (start in 2 until count) {
+            if (!peaks[start] && sections[start] != DazuSection.CHORUS) continue
+            if (peaks[start - 1] || sections[start - 1] == DazuSection.CHORUS &&
+                !peaks[start]) continue
+            for (i in start - 1 downTo maxOf(1, start - 4)) {
+                if (hits[i] !in 2..8 || hits[i - 1] == 0 || hits[i + 1] == 0 ||
+                    peaks[i] || energy[i] > .8f || fast[i] * 3 >= hits[i] ||
+                    repeated[i] > 0 || held[i] * 2 >= hits[i]) break
+                fun rising(j: Int): Boolean {
+                    val lift = energy[j] - energy[j - 1]
+                    return lift >= .045f || lift >= 0f && hits[j] >= hits[j - 1] + 2
+                }
+                if (!rising(i) || !rising(i + 1)) break
+                sections[i] = DazuSection.PRE_CHORUS
+                followAttacks[i] = true
+                buildup[i] = i == start - 1
+            }
+        }
+        for (i in sections.indices) {
+            if (sections[i] == DazuSection.BRIDGE && hits[i] <= 9 && fast[i] * 2 < hits[i]) {
+                followAttacks[i] = true
+            }
         }
     }
 
