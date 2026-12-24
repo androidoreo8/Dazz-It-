@@ -1,5 +1,17 @@
 # Status
 
+## v1.0.5-nightly.6: Fix `dazu!` Fullscreen Lock + 3 Keep-Screen-On Toggles (All Default Off)
+
+- **Fixed `dazu!` Fullscreen Lock (`DazuOsuVisualizerScreen.kt`, `PlayerUiStudioScreen.kt`):**
+  - Changed `isFullscreen = cfg.fullscreenPlayable` (no longer requires `interactiveMode == true` to enter fullscreen).
+  - Tapping the visualizer in fullscreen no longer exits fullscreen — only pressing the fullscreen button exits.
+  - Turning off Playable mode no longer kicks the user out of fullscreen.
+- **3 New Keep-Screen-On / Prevent-Sleep Toggles (`KeepScreenOnPrefs.kt`, `SettingsScreen.kt`):**
+  - **Prevent Sleep in Player UI** (default `false`)
+  - **Prevent Sleep in Player Fullscreen** (default `false`)
+  - **Prevent Sleep in Lyrics Fullscreen** (default `false`)
+  - Added `KeepScreenOnEffect(...)` wired into `DazuOsuVisualizerScreen`.
+
 ## v1.0.5-nightly.5: Fix Startup Auto-Update Check (Exact Same Path as "Check for Updates")
 
 - **Fixed Startup Auto-Update (`MainActivity.kt`):**

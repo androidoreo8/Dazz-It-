@@ -1059,10 +1059,7 @@ fun PlayerUiStudioScreen(
                                     tag = "dazu_interactive_mode_toggle",
                                     onToggle = {
                                         onUpdateDazuVisualizerConfig(
-                                            cfg.copy(
-                                                interactiveMode = it,
-                                                fullscreenPlayable = if (!it) false else cfg.fullscreenPlayable,
-                                            ),
+                                            cfg.copy(interactiveMode = it),
                                         )
                                     },
                                 )

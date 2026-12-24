@@ -65,6 +65,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AudioFile
@@ -604,6 +605,44 @@ fun SettingsScreen(
                                         PerformanceSwitch()
                                     SectionHeader("Auto Pause / Resume", modifier = Modifier.padding(top = 6.dp))
                                     PlaybackAutoRulesCard()
+                                    val ksoCtx = androidx.compose.ui.platform.LocalContext.current
+                                    var ksoRules by remember(ksoCtx) {
+                                        mutableStateOf(app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx))
+                                    }
+                                    SectionHeader("Keep Screen On", modifier = Modifier.padding(top = 6.dp))
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.LightMode,
+                                        title = "Prevent Sleep in Player UI",
+                                        checked = ksoRules.preventSleepInPlayer,
+                                        tag = "settings_keep_on_player",
+                                        onToggle = { on ->
+                                            val next = ksoRules.copy(preventSleepInPlayer = on)
+                                            ksoRules = next
+                                            app.dazzit.player.core.KeepScreenOnPrefs.save(ksoCtx, next)
+                                        },
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.LightMode,
+                                        title = "Prevent Sleep in Player Fullscreen",
+                                        checked = ksoRules.preventSleepInPlayerFullscreen,
+                                        tag = "settings_keep_on_player_fs",
+                                        onToggle = { on ->
+                                            val next = ksoRules.copy(preventSleepInPlayerFullscreen = on)
+                                            ksoRules = next
+                                            app.dazzit.player.core.KeepScreenOnPrefs.save(ksoCtx, next)
+                                        },
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.LightMode,
+                                        title = "Prevent Sleep in Lyrics Fullscreen",
+                                        checked = ksoRules.preventSleepInLyricsFullscreen,
+                                        tag = "settings_keep_on_lyrics_fs",
+                                        onToggle = { on ->
+                                            val next = ksoRules.copy(preventSleepInLyricsFullscreen = on)
+                                            ksoRules = next
+                                            app.dazzit.player.core.KeepScreenOnPrefs.save(ksoCtx, next)
+                                        },
+                                    )
                                     SettingsSwitchRow(Icons.Outlined.SlowMotionVideo, "Animations", settings.animationsEnabled, "settings_search_animations", onSetAnimationsEnabled)
                                         AnimationSpeedSliderCard(settings.animationsEnabled, settings.animationSpeed, onSetAnimationSpeed)
                                     }
@@ -1166,6 +1205,44 @@ fun SettingsScreen(
                                     PerformanceSwitch()
                                     SectionHeader("Auto Pause / Resume", modifier = Modifier.padding(top = 6.dp))
                                     PlaybackAutoRulesCard()
+                                    val ksoCtx = androidx.compose.ui.platform.LocalContext.current
+                                    var ksoRules by remember(ksoCtx) {
+                                        mutableStateOf(app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx))
+                                    }
+                                    SectionHeader("Keep Screen On", modifier = Modifier.padding(top = 6.dp))
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.LightMode,
+                                        title = "Prevent Sleep in Player UI",
+                                        checked = ksoRules.preventSleepInPlayer,
+                                        tag = "settings_keep_on_player",
+                                        onToggle = { on ->
+                                            val next = ksoRules.copy(preventSleepInPlayer = on)
+                                            ksoRules = next
+                                            app.dazzit.player.core.KeepScreenOnPrefs.save(ksoCtx, next)
+                                        },
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.LightMode,
+                                        title = "Prevent Sleep in Player Fullscreen",
+                                        checked = ksoRules.preventSleepInPlayerFullscreen,
+                                        tag = "settings_keep_on_player_fs",
+                                        onToggle = { on ->
+                                            val next = ksoRules.copy(preventSleepInPlayerFullscreen = on)
+                                            ksoRules = next
+                                            app.dazzit.player.core.KeepScreenOnPrefs.save(ksoCtx, next)
+                                        },
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.LightMode,
+                                        title = "Prevent Sleep in Lyrics Fullscreen",
+                                        checked = ksoRules.preventSleepInLyricsFullscreen,
+                                        tag = "settings_keep_on_lyrics_fs",
+                                        onToggle = { on ->
+                                            val next = ksoRules.copy(preventSleepInLyricsFullscreen = on)
+                                            ksoRules = next
+                                            app.dazzit.player.core.KeepScreenOnPrefs.save(ksoCtx, next)
+                                        },
+                                    )
                                     SettingsSwitchRow(
                                         icon = Icons.Outlined.SlowMotionVideo,
                                         title = "Animations",

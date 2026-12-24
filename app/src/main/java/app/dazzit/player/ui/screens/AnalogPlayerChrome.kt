@@ -195,6 +195,12 @@ internal fun AnalogNowPlayingShell(
 ) {
     val activeTrack = uiState.activeTrack
     val settings = uiState.settings
+    val ksoCtx = androidx.compose.ui.platform.LocalContext.current
+    val ksoRules = remember(ksoCtx) { app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx) }
+    app.dazzit.player.core.KeepScreenOnEffect(
+        enabled = ksoRules.preventSleepInPlayer ||
+            (showLyrics && ksoRules.preventSleepInLyricsFullscreen),
+    )
     var showInfoSheet by remember { mutableStateOf(false) }
     var showPipelineSheet by remember { mutableStateOf(false) }
     var showAbCompareSheet by remember { mutableStateOf(false) }

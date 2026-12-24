@@ -403,7 +403,14 @@ fun DazuOsuVisualizerScreen(
     onSheetDragCancel: (() -> Unit)? = null,
 ) {
     val cfg: DazuVisualizerConfig = uiState.settings.dazuVisualizerConfig
+    val isFullscreen = cfg.fullscreenPlayable
     val isPlayableFullscreen = cfg.interactiveMode && cfg.fullscreenPlayable
+    val keepScreenOnCtx = androidx.compose.ui.platform.LocalContext.current
+    val keepScreenOnRules = remember(keepScreenOnCtx) { app.dazzit.player.core.KeepScreenOnPrefs.load(keepScreenOnCtx) }
+    app.dazzit.player.core.KeepScreenOnEffect(
+        enabled = keepScreenOnRules.preventSleepInPlayer ||
+            (isFullscreen && keepScreenOnRules.preventSleepInPlayerFullscreen),
+    )
 
     val dazuGlobalCtx = androidx.compose.ui.platform.LocalContext.current
     val dazuGlobalOffsetMs = remember { app.dazzit.player.ui.components.RhythmSyncPrefs.loadDazuOffsetMs(dazuGlobalCtx) }
@@ -419,19 +426,21 @@ fun DazuOsuVisualizerScreen(
         )
     }
 
-    if (isPlayableFullscreen) {
-        // True fullscreen playable dazu! mode: absorbs all touches outside interactive hit targets
-        // so nothing behind or around the playfield can be accidentally tapped.
+    if (isFullscreen) {
+        // Locked true fullscreen dazu! mode: tapping the visualizer does NOT exit fullscreen;
+        // only pressing the fullscreen toggle button exits back to the player chrome.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0xFF07090F))
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
-                                .changes
-                                .forEach { it.consume() }
+                .pointerInput(isPlayableFullscreen) {
+                    if (isPlayableFullscreen) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                                    .changes
+                                    .forEach { it.consume() }
+                            }
                         }
                     }
                 },
