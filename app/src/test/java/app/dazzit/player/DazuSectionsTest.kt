@@ -77,9 +77,21 @@ class DazuSectionsTest {
         val profile = OsuAnalysisProfile(150f, 0L, 38400L, emptyList(), notes)
         val objects = OsuBeatmapEngine.generateBeatmapForTier("steady", profile, 123L, DazuDifficultyTier.EXPERT_PLUS).objects
         assertTrue(objects.none { it.timeMs in 18801L until 21600L })
-        val gaps = objects.zipWithNext().map { (a, b) -> b.timeMs - a.timeMs }
-        assertEquals(1, gaps.count { it > 150L })
+        assertEquals(notes.filter { it.timeMs < 25600 }.map { it.timeMs },
+            objects.filter { it.timeMs < 25600 }.map { it.timeMs })
+        val chorus = objects.filter { it.timeMs >= 25600 }
+        assertTrue(chorus.zipWithNext().all { (a, b) -> b.timeMs - a.timeMs <= 150L })
         assertTrue(objects.any { it.patternKind == OsuPatternKind.STREAM })
+    }
+
+    @Test fun preserveOffbeatAttacksAndShortRests() {
+        val times = listOf(0L, 250L, 500L, 1000L, 1251L, 1495L)
+        val notes = times.map { OsuOnset(it, 2, .4f, .8f, .3f, 145, .54f) }
+        val chorus = (0 until 64).map { OsuOnset(2000L + 125L * it, 4, .8f, .5f, .9f, 45, .96f) }
+        val profile = OsuAnalysisProfile(120f, 0L, 10000L, emptyList(), notes + chorus)
+        val objects = OsuBeatmapEngine.generateBeatmapForTier("rest", profile, 12L, DazuDifficultyTier.EXPERT_PLUS).objects
+        assertEquals(times, objects.filter { it.timeMs < 2000 }.map { it.timeMs })
+        assertTrue(objects.count { it.timeMs >= 2000 && it.flick } > 32)
     }
 
     @Test fun repeatedLinesNeedSeparatedTimestamps() {

@@ -32,6 +32,7 @@ internal class DazuSections(profile: OsuAnalysisProfile) {
     private val strength = FloatArray(count)
     private val fluid = BooleanArray(count)
     private val peaks = BooleanArray(count)
+    private val followAttacks = BooleanArray(count)
     private val fast = IntArray(count)
     private val punch = FloatArray(count)
 
@@ -78,6 +79,11 @@ internal class DazuSections(profile: OsuAnalysisProfile) {
             val strong = e >= .70f || (e > mean + .065f && e >= .52f)
             val sustained = maxOf(energy.getOrNull(i-1) ?: 0f, energy.getOrNull(i+1) ?: 0f) >= mean - .04f
             val peak = scores[i] >= best - .035f && strong && hits[i] >= 3
+            // Sparse melody is not a half-time drum grid. Use measured attacks
+            // and sustains here, keeping the fast chorus arranger intact.
+            val sparse = hits[i] <= 6 || hits[i] <= 9 && fast[i] * 3 < hits[i]
+            followAttacks[i] = !strong && (sparse || e < .46f && fast[i] * 2 < hits[i]) ||
+                sparse && (quietStyle || barMs >= 2400) && e < .8f
             peaks[i] = peak
             sections[i] = when {
                 peak -> DazuSection.CLIMAX
@@ -180,6 +186,11 @@ internal class DazuSections(profile: OsuAnalysisProfile) {
                     sustainMs = 0, flick = jump))
             }
         }
-        return paced
+        if (followAttacks.none { it }) return paced
+        fun melodic(o: OsuOnset) = followAttacks.getOrNull(bar(o.timeMs)) == true
+        val arranged = paced.filterNotTo(ArrayList(paced.size), ::melodic)
+        original.filterTo(arranged, ::melodic)
+        arranged.sortBy { it.timeMs }
+        return arranged
     }
 }
