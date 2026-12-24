@@ -458,7 +458,7 @@ fun CoverFlowNowPlayingScreen(
                                         draggingDown = false
                                     },
                                     onVerticalDrag = { c, d ->
-                                        if (settings.playerUiStyle == PlayerUiStyle.DAZU_OSU || settings.playerUiStyle == PlayerUiStyle.DAZHU_GD) return@detectVerticalDragGestures
+                                        if (settings.playerUiStyle == app.dazzit.player.data.PlayerUiStyle.DAZU_OSU || settings.playerUiStyle == app.dazzit.player.data.PlayerUiStyle.DAZHU_GD) return@detectVerticalDragGestures
                                         c.consume()
                                         velocityTracker.addPosition(c.uptimeMillis, c.position)
                                         dragY += d
@@ -647,7 +647,7 @@ fun CoverFlowNowPlayingScreen(
                                         draggingDown = false
                                     },
                                     onVerticalDrag = { c, d ->
-                                        if (settings.playerUiStyle == PlayerUiStyle.DAZU_OSU || settings.playerUiStyle == PlayerUiStyle.DAZHU_GD) return@detectVerticalDragGestures
+                                        if (settings.playerUiStyle == app.dazzit.player.data.PlayerUiStyle.DAZU_OSU || settings.playerUiStyle == app.dazzit.player.data.PlayerUiStyle.DAZHU_GD) return@detectVerticalDragGestures
                                         c.consume()
                                         velocityTracker.addPosition(c.uptimeMillis, c.position)
                                         dragY += d

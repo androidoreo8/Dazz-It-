@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.5-nightly.4: Fix `.3` Imports (`PlayerUiStyle`, `Fullscreen`/`FullscreenExit`) (Release-Only)
+
+- **Fixed `.3` CI Errors:** Fully qualified `app.dazzit.player.data.PlayerUiStyle` in `AnalogPlayerChrome`, `CoverFlowNowPlayingScreen`, and `XmbNowPlayingScreen`; added `Fullscreen`/`FullscreenExit` icon imports in `DazhuGdVisualizerScreen`.
+
 ## v1.0.5-nightly.3: Buffered Seekbar, Live `DownloadingQueueCard`, `dazu!`/`dazhu` Fullscreen & Close-Gesture Locks, `dazhu` Import/Export Moved to `dazhu` Settings (Release-Only)
 
 - **3-Segment Buffered Seekbar (`NowPlayingComponents.kt`, all 3 decks):** Renders **Played / Buffered / Remaining** using live `uiState.streamBufferMs` ahead of `positionMs`.

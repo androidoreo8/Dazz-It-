@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1057,8 +1060,7 @@ private fun DazhuRunnerStage(
                 .testTag("dazhu_fullscreen_icon_btn"),
         ) {
             androidx.compose.material3.Icon(
-                imageVector = if (dazhuFullscreen) androidx.compose.material.icons.Icons.Rounded.FullscreenExit
-                else androidx.compose.material.icons.Icons.Rounded.Fullscreen,
+                imageVector = if (dazhuFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                 contentDescription = if (dazhuFullscreen) "Exit fullscreen" else "Enter fullscreen",
                 tint = Color.White.copy(alpha = 0.92f),
             )

@@ -385,7 +385,7 @@ internal fun AnalogNowPlayingShell(
                                 draggingDownSheet = false
                             },
                             onVerticalDrag = { change, dragAmount ->
-                                if (settings.playerUiStyle == PlayerUiStyle.DAZU_OSU || settings.playerUiStyle == PlayerUiStyle.DAZHU_GD) return@detectVerticalDragGestures
+                                if (settings.playerUiStyle == app.dazzit.player.data.PlayerUiStyle.DAZU_OSU || settings.playerUiStyle == app.dazzit.player.data.PlayerUiStyle.DAZHU_GD) return@detectVerticalDragGestures
                                 change.consume()
                                 velocityTracker.addPosition(change.uptimeMillis, change.position)
                                 stageDragY += dragAmount
