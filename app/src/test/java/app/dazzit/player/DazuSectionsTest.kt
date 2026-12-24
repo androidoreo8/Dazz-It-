@@ -105,6 +105,18 @@ class DazuSectionsTest {
         assertTrue(mapped.count { it.timeMs in 3200L until 4800L } >= 14)
     }
 
+    @Test fun loudSustainedPassageInFastSongDoesNotTriggerFlicks() {
+        val notes = (0 until 48).map {
+            OsuOnset(it * 300L, 1, .8f, .7f, .8f, if (it in 16..27) 260 else 35, .95f)
+        }
+        val profile = OsuAnalysisProfile(200f, 0L, 14400L, emptyList(), notes)
+        val objects = OsuBeatmapEngine.generateBeatmapForTier("held", profile, 22L, DazuDifficultyTier.EXPERT_PLUS).objects
+        val held = objects.filter { it.timeMs in 4800L until 8400L }
+        assertEquals(12, held.size)
+        assertTrue(held.none { it.flick })
+        assertTrue(objects.any { it.flick && it.timeMs >= 8400L })
+    }
+
     @Test fun repeatedLinesNeedSeparatedTimestamps() {
         val words = listOf(LyricLine(1000L, "Repeat me!"), LyricLine(2000L, "Echo"),
             LyricLine(3000L, "Echo"), LyricLine(23000L, "repeat me"))

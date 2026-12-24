@@ -34,6 +34,7 @@ internal class DazuSections(profile: OsuAnalysisProfile) {
     private val peaks = BooleanArray(count)
     private val buildup = BooleanArray(count)
     private val followAttacks = BooleanArray(count)
+    private val held = IntArray(count)
     private val fast = IntArray(count)
     private val punch = FloatArray(count)
 
@@ -44,6 +45,7 @@ internal class DazuSections(profile: OsuAnalysisProfile) {
             if (i >= count) continue
             energy[i] += o.energyNorm
             hits[i]++
+            if (o.sustainMs >= barMs * .15) held[i]++
             if (o.timeMs - previous <= barMs * .083) fast[i]++
             previous = o.timeMs
             punch[i] += o.subBassStrength * .55f + o.highStrength * .45f
@@ -83,8 +85,10 @@ internal class DazuSections(profile: OsuAnalysisProfile) {
             // Sparse melody is not a half-time drum grid. Use measured attacks
             // and sustains here, keeping the fast chorus arranger intact.
             val sparse = hits[i] <= 6 || hits[i] <= 9 && fast[i] * 3 < hits[i]
-            followAttacks[i] = !strong && (sparse || e < .46f && fast[i] * 2 < hits[i]) ||
-                sparse && (quietStyle || barMs >= 2400) && e < .8f
+            val sustainedMelody = held[i] * 2 >= hits[i] && hits[i] > 0
+            followAttacks[i] = sparse && (hits[i] < 3 || sustainedMelody || e < .70f ||
+                e < .80f && (quietStyle || barMs >= 2400 || !peak && !hook)) ||
+                e < .46f && fast[i] * 2 < hits[i]
             peaks[i] = peak
             sections[i] = when {
                 peak -> DazuSection.CLIMAX
