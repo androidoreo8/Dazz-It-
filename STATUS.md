@@ -1,5 +1,16 @@
 # Status
 
+## v1.0.5-nightly.2: Audio Analysis Parity + `768×384` Bitmap Spectrogram, Lyrics Dedupe, `Play Alongside` Moved to Audio, 3-Item Scrollable Settings Tabs & Responsive Artwork Widget
+
+- **Audio Analysis & Spectrogram Upgrade (`DetailedAudioAnalyzer.kt`, `AudioAnalysisSheet.kt`):**
+  - Added **`Subsonic`**, **`Peak` (`dBFS at mm:ss.t`)**, **`True Peak` (`dBTP at mm:ss.t` via 4× Catmull-Rom cubic oversampling)**, **`DC Offset` (`%`)**, and real **internal gap detection (`≥ 1.0 s`)**.
+  - Updated `PLR`, `Headroom`, `After Suggested Gain`, and `After Tag Gain` to use **`truePeakDbtp`**.
+  - Replaced the 131k-`drawRect` loop with a **cached `768×384` `ARGB_8888` `ImageBitmap`**, **512-entry Magma/Inferno ARGB LUT**, smooth log-frequency interpolation down to `20 Hz`, and `FilterQuality.High`.
+- **Removed Redundant Lyrics Styles (`LyricsConfig.kt`, `LyricsComponents.kt`, `AppleMusicNowPlayingScreen.kt`):** Merged `SMOOTH_FADE` → `PROGRESSIVE_FADE` and `TRANSLUCENT_GLASS` → `FROSTED_CARD` with safe legacy `fromStoredName` mapping.
+- **Moved `Play Alongside Other Apps` (`SettingsLyricsSection.kt`, `SettingsScreen.kt`):** Moved from Player UI into **Audio → Output & USB** with the notice **"Does not work with bit-perfect output."**
+- **3-Item Scrollable Settings Tab Bar (`SettingsScreen.kt`):** Updated `XmbSettingsCategoryBar` to match `LibraryCategoryTabs` (`maxWidth / 3.25f` + `horizontalScroll` + live horizontal swipe progress bar + gradient edge fade).
+- **Responsive Now Playing Widget (`DazzitCompanionWidgets.kt`, `widget_dazzit_player.xml`):** Added **track artwork**, size-responsive visibility across **Compact / Medium / Large** sizes (`artist`, `codec`, `progress`, `prev`), and live playback controls.
+
 ## v1.0.5-nightly.1: Rolled Patch After `.9` — Fix Last 2 Imports (`fillMaxWidth`, `applePressScale`)
 
 - **Patch Roll (`AGENTS.md` scheme):** Rolled `v1.0.4-nightly.9` → **`v1.0.5-nightly.1`** (`versionCode = 44`).

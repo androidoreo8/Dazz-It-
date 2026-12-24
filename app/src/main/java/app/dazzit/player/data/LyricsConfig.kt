@@ -63,13 +63,13 @@ enum class LyricsBehaviorMode(
 ) {
     WORD_SWEEP("Word Scroll", "Progressive word-by-word illumination sweep"),
     LINE_SCROLL("Line Scroll", "Smooth spring tracking centered on active line"),
-    SMOOTH_FADE("Smooth Fade", "Gentle cross-fade emphasis between lyrics lines"),
     LINE_DISAPPEAR("Line Disappear", "Sung lines dissolve smoothly as playback moves on"),
-    PROGRESSIVE_FADE("Progressive Fade", "Distance-based opacity gradient from active line");
+    PROGRESSIVE_FADE("Progressive Fade", "Smooth distance-based opacity cross-fade from active line");
 
     companion object {
         fun fromStoredName(raw: String?): LyricsBehaviorMode {
             if (raw == "SINGLE_LINE_FOCUS") return LINE_SCROLL
+            if (raw == "SMOOTH_FADE") return PROGRESSIVE_FADE
             return entries.firstOrNull { it.name == raw } ?: LINE_SCROLL
         }
     }
@@ -101,13 +101,6 @@ data class LyricsBehaviorConfig(
             wordSweepEnabled = false,
             lineDisappearPast = false,
             progressiveLineFade = false,
-            singleLineOnly = false,
-        )
-        LyricsBehaviorMode.SMOOTH_FADE -> copy(
-            mode = newMode,
-            wordSweepEnabled = false,
-            lineDisappearPast = false,
-            progressiveLineFade = true,
             singleLineOnly = false,
         )
         LyricsBehaviorMode.LINE_DISAPPEAR -> copy(
@@ -143,15 +136,10 @@ enum class MiniLyricsStyle(
         badge = "",
         subtitle = "Hairline outline framing the lyric line",
     ),
-    TRANSLUCENT_GLASS(
-        title = "Translucent Glass",
-        badge = "",
-        subtitle = "Subtle tinted translucent glass capsule",
-    ),
     FROSTED_CARD(
         title = "Frosted Card",
         badge = "",
-        subtitle = "Soft matte pill surface with gentle contrast",
+        subtitle = "Translucent tinted pill surface with gentle contrast",
     ),
     ARTWORK_GRADIENT_PILL(
         title = "Artwork Gradient",
@@ -161,8 +149,10 @@ enum class MiniLyricsStyle(
     ;
 
     companion object {
-        fun fromStoredName(raw: String?): MiniLyricsStyle =
-            entries.firstOrNull { it.name == raw } ?: SEAMLESS_BORDERLESS
+        fun fromStoredName(raw: String?): MiniLyricsStyle {
+            if (raw == "TRANSLUCENT_GLASS") return FROSTED_CARD
+            return entries.firstOrNull { it.name == raw } ?: SEAMLESS_BORDERLESS
+        }
     }
 }
 

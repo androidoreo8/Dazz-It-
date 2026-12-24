@@ -72,6 +72,12 @@ data class DetailedAudioAnalysis(
     val bassDb: Float,
     val midDb: Float,
     val trebleDb: Float,
+    val subsonicDb: Float = -60f,
+    val peakDb: Float = -0.3f,
+    val peakAtMs: Long = 0L,
+    val truePeakDbtp: Float = peakDb,
+    val truePeakAtMs: Long = peakAtMs,
+    val dcOffsetPct: Float = 0f,
     val rmsDb: Float,
     val dynamicRange: Int,
     val leftChannel: ChannelDynamics,
@@ -134,11 +140,12 @@ data class DetailedAudioAnalysis(
  * dynamic range (DR), per-channel stats, ReplayGain suggestion, headroom, and clipping report.
  */
 object DetailedAudioAnalyzer {
-    private const val DEFAULT_COLS = 512
-    private const val DEFAULT_BINS = 256
+    private const val DEFAULT_COLS = 768
+    private const val DEFAULT_BINS = 384
     private const val FFT_SIZE = 4096
-    private const val MIN_FREQ_HZ = 30f
+    private const val MIN_FREQ_HZ = 20f
     private const val SILENCE_THRESHOLD_LINEAR = 0.00056f // ~-65 dBFS
+    private const val MIN_INTERNAL_GAP_SEC = 1.0f
 
     private val hannWindow = FloatArray(FFT_SIZE) { i ->
         (0.5 * (1.0 - cos(2.0 * PI * i / (FFT_SIZE - 1)))).toFloat()
@@ -205,6 +212,8 @@ object DetailedAudioAnalyzer {
         val magAllDb = FloatArray(FFT_SIZE / 2 + 1)
         val avgMagDb = FloatArray(FFT_SIZE / 2 + 1)
 
+        var subsonicEnergy = 0.0
+        var subsonicCount = 0
         var bassEnergy = 0.0
         var bassCount = 0
         var midEnergy = 0.0
@@ -264,34 +273,38 @@ object DetailedAudioAnalyzer {
                     val freq = k * sr.toFloat() / FFT_SIZE.toFloat()
                     val linPow = (mag * mag).toDouble()
                     when {
+                        freq in 1f..30f -> { subsonicEnergy += linPow; subsonicCount++ }
                         freq in 20f..250f -> { bassEnergy += linPow; bassCount++ }
                         freq in 250f..4000f -> { midEnergy += linPow; midCount++ }
                         freq in 4000f..min(20_000f, nyquist) -> { trebleEnergy += linPow; trebleCount++ }
                     }
                 }
-                val slice = LiveAudioTelemetryBus.mapToLogBins(
+                mapLogBinsSmooth(
                     magDb = magAllDb,
                     sampleRateHz = sr,
                     binCount = freqBins,
                     minFreqHz = MIN_FREQ_HZ,
                     maxFreqHz = nyquist,
                     fftSize = FFT_SIZE,
+                    out = specAll,
+                    colOffset = col * freqBins,
                 )
-                val base = col * freqBins
-                for (b in 0 until freqBins) {
-                    specAll[base + b] = slice[b].coerceIn(DetailedAudioAnalysis.MIN_SPEC_DB, 0f)
-                }
             }
         }
 
-        // Per-sample stereo stats
+        // Per-sample stereo stats (including DC offset, Peak timestamp & 4x oversampled True Peak)
         var sumL2 = 0.0
         var sumR2 = 0.0
         var sumLR = 0.0
+        var sumL = 0.0
+        var sumR = 0.0
         var sumMid2 = 0.0
         var sumSide2 = 0.0
         var peakL = 0f
         var peakR = 0f
+        var peakIdx = 0
+        var truePeak = 0f
+        var truePeakIdx = 0
         var clipCount = 0
 
         for (i in 0 until n) {
@@ -299,9 +312,17 @@ object DetailedAudioAnalyzer {
             val r = right[i]
             val al = abs(l)
             val ar = abs(r)
-            if (al > peakL) peakL = al
-            if (ar > peakR) peakR = ar
+            if (al > peakL) {
+                peakL = al
+                if (al >= peakR) peakIdx = i
+            }
+            if (ar > peakR) {
+                peakR = ar
+                if (ar >= peakL) peakIdx = i
+            }
             if (al >= 0.9995f || ar >= 0.9995f) clipCount++
+            sumL += l
+            sumR += r
             sumL2 += l * l
             sumR2 += r * r
             sumLR += l * r
@@ -309,13 +330,29 @@ object DetailedAudioAnalyzer {
             val side = 0.5f * (l - r)
             sumMid2 += mid * mid
             sumSide2 += side * side
+
+            // 4x cubic Catmull-Rom inter-sample true peak check around local peaks
+            if (i in 1 until n - 2) {
+                val tpL = estimateSubSamplePeak(left[i - 1], l, left[i + 1], left[i + 2])
+                val tpR = estimateSubSamplePeak(right[i - 1], r, right[i + 1], right[i + 2])
+                val tp = max(tpL, tpR)
+                if (tp > truePeak) {
+                    truePeak = tp
+                    truePeakIdx = i
+                }
+            }
+        }
+        val peakAll = max(peakL, peakR)
+        if (truePeak < peakAll) {
+            truePeak = peakAll
+            truePeakIdx = peakIdx
         }
 
         val invN = if (n > 0) 1.0 / n.toDouble() else 0.0
         val rmsLinL = sqrt(sumL2 * invN).toFloat()
         val rmsLinR = sqrt(sumR2 * invN).toFloat()
         val rmsLinAll = sqrt((sumL2 + sumR2) * 0.5 * invN).toFloat()
-        val peakAll = max(peakL, peakR)
+        val dcOffsetPct = ((((sumL + sumR) * 0.5) * invN) * 100.0).toFloat().coerceIn(-100f, 100f)
 
         val rmsDbL = linearToDb(rmsLinL)
         val rmsDbR = linearToDb(rmsLinR)
@@ -323,6 +360,7 @@ object DetailedAudioAnalyzer {
         val peakDbL = linearToDb(peakL)
         val peakDbR = linearToDb(peakR)
         val peakDbAll = linearToDb(peakAll)
+        val truePeakDbtp = linearToDb(truePeak)
 
         val crestL = (peakDbL - rmsDbL).coerceAtLeast(0f)
         val crestR = (peakDbR - rmsDbR).coerceAtLeast(0f)
@@ -372,13 +410,13 @@ object DetailedAudioAnalyzer {
         } else {
             (crestL * 0.55f).coerceIn(1f, 20f)
         }
-        val plr = (peakDbAll - integratedLufs).coerceIn(0f, 32f)
+        val plr = (truePeakDbtp - integratedLufs).coerceIn(0f, 32f)
         val suggestedGain = (-18f - integratedLufs).coerceIn(-20f, 20f)
-        val headroomDb = (-1.0f - peakDbAll).coerceIn(-12f, 24f)
-        val afterSuggested = (peakDbAll + suggestedGain).coerceIn(-40f, 6f)
-        val afterTag = tagTrackGainDb?.let { (peakDbAll + it).coerceIn(-40f, 6f) }
+        val headroomDb = (-1.0f - truePeakDbtp).coerceIn(-12f, 24f)
+        val afterSuggested = (truePeakDbtp + suggestedGain).coerceIn(-40f, 6f)
+        val afterTag = tagTrackGainDb?.let { (truePeakDbtp + it).coerceIn(-40f, 6f) }
 
-        // Leading & trailing silence estimation
+        // Leading, trailing & internal silence/gap detection
         var leadSamples = 0
         while (leadSamples < n && abs(left[leadSamples]) < SILENCE_THRESHOLD_LINEAR && abs(right[leadSamples]) < SILENCE_THRESHOLD_LINEAR) {
             leadSamples++
@@ -393,6 +431,29 @@ object DetailedAudioAnalyzer {
         val approxSecScale = if (n > 0 && durationMs > 0L) (durationMs / 1000f) / n.toFloat() else 1f / sr.toFloat()
         val leadingSec = (leadSamples * approxSecScale).coerceIn(0f, 30f)
         val trailingSec = (trailSamples * approxSecScale).coerceIn(0f, 30f)
+        val peakAtMs = if (n > 0 && durationMs > 0L) ((peakIdx.toDouble() / n.toDouble()) * durationMs).toLong() else 0L
+        val truePeakAtMs = if (n > 0 && durationMs > 0L) ((truePeakIdx.toDouble() / n.toDouble()) * durationMs).toLong() else peakAtMs
+
+        val gaps = mutableListOf<InternalGap>()
+        val interiorEnd = (n - trailSamples).coerceAtLeast(leadSamples)
+        var gapStart = -1
+        for (i in leadSamples until interiorEnd) {
+            val silent = abs(left[i]) < SILENCE_THRESHOLD_LINEAR && abs(right[i]) < SILENCE_THRESHOLD_LINEAR
+            if (silent && gapStart < 0) {
+                gapStart = i
+            } else if (!silent && gapStart >= 0) {
+                val gapSec = (i - gapStart) * approxSecScale
+                if (gapSec >= MIN_INTERNAL_GAP_SEC && gaps.size < 32) {
+                    gaps.add(
+                        InternalGap(
+                            startMs = (gapStart * approxSecScale * 1000f).toLong(),
+                            endMs = (i * approxSecScale * 1000f).toLong(),
+                        ),
+                    )
+                }
+                gapStart = -1
+            }
+        }
 
         val cutoff = LiveAudioTelemetryBus.estimateHighFrequencyCutoff(
             magDb = avgMagDb,
@@ -400,6 +461,7 @@ object DetailedAudioAnalyzer {
             fftSize = FFT_SIZE,
         )
 
+        val subsonicDb = bandEnergyToDb(subsonicEnergy, subsonicCount)
         val bassDb = bandEnergyToDb(bassEnergy, bassCount)
         val midDb = bandEnergyToDb(midEnergy, midCount)
         val trebleDb = bandEnergyToDb(trebleEnergy, trebleCount)
@@ -425,7 +487,7 @@ object DetailedAudioAnalyzer {
             totalSamples = totalSamples,
             leadingSilenceSec = leadingSec,
             trailingSilenceSec = trailingSec,
-            internalGaps = emptyList(),
+            internalGaps = gaps,
             columns = columns,
             freqBins = freqBins,
             specAllDb = specAll,
@@ -434,6 +496,12 @@ object DetailedAudioAnalyzer {
             bassDb = bassDb,
             midDb = midDb,
             trebleDb = trebleDb,
+            subsonicDb = subsonicDb,
+            peakDb = peakDbAll,
+            peakAtMs = peakAtMs,
+            truePeakDbtp = truePeakDbtp,
+            truePeakAtMs = truePeakAtMs,
+            dcOffsetPct = dcOffsetPct,
             rmsDb = rmsDbAll,
             dynamicRange = drAll,
             leftChannel = ChannelDynamics(peakDbL, rmsDbL, crestL, drL),
@@ -729,17 +797,77 @@ object DetailedAudioAnalyzer {
             magDb[k] = linearToSpecDb(mag)
             if (avgLinearOut != null && k < avgLinearOut.size) avgLinearOut[k] += mag
         }
-        val logSlice = LiveAudioTelemetryBus.mapToLogBins(
+        mapLogBinsSmooth(
             magDb = magDb,
             sampleRateHz = sr,
             binCount = freqBins,
             minFreqHz = MIN_FREQ_HZ,
             maxFreqHz = nyquist,
             fftSize = FFT_SIZE,
+            out = outLogDb,
+            colOffset = colOffset,
         )
-        for (b in 0 until freqBins) {
-            outLogDb[colOffset + b] = logSlice[b].coerceIn(DetailedAudioAnalysis.MIN_SPEC_DB, 0f)
+    }
+
+    /**
+     * Smooth log-frequency FFT bin projection with linear interpolation across
+     * neighboring bins for razor-sharp harmonics and zero stair-stepping.
+     */
+    private fun mapLogBinsSmooth(
+        magDb: FloatArray,
+        sampleRateHz: Int,
+        binCount: Int,
+        minFreqHz: Float,
+        maxFreqHz: Float,
+        fftSize: Int,
+        out: FloatArray,
+        colOffset: Int,
+    ) {
+        val half = magDb.size - 1
+        if (half <= 1 || binCount <= 0) return
+        val lo = ln(minFreqHz.coerceAtLeast(10f).toDouble())
+        val hi = ln(maxFreqHz.coerceAtLeast(minFreqHz + 1f).toDouble())
+        val binHz = sampleRateHz.toDouble() / fftSize.toDouble()
+        for (b in 0 until binCount) {
+            val t0 = b.toDouble() / binCount.toDouble()
+            val t1 = (b + 1).toDouble() / binCount.toDouble()
+            val f0 = kotlin.math.exp(lo + (hi - lo) * t0)
+            val f1 = kotlin.math.exp(lo + (hi - lo) * t1)
+            val k0 = (f0 / binHz).coerceIn(1.0, (half - 1).toDouble())
+            val k1 = (f1 / binHz).coerceIn(k0, half.toDouble())
+            val db = if (k1 - k0 < 1.0) {
+                val midK = (0.5 * (k0 + k1)).coerceIn(0.0, (half - 1).toDouble())
+                val i0 = midK.toInt()
+                val frac = (midK - i0).toFloat()
+                magDb[i0] * (1f - frac) + magDb[i0 + 1] * frac
+            } else {
+                // Peak-preserving max across wide upper log bands so sharp tones stay crisp
+                var peak = DetailedAudioAnalysis.MIN_SPEC_DB
+                val startK = k0.toInt().coerceIn(0, half)
+                val endK = kotlin.math.ceil(k1).toInt().coerceIn(startK, half)
+                for (k in startK..endK) {
+                    if (magDb[k] > peak) peak = magDb[k]
+                }
+                peak
+            }
+            out[colOffset + b] = db.coerceIn(DetailedAudioAnalysis.MIN_SPEC_DB, 0f)
         }
+    }
+
+    /** 4x Catmull-Rom cubic inter-sample peak estimate for True Peak (dBTP). */
+    private fun estimateSubSamplePeak(y0: Float, y1: Float, y2: Float, y3: Float): Float {
+        var best = max(abs(y1), abs(y2))
+        val c0 = y1
+        val c1 = 0.5f * (y2 - y0)
+        val c2 = y0 - 2.5f * y1 + 2f * y2 - 0.5f * y3
+        val c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2)
+        // Evaluate at t = 0.25, 0.50, 0.75 (4x oversampling)
+        for (step in 1..3) {
+            val t = step * 0.25f
+            val valAtT = abs(((c3 * t + c2) * t + c1) * t + c0)
+            if (valAtT > best) best = valAtT
+        }
+        return best
     }
 
     private fun buildPathLabel(track: LibraryTrack): String {

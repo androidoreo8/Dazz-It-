@@ -48,8 +48,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -361,12 +367,38 @@ fun AudioAnalysisSheet(
                             onInfo = { infoTopic = "Treble Energy" to "Average spectral level above 4 kHz (air, cymbals, harmonics)." },
                         )
                     }
+                    MetricCell(
+                        label = "Subsonic",
+                        value = String.format(Locale.US, "%.1f dB", data.subsonicDb),
+                        modifier = Modifier.fillMaxWidth(),
+                        onInfo = { infoTopic = "Subsonic Energy" to "Energy below 30 Hz (sub-bass rumble and inaudible DC drift)." },
+                    )
                 }
 
                 HorizontalDivider(color = Color(0xFF333333))
 
-                // Loudness & Dynamics section (matching reference photo 2)
+                // Peak, True Peak, DC Offset & Dynamics section (matching reference photo 2)
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MetricCell(
+                            label = "Peak",
+                            value = String.format(Locale.US, "%.2f dBFS\nat %s", data.peakDb, formatTimeTenths(data.peakAtMs)),
+                            modifier = Modifier.weight(1f),
+                            onInfo = { infoTopic = "Sample Peak" to "Highest raw digital sample magnitude across the track and when it occurred." },
+                        )
+                        MetricCell(
+                            label = "True Peak",
+                            value = String.format(Locale.US, "%.2f dBTP\nat %s", data.truePeakDbtp, formatTimeTenths(data.truePeakAtMs)),
+                            modifier = Modifier.weight(1f),
+                            onInfo = { infoTopic = "True Peak (dBTP)" to "4× oversampled inter-sample peak estimate predicting analog reconstruction crests." },
+                        )
+                        MetricCell(
+                            label = "DC Offset",
+                            value = String.format(Locale.US, "%+.4f%%", data.dcOffsetPct),
+                            modifier = Modifier.weight(1f),
+                            onInfo = { infoTopic = "DC Offset" to "Average non-zero waveform bias. Values near 0.00% are ideal." },
+                        )
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         MetricCell(
                             label = "RMS",
@@ -531,6 +563,34 @@ fun AudioAnalysisSheet(
     }
 }
 
+private val magmaLut: IntArray by lazy {
+    IntArray(512) { idx ->
+        magmaSpectrogramColor(idx / 511f).toArgb()
+    }
+}
+
+private fun bakeSpectrogramBitmap(
+    analysis: DetailedAudioAnalysis,
+    channelMode: SpectrogramChannelMode,
+): ImageBitmap {
+    val cols = analysis.columns.coerceAtLeast(1)
+    val bins = analysis.freqBins.coerceAtLeast(1)
+    val pixels = IntArray(cols * bins)
+    val span = DetailedAudioAnalysis.MAX_SPEC_DB - DetailedAudioAnalysis.MIN_SPEC_DB
+    val invSpan = 511f / span
+    for (c in 0 until cols) {
+        for (b in 0 until bins) {
+            val db = analysis.getDb(channelMode, c, b)
+            val lutIdx = ((db - DetailedAudioAnalysis.MIN_SPEC_DB) * invSpan).toInt().coerceIn(0, 511)
+            val y = bins - 1 - b
+            pixels[y * cols + c] = magmaLut[lutIdx]
+        }
+    }
+    val bmp = android.graphics.Bitmap.createBitmap(cols, bins, android.graphics.Bitmap.Config.ARGB_8888)
+    bmp.setPixels(pixels, 0, cols, 0, 0, cols, bins)
+    return bmp.asImageBitmap()
+}
+
 @Composable
 private fun MagmaSpectrogramView(
     analysis: DetailedAudioAnalysis,
@@ -542,12 +602,15 @@ private fun MagmaSpectrogramView(
         listOf(20_000f to "20k", 10_000f to "10k", 5_000f to "5k", 2_000f to "2k", 1_000f to "1k", 500f to "500", 200f to "200", 100f to "100", 50f to "50")
             .filter { it.first <= analysis.nyquistHz }
     }
+    val specBitmap = remember(analysis.trackId, analysis.columns, analysis.freqBins, channelMode) {
+        bakeSpectrogramBitmap(analysis, channelMode)
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(210.dp),
+                .height(228.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Left log frequency axis
@@ -569,7 +632,7 @@ private fun MagmaSpectrogramView(
                 }
             }
 
-            // Main 2D Magma spectrogram
+            // High-res cached Magma/Inferno ImageBitmap spectrogram (bilinear filtered)
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -579,25 +642,14 @@ private fun MagmaSpectrogramView(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = size.width
                     val h = size.height
-                    val cols = analysis.columns.coerceAtLeast(1)
-                    val bins = analysis.freqBins.coerceAtLeast(1)
-                    val cw = w / cols.toFloat()
-                    val ch = h / bins.toFloat()
-                    val span = DetailedAudioAnalysis.MAX_SPEC_DB - DetailedAudioAnalysis.MIN_SPEC_DB
-
-                    for (c in 0 until cols) {
-                        val x = c * cw
-                        for (b in 0 until bins) {
-                            val db = analysis.getDb(channelMode, c, b)
-                            val intensity = ((db - DetailedAudioAnalysis.MIN_SPEC_DB) / span).coerceIn(0f, 1f)
-                            val y = h - (b + 1) * ch
-                            drawRect(
-                                color = magmaSpectrogramColor(intensity),
-                                topLeft = Offset(x, y),
-                                size = Size(cw + 0.7f, ch + 0.7f),
-                            )
-                        }
-                    }
+                    drawImage(
+                        image = specBitmap,
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(specBitmap.width, specBitmap.height),
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1)),
+                        filterQuality = FilterQuality.High,
+                    )
 
                     // Playhead triangle marker at bottom
                     val px = (playheadFraction * w).coerceIn(6f, w - 6f)

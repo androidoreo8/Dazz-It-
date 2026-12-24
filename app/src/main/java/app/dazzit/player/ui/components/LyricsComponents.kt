@@ -223,9 +223,6 @@ fun BottomLyricsCaptionStrip(
         MiniLyricsStyle.BORDERED -> Modifier
             .background(colorScheme.surfaceContainerHigh.copy(alpha = 0.72f))
             .border(1.dp, colorScheme.primary.copy(alpha = 0.34f), containerShape)
-        MiniLyricsStyle.TRANSLUCENT_GLASS -> Modifier
-            .background(colorScheme.surfaceContainerHigh.copy(alpha = 0.42f))
-            .border(0.75.dp, Color.White.copy(alpha = 0.16f), containerShape)
         MiniLyricsStyle.FROSTED_CARD -> Modifier
             .background(colorScheme.surfaceContainerHigh.copy(alpha = 0.66f))
             .border(0.75.dp, colorScheme.outlineVariant.copy(alpha = 0.32f), containerShape)
@@ -1384,7 +1381,7 @@ private fun StyledLyricRow(
             animationStyle == LyricsAnimationStyle.PER_LINE_LIFT && isActive -> -10f
             animationStyle == LyricsAnimationStyle.GLOW_RISE && isActive -> -8f
             windowStyle == LyricsWindowStyle.APPLE_MUSIC && isActive -> -5f
-            behavior.mode == LyricsBehaviorMode.SMOOTH_FADE && isActive -> -2f
+            behavior.mode == LyricsBehaviorMode.PROGRESSIVE_FADE && isActive -> -2f
             else -> 0f
         },
         animationSpec = motion.springSpec(0.78f, 260f),

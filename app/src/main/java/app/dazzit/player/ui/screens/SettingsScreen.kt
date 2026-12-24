@@ -1482,6 +1482,19 @@ fun SettingsScreen(
                                         onToggle = onSetTierABitPerfectEnabled,
                                     )
                                     SettingsSwitchRow(
+                                        icon = Icons.Outlined.Apps,
+                                        title = "Play Alongside Other Apps",
+                                        checked = settings.playAlongsideOtherApps,
+                                        tag = "settings_audio_play_alongside_other_apps",
+                                        onToggle = onSetPlayAlongsideOtherApps,
+                                    )
+                                    Text(
+                                        text = "Does not work with bit-perfect output.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 42.dp, bottom = 6.dp),
+                                    )
+                                    SettingsSwitchRow(
                                         icon = Icons.Outlined.Usb,
                                         title = "Direct USB",
                                         checked = settings.tierBUsbExclusiveEnabled,
@@ -3081,35 +3094,41 @@ private fun XmbSettingsCategoryBar(
     onSelect: (Int) -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
+    val scrollState = rememberScrollState()
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SettingsCategory.entries.forEachIndexed { idx, cat ->
-                val selected = idx == selectedIndex
-                val interactionSource = remember { MutableInteractionSource() }
-                val tint by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    animationSpec = motion.tweenSpec(200),
-                    label = "settingsCatTint",
-                )
-                val indicatorColor by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primary
-                    else Color.Transparent,
-                    animationSpec = motion.tweenSpec(200),
-                    label = "settingsCatBarColor",
-                )
-                val iconScale by animateFloatAsState(
-                    targetValue = if (selected) 1.07f else 1.0f,
-                    animationSpec = motion.springSpec(dampingRatio = 0.78f, baseStiffness = 460f),
-                    label = "settingsCatScale",
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            // Show ~3 full items with a peek sliver of the next tab to invite horizontal swiping
+            val itemWidth = maxWidth / 3.25f
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(scrollState),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SettingsCategory.entries.forEachIndexed { idx, cat ->
+                    val selected = idx == selectedIndex
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val tint by animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = motion.tweenSpec(200),
+                        label = "settingsCatTint",
+                    )
+                    val indicatorColor by animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.primary
+                        else Color.Transparent,
+                        animationSpec = motion.tweenSpec(200),
+                        label = "settingsCatBarColor",
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.07f else 1.0f,
+                        animationSpec = motion.springSpec(dampingRatio = 0.78f, baseStiffness = 460f),
+                        label = "settingsCatScale",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(itemWidth)
+                            .minimumInteractiveComponentSize()
                         .clickable(
                             interactionSource = interactionSource,
                             indication = if (selected) null else LocalIndication.current,
@@ -3232,6 +3251,31 @@ private fun XmbSettingsCategoryBar(
                         )
                     }
                 }
+            }
+        }
+        }
+        // Subtle horizontal swipe progress bar matching Library's 3-item scrollable tab strip
+        val maxScroll = scrollState.maxValue
+        if (maxScroll > 0) {
+            val scrollFrac = (scrollState.value.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 3.dp)
+                    .height(2.5.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+            ) {
+                val thumbW = (maxWidth * 0.42f).coerceAtLeast(36.dp)
+                val travel = (maxWidth - thumbW).coerceAtLeast(0.dp)
+                Box(
+                    modifier = Modifier
+                        .offset(x = travel * scrollFrac)
+                        .width(thumbW)
+                        .height(2.5.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)),
+                )
             }
         }
         Box(

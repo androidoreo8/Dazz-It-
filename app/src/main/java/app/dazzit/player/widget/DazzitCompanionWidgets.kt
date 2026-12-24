@@ -50,42 +50,87 @@ class DazzitHomeWidgetProvider : AppWidgetProvider() {
     }
 }
 
-/** Live Now Playing deck widget with progress bar, codec badge, and Prev / Play-Pause / Next controls. */
+/**
+ * Responsive Now Playing widget: adapts artwork, artist name, codec badge, seekbar,
+ * and transport controls automatically based on the user's home-screen widget size.
+ */
 class DazzitPlayerWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        ids.forEach { widgetId -> updateWidget(context, manager, widgetId) }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        manager: AppWidgetManager,
+        widgetId: Int,
+        newOptions: android.os.Bundle,
+    ) {
+        updateWidget(context, manager, widgetId)
+    }
+
+    private fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
         val snap = PlaybackSessionBridge.currentSnapshot()
+        val opts = manager.getAppWidgetOptions(widgetId)
+        val minW = opts?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 220) ?: 220
+        val minH = opts?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 90) ?: 90
+        val isCompact = minH < 90 || minW < 190
+        val isWide = minW >= 250
+
         val title = snap.track?.title?.takeIf { it.isNotBlank() } ?: "Not Playing"
         val artist = snap.track?.artist?.takeIf { it.isNotBlank() } ?: "Tap to open Dazz It!"
         val progress = if (snap.durationMs > 0L) {
             ((snap.positionMs * 100L) / snap.durationMs).toInt().coerceIn(0, 100)
         } else 0
         val codecBadge = snap.route?.takeIf { it.isNotBlank() }?.uppercase() ?: "READY"
-        ids.forEach { widgetId ->
-            val views = RemoteViews(context.packageName, R.layout.widget_dazzit_player).apply {
-                setTextViewText(R.id.widget_player_title, title)
-                setTextViewText(R.id.widget_player_artist, artist)
-                setTextViewText(R.id.widget_player_codec, codecBadge)
-                setProgressBar(R.id.widget_player_progress, 100, progress, false)
-                setImageViewResource(
-                    R.id.widget_player_play_pause,
-                    if (snap.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-                )
-                setOnClickPendingIntent(R.id.widget_player_root, openAppIntent(context, 201))
-                setOnClickPendingIntent(
-                    R.id.widget_player_prev,
-                    playbackActionIntent(context, PlaybackService.ACTION_PREV, 202),
-                )
-                setOnClickPendingIntent(
-                    R.id.widget_player_play_pause,
-                    playbackActionIntent(context, PlaybackService.ACTION_PLAY_PAUSE, 203),
-                )
-                setOnClickPendingIntent(
-                    R.id.widget_player_next,
-                    playbackActionIntent(context, PlaybackService.ACTION_NEXT, 204),
-                )
+        val artBmp = runCatching {
+            val uri = snap.track?.uri ?: return@runCatching null
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val optsBounds = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+                android.graphics.BitmapFactory.decodeStream(stream, null, optsBounds)
             }
-            manager.updateAppWidget(widgetId, views)
+        }.getOrNull()
+
+        val views = RemoteViews(context.packageName, R.layout.widget_dazzit_player).apply {
+            setTextViewText(R.id.widget_player_title, title)
+            setTextViewText(R.id.widget_player_artist, artist)
+            setTextViewText(R.id.widget_player_codec, codecBadge)
+            setProgressBar(R.id.widget_player_progress, 100, progress, false)
+
+            // Size-responsive visibility
+            setViewVisibility(R.id.widget_player_badge, if (isCompact) android.view.View.GONE else android.view.View.VISIBLE)
+            setViewVisibility(R.id.widget_player_artist, if (isCompact) android.view.View.GONE else android.view.View.VISIBLE)
+            setViewVisibility(R.id.widget_player_codec, if (isWide && !isCompact) android.view.View.VISIBLE else android.view.View.GONE)
+            setViewVisibility(R.id.widget_player_progress, if (isCompact) android.view.View.GONE else android.view.View.VISIBLE)
+            setViewVisibility(R.id.widget_player_prev, if (minW < 160) android.view.View.GONE else android.view.View.VISIBLE)
+
+            if (artBmp != null) {
+                setImageViewBitmap(R.id.widget_player_artwork, artBmp)
+            } else {
+                setImageViewResource(R.id.widget_player_artwork, android.R.drawable.ic_media_play)
+            }
+            setImageViewResource(
+                R.id.widget_player_play_pause,
+                if (snap.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+            )
+            setOnClickPendingIntent(R.id.widget_player_root, openAppIntent(context, 201))
+            setOnClickPendingIntent(
+                R.id.widget_player_artwork,
+                openAppIntent(context, 205),
+            )
+            setOnClickPendingIntent(
+                R.id.widget_player_prev,
+                playbackActionIntent(context, PlaybackService.ACTION_PREV, 202),
+            )
+            setOnClickPendingIntent(
+                R.id.widget_player_play_pause,
+                playbackActionIntent(context, PlaybackService.ACTION_PLAY_PAUSE, 203),
+            )
+            setOnClickPendingIntent(
+                R.id.widget_player_next,
+                playbackActionIntent(context, PlaybackService.ACTION_NEXT, 204),
+            )
         }
+        manager.updateAppWidget(widgetId, views)
     }
 }
 

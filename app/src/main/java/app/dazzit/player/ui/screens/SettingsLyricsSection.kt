@@ -294,13 +294,6 @@ internal fun LyricsCustomizationSection(
             tag = "${tagPrefix}track_artwork_video",
             onToggle = onSetTrackArtworkVideoEnabled,
         )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.Apps,
-            title = "Play Alongside Other Apps",
-            checked = settings.playAlongsideOtherApps,
-            tag = "${tagPrefix}play_alongside_other_apps",
-            onToggle = onSetPlayAlongsideOtherApps,
-        )
         SectionHeader("Streaming Quality", modifier = Modifier.padding(top = 6.dp))
         Text(
             text = "Wi-Fi",

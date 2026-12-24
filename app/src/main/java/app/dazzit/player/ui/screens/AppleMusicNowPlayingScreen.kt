@@ -407,9 +407,6 @@ fun AppleMusicNowPlayingScreen(
                     MiniLyricsStyle.BORDERED -> Modifier
                         .clip(RoundedCornerShape(20.dp))
                         .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(20.dp))
-                    MiniLyricsStyle.TRANSLUCENT_GLASS -> Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color.White.copy(alpha = 0.12f))
                     MiniLyricsStyle.FROSTED_CARD -> Modifier
                         .clip(RoundedCornerShape(20.dp))
                         .background(Color.Black.copy(alpha = 0.32f))
