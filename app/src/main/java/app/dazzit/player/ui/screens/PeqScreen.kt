@@ -87,6 +87,7 @@ import kotlin.math.ln
 import kotlin.math.pow
 
 private enum class DspSectionTab(val label: String) {
+    EASY_EQ("EasyEQ"),
     GRAPHIC_10("Graphic EQ"),
     PARAMETRIC("Squig / PEQ"),
     TONE_DITHER("Tone & DSP"),
@@ -127,7 +128,7 @@ fun PeqScreen(
     var showImportDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showFullscreenCurve by remember { mutableStateOf(false) }
-    var activeTab by remember { mutableStateOf(DspSectionTab.GRAPHIC_10) }
+    var activeTab by remember { mutableStateOf(DspSectionTab.EASY_EQ) }
     var importNameDraft by remember { mutableStateOf("Custom AutoEq") }
     var importTextDraft by remember {
         mutableStateOf("Preamp: -4.0 dB\nFilter 1: ON PK Fc 1000 Hz Gain 4.0 dB Q 1.41")
@@ -341,6 +342,13 @@ fun PeqScreen(
                     }
                 }
 
+                if (activeTab == DspSectionTab.EASY_EQ) {
+                    item(key = "easy_eq_tab") {
+                        app.dazzit.player.ui.components.EasyEqTab(
+                            onApplyDazzuApo = { name, apoText -> onImportText(name, apoText) },
+                        )
+                    }
+                }
                 if (activeTab == DspSectionTab.PARAMETRIC) {
                     item {
                         SquigLinkStudioCard(

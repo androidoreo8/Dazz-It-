@@ -1,5 +1,15 @@
 # Status
 
+## v1.0.9-nightly.4: New `EasyEQ` First Tab, `DazzU` Wired Live & ViPER-Inspired Clean-Room Controls
+
+- **New `EasyEQ` pill tab (`EasyEqPrefs.kt`, `EasyEqTab.kt`, `PeqScreen.kt`):** Added as the **first tab** right before **`Graphic EQ`** in the Equalizer/DSP screen. Includes:
+  - **Wired `DazzU · Find My Target Graph`** (`DazzUSoundProfileScreen` previously existed in the repo without any navigation route — now launched directly from `EasyEQ` and imports saved profiles cleanly via `onImportText`).
+  - **Per-Device Output Profiles** (`Auto-Switch by Output` toggle + **Speaker / Wired / Bluetooth** route profiles persisted in `dazzit_easy_eq_prefs`).
+  - **7 One-Tap Consumer Sound Moods** (`Balanced`, `Bass Punch`, `Vocal Focus`, `Warm & Smooth`, `Bright & Airy`, `Late Night`, `Podcast / Clear`).
+  - **4 Simple Tuning Sliders** (`Bass Depth`, `Clarity & Air`, `Room & Width`, `Smooth Loudness`).
+  - **Dynamics & Room FX** (`Output Limiter`, `Loudness Leveling / AGC`, `5-Band Soft Compressor` `Off/Light/Night`, and `IR Room / Convolver` file picker slot).
+  - **Long-press plain-English docs** (`HigSheet`) on every slider and effect row.
+
 ## v1.0.9-nightly.3: Classic Minimalist Song-Guessing Layout for `Iz Dazz It?`
 
 - **Redesigned `IzDazzItGameScreen.kt` (clean-room):** Replaced the barebones single-input layout with the classic 6-row stacked guess history (`✓` / `✕` / `SKIPPED`), docked segmented audio timeline bar (`1.5s`–`28s`) with buffering spinner & central play trigger, **live autocomplete dropdown** across track titles & artists, and bottom `Skip / Submit / Hint` action bar. Includes all `v1.0.9-nightly.2` playback fixes (`pauseIfPlaying()`, `OnPreparedListener`-anchored snippet timer, direct iTunes 30s previews first for Public Song DB).
