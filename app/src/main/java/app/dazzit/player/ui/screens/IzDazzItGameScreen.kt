@@ -97,7 +97,7 @@ enum class IzDazzItMode(
     LOCAL("Local Library", "Only songs saved on this device", Icons.Outlined.LibraryMusic),
     MIXED_PLAYLISTS("Mixed Playlists", "Local + online songs from playlists", Icons.Outlined.QueueMusic),
     ONLINE_PLAYLISTS("Online Playlists", "Streaming tracks from playlists & likes", Icons.Outlined.CloudQueue),
-    PUBLIC_DATABASE("Public Song DB", "Random 30s previews across eras & genres", Icons.Outlined.Public),
+    PUBLIC_DATABASE("Public Song DB", "YouTube Music search (iTunes preview fallback)", Icons.Outlined.Public),
 }
 
 private data class QuizTrack(
@@ -157,6 +157,27 @@ private fun isCorrectGuess(guess: String, target: QuizTrack): Boolean {
 private fun LibraryTrack.isLocalSource(): Boolean {
     val s = uri?.scheme?.lowercase(Locale.US).orEmpty()
     return s == "file" || s == "content"
+}
+
+private suspend fun fetchYouTubeQuizTracks(
+    session: app.dazzit.player.stream.InnerTubeSession? = null,
+): List<QuizTrack> = withContext(Dispatchers.IO) {
+    val seed = PUBLIC_DB_QUERIES.random()
+    runCatching {
+        app.dazzit.player.stream.searchCatalogueRanked(seed, session).tracks
+            .filter { !it.videoId.isNullOrBlank() && it.title.isNotBlank() }
+            .shuffled()
+            .take(25)
+            .map { t ->
+                QuizTrack(
+                    title = t.title,
+                    artist = t.artist,
+                    album = t.album,
+                    artworkUrl = t.coverUrl.ifBlank { null },
+                    libraryTrack = t,
+                )
+            }
+    }.getOrDefault(emptyList())
 }
 
 private suspend fun fetchPublicQuizTracks(): List<QuizTrack> = withContext(Dispatchers.IO) {
@@ -226,6 +247,7 @@ fun IzDazzItGameScreen(
     onPlayLibraryTrack: (LibraryTrack) -> Unit,
     onStopLibraryPlayback: () -> Unit,
     onClose: () -> Unit,
+    innerTubeSession: app.dazzit.player.stream.InnerTubeSession? = null,
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -398,7 +420,8 @@ fun IzDazzItGameScreen(
                         }
                 }
 
-                IzDazzItMode.PUBLIC_DATABASE -> fetchPublicQuizTracks()
+                IzDazzItMode.PUBLIC_DATABASE -> fetchYouTubeQuizTracks(innerTubeSession)
+                    .ifEmpty { fetchPublicQuizTracks() }
             }
             pool = resolved
             isLoadingPool = false

@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.8-nightly.3: YouTube Music Public Song DB & Dimensional Hyperspeed Warp SFX
+
+- **Built-in YouTube Music `Public Song DB` (`IzDazzItGameScreen.kt`, `Streaming.kt`):** Switched `Iz Dazz It?` Public Song DB mode to use existing `searchCatalogueRanked` (guest/signed-in InnerTube search, `coverUrl` artwork) with automatic iTunes 30s preview fallback.
+- **Procedural Hyperspeed Warp SFX (`IzDazzItSplashOverlay.kt`):** Added clean-room `AudioTrack` static PCM synth (`44.1 kHz`, `1.65s`) tuned for a deep, dark cinematic *"VRRRRRM"*: detuned beating sub-bass drone (`28–56 Hz`), 2-pole low-passed pressure roar (`38–233 Hz`, no poppy/high pitch), heavy sub-drop (`82→26 Hz`), warm master low-pass, and `tanh()` saturation.
+
 ## v1.0.8-nightly.2: Fix CI Compile Errors in `IzDazzItGameScreen` & `SpeakerAutoEqCard`
 
 - Replaced `UserPlaylist` → `CustomPlaylist`, `HigType.subhead` → `HigType.subheadline`, and made `uri?.scheme` null-safe.

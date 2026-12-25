@@ -1219,6 +1219,7 @@ internal fun MusicHomeFeedList(
                         onPlayLibraryTrack = onSelectTrack,
                         onStopLibraryPlayback = { if (uiState.isPlaying) vm.togglePlayPause() },
                         onClose = { showIzDazzItGame = false },
+                        innerTubeSession = vm.musicLogin.session,
                     )
                 }
                 if (showIzDazzItSplash) {
