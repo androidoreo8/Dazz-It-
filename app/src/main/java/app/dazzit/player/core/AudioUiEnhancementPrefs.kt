@@ -14,7 +14,7 @@ enum class HeadphoneJackOverride(val label: String) {
 
 data class AudioUiEnhancementSettings(
     val fitArtworkNoCrop: Boolean = false,
-    val dragOnlyVolumeSliders: Boolean = false,
+    val dragOnlyVolumeSliders: Boolean = true,
     val customVolumeHudEnabled: Boolean = false,
     val seekbarVolumeDragDistancePx: Float = 620f,
     val seekbarVolumeSensitivity: Float = 1.0f,
@@ -62,7 +62,7 @@ object AudioUiEnhancementPrefs {
         val jack = HeadphoneJackOverride.entries.firstOrNull { it.name == jackName } ?: HeadphoneJackOverride.AUTO
         val parsed = AudioUiEnhancementSettings(
             fitArtworkNoCrop = prefs.getBoolean(KEY_FIT_ARTWORK, false),
-            dragOnlyVolumeSliders = prefs.getBoolean(KEY_DRAG_ONLY_VOL, false),
+            dragOnlyVolumeSliders = prefs.getBoolean(KEY_DRAG_ONLY_VOL, true),
             customVolumeHudEnabled = prefs.getBoolean(KEY_CUSTOM_VOL_HUD, false),
             seekbarVolumeDragDistancePx = prefs.getFloat(KEY_SEEKBAR_VOL_DIST, 620f).coerceIn(260f, 1400f),
             seekbarVolumeSensitivity = prefs.getFloat(KEY_SEEKBAR_VOL_SENS, 1.0f).coerceIn(0.25f, 2.0f),

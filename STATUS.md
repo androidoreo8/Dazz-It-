@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.11-nightly.3: Enable Drag-Only Volume Sliders by Default
+
+- **`AudioUiEnhancementPrefs.kt`:** Changed `dragOnlyVolumeSliders` default from `false` to `true` (data class default and `SharedPreferences` fallback) so stray taps never spike volume on fresh installs or unset preferences.
+
 ## v1.0.11-nightly.2: Reindexed Ranked Settings Search Engine
 
 - **Replaced giant bucket-based search with ranked multi-token search (`SettingsSearchIndex.kt`, `SettingsScreen.kt`):** ~360 lines fewer in `SettingsScreen.kt`. Uses strict AND matching across multi-word queries, weighted exact/prefix/title/keyword/subtitle scoring, relative-score noise elimination (`>= 42%` of top score), and direct jumps to the exact setting category or action (`Mixxit!`, `Player UI Studio`, `USB DAC Probe`, `Add & Scan`).
