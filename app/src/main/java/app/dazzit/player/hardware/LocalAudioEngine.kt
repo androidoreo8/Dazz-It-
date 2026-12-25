@@ -77,6 +77,8 @@ interface AutomixBridge {
         song1DurationMs: Long,
         song2DurationMs: Long,
     ): app.dazzit.player.data.DixxitMixConfig?
+    fun getDeck2LoudnessGain(song1Id: String, song2Id: String): Float = 1f
+    fun getKeyPairLabels(song1Id: String, song2Id: String): Pair<String?, String?> = null to null
     fun onStatus(status: app.dazzit.player.core.AutomixStatus)
 }
 
@@ -1122,17 +1124,19 @@ class LocalAudioEngine(
                                                 if (sample.song2Active) {
                                                     mixDeck2Started = true
                                                     val deck2 = readMixDeck2Samples(mixReady, floatSamples.size)
+                                                    val loudGain2 = activeAutomix.getDeck2LoudnessGain(activeTrackId, mixReady.candidate.trackId)
                                                     mixFilter2.process(deck2, deck2.size, channels, sampleRate, sample.song2Mutes, lp2Hz, lpQ)
                                                     app.dazzit.player.core.mixAutomixBuffers(
                                                         deck1 = floatSamples,
                                                         deck2 = deck2,
                                                         sampleCount = floatSamples.size,
                                                         gain1 = sample.song1Gain,
-                                                        gain2 = sample.song2Gain,
+                                                        gain2 = sample.song2Gain * loudGain2,
                                                     )
                                                 }
                                                 if (mixPosMs - lastAutomixReport >= 120L || mixPosMs < lastAutomixReport) {
                                                     lastAutomixReport = mixPosMs
+                                                    val (k1Label, k2Label) = activeAutomix.getKeyPairLabels(activeTrackId, mixReady.candidate.trackId)
                                                     activeAutomix.onStatus(
                                                         app.dazzit.player.core.AutomixStatus(
                                                             enabled = true,
@@ -1140,6 +1144,8 @@ class LocalAudioEngine(
                                                             phaseLabel = app.dazzit.player.core.resolveAutomixPhaseLabel(cfg.preset, p),
                                                             bpmFrom = cfg.song1Bpm,
                                                             bpmTo = cfg.song2Bpm,
+                                                            keyFrom = k1Label,
+                                                            keyTo = k2Label,
                                                             progress = p,
                                                             preset = cfg.preset,
                                                         )

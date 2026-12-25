@@ -45,6 +45,10 @@ fun NowPlayingDeckHost(
 
     val style = uiState.settings.playerUiStyle
     val allowFreeformEdit = style != PlayerUiStyle.DAZU_OSU && style != PlayerUiStyle.DAZHU_GD
+    androidx.compose.runtime.CompositionLocalProvider(
+        app.dazzit.player.ui.screens.LocalToggleStopAfterTrack provides vm::toggleStopAfterTrack,
+        app.dazzit.player.ui.screens.LocalSortQueueByHarmony provides vm::sortUpNextByAutomixHarmony,
+    ) {
     FreeformDeckEditHost(
         styleKey = style.name,
         enabled = allowFreeformEdit,
@@ -426,5 +430,6 @@ fun NowPlayingDeckHost(
             onSheetDragCancel = onSheetDragCancel,
         )
         }
+    }
     }
 }

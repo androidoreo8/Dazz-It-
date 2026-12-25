@@ -1,5 +1,13 @@
 # Status
 
+## v1.0.10-nightly.8: `Mixxit!` (Auto Mode, Camelot Harmonic Key, Loudness Match, Smart Queue Order) & `Curtain Call` (Stop After Track)
+
+- **Renamed Automix → `Mixxit!` (`DixxitMixerSheet.kt`, `SettingsScreen.kt`, `AutomixPhasePill.kt`):** Added **Auto transition style**, **Loudness matching** (±6 dB RMS level-matching inside `LocalAudioEngine.kt` / `AutomixEngine.kt`), and **Smart queue order** toggles plus detected `BPM · Key` readout right inside **Settings → Player UI → Mixxit!**.
+- **Clean-room Camelot harmonic key detection (`AutomixEngine.kt`):** Single-pass Goertzel-style 12-bin chroma + Krumhansl-Schmuckler major/minor profiles cached per URI (`TrackMixProfile(bpm, key, rmsDb)`). Auto mode selects `Club Bass Swap` / `Smooth Blend` / `Filter Ride` / `Echo Drop` from Camelot wheel distance and BPM gap. `AutomixPhasePill` now shows `Mixxit! · 122 → 128 BPM · 8A → 8A`.
+- **Harmonic queue sorting (`DazzitViewModel.kt`, `NowPlayingComponents.kt`):** Added **`Match`** button in the `Up Next` sheet header (`sortUpNextByAutomixHarmony()`) ordering queued tracks by BPM proximity & Camelot compatibility.
+- **`Curtain Call` — Stop after this track (`DazzitUiState.kt`, `DazzitViewModel.kt`, `NowPlayingComponents.kt`, `NowPlayingDeckHost.kt`):** Added stop-marker button on every `Up Next` queue row across all player decks (via `LocalToggleStopAfterTrack`). Stops cleanly in both `onTrackFinished()` and `gaplessBridge.peekNextCandidate(...)` so Automix/gapless never runs past the armed track.
+- **Surfans `"Later" (Rock ver.)` investigation (`checked`):** Pulled the first 2 MB of `/storage/38FC-CF19/Music/That Vibe/Later.flac` via `adb` and confirmed it contains only `STREAMINFO (0)`, `PADDING (1)`, and `VORBIS_COMMENT (4)` — **no embedded FLAC `PICTURE` block (`type=6`)** on the Surfans copy.
+
 ## v1.0.10-nightly.7: Cross-Sample-Rate Automix, Background Deck 2 Thread, Mid-Channel Vocal Ducking, Resonant Sweep & Echo Tail
 
 - **Dedicated Deck 2 producer thread & ring buffer (`AutomixEngine.kt`, `LocalAudioEngine.kt`):** Decoupled Deck 2 `MediaCodec` decoding into a low-priority daemon thread (`dazzit-automix-deck2`) feeding a pre-allocated ~450 ms `AutomixRingBuffer`, preventing audio thread stalls and GC spikes.

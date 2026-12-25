@@ -59,6 +59,7 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -1941,6 +1942,9 @@ fun SmartDjSheet(
     }
 }
 
+val LocalToggleStopAfterTrack = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Unit)?> { null }
+val LocalSortQueueByHarmony = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
 fun QueueSheet(
     uiState: DazzitUiState,
@@ -1949,7 +1953,10 @@ fun QueueSheet(
     onRemoveFromUpNext: (Int) -> Unit,
     onClearUpNext: () -> Unit,
     onToggleAutoContinue: ((Boolean) -> Unit)? = null,
+    onToggleStopAfterTrack: ((String) -> Unit)? = null,
 ) {
+    val resolvedStopAfter = onToggleStopAfterTrack ?: LocalToggleStopAfterTrack.current
+    val sortQueueByHarmony = LocalSortQueueByHarmony.current
     val active = uiState.activeTrack
     val upNext = uiState.upNextQueue
     val autoContinueEnabled = uiState.settings.queueAutoContinueEnabled
@@ -2024,11 +2031,21 @@ fun QueueSheet(
                 )
             }
             if (!showHistoryTab && upNext.isNotEmpty()) {
-                TextButton(
-                    onClick = onClearUpNext,
-                    modifier = Modifier.testTag("queue_clear_button"),
-                ) {
-                    Text("Clear")
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (sortQueueByHarmony != null && upNext.size > 1) {
+                        TextButton(
+                            onClick = sortQueueByHarmony,
+                            modifier = Modifier.testTag("queue_sort_harmony_button"),
+                        ) {
+                            Text("Match")
+                        }
+                    }
+                    TextButton(
+                        onClick = onClearUpNext,
+                        modifier = Modifier.testTag("queue_clear_button"),
+                    ) {
+                        Text("Clear")
+                    }
                 }
             }
         }
@@ -2420,6 +2437,20 @@ fun QueueSheet(
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
                                 QueueSourceBadge(isStream = track.videoId != null)
+                            }
+                        }
+                        if (resolvedStopAfter != null) {
+                            val isStopArmed = uiState.stopAfterTrackId == track.id
+                            IconButton(
+                                onClick = { resolvedStopAfter(track.id) },
+                                modifier = Modifier.testTag("queue_stop_after_$idx"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.StopCircle,
+                                    contentDescription = if (isStopArmed) "Clear Curtain Call (stop after)" else "Curtain Call · Stop after this",
+                                    tint = if (isStopArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                         }
                         IconButton(

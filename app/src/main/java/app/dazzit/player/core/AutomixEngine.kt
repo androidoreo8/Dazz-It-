@@ -13,14 +13,33 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.ByteOrder
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.log10
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
+ * Camelot Wheel harmonic notation (1A..12A minor, 1B..12B major).
+ */
+data class CamelotKey(val number: Int, val mode: Char) {
+    val label: String get() = "$number$mode"
+}
+
+/**
+ * Cached acoustic profile extracted in one fast background decode pass per URI.
+ */
+data class TrackMixProfile(
+    val bpm: Float,
+    val key: CamelotKey? = null,
+    val rmsDb: Float = -14f,
+)
+
+/**
  * Live state reported by [LocalAudioEngine] during Dixxit! Automix transitions
- * and background BPM analysis. Rendered as a subtle pill badge on Now Playing.
+ * and background BPM/key analysis. Rendered as a subtle pill badge on Now Playing.
  */
 data class AutomixStatus(
     val enabled: Boolean = false,
@@ -28,10 +47,57 @@ data class AutomixStatus(
     val phaseLabel: String = "",
     val bpmFrom: Float? = null,
     val bpmTo: Float? = null,
+    val keyFrom: String? = null,
+    val keyTo: String? = null,
     val progress: Float = 0f,
     val nextAnalyzing: Boolean = false,
     val preset: DixxitPreset = DixxitPreset.CLUB_BASS_SWAP,
 )
+
+/**
+ * Harmonic compatibility score in 0..1 based on Camelot wheel distance.
+ */
+fun camelotCompatibility(k1: CamelotKey?, k2: CamelotKey?): Float {
+    if (k1 == null || k2 == null) return 0.55f
+    if (k1.number == k2.number && k1.mode == k2.mode) return 1.0f
+    if (k1.number == k2.number && k1.mode != k2.mode) return 0.92f // relative major/minor
+    val rawDist = abs(k1.number - k2.number)
+    val wheelDist = minOf(rawDist, 12 - rawDist)
+    return when {
+        wheelDist == 1 && k1.mode == k2.mode -> 0.90f
+        wheelDist == 2 && k1.mode == k2.mode -> 0.65f
+        wheelDist == 1 -> 0.50f
+        else -> 0.22f
+    }
+}
+
+/**
+ * Picks the cleanest DJ transition preset automatically from BPM gap and Camelot compatibility.
+ */
+fun chooseAutoPreset(
+    k1: CamelotKey?,
+    k2: CamelotKey?,
+    bpm1: Float,
+    bpm2: Float,
+): DixxitPreset {
+    val compat = camelotCompatibility(k1, k2)
+    val bpmRatioDiff = abs(bpm1 - bpm2) / maxOf(bpm1, bpm2, 60f)
+    return when {
+        compat >= 0.85f && bpmRatioDiff <= 0.12f -> DixxitPreset.CLUB_BASS_SWAP
+        compat >= 0.60f && bpmRatioDiff <= 0.16f -> DixxitPreset.SMOOTH_BLEND
+        bpmRatioDiff > 0.20f || compat < 0.35f -> DixxitPreset.ECHO_DROP
+        else -> DixxitPreset.FILTER_RIDE
+    }
+}
+
+/**
+ * Linear gain multiplier to match Song 2 loudness to Song 1 during overlap,
+ * clamped safely to ±6 dB so quiet/dynamic tracks never pump harshly.
+ */
+fun computeLoudnessMatchGain(rms1Db: Float, rms2Db: Float): Float {
+    val deltaDb = (rms1Db - rms2Db).coerceIn(-6f, 6f)
+    return 10.0.pow((deltaDb / 20.0)).toFloat().coerceIn(0.5f, 2.0f)
+}
 
 /**
  * Maps a Dixxit preset and normalized transition progress (0..1) into a short
@@ -447,29 +513,40 @@ fun mixAutomixBuffers(
 }
 
 /**
- * Clean-room onset-flux + autocorrelation BPM estimator.
- * Decodes a short ~18 s window from ~25% into the track (skipping intros) on a background
- * dispatcher and caches results in memory per URI.
+ * Clean-room onset-flux + autocorrelation BPM, RMS loudness, and 12-bin chroma Camelot key estimator.
+ * Decodes a single ~18 s window from ~25% into the track on a background dispatcher and caches
+ * results in memory per URI.
  */
 object AutomixBpmAnalyzer {
-    private val cache = LruCache<String, Float>(256)
+    private val cache = LruCache<String, TrackMixProfile>(256)
 
-    fun getCachedBpm(uri: Uri?): Float? = uri?.let { cache.get(it.toString()) }
+    // Krumhansl-Schmuckler major & minor pitch-class profiles (public music-theory constants)
+    private val MAJOR_PROFILE = floatArrayOf(6.35f, 2.23f, 3.48f, 2.33f, 4.38f, 4.09f, 2.52f, 5.19f, 2.39f, 3.66f, 2.29f, 2.88f)
+    private val MINOR_PROFILE = floatArrayOf(6.33f, 2.68f, 3.52f, 5.38f, 2.60f, 3.53f, 2.54f, 4.75f, 3.98f, 2.69f, 3.34f, 3.17f)
+    // Pitch class (C=0..B=11) -> Camelot wheel number
+    private val MAJOR_CAMELOT = intArrayOf(8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1)
+    private val MINOR_CAMELOT = intArrayOf(5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10)
+
+    fun getCachedProfile(uri: Uri?): TrackMixProfile? = uri?.let { cache.get(it.toString()) }
+    fun getCachedBpm(uri: Uri?): Float? = getCachedProfile(uri)?.bpm
 
     suspend fun analyzeBpm(context: Context, uri: Uri, durationMs: Long): Float? =
+        analyzeProfile(context, uri, durationMs)?.bpm
+
+    suspend fun analyzeProfile(context: Context, uri: Uri, durationMs: Long): TrackMixProfile? =
         withContext(Dispatchers.IO) {
             val key = uri.toString()
             cache.get(key)?.let { return@withContext it }
-            val estimated = runCatching { estimateFromAudio(context, uri, durationMs) }.getOrNull()
-            if (estimated != null && estimated in 60f..200f) {
-                cache.put(key, estimated)
-                estimated
+            val profile = runCatching { estimateProfileFromAudio(context, uri, durationMs) }.getOrNull()
+            if (profile != null && profile.bpm in 60f..200f) {
+                cache.put(key, profile)
+                profile
             } else {
                 null
             }
         }
 
-    private fun estimateFromAudio(context: Context, uri: Uri, durationMs: Long): Float? {
+    private fun estimateProfileFromAudio(context: Context, uri: Uri, durationMs: Long): TrackMixProfile? {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -498,6 +575,12 @@ object AutomixBpmAnalyzer {
             var hopIdx = 0
             var accEnergy = 0.0
             var accFrames = 0
+            var totalSq = 0.0
+            var totalSamples = 0L
+
+            // Lightweight Goertzel-style 12-pitch-class chroma across octaves 3 & 4 (subsampled every 4th hop)
+            val chroma = DoubleArray(12)
+            val pitchFreqs = DoubleArray(12) { pc -> 130.8128 * 2.0.pow(pc / 12.0) } // C3..B3
 
             val info = MediaCodec.BufferInfo()
             var inputDone = false
@@ -537,7 +620,20 @@ object AutomixBpmAnalyzer {
                                 AndroidFormat.ENCODING_PCM_FLOAT -> outBuf.getFloat(info.offset + f * ch * 4)
                                 else -> outBuf.getShort(info.offset + f * ch * 2) / 32768f
                             }
-                            accEnergy += (s * s).toDouble()
+                            val sq = (s * s).toDouble()
+                            accEnergy += sq
+                            totalSq += sq
+                            totalSamples++
+                            // Accumulate DFT projection for chroma on sparse samples (every 16th frame)
+                            if ((f and 15) == 0 && (hopIdx and 3) == 0) {
+                                val t = (totalSamples.toDouble() / sr)
+                                val w = 2.0 * PI * t
+                                val sd = s.toDouble()
+                                for (pc in 0 until 12) {
+                                    chroma[pc] += abs(sd * cos(w * pitchFreqs[pc])) +
+                                        abs(sd * cos(w * pitchFreqs[pc] * 2.0))
+                                }
+                            }
                             accFrames++
                             if (accFrames >= hopFrames) {
                                 if (hopIdx < maxHops) {
@@ -554,16 +650,17 @@ object AutomixBpmAnalyzer {
             }
             if (hopIdx < 300) return null
 
-            // Half-wave rectified first difference = onset flux
+            val rms = sqrt((totalSq / totalSamples.coerceAtLeast(1)).coerceAtLeast(1e-8))
+            val rmsDb = (20.0 * log10(rms)).toFloat().coerceIn(-36f, 0f)
+
             val flux = FloatArray(hopIdx)
             for (i in 1 until hopIdx) {
                 val d = energyEnv[i] - energyEnv[i - 1]
                 if (d > 0f) flux[i] = d
             }
 
-            // Autocorrelate over lag range corresponding to 70..180 BPM (hop = 10ms -> lag = 6000 / bpm)
-            val minLag = 33  // ~182 BPM
-            val maxLag = 86  // ~70 BPM
+            val minLag = 33
+            val maxLag = 86
             var bestLag = 50
             var bestScore = -1.0
             for (lag in minLag..maxLag) {
@@ -575,7 +672,6 @@ object AutomixBpmAnalyzer {
                     i++
                 }
                 val norm = sum / count.coerceAtLeast(1)
-                // Gentle Gaussian prior around 120 BPM reduces half/double-time errors
                 val bpm = 6_000f / lag
                 val prior = 1.0 + 0.12 * kotlin.math.exp(-((bpm - 122f) * (bpm - 122f)) / (2f * 36f * 36f))
                 val score = norm * prior
@@ -587,10 +683,39 @@ object AutomixBpmAnalyzer {
             var bpm = 6_000f / bestLag
             while (bpm < 80f) bpm *= 2f
             while (bpm > 168f) bpm *= 0.5f
-            return kotlin.math.round(bpm * 10f) / 10f
+            val roundedBpm = kotlin.math.round(bpm * 10f) / 10f
+
+            val detectedKey = detectCamelotKey(chroma)
+            return TrackMixProfile(bpm = roundedBpm, key = detectedKey, rmsDb = rmsDb)
         } finally {
             runCatching { codec?.stop(); codec?.release() }
             runCatching { extractor.release() }
         }
+    }
+
+    private fun detectCamelotKey(chroma: DoubleArray): CamelotKey? {
+        val sum = chroma.sum()
+        if (sum <= 1e-6) return null
+        val norm = FloatArray(12) { (chroma[it] / sum).toFloat() }
+        var bestScore = Float.NEGATIVE_INFINITY
+        var bestKey: CamelotKey? = null
+        for (root in 0 until 12) {
+            var maj = 0f
+            var min = 0f
+            for (i in 0 until 12) {
+                val c = norm[(root + i) % 12]
+                maj += c * MAJOR_PROFILE[i]
+                min += c * MINOR_PROFILE[i]
+            }
+            if (maj > bestScore) {
+                bestScore = maj
+                bestKey = CamelotKey(MAJOR_CAMELOT[root], 'B')
+            }
+            if (min > bestScore) {
+                bestScore = min
+                bestKey = CamelotKey(MINOR_CAMELOT[root], 'A')
+            }
+        }
+        return bestKey
     }
 }

@@ -72,11 +72,14 @@ fun AutomixPhasePill(
                     )
                 }
             }
+            val keySuffix = if (!status.keyFrom.isNullOrBlank() && !status.keyTo.isNullOrBlank()) {
+                " · ${status.keyFrom} → ${status.keyTo}"
+            } else ""
             val bpmLine = when {
                 status.inMix && status.bpmFrom != null && status.bpmTo != null ->
-                    "Automix · ${status.bpmFrom.roundToInt()} → ${status.bpmTo.roundToInt()} BPM"
-                status.inMix -> "Automix · mixing"
-                status.nextAnalyzing -> "Automix · next: analysing…"
+                    "Mixxit! · ${status.bpmFrom.roundToInt()} → ${status.bpmTo.roundToInt()} BPM$keySuffix"
+                status.inMix -> "Mixxit! · mixing$keySuffix"
+                status.nextAnalyzing -> "Mixxit! · next: analysing…"
                 else -> null
             }
             if (bpmLine != null) {

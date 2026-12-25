@@ -388,11 +388,20 @@ class DixxitMixStore private constructor(
         private const val KEY_JSON = "mix_configs_json"
         private const val KEY_AUTO_ENABLED = "auto_enabled"
         private const val KEY_AUTO_PRESET = "auto_preset"
+        private const val KEY_AUTO_PICK_STYLE = "auto_pick_style"
+        private const val KEY_AUTO_MATCH_LOUDNESS = "auto_match_loudness"
+        private const val KEY_AUTO_SMART_QUEUE = "auto_smart_queue"
 
         private val _autoEnabled = kotlinx.coroutines.flow.MutableStateFlow(false)
         val autoEnabledFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _autoEnabled
         private val _autoPreset = kotlinx.coroutines.flow.MutableStateFlow(DixxitPreset.CLUB_BASS_SWAP)
         val autoPresetFlow: kotlinx.coroutines.flow.StateFlow<DixxitPreset> = _autoPreset
+        private val _autoPickStyle = kotlinx.coroutines.flow.MutableStateFlow(true)
+        val autoPickStyleFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _autoPickStyle
+        private val _autoMatchLoudness = kotlinx.coroutines.flow.MutableStateFlow(true)
+        val autoMatchLoudnessFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _autoMatchLoudness
+        private val _autoSmartQueue = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val autoSmartQueueFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _autoSmartQueue
         @Volatile private var prefsLoaded = false
 
         fun ensureAutoPrefsLoaded(context: Context) {
@@ -402,6 +411,9 @@ class DixxitMixStore private constructor(
             val savedPreset = prefs.getString(KEY_AUTO_PRESET, null)
             _autoPreset.value = DixxitPreset.entries.firstOrNull { it.name == savedPreset }
                 ?: DixxitPreset.CLUB_BASS_SWAP
+            _autoPickStyle.value = prefs.getBoolean(KEY_AUTO_PICK_STYLE, true)
+            _autoMatchLoudness.value = prefs.getBoolean(KEY_AUTO_MATCH_LOUDNESS, true)
+            _autoSmartQueue.value = prefs.getBoolean(KEY_AUTO_SMART_QUEUE, false)
             prefsLoaded = true
         }
 
@@ -415,6 +427,42 @@ class DixxitMixStore private constructor(
             _autoEnabled.value = enabled
             context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit().putBoolean(KEY_AUTO_ENABLED, enabled).apply()
+        }
+
+        fun isAutoPickStyle(context: Context): Boolean {
+            ensureAutoPrefsLoaded(context)
+            return _autoPickStyle.value
+        }
+
+        fun setAutoPickStyle(context: Context, enabled: Boolean) {
+            ensureAutoPrefsLoaded(context)
+            _autoPickStyle.value = enabled
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_AUTO_PICK_STYLE, enabled).apply()
+        }
+
+        fun isAutoMatchLoudness(context: Context): Boolean {
+            ensureAutoPrefsLoaded(context)
+            return _autoMatchLoudness.value
+        }
+
+        fun setAutoMatchLoudness(context: Context, enabled: Boolean) {
+            ensureAutoPrefsLoaded(context)
+            _autoMatchLoudness.value = enabled
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_AUTO_MATCH_LOUDNESS, enabled).apply()
+        }
+
+        fun isAutoSmartQueue(context: Context): Boolean {
+            ensureAutoPrefsLoaded(context)
+            return _autoSmartQueue.value
+        }
+
+        fun setAutoSmartQueue(context: Context, enabled: Boolean) {
+            ensureAutoPrefsLoaded(context)
+            _autoSmartQueue.value = enabled
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_AUTO_SMART_QUEUE, enabled).apply()
         }
 
         fun autoPreset(context: Context): DixxitPreset {

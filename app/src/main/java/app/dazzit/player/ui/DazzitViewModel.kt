@@ -1157,8 +1157,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             val t1 = st.queue.firstOrNull { it.id == song1Id } ?: st.activeTrack
             val t2 = st.queue.firstOrNull { it.id == song2Id }
                 ?: st.upNextQueue.firstOrNull { it.id == song2Id }
-            val b1 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedBpm(t1?.uri) ?: 120f
-            val b2 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedBpm(t2?.uri) ?: 120f
+            val p1 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(t1?.uri)
+            val p2 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(t2?.uri)
+            val b1 = p1?.bpm ?: 120f
+            val b2 = p2?.bpm ?: 120f
             if (saved != null) {
                 return saved.copy(
                     song1DurationMs = song1DurationMs.coerceAtLeast(1_000L),
@@ -1167,7 +1169,12 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     song2Bpm = b2,
                 ).sanitized()
             }
-            val preset = app.dazzit.player.data.DixxitMixStore.autoPreset(getApplication())
+            val ctx = getApplication<Application>()
+            val preset = if (app.dazzit.player.data.DixxitMixStore.isAutoPickStyle(ctx)) {
+                app.dazzit.player.core.chooseAutoPreset(p1?.key, p2?.key, b1, b2)
+            } else {
+                app.dazzit.player.data.DixxitMixStore.autoPreset(ctx)
+            }
             val d1 = song1DurationMs.coerceAtLeast(1_000L)
             val overlap = minOf(10_000L, (d1 * 0.25f).toLong().coerceAtLeast(2_500L))
             return app.dazzit.player.data.DixxitMixConfig.defaultForPair(
@@ -1183,6 +1190,27 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             ).withPreset(preset).sanitized()
         }
 
+        override fun getDeck2LoudnessGain(song1Id: String, song2Id: String): Float {
+            if (!app.dazzit.player.data.DixxitMixStore.isAutoMatchLoudness(getApplication())) return 1f
+            val st = _uiState.value
+            val t1 = st.queue.firstOrNull { it.id == song1Id } ?: st.activeTrack
+            val t2 = st.queue.firstOrNull { it.id == song2Id }
+                ?: st.upNextQueue.firstOrNull { it.id == song2Id }
+            val p1 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(t1?.uri) ?: return 1f
+            val p2 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(t2?.uri) ?: return 1f
+            return app.dazzit.player.core.computeLoudnessMatchGain(p1.rmsDb, p2.rmsDb)
+        }
+
+        override fun getKeyPairLabels(song1Id: String, song2Id: String): Pair<String?, String?> {
+            val st = _uiState.value
+            val t1 = st.queue.firstOrNull { it.id == song1Id } ?: st.activeTrack
+            val t2 = st.queue.firstOrNull { it.id == song2Id }
+                ?: st.upNextQueue.firstOrNull { it.id == song2Id }
+            val k1 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(t1?.uri)?.key?.label
+            val k2 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(t2?.uri)?.key?.label
+            return k1 to k2
+        }
+
         override fun onStatus(status: app.dazzit.player.core.AutomixStatus) {
             mainHandler.post {
                 _uiState.update { it.copy(automixStatus = status) }
@@ -1193,6 +1221,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private val gaplessBridge = object : GaplessQueueBridge {
         override fun peekNextCandidate(currentTrackId: String): GaplessTrackCandidate? {
             val st = _uiState.value
+            if (st.stopAfterTrackId != null && st.stopAfterTrackId == currentTrackId) return null
             val next = nextTrack(st, currentTrackId)?.track ?: return null
             val uri = next.uri ?: return null
             if (next.isReferenceTone || next.videoId != null || next.id.startsWith("byos:")) return null
@@ -3400,8 +3429,48 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         )
     }
 
+    fun toggleStopAfterTrack(trackId: String) {
+        _uiState.update { st ->
+            val nextId = if (st.stopAfterTrackId == trackId) null else trackId
+            st.copy(
+                stopAfterTrackId = nextId,
+                transientStatus = if (nextId != null) "Playback will stop after selected track" else "Stop-after cleared",
+            )
+        }
+    }
+
+    fun sortUpNextByAutomixHarmony() {
+        val st = _uiState.value
+        if (st.upNextQueue.size <= 1) return
+        val remaining = st.upNextQueue.toMutableList()
+        val ordered = mutableListOf<LibraryTrack>()
+        var current = st.activeTrack ?: remaining.removeAt(0).also { ordered.add(it) }
+        while (remaining.isNotEmpty()) {
+            val curProf = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(current.uri)
+            val bestIdx = remaining.indices.maxByOrNull { idx ->
+                val candProf = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(remaining[idx].uri)
+                val keyScore = app.dazzit.player.core.camelotCompatibility(curProf?.key, candProf?.key)
+                val bpmDiff = if (curProf != null && candProf != null) {
+                    kotlin.math.abs(curProf.bpm - candProf.bpm) / maxOf(curProf.bpm, candProf.bpm, 60f)
+                } else 0.15f
+                keyScore * 0.65f + (1f - bpmDiff.coerceIn(0f, 1f)) * 0.35f
+            } ?: 0
+            val picked = remaining.removeAt(bestIdx)
+            ordered.add(picked)
+            current = picked
+        }
+        _uiState.update { it.copy(upNextQueue = ordered, transientStatus = "Queue ordered by BPM & Camelot key") }
+    }
+
     private fun onTrackFinished() {
         listening.flush()
+        val st = _uiState.value
+        val activeId = st.activeTrack?.id
+        if (st.stopAfterTrackId != null && activeId != null && st.stopAfterTrackId == activeId) {
+            _uiState.update { it.copy(stopAfterTrackId = null, transientStatus = "Stopped after track") }
+            markQueueStopped()
+            return
+        }
         advancePlayback(manual = false)
     }
 

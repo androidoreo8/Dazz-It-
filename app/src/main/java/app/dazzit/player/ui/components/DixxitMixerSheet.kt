@@ -115,6 +115,11 @@ fun DixxitMixerSheet(
     }
     var savedBanner by remember { mutableStateOf<String?>(null) }
     var autoEnabled by remember(context) { mutableStateOf(DixxitMixStore.isAutoEnabled(context)) }
+    var autoPickStyle by remember(context) { mutableStateOf(DixxitMixStore.isAutoPickStyle(context)) }
+    var autoMatchLoudness by remember(context) { mutableStateOf(DixxitMixStore.isAutoMatchLoudness(context)) }
+    var autoSmartQueue by remember(context) { mutableStateOf(DixxitMixStore.isAutoSmartQueue(context)) }
+    val p1 = remember(song1?.uri) { app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(song1?.uri) }
+    val p2 = remember(song2?.uri) { app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(song2?.uri) }
 
     val wave1 = remember(s1Id) { generatePreviewWaveformBars(s1Id, 80) }
     val wave2 = remember(s2Id) { generatePreviewWaveformBars(s2Id, 80) }
@@ -166,12 +171,12 @@ fun DixxitMixerSheet(
                     }
                     Column {
                         Text(
-                            text = "Dixxit!",
+                            text = "Mixxit!",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "Custom transition saved for this song pair",
+                            text = "Auto transitions & custom song-pair blends",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -181,20 +186,58 @@ fun DixxitMixerSheet(
                     onClick = onDismiss,
                     modifier = Modifier.testTag("dixxit_close_button"),
                 ) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Close Dixxit!")
+                    Icon(Icons.Outlined.Close, contentDescription = "Close Mixxit!")
                 }
             }
 
-            // Live Automix global toggle
+            // Mixxit! live controls
             app.dazzit.player.ui.hig.HigToggleRow(
-                title = "Live Automix",
-                subtitle = "Blend queued tracks with bass swap and filter sweep.",
+                title = "Live Mixxit!",
+                subtitle = "Blend queued tracks with bass swap, vocal ducking, and filter sweep.",
                 checked = autoEnabled,
                 onCheckedChange = { enabled ->
                     autoEnabled = enabled
                     DixxitMixStore.setAutoEnabled(context, enabled)
                 },
             )
+            if (autoEnabled) {
+                app.dazzit.player.ui.hig.HigToggleRow(
+                    title = "Auto transition style",
+                    subtitle = "Pick Club Bass Swap, Smooth Blend, Filter Ride, or Echo Drop from BPM & Camelot key.",
+                    checked = autoPickStyle,
+                    onCheckedChange = { enabled ->
+                        autoPickStyle = enabled
+                        DixxitMixStore.setAutoPickStyle(context, enabled)
+                    },
+                )
+                app.dazzit.player.ui.hig.HigToggleRow(
+                    title = "Loudness matching",
+                    subtitle = "Level-match incoming tracks within ±6 dB during overlap.",
+                    checked = autoMatchLoudness,
+                    onCheckedChange = { enabled ->
+                        autoMatchLoudness = enabled
+                        DixxitMixStore.setAutoMatchLoudness(context, enabled)
+                    },
+                )
+                app.dazzit.player.ui.hig.HigToggleRow(
+                    title = "Smart queue order",
+                    subtitle = "Order upcoming tracks by BPM proximity and harmonic key match.",
+                    checked = autoSmartQueue,
+                    onCheckedChange = { enabled ->
+                        autoSmartQueue = enabled
+                        DixxitMixStore.setAutoSmartQueue(context, enabled)
+                    },
+                )
+                if (p1 != null || p2 != null) {
+                    val s1Info = p1?.let { "${it.bpm.roundToInt()} BPM${it.key?.let { k -> " · ${k.label}" } ?: ""}" } ?: "analysing…"
+                    val s2Info = p2?.let { "${it.bpm.roundToInt()} BPM${it.key?.let { k -> " · ${k.label}" } ?: ""}" } ?: "analysing…"
+                    Text(
+                        text = "Detected: $s1Info  →  $s2Info",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
 
             // Track pair header
             Surface(
