@@ -671,13 +671,34 @@ fun buildCategoryItems(
 }
 
 @Composable
+fun MissingTrackArtwork(
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier.background(Color(0xFF1A1B22)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "?",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 fun StitchTrackArtwork(
     uri: Uri?,
     contentDescription: String?,
     modifier: Modifier = Modifier,
     maxDimPx: Int = 0,
     blurRadiusDp: androidx.compose.ui.unit.Dp = 0.dp,
+    isUnavailable: Boolean = false,
 ) {
+    if (isUnavailable) {
+        MissingTrackArtwork(modifier = modifier)
+        return
+    }
     val context = LocalContext.current
     val deepPerf = LocalDeepPerformanceMode.current
     val perfProfile = remember(context) { app.dazzit.player.core.LowEndChipsetProfile.detect(context) }

@@ -61,6 +61,7 @@ data class LibraryTrack(
     val replayGainAlbumDb: Float? = null,
     val replayGainAlbumPeak: Float? = null,
     val needsTagFix: Boolean = false,
+    val streamUnavailable: Boolean = false,
 )
 
 data class AppUpdateState(
