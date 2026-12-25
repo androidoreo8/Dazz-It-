@@ -792,6 +792,7 @@ class LocalAudioEngine(
                     mixQuietAccumMs = 0f
                     mixCachedStemAttempted = false
                     mixCachedStem = null
+                    lastAutomixReport = -1L
                     mixFilter1.reset()
                     mixFilter2.reset()
                     mixVocalDucker.reset()
@@ -1053,6 +1054,7 @@ class LocalAudioEngine(
                                 }
 
                                 val useTierA = !wroteUsbDirect &&
+                                    automixBridge?.isEnabled() != true &&
                                     canUseTierABitPerfect(sampleRate, channels, pcmEncoding) &&
                                     (pcmEncoding == tierABitPerfectEncoding)
                                 if (remotePcm != null) {

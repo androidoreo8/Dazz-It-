@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.12-nightly.7: Fix `Mixxit!` Live Toggle Sync, Tier-A Bypass & Always-Visible Armed Pill
+
+- **Fixed silent toggle bug (`DazzitViewModel.kt`):** Collected `DixxitMixStore.autoEnabledFlow` so toggling **Live Mixxit!** ON immediately updates `uiState.automixStatus.enabled`, runs BPM/Key/loudness profiling right away (instead of waiting until the next track), and populates the pill with `BPM → BPM · Key → Key`.
+- **Fixed Tier-A Bit-Perfect silently skipping `Mixxit!` (`LocalAudioEngine.kt`):** Bypassed Tier-A direct write when `automixBridge.isEnabled()` is true so `Mixxit!` always executes in the float DSP path (fidelity status remains honest), and reset `lastAutomixReport = -1L` inside `resetAutomixState()`.
+- **Always-visible Dynamic Island `Mixxit!` pill (`AutomixPhasePill.kt`):** Pill now stays visible whenever `Mixxit!` is enabled (`Mixxit! on` → `Analysing next` → `Mixxit! armed` → `Mix in Xs` → `Filter sweep` / `Clearing vocals` / `Swapping bass` / `Handing over`).
+
 ## v1.0.12-nightly.6: Optimization Checkpoint — Reusable ONNX Sessions & Zero-Alloc WSOLA Loop
 
 - **`LocalOnnxRuntime.kt`:** Added `withSession(modelFile)` and `runOnSession(env, session, ...)` so multi-frame STFT and multi-segment ASR pipelines open the `.onnx` graph **once** per file instead of recreating `OrtSession` on every frame.

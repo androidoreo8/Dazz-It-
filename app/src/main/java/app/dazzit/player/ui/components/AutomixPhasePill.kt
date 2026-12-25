@@ -48,7 +48,7 @@ fun AutomixPhasePill(
     status: AutomixStatus,
     modifier: Modifier = Modifier,
 ) {
-    val visible = status.inMix || (status.enabled && (status.nextAnalyzing || status.ready))
+    val visible = status.enabled || status.inMix
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) +
@@ -69,8 +69,8 @@ fun AutomixPhasePill(
             status.nextAnalyzing -> "Analysing next"
             status.ready && status.startsInSec != null && status.startsInSec > 0 ->
                 "Mix in ${status.startsInSec}s"
-            status.ready -> "Mixxit! ready"
-            else -> "Mixxit!"
+            status.ready -> "Mixxit! armed"
+            else -> "Mixxit! on"
         }
         val keySuffix = if (!status.keyFrom.isNullOrBlank() && !status.keyTo.isNullOrBlank()) {
             " · ${status.keyFrom} → ${status.keyTo}"

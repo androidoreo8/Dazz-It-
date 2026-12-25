@@ -907,6 +907,24 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         viewModelScope.launch {
             app.dazzit.player.core.EasyEqPrefs.state.collect { syncDspChain() }
         }
+        // Keep uiState.automixStatus synced live the instant the user flips Live Mixxit! ON/OFF
+        viewModelScope.launch {
+            app.dazzit.player.data.DixxitMixStore.ensureAutoPrefsLoaded(getApplication())
+            app.dazzit.player.data.DixxitMixStore.autoEnabledFlow.collect { enabled ->
+                _uiState.update { st ->
+                    st.copy(
+                        automixStatus = if (enabled) {
+                            st.automixStatus.copy(enabled = true)
+                        } else {
+                            app.dazzit.player.core.AutomixStatus(enabled = false)
+                        }
+                    )
+                }
+                if (enabled) {
+                    scheduleAutomixBpmAnalysis(_uiState.value.activeTrack)
+                }
+            }
+        }
         viewModelScope.launch {
             app.dazzit.player.core.SpeakerAutoEqEngine.state.collect { syncDspChain() }
         }
@@ -1129,17 +1147,37 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     _uiState.update { it.copy(automixStatus = it.automixStatus.copy(enabled = true, nextAnalyzing = true)) }
                 }
             }
-            if (curUri != null && cur.videoId == null) {
-                app.dazzit.player.core.AutomixBpmAnalyzer.analyzeBpm(ctx, curUri, cur.durationMs)
-                if (app.dazzit.player.data.VocalStemPackStore.ensureLoaded(ctx).enabled) {
-                    app.dazzit.player.core.VocalStemPreRenderer.preRenderOutroStem(ctx, curUri, cur.durationMs)
-                }
+            val curProf = if (curUri != null) {
+                app.dazzit.player.core.AutomixBpmAnalyzer.analyzeProfile(ctx, curUri, cur.durationMs)
+            } else null
+            if (curUri != null && app.dazzit.player.data.VocalStemPackStore.ensureLoaded(ctx).enabled) {
+                app.dazzit.player.core.VocalStemPreRenderer.preRenderOutroStem(ctx, curUri, cur.durationMs)
             }
-            if (needsNext && nextUri != null && next != null) {
-                app.dazzit.player.core.AutomixBpmAnalyzer.analyzeBpm(ctx, nextUri, next.durationMs)
-            }
+            val nextProf = if (nextUri != null && next != null) {
+                app.dazzit.player.core.AutomixBpmAnalyzer.analyzeProfile(ctx, nextUri, next.durationMs)
+            } else null
             mainHandler.post {
-                _uiState.update { it.copy(automixStatus = it.automixStatus.copy(enabled = true, nextAnalyzing = false)) }
+                _uiState.update { st ->
+                    val enabledNow = app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())
+                    if (!enabledNow) return@update st.copy(automixStatus = app.dazzit.player.core.AutomixStatus(enabled = false))
+                    val p = if (curProf != null && nextProf != null) {
+                        if (app.dazzit.player.data.DixxitMixStore.isAutoPickStyle(getApplication())) {
+                            app.dazzit.player.core.chooseAutoPreset(curProf.key, nextProf.key, curProf.bpm, nextProf.bpm)
+                        } else app.dazzit.player.data.DixxitMixStore.autoPreset(getApplication())
+                    } else st.automixStatus.preset
+                    st.copy(
+                        automixStatus = st.automixStatus.copy(
+                            enabled = true,
+                            ready = next != null,
+                            nextAnalyzing = false,
+                            bpmFrom = curProf?.bpm ?: st.automixStatus.bpmFrom,
+                            bpmTo = nextProf?.bpm ?: st.automixStatus.bpmTo,
+                            keyFrom = curProf?.key?.label ?: st.automixStatus.keyFrom,
+                            keyTo = nextProf?.key?.label ?: st.automixStatus.keyTo,
+                            preset = p,
+                        )
+                    )
+                }
             }
         }
     }
