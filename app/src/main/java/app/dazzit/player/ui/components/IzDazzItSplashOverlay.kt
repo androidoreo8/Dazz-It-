@@ -113,6 +113,8 @@ fun IzDazzItSplashOverlay(
         runCatching {
             val mp = MediaPlayer.create(context, R.raw.iz_dazz_it_warp)
             activePlayer = mp
+            // Keep peak ear-safe on sensitive IEMs (-5.2 dBFS file * 0.45 ≈ -12.1 dBFS peak, -30.2 dBFS RMS).
+            mp?.setVolume(0.45f, 0.45f)
             mp?.setOnCompletionListener { player ->
                 runCatching { player.release() }
                 if (activePlayer === player) activePlayer = null

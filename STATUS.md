@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.8-nightly.6: Ear-Safe Mixing for `Iz Dazz It?` Warp SFX
+
+- Measured `res/raw/iz_dazz_it_warp.wav` (`-5.2 dBFS` peak, `-23.3 dBFS` RMS) and attenuated playback to `0.45f` (`-6.9 dB`, effective **`-12.1 dBFS` peak / `-30.2 dBFS` RMS**) so it feels deep and cinematic without blasting sensitive IEMs.
+
 ## v1.0.8-nightly.5: Bundled Studio Hyperspeed Warp SFX (`res/raw/iz_dazz_it_warp.wav`)
 
 - Replaced procedural synth in `IzDazzItSplashOverlay.kt` with the user-supplied 48 kHz stereo studio WAV (`app/src/main/res/raw/iz_dazz_it_warp.wav`, `2000 ms`, synced splash duration) played via `MediaPlayer` with automatic release on completion/dispose.
