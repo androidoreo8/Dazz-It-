@@ -712,6 +712,7 @@ internal fun AnalogNowPlayingShell(
                         }
                         val navBtnSize = adaptive.transportButtonSize
 
+                        val minimizeClearance = if (layoutPrefs.minAnchor == 0 && !isSplitLandscape && navAlign == Alignment.CenterStart) 56.dp else 0.dp
                         PlayerNavTargetButton(
                             target = navTarget,
                             onClick = {
@@ -727,6 +728,7 @@ internal fun AnalogNowPlayingShell(
                             },
                             modifier = Modifier
                                 .align(navAlign)
+                                .padding(start = minimizeClearance)
                                 .zIndex(2f),
                         )
 
