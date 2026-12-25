@@ -600,6 +600,7 @@ fun CoverFlowNowPlayingScreen(
                             onCyclePlaybackMode = onCyclePlaybackMode,
                             onOpenDixxit = { showDixxitSheet = true },
                         )
+                        }
                     }
                     }
                 }
@@ -784,6 +785,7 @@ fun CoverFlowNowPlayingScreen(
                             onCyclePlaybackMode = onCyclePlaybackMode,
                             onOpenDixxit = { showDixxitSheet = true },
                         )
+                        }
                     }
                     }
                 }

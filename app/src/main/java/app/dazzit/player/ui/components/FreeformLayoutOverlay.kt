@@ -127,8 +127,7 @@ fun FreeformDeckEditHost(
                         .padding(start = HigSpacing.x2, top = 10.dp)
                         .size(HigSpacing.minTouch)
                         .zIndex(30f)
-                        .higPressable()
-                        .clickable { FreeformLayoutPrefs.setEditing(styleKey) },
+                        .higPressable(onClick = { FreeformLayoutPrefs.setEditing(styleKey) }),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
