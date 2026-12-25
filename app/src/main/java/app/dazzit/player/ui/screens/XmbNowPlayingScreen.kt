@@ -768,9 +768,10 @@ fun XmbNowPlayingScreen(
                     val space = maxWidth - navBtnSize - adaptive.playButtonSize - 16.dp
                     val gap = layoutPrefs.swipeEdgeDp.dp.coerceAtMost((space - navBtnSize).coerceAtLeast(0.dp))
                     val fitsSideBySide = maxWidth >= rightGroupWidth + navBtnSize + 8.dp
+                    val canCenterNavWithoutOverlap = maxWidth >= (rightGroupWidth + gap) * 2 + navBtnSize + 16.dp
                     val navAlign = when {
                         anchor == 0 -> Alignment.CenterEnd
-                        anchor == 2 && maxWidth >= 316.dp + gap * 2 -> Alignment.Center
+                        anchor == 2 && canCenterNavWithoutOverlap -> Alignment.Center
                         else -> Alignment.CenterStart
                     }
                     val buttonsAlign = when {

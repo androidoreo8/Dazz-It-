@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.8-nightly.7: Fix Dead-Center `Home` + `Queue` Overlap on ~360dp Phones (`anchor == 2`)
+
+- **Fixed `XmbNowPlayingScreen.kt`:** Replaced the hardcoded `maxWidth >= 316.dp + gap * 2` check for `navAlign = Alignment.Center` with **`maxWidth >= (rightGroupWidth + gap) * 2 + navBtnSize + 16.dp`**, mathematically preventing `Home` from ever colliding with `QueueFlickButton` on ~360–412 dp phones (and keeping it cleanly pinned to `CenterStart`).
+
 ## v1.0.8-nightly.6: Ear-Safe Mixing for `Iz Dazz It?` Warp SFX
 
 - Measured `res/raw/iz_dazz_it_warp.wav` (`-5.2 dBFS` peak, `-23.3 dBFS` RMS) and attenuated playback to `0.45f` (`-6.9 dB`, effective **`-12.1 dBFS` peak / `-30.2 dBFS` RMS**) so it feels deep and cinematic without blasting sensitive IEMs.
