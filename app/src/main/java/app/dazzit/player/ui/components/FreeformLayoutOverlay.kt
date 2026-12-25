@@ -155,8 +155,8 @@ fun FreeformDeckEditHost(
 }
 
 /**
- * Draws subtle alignment gridlines and a bright yellow center-snap vertical guide
- * while a user is dragging a Now Playing module in Edit Layout mode.
+ * Draws subtle alignment gridlines and a center-snap vertical guide using the user's
+ * current theme colors (e.g. stock Daxx primary/secondary accents).
  */
 @Composable
 fun FreeformGridGuidesOverlay(
@@ -164,12 +164,13 @@ fun FreeformGridGuidesOverlay(
     modifier: Modifier = Modifier,
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val snapGuide = MaterialTheme.colorScheme.secondary
     Canvas(modifier = modifier.fillMaxSize().zIndex(40f)) {
         val step = size.width / 6f
         for (i in 1 until 6) {
             val x = step * i
             drawLine(
-                color = accent.copy(alpha = 0.20f),
+                color = accent.copy(alpha = 0.22f),
                 start = Offset(x, 0f),
                 end = Offset(x, size.height),
                 strokeWidth = 1f,
@@ -179,7 +180,7 @@ fun FreeformGridGuidesOverlay(
         for (j in 1 until 10) {
             val y = yStep * j
             drawLine(
-                color = accent.copy(alpha = 0.14f),
+                color = accent.copy(alpha = 0.15f),
                 start = Offset(0f, y),
                 end = Offset(size.width, y),
                 strokeWidth = 1f,
@@ -188,7 +189,13 @@ fun FreeformGridGuidesOverlay(
         if (snapCenterX) {
             val cx = size.width / 2f
             drawLine(
-                color = Color(0xFFFFD166),
+                color = snapGuide.copy(alpha = 0.35f),
+                start = Offset(cx, 0f),
+                end = Offset(cx, size.height),
+                strokeWidth = 8f,
+            )
+            drawLine(
+                color = accent,
                 start = Offset(cx, 0f),
                 end = Offset(cx, size.height),
                 strokeWidth = 3f,

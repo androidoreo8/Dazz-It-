@@ -901,6 +901,14 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     init {
         runCatching { corePlayer.setObserver(observer) }
         runCatching { UiSoundEngine.init(application) }
+        runCatching { app.dazzit.player.core.EasyEqPrefs.ensureLoaded(application) }
+        runCatching { app.dazzit.player.core.SpeakerAutoEqEngine.ensureLoaded(application) }
+        viewModelScope.launch {
+            app.dazzit.player.core.EasyEqPrefs.state.collect { syncDspChain() }
+        }
+        viewModelScope.launch {
+            app.dazzit.player.core.SpeakerAutoEqEngine.state.collect { syncDspChain() }
+        }
         PlaybackSessionBridge.registerTransport(sessionTransport)
         // Wire live A/B & ABX Compare audio path hooks across all decks.
         var savedEqBeforeAb: Boolean? = null
