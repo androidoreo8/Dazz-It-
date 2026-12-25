@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.12-nightly.2: Auto-Lyrics Tag-Aware Local-First Resolution
+
+- **`LyricsResolver.kt`:** Confirmed lookup order is **already strict local-first** (1. custom LRC override → 2. sibling `.elrc`/`.lrc`/`.ttml`/`.srt`/`.vtt`/`.txt` → 3. embedded tags → 4. cached online → 5. live online waterfall). Updated `resolveForTrack` so any local `.lrc` tagged with **`[by:DazzIt-AutoLyrics-v1]`** yields to real local/embedded or real online lyrics whenever available.
+
 ## v1.0.12-nightly.1: Auto-Lyrics `.lrc` Marker Tag (`[by:DazzIt-AutoLyrics-v1]`)
 
 - **Patch roll (`AGENTS.md` scheme):** Rolled `v1.0.11-nightly.9` → **`v1.0.12-nightly.1`** (`versionCode = 107`).
