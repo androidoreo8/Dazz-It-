@@ -238,8 +238,12 @@ fun IzDazzItSplashOverlay(
             }
         }
 
-        // Expanding origin logo emblem charging straight into the jump
+        // Expanding origin logo emblem charging straight into the jump.
+        // Rendered at 288dp (6× base) and scaled down via graphicsLayer so GPU stays razor-sharp throughout zoom.
         if (logoAlpha > 0.01f) {
+            val largeLogoDp = 288.dp
+            val largeHalfPx = with(density) { (largeLogoDp / 2f).toPx() }
+            val sharpnessScale = logoScale * (48f / 288f)
             Image(
                 painter = painterResource(id = R.drawable.ic_home_mode_logo),
                 contentDescription = null,
@@ -247,17 +251,17 @@ fun IzDazzItSplashOverlay(
                 modifier = Modifier
                     .offset {
                         IntOffset(
-                            (originPx.x - logoHalfPx).roundToInt(),
-                            (originPx.y - logoHalfPx).roundToInt(),
+                            (originPx.x - largeHalfPx).roundToInt(),
+                            (originPx.y - largeHalfPx).roundToInt(),
                         )
                     }
-                    .size(48.dp)
+                    .size(largeLogoDp)
                     .graphicsLayer {
-                        scaleX = logoScale
-                        scaleY = logoScale
+                        scaleX = sharpnessScale
+                        scaleY = sharpnessScale
                         alpha = logoAlpha
                     }
-                    .clip(RoundedCornerShape(12.dp)),
+                    .clip(RoundedCornerShape(72.dp)),
             )
         }
     }
