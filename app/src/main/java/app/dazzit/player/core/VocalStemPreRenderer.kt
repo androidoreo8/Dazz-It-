@@ -42,8 +42,34 @@ object VocalStemPreRenderer {
         return File(dir, "outro_$hash.stem")
     }
 
+    data class CachedOutroStem(
+        val sampleRate: Int,
+        val frames: Int,
+        val samples: FloatArray,
+    )
+
     fun hasCachedOutroStem(context: Context, uri: Uri?): Boolean =
-        uri != null && stemCacheFile(context, uri).let { it.isFile && it.length() > 0L }
+        uri != null && stemCacheFile(context, uri).let { it.isFile && it.length() > 8L }
+
+    /**
+     * Loads a previously pre-rendered trailing instrumental `.stem` file from disk cache.
+     * Returns null if missing, corrupt, or empty.
+     */
+    fun readCachedOutroStem(context: Context, uri: Uri?): CachedOutroStem? {
+        if (uri == null) return null
+        val file = stemCacheFile(context, uri)
+        if (!file.isFile || file.length() <= 8L) return null
+        return runCatching {
+            val raw = file.readBytes()
+            val buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+            val sr = buf.int
+            val frames = buf.int
+            val expectedFloats = frames * 2
+            if (sr <= 0 || frames <= 0 || raw.size < 8 + expectedFloats * 4) return null
+            val samples = FloatArray(expectedFloats) { buf.float }
+            CachedOutroStem(sampleRate = sr, frames = frames, samples = samples)
+        }.getOrNull()
+    }
 
     suspend fun preRenderOutroStem(
         context: Context,
@@ -181,30 +207,84 @@ object VocalStemPreRenderer {
             (0.5 - 0.5 * cos(2.0 * PI * i / (FFT_SIZE - 1))).toFloat()
         }
         val frameBuf = FloatArray(FFT_SIZE * 2)
+        val lRe = FloatArray(FFT_SIZE)
+        val lIm = FloatArray(FFT_SIZE)
+        val rRe = FloatArray(FFT_SIZE)
+        val rIm = FloatArray(FFT_SIZE)
+        val specBins = FFT_SIZE / 2 // 512 bins (dropping Nyquist for standard [1, 4, F, T] MDX-Net layout)
+        val specTensor = FloatArray(4 * specBins) // ch0=L_re, ch1=L_im, ch2=R_re, ch3=R_im
         val ducker = AutomixVocalDucker()
 
         var pos = 0
         while (pos + FFT_SIZE <= frames) {
             for (i in 0 until FFT_SIZE) {
                 val w = hann[i]
-                frameBuf[i * 2] = stereo[(pos + i) * 2] * w
-                frameBuf[i * 2 + 1] = stereo[(pos + i) * 2 + 1] * w
+                val l = stereo[(pos + i) * 2] * w
+                val r = stereo[(pos + i) * 2 + 1] * w
+                frameBuf[i * 2] = l
+                frameBuf[i * 2 + 1] = r
+                lRe[i] = l; lIm[i] = 0f
+                rRe[i] = r; rIm[i] = 0f
             }
-            val onnxOut = if (modelFile != null) {
-                LocalOnnxRuntime.runFloatModel(
-                    modelFile = modelFile,
-                    inputData = frameBuf,
-                    inputShape = longArrayOf(1L, 2L, FFT_SIZE.toLong()),
-                ).getOrNull()?.takeIf { it.size == frameBuf.size }
-            } else null
 
-            val processed = onnxOut ?: frameBuf.also {
-                ducker.process(it, it.size, 2, sampleRate, 0.68f)
+            var appliedOnnx = false
+            if (modelFile != null) {
+                // 1. Try standard MDX-Net/UVR complex STFT spectrogram tensor [1, 4, 512, 1]
+                radix2Fft(lRe, lIm, inverse = false)
+                radix2Fft(rRe, rIm, inverse = false)
+                for (b in 0 until specBins) {
+                    specTensor[b] = lRe[b]
+                    specTensor[specBins + b] = lIm[b]
+                    specTensor[specBins * 2 + b] = rRe[b]
+                    specTensor[specBins * 3 + b] = rIm[b]
+                }
+                val specOut = LocalOnnxRuntime.runFloatModel(
+                    modelFile = modelFile,
+                    inputData = specTensor,
+                    inputShape = longArrayOf(1L, 4L, specBins.toLong(), 1L),
+                ).getOrNull()?.takeIf { it.size == specTensor.size }
+
+                if (specOut != null) {
+                    for (b in 0 until specBins) {
+                        val lr = specOut[b]
+                        val li = specOut[specBins + b]
+                        val rr = specOut[specBins * 2 + b]
+                        val ri = specOut[specBins * 3 + b]
+                        lRe[b] = lr; lIm[b] = li
+                        rRe[b] = rr; rIm[b] = ri
+                        if (b > 0) {
+                            lRe[FFT_SIZE - b] = lr; lIm[FFT_SIZE - b] = -li
+                            rRe[FFT_SIZE - b] = rr; rIm[FFT_SIZE - b] = -ri
+                        }
+                    }
+                    radix2Fft(lRe, lIm, inverse = true)
+                    radix2Fft(rRe, rIm, inverse = true)
+                    for (i in 0 until FFT_SIZE) {
+                        frameBuf[i * 2] = lRe[i]
+                        frameBuf[i * 2 + 1] = rRe[i]
+                    }
+                    appliedOnnx = true
+                } else {
+                    // 2. Try direct stereo waveform tensor [1, 2, FFT_SIZE]
+                    val waveOut = LocalOnnxRuntime.runFloatModel(
+                        modelFile = modelFile,
+                        inputData = frameBuf,
+                        inputShape = longArrayOf(1L, 2L, FFT_SIZE.toLong()),
+                    ).getOrNull()?.takeIf { it.size == frameBuf.size }
+                    if (waveOut != null) {
+                        System.arraycopy(waveOut, 0, frameBuf, 0, frameBuf.size)
+                        appliedOnnx = true
+                    }
+                }
+            }
+
+            if (!appliedOnnx) {
+                ducker.process(frameBuf, frameBuf.size, 2, sampleRate, 0.68f)
             }
             for (i in 0 until FFT_SIZE) {
                 val w = hann[i]
-                out[(pos + i) * 2] += processed[i * 2]
-                out[(pos + i) * 2 + 1] += processed[i * 2 + 1]
+                out[(pos + i) * 2] += frameBuf[i * 2]
+                out[(pos + i) * 2 + 1] += frameBuf[i * 2 + 1]
                 norm[pos + i] += w * w
             }
             pos += HOP_SIZE
@@ -221,5 +301,58 @@ object VocalStemPreRenderer {
             }
         }
         return out
+    }
+
+    /** In-place iterative radix-2 Cooley-Tukey FFT / inverse FFT (requires power-of-2 length). */
+    private fun radix2Fft(re: FloatArray, im: FloatArray, inverse: Boolean) {
+        val n = re.size
+        var j = 0
+        for (i in 1 until n) {
+            var bit = n shr 1
+            while ((j and bit) != 0) {
+                j = j xor bit
+                bit = bit shr 1
+            }
+            j = j xor bit
+            if (i < j) {
+                val tr = re[i]; re[i] = re[j]; re[j] = tr
+                val ti = im[i]; im[i] = im[j]; im[j] = ti
+            }
+        }
+        val sign = if (inverse) 1.0 else -1.0
+        var len = 2
+        while (len <= n) {
+            val half = len shr 1
+            val ang = sign * 2.0 * PI / len
+            val wLenRe = cos(ang).toFloat()
+            val wLenIm = sin(ang).toFloat()
+            var i = 0
+            while (i < n) {
+                var wRe = 1f
+                var wIm = 0f
+                for (k in 0 until half) {
+                    val uRe = re[i + k]
+                    val uIm = im[i + k]
+                    val vRe = re[i + k + half] * wRe - im[i + k + half] * wIm
+                    val vIm = re[i + k + half] * wIm + im[i + k + half] * wRe
+                    re[i + k] = uRe + vRe
+                    im[i + k] = uIm + vIm
+                    re[i + k + half] = uRe - vRe
+                    im[i + k + half] = uIm - vIm
+                    val nextRe = wRe * wLenRe - wIm * wLenIm
+                    wIm = wRe * wLenIm + wIm * wLenRe
+                    wRe = nextRe
+                }
+                i += len
+            }
+            len = len shl 1
+        }
+        if (inverse) {
+            val invN = 1f / n
+            for (i in 0 until n) {
+                re[i] *= invN
+                im[i] *= invN
+            }
+        }
     }
 }

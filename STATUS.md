@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.12-nightly.5: Cached Vocal Stem Read-Back, MDX-Net STFT Adapter, Auto-Lyrics Log-Mel/CTC Decoder & Studio UI Cleanup
+
+- **`Mixxit!` cached stem read-back (`VocalStemPreRenderer.kt`, `LocalAudioEngine.kt`):** Added `readCachedOutroStem(context, uri)` and wired it into `LocalAudioEngine` so pre-rendered instrumental `.stem` files blend directly during transitions (falling back cleanly to `AutomixVocalDucker` if missing/mismatched).
+- **Complex FFT / STFT spectrogram adapter (`VocalStemPreRenderer.kt`):** Added iterative radix-2 Cooley-Tukey FFT/iFFT (`FFT_SIZE = 1024`, `512` bins) feeding MDX-Net / UVR `[1, 4, 512, 1]` complex spectrogram tensors into `LocalOnnxRuntime`, with `[1, 2, 1024]` waveform and Mid-band attenuation fallbacks.
+- **Auto-Lyrics 80-bin log-Mel + ONNX CTC greedy decoder (`AutoLyricsPipeline.kt`):** Decodes mono 16 kHz audio, extracts `[1, T, 80]` log-Mel spectrogram frames per VAD segment, runs CTC greedy argmax decoding with optional sibling `tokens.txt` vocabulary (falling back cleanly to VAD-timed `♪` markers when unavailable), and tags output **`[by:DazzIt-AutoLyrics-v1]`**.
+- **Player UI Studio cleanup (`PlayerUiStudioScreen.kt`):** Removed all 6 duplicated per-deck `* UI Sounds` rows (keeping global `Player UI Sounds (Master)`).
+
 ## v1.0.12-nightly.4: End-to-End ONNX Vocal Stem Pre-Renderer, Auto-Lyrics VAD Pipeline, `Mixxit!` Beat-Phase Snapping & Cached-Stream Mixing
 
 - **Vocal stem pre-renderer (`VocalStemPreRenderer.kt`, `DazzitViewModel.kt`):** Background Hann-windowed STFT pre-renderer for the trailing 12 s outro window using `LocalOnnxRuntime.runFloatModel` when a compatible `.onnx` vocal model is installed (clean Mid-band attenuation fallback otherwise), stored in the 48 MB LRU `cacheDir/vocal_stems/` cache.

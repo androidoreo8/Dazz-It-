@@ -572,13 +572,6 @@ fun PlayerUiStudioScreen(
                                         emitPlayerSfx(PlayerUiSfx.UI_TICK)
                                     },
                                 )
-                                SettingsSwitchRow(
-                                    icon = Icons.Outlined.VolumeUp,
-                                    title = "Default Player UI Sounds",
-                                    checked = cfg.uiSoundsEnabled,
-                                    tag = "player_studio_active_ui_sounds_toggle",
-                                    onToggle = { onUpdateDefaultPlayerConfig(cfg.copy(uiSoundsEnabled = it)) },
-                                )
                             }
 
                             PlayerUiStyle.COVERFLOW -> {
@@ -637,13 +630,6 @@ fun PlayerUiStudioScreen(
                                     range = 0f..1f,
                                     tag = "coverflow_player_ambient_slider",
                                     onValueChange = { onUpdateCoverFlowPlayerConfig(cfg.copy(ambientBackdropAlpha = it)) },
-                                )
-                                SettingsSwitchRow(
-                                    icon = Icons.Outlined.VolumeUp,
-                                    title = "Cover Flow UI Sounds",
-                                    checked = cfg.uiSoundsEnabled,
-                                    tag = "player_studio_active_ui_sounds_toggle",
-                                    onToggle = { onUpdateCoverFlowPlayerConfig(cfg.copy(uiSoundsEnabled = it)) },
                                 )
                             }
 
@@ -757,13 +743,6 @@ fun PlayerUiStudioScreen(
                                     tag = "cassette_reel_speed_slider",
                                     onValueChange = { onUpdateCassettePlayerConfig(cfg.copy(reelSpinSpeed = it)) },
                                 )
-                                SettingsSwitchRow(
-                                    icon = Icons.Outlined.VolumeUp,
-                                    title = "Cassette UI Sounds",
-                                    checked = cfg.uiSoundsEnabled,
-                                    tag = "player_studio_active_ui_sounds_toggle",
-                                    onToggle = { onUpdateCassettePlayerConfig(cfg.copy(uiSoundsEnabled = it)) },
-                                )
                             }
 
                             PlayerUiStyle.VINYL -> {
@@ -843,13 +822,6 @@ fun PlayerUiStudioScreen(
                                     tag = "vinyl_sheen_slider",
                                     onValueChange = { onUpdateVinylPlayerConfig(cfg.copy(grooveSheenIntensity = it)) },
                                 )
-                                SettingsSwitchRow(
-                                    icon = Icons.Outlined.VolumeUp,
-                                    title = "Vinyl UI Sounds",
-                                    checked = cfg.uiSoundsEnabled,
-                                    tag = "player_studio_active_ui_sounds_toggle",
-                                    onToggle = { onUpdateVinylPlayerConfig(cfg.copy(uiSoundsEnabled = it)) },
-                                )
                             }
 
                             PlayerUiStyle.CD_PLAYER -> {
@@ -922,13 +894,6 @@ fun PlayerUiStudioScreen(
                                     tag = "cd_lid_tint_slider",
                                     onValueChange = { onUpdateCdPlayerConfig(cfg.copy(lidTintAlpha = it)) },
                                 )
-                                SettingsSwitchRow(
-                                    icon = Icons.Outlined.VolumeUp,
-                                    title = "CD Player UI Sounds",
-                                    checked = cfg.uiSoundsEnabled,
-                                    tag = "player_studio_active_ui_sounds_toggle",
-                                    onToggle = { onUpdateCdPlayerConfig(cfg.copy(uiSoundsEnabled = it)) },
-                                )
                             }
 
                             PlayerUiStyle.CD_TRAY -> {
@@ -1000,13 +965,6 @@ fun PlayerUiStudioScreen(
                                     range = 0.06f..0.50f,
                                     tag = "cd_tray_glass_tint_slider",
                                     onValueChange = { onUpdateCdTrayPlayerConfig(cfg.copy(glassTintAlpha = it)) },
-                                )
-                                SettingsSwitchRow(
-                                    icon = Icons.Outlined.VolumeUp,
-                                    title = "CD Tray UI Sounds",
-                                    checked = cfg.uiSoundsEnabled,
-                                    tag = "player_studio_active_ui_sounds_toggle",
-                                    onToggle = { onUpdateCdTrayPlayerConfig(cfg.copy(uiSoundsEnabled = it)) },
                                 )
                             }
 

@@ -756,6 +756,8 @@ class LocalAudioEngine(
                 var mixUnderrunBaseline = -1
                 var mixShedHeavyFx = isLightDapTier
                 var mixQuietAccumMs = 0f
+                var mixCachedStemAttempted = false
+                var mixCachedStem: app.dazzit.player.core.VocalStemPreRenderer.CachedOutroStem? = null
                 var mixHandedOver = false
                 var currentSmoothedGain = if (effFadeInMs > 0L) 0.05f else volumeRef.get() * duckGainTargetRef.get()
                 var playedFrames = 0L
@@ -785,6 +787,8 @@ class LocalAudioEngine(
                     mixUnderrunBaseline = -1
                     mixShedHeavyFx = isLightDapTier
                     mixQuietAccumMs = 0f
+                    mixCachedStemAttempted = false
+                    mixCachedStem = null
                     mixFilter1.reset()
                     mixFilter2.reset()
                     mixVocalDucker.reset()
@@ -1183,7 +1187,29 @@ class LocalAudioEngine(
                                                 val vocalDuckAmt = if (p in 0.18f..0.85f) {
                                                     kotlin.math.sin(((p - 0.18f) / 0.67f) * kotlin.math.PI).toFloat() * 0.56f
                                                 } else 0f
-                                                mixVocalDucker.process(floatSamples, floatSamples.size, channels, sampleRate, vocalDuckAmt)
+                                                if (!mixCachedStemAttempted) {
+                                                    mixCachedStemAttempted = true
+                                                    if (app.dazzit.player.data.VocalStemPackStore.ensureLoaded(context).enabled) {
+                                                        mixCachedStem = app.dazzit.player.core.VocalStemPreRenderer.readCachedOutroStem(context, activeUri)
+                                                    }
+                                                }
+                                                val activeStem = mixCachedStem
+                                                if (activeStem != null && channels == 2 && activeStem.sampleRate == sampleRate && vocalDuckAmt > 0.01f) {
+                                                    val stemStartMs = (durationMs - (activeStem.frames * 1000L / activeStem.sampleRate)).coerceAtLeast(0L)
+                                                    val frameOffset = (((mixPosMs - stemStartMs).coerceAtLeast(0L)) * activeStem.sampleRate / 1000L).toInt()
+                                                    val blend = vocalDuckAmt.coerceIn(0f, 1f)
+                                                    val maxSamples = activeStem.samples.size
+                                                    var i = 0
+                                                    while (i + 1 < floatSamples.size) {
+                                                        val sIdx = (frameOffset + (i / 2)) * 2
+                                                        if (sIdx + 1 >= maxSamples) break
+                                                        floatSamples[i] = floatSamples[i] * (1f - blend) + activeStem.samples[sIdx] * blend
+                                                        floatSamples[i + 1] = floatSamples[i + 1] * (1f - blend) + activeStem.samples[sIdx + 1] * blend
+                                                        i += 2
+                                                    }
+                                                } else {
+                                                    mixVocalDucker.process(floatSamples, floatSamples.size, channels, sampleRate, vocalDuckAmt)
+                                                }
                                                 mixFilter1.process(floatSamples, floatSamples.size, channels, sampleRate, sample.song1Mutes, lp1Hz, lpQ)
                                                 if (!mixShedHeavyFx && cfg.preset == app.dazzit.player.data.DixxitPreset.ECHO_DROP) {
                                                     val echoWet = (p * 0.58f).coerceIn(0f, 0.58f)
