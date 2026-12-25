@@ -571,35 +571,47 @@ fun buildCategoryItems(
         }
 
         LibraryCategory.FOLDERS -> {
+            // Poweramp-style flat equal folder hierarchy: every nested folder with audio files
+            // appears as its own equal entry displaying its real folder name, directory path,
+            // song count, and total playback time.
             val grouped = queue.groupBy { track ->
                 val uri = track.uri
                 when {
                     track.isReferenceTone -> "Core Test Signals"
                     uri == null -> "Local Library"
-                    else -> uri.lastPathSegment
-                        ?.substringBeforeLast('/', "")
-                        ?.substringAfterLast(':', "")
-                        ?.ifBlank { uri.authority ?: "Device Storage" }
-                        ?: "Device Storage"
+                    else -> {
+                        val decoded = runCatching { android.net.Uri.decode(uri.toString()) }.getOrDefault(uri.lastPathSegment.orEmpty())
+                        val cleaned = decoded
+                            .substringAfterLast("primary:", decoded)
+                            .substringAfterLast("://", decoded)
+                            .substringAfterLast(':', decoded)
+                            .substringBeforeLast('/', "")
+                            .replace('\\', '/')
+                            .trim('/')
+                        cleaned.ifBlank { uri.authority ?: "Device Storage" }
+                    }
                 }
             }
-            grouped.entries.mapNotNull { (folder, tracks) ->
+            grouped.entries.mapNotNull { (fullDir, tracks) ->
+                val folderName = fullDir.substringAfterLast('/').ifBlank { fullDir }
                 if (cleanQuery.isNotEmpty() &&
-                    !folder.lowercase(Locale.US).contains(cleanQuery) &&
+                    !folderName.lowercase(Locale.US).contains(cleanQuery) &&
+                    !fullDir.lowercase(Locale.US).contains(cleanQuery) &&
                     tracks.none(trackMatchesQuery)
                 ) {
                     return@mapNotNull null
                 }
                 val lead = tracks.first()
+                val totalDur = formatDurationMs(tracks.sumOf { it.durationMs })
                 LibraryBrowserItem(
-                    id = "folder_$folder",
-                    title = folder,
-                    subtitle = "${tracks.size} audio ${if (tracks.size == 1) "file" else "files"}",
+                    id = "folder_$fullDir",
+                    title = folderName,
+                    subtitle = "$fullDir · ${tracks.size} ${if (tracks.size == 1) "song" else "songs"} · $totalDur",
                     codecLabel = lead.codec.name,
                     isHiRes = tracks.any { it.codec.isLossless() },
-                    durationLabel = formatDurationMs(tracks.sumOf { it.durationMs }),
+                    durationLabel = totalDur,
                     bitrateLabel = "${lead.format.bitDepth}-bit",
-                    letter = folder.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: 'F',
+                    letter = folderName.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: 'F',
                     primaryTrack = lead,
                     tracks = tracks,
                 )

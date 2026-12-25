@@ -1785,6 +1785,37 @@ private fun LibraryDrillDownOverlay(
             .testTag("library_drilldown_overlay"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        val totalDurationLabel = formatDurationMs(tracks.sumOf { it.durationMs })
+        val countLabel = "${tracks.size} ${if (tracks.size == 1) "song" else "songs"}"
+        val dirOrSub = groupItem.subtitle.substringBefore(" · ").ifBlank { "" }
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = groupItem.title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (dirOrSub.isNotBlank()) {
+                Text(
+                    text = dirOrSub,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = "$countLabel · $totalDurationLabel",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (tracks.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

@@ -330,11 +330,15 @@ fun FolderFileManagerBrowser(
                 )
             }
         } else {
-            LazyColumn(
+            androidx.compose.foundation.layout.BoxWithConstraints(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 128.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val oneUiTopPad = if (maxHeight >= 520.dp) (maxHeight * 0.36f) else 6.dp
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = oneUiTopPad, bottom = 128.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                 items(level.subfolders, key = { "dir_${it.fullPath.joinToString("/")}" }) { dir ->
                     val losslessCount = dir.recursiveTracks.count { it.codec.isLossless() }
                     val meta = buildString {
@@ -462,6 +466,7 @@ fun FolderFileManagerBrowser(
                         )
                     }
                 }
+            }
             }
         }
     }

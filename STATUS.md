@@ -1,5 +1,14 @@
 # Status
 
+## v1.0.10-nightly.1: `Geist Sans` + `Geist Mono`, Poweramp Flat Folder Hierarchy, 3-Line Drilldown Header & One UI Half-Screen Folders
+
+- **Patch Roll (`AGENTS.md` scheme):** Rolled `v1.0.9-nightly.9` → **`v1.0.10-nightly.1`** (`versionCode = 89`).
+- **Official SIL OFL `Geist Sans` + `Geist Mono` (`app/src/main/res/font/geist.ttf`, `geist_mono.ttf`, `Theme.kt`):** Remapped `InterFontFamily` → `R.font.geist` and `SourceCodeProFontFamily` → `R.font.geist_mono` so every screen, `DazzitTypography`, `HigType`, `MonoMdStyle`, and `MonoSmStyle` inherit Geist seamlessly.
+- **Poweramp-style flat equal Folder Hierarchy (`StitchChrome.kt`):** Decodes SAF/URI paths cleanly so every nested folder with audio appears as its own equal folder entry displaying its real folder name, directory path, song count, and total playback time.
+- **3-line Album / Folder / Playlist drilldown header (`LibraryScreen.kt`):** Shows bold **Title**, non-bold **Directory / Subtitle**, and smaller non-bold **`X songs · Y:ZZ` total playback time**.
+- **One UI half-screen thumb-reach Folders list (`FolderFileManager.kt`):** Begins at `maxHeight * 0.36f` on phones/tablets and degrades safely to `6.dp` on `480×640` DAPs.
+- **4× parallel HTTP `Range:` APK updater (`InAppApkInstaller.kt`):** Resolves the GitHub CDN redirect once and downloads 4 parallel chunk slices into a pre-allocated `RandomAccessFile` (matching ~5s update speeds) with automatic single-stream fallback.
+
 ## v1.0.9-nightly.9: Online Artwork `coverUrl` Fallback Across All Views, Playlist Missing-Track Cards, `Stack|Freeform` Edit Layout & Live `EasyEQ`/`Speaker EQ` DSP
 
 - **Fixed blank artwork on available online/streamed songs (`StitchChrome.kt`, `LibraryCardVisuals.kt`, `LibraryArcViews.kt`, `LibrarySpatialViews.kt`, `LibraryWall3DView.kt`, `CoverFlowCarousel.kt`, `XmbNowPlayingScreen.kt`):** Added `coverUrl: String = ""` with Coil `AsyncImage(upgradeYouTubeArtworkUrl(coverUrl))` fallback whenever embedded local art is `null` and `!isUnavailable`.
