@@ -1,5 +1,16 @@
 # Status
 
+## v1.0.8-nightly.1: "Iz Dazz It?" Game, Hyperspeed Ripple Splash, Grade Ranks & Speaker AutoEQ
+
+- **New `"Iz Dazz It?"` Music Guessing Game (`IzDazzItGameScreen.kt`, `Streaming.kt`):**
+  - Accessible by **long-pressing the top-left Dazz It! logo** on the Home screen.
+  - 4 modes: **Local Library**, **Mixed Playlists**, **Online Playlists**, and **Public Song DB** (clean-room iTunes Search API 30s previews).
+  - **Fair Grade / Rank System (`S+`, `S`, `A+`, `A`, `B`, `C`, `D`):** Computed from accuracy + snippet-speed efficiency (persisted best grade) instead of raw score across different library sizes.
+- **Hyperspeed Power-Ripple Splash (`IzDazzItSplashOverlay.kt`):** Launches from the exact coordinates of the long-pressed top-left Home logo with concentric energy rings, radial Star Wars-style star streaks, and flash reveal. Respects `LocalDazzitMotion` and `LocalDeepPerformanceMode` (reduced streak count, zero blur).
+- **Speaker AutoEQ & Independent Custom Speaker PEQ/GEQ (`SpeakerAutoEqEngine.kt`, `SpeakerAutoEqCard.kt`, `AndroidManifest.xml`, `SettingsScreen.kt`):**
+  - Added opt-in runtime `RECORD_AUDIO` permission (separate from system audio capture — allowed per `AGENTS.md` rule #3).
+  - Runs a gentle 10-octave log-sine tone sweep via `AudioTrack` + `AudioRecord` Goertzel magnitude measurement, computes conservative corrections focused on **60–500 Hz room modes** (heavier damping >4 kHz, labeled as uncalibrated mic estimate), and stores independent **Speaker PEQ & 10-band GEQ profiles** under **Settings → DSP / PEQ**.
+
 ## v1.0.7-nightly.9: Fix Now Playing `Home` + `Queue` Button Overlap on Compact Screens
 
 - **Fixed `XmbNowPlayingScreen.kt` transport row collision:** Computed exact `rightGroupWidth` (`QueueFlickButton` + `ModeFlickButton` + `PlayButton` + spacing) and `fitsSideBySide` threshold so `PlayerNavTargetButton` (`Home`) can no longer render directly over `QueueFlickButton` on narrow `480×640` DAP screens (Surfans F20 Pro+) or centered anchors (`anchor == 1`).

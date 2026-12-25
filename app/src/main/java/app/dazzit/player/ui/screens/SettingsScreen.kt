@@ -1934,6 +1934,9 @@ fun SettingsScreen(
                                     tag = "settings_open_eq",
                                 )
                             }
+                            item(key = "grp_speaker_autoeq") {
+                                app.dazzit.player.ui.components.SpeakerAutoEqCard()
+                            }
                             item(key = "grp_dsp_432") {
                                 Tuning432Card(
                                     settings = settings.tuning432,

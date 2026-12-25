@@ -109,6 +109,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -446,6 +448,9 @@ internal fun MusicHomeFeedList(
     }
 
     var modeMenuExpanded by remember { mutableStateOf(false) }
+    var showIzDazzItSplash by remember { mutableStateOf(false) }
+    var showIzDazzItGame by remember { mutableStateOf(false) }
+    var izDazzItLogoOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Unspecified) }
     var activeVibe by rememberSaveable { mutableStateOf(HomeVibeFilter.ALL) }
 
     val vibeFilteredSongs = remember(displayedSongs, activeVibe, uiState.queue) {
@@ -600,7 +605,17 @@ internal fun MusicHomeFeedList(
                                     MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
                                     RoundedCornerShape(14.dp),
                                 )
-                                .clickable { modeMenuExpanded = true }
+                                .onGloballyPositioned { coords ->
+                                    val pos = coords.positionInWindow()
+                                    izDazzItLogoOrigin = androidx.compose.ui.geometry.Offset(
+                                        x = pos.x + coords.size.width * 0.5f,
+                                        y = pos.y + coords.size.height * 0.5f,
+                                    )
+                                }
+                                .combinedClickable(
+                                    onClick = { modeMenuExpanded = true },
+                                    onLongClick = { showIzDazzItSplash = true },
+                                )
                                 .testTag("home_mode_dropdown_trigger"),
                         ) {
                             val showModeSwitchLoading = feedState.shouldShowModeSwitchLoading(mode)
@@ -1179,6 +1194,39 @@ internal fun MusicHomeFeedList(
                 }
                 IconButton(onClick = { onEnqueueTrack(song) }) {
                     Icon(Icons.Default.Add, contentDescription = "Add to queue")
+                }
+            }
+        }
+    }
+
+    if (showIzDazzItGame || showIzDazzItSplash) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = {
+                showIzDazzItSplash = false
+                showIzDazzItGame = false
+            },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (showIzDazzItGame) {
+                    IzDazzItGameScreen(
+                        localTracks = uiState.queue,
+                        customPlaylists = uiState.customPlaylists,
+                        onlineFallbackTracks = displayedSongs,
+                        onPlayLibraryTrack = onSelectTrack,
+                        onStopLibraryPlayback = { if (uiState.isPlaying) vm.togglePlayPause() },
+                        onClose = { showIzDazzItGame = false },
+                    )
+                }
+                if (showIzDazzItSplash) {
+                    app.dazzit.player.ui.components.IzDazzItSplashOverlay(
+                        originPx = izDazzItLogoOrigin,
+                        onRevealGame = { showIzDazzItGame = true },
+                        onFinished = { showIzDazzItSplash = false },
+                    )
                 }
             }
         }
