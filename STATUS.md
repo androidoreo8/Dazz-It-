@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.8-nightly.5: Bundled Studio Hyperspeed Warp SFX (`res/raw/iz_dazz_it_warp.wav`)
+
+- Replaced procedural synth in `IzDazzItSplashOverlay.kt` with the user-supplied 48 kHz stereo studio WAV (`app/src/main/res/raw/iz_dazz_it_warp.wav`, `2000 ms`, synced splash duration) played via `MediaPlayer` with automatic release on completion/dispose.
+
 ## v1.0.8-nightly.4: Fix `IzDazzItGameScreen` Visibility & Y700 Re-Inspection
 
 - Marked `IzDazzItGameScreen` as `internal` so it matches `internal class InnerTubeSession`.

@@ -1,8 +1,6 @@
 package app.dazzit.player.ui.components
 
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
+import android.media.MediaPlayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -15,6 +13,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -27,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -35,9 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.dazzit.player.R
 import app.dazzit.player.ui.theme.LocalDazzitMotion
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -69,6 +66,7 @@ fun IzDazzItSplashOverlay(
     val motion = LocalDazzitMotion.current
     val deepPerf = LocalDeepPerformanceMode.current
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
     val density = LocalDensity.current
     val progress = remember { Animatable(0f) }
 
@@ -95,6 +93,15 @@ fun IzDazzItSplashOverlay(
         }
     }
 
+    var activePlayer: MediaPlayer? = null
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { activePlayer?.stop() }
+            runCatching { activePlayer?.release() }
+            activePlayer = null
+        }
+    }
+
     LaunchedEffect(Unit) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         if (!motion.enabled) {
@@ -102,12 +109,20 @@ fun IzDazzItSplashOverlay(
             onFinished()
             return@LaunchedEffect
         }
-        // Synthesize deep cinematic "VRRRRRM" sub-engine + dark warp roar + heavy drop off the main thread.
-        launch(Dispatchers.Default) { playHyperspeedWarpSfx(durationMs = 1650) }
+        // Play bundled studio hyperspeed warp SFX (res/raw/iz_dazz_it_warp.wav, 2000ms).
+        runCatching {
+            val mp = MediaPlayer.create(context, R.raw.iz_dazz_it_warp)
+            activePlayer = mp
+            mp?.setOnCompletionListener { player ->
+                runCatching { player.release() }
+                if (activePlayer === player) activePlayer = null
+            }
+            mp?.start()
+        }
         var revealed = false
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 1650, easing = LinearEasing),
+            animationSpec = tween(durationMillis = 2000, easing = LinearEasing),
         ) {
             if (!revealed && value >= 0.72f) {
                 revealed = true
@@ -243,108 +258,5 @@ fun IzDazzItSplashOverlay(
                     .clip(RoundedCornerShape(12.dp)),
             )
         }
-    }
-}
-
-/**
- * Clean-room cinematic SFX for the "Iz Dazz It?" long-press splash ("VRRRRRM" dimensional jump):
- * - Massive low-passed detuned sub-bass drone (28–56 Hz) with slow beating growl
- * - Dark pressurized low-mid warp roar (40–230 Hz max, no squealy arcade sweep)
- * - Heavy cinematic sub-drop arrival (82–26 Hz) with warm tanh() saturation
- */
-private suspend fun playHyperspeedWarpSfx(durationMs: Int) = withContext(Dispatchers.Default) {
-    val sampleRate = 44100
-    val totalSamples = (sampleRate * (durationMs / 1000.0)).toInt().coerceAtLeast(1)
-    val pcm = ShortArray(totalSamples)
-    val rng = Random(90210)
-    var subPhase = 0.0
-    var dronePhaseA = 0.0
-    var dronePhaseB = 0.0
-    var roarPhase = 0.0
-    var dropPhase = 0.0
-    var noiseLp1 = 0.0
-    var noiseLp2 = 0.0
-    var masterLp = 0.0
-
-    for (i in 0 until totalSamples) {
-        val t = i.toFloat() / totalSamples.toFloat()
-        val fadeIn = (t / 0.08f).coerceIn(0f, 1f)
-        val fadeOut = ((1f - t) / 0.16f).coerceIn(0f, 1f)
-
-        // Deep chest-shaking sub-bass + slowly beating "VRRRRRM" engine drone
-        val subFreq = 28.0 + t * 14.0
-        val droneFreqA = 41.2 + t * 16.0
-        val droneFreqB = 42.1 + t * 16.4
-        subPhase += 2.0 * PI * subFreq / sampleRate
-        dronePhaseA += 2.0 * PI * droneFreqA / sampleRate
-        dronePhaseB += 2.0 * PI * droneFreqB / sampleRate
-        val droneEnv = when {
-            t < 0.30f -> (t / 0.30f).pow(0.6f)
-            t < 0.80f -> 1f
-            else -> (1f - (t - 0.80f) / 0.20f).coerceIn(0f, 1f)
-        }
-        val growl = (
-            kotlin.math.tanh((sin(dronePhaseA) + sin(dronePhaseB)) * 1.65) * 0.52 +
-                sin(subPhase) * 0.68 +
-                sin(dronePhaseA * 2.0) * 0.16
-            ) * droneEnv * 0.84
-
-        // Dark pressurized low-mid warp roar (capped low — no poppy/high pitch!)
-        val warpT = ((t - 0.18f) / 0.64f).coerceIn(0f, 1f)
-        val roarFreq = 38.0 + warpT.toDouble().pow(1.9) * 195.0
-        roarPhase += 2.0 * PI * roarFreq / sampleRate
-        val warpEnv = if (t in 0.14f..0.86f) sin(((t - 0.14f) / 0.72f) * PI.toFloat()).pow(0.75f) else 0f
-        val white = rng.nextDouble() * 2.0 - 1.0
-        // 2-pole low-pass filtered dark wind/pressure rumble
-        val lpCoeff = 0.018 + warpT * 0.055
-        noiseLp1 += lpCoeff * (white - noiseLp1)
-        noiseLp2 += lpCoeff * (noiseLp1 - noiseLp2)
-        val roar = (sin(roarPhase) * 0.42 + noiseLp2 * 1.85) * warpEnv * 0.52
-
-        // Heavy cinematic arrival drop (82 -> 26 Hz)
-        val drop = if (t >= 0.66f) {
-            val dt = ((t - 0.66f) / 0.34f).coerceIn(0f, 1f)
-            val dropFreq = 82.0 * (1.0 - dt * 0.68)
-            dropPhase += 2.0 * PI * dropFreq / sampleRate
-            sin(dropPhase) * (1.0 - dt).pow(1.35) * 0.92
-        } else {
-            0.0
-        }
-
-        // Master warm low-pass + soft saturation so it stays dark, massive, and smooth
-        val driven = kotlin.math.tanh((growl + roar + drop) * fadeIn * fadeOut * 1.38)
-        masterLp += 0.18 * (driven - masterLp)
-        val mixed = masterLp.coerceIn(-0.97, 0.97)
-        pcm[i] = (mixed * Short.MAX_VALUE).toInt().toShort()
-    }
-
-    var track: AudioTrack? = null
-    try {
-        val byteSize = pcm.size * 2
-        track = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_GAME)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build(),
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build(),
-            )
-            .setBufferSizeInBytes(byteSize)
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .build()
-        track.write(pcm, 0, pcm.size)
-        track.play()
-        kotlinx.coroutines.delay(durationMs.toLong() + 80L)
-    } catch (_: Exception) {
-        // Silent fallback if audio device is unavailable.
-    } finally {
-        runCatching { track?.stop() }
-        runCatching { track?.release() }
     }
 }
