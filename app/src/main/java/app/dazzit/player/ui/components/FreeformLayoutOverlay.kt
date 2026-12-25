@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -202,6 +204,7 @@ fun FreeformGridGuidesOverlay(
 fun FreeformEditableModule(
     id: FreeformModuleId,
     modifier: Modifier = Modifier,
+    allowReorder: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val styleKey = LocalFreeformStyleKey.current
@@ -216,6 +219,7 @@ fun FreeformEditableModule(
         state = state,
         editMode = editMode,
         onSnapCenterChanged = onSnapCenterChanged,
+        allowReorder = allowReorder,
         modifier = modifier,
         content = content,
     )
@@ -228,6 +232,7 @@ fun FreeformEditableModule(
     state: FreeformModuleState,
     editMode: Boolean,
     onSnapCenterChanged: (Boolean) -> Unit,
+    allowReorder: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -306,6 +311,30 @@ fun FreeformEditableModule(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (allowReorder) {
+                            Icon(
+                                imageVector = Icons.Outlined.ArrowUpward,
+                                contentDescription = "Move ${id.label} up",
+                                tint = Color.White,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        FreeformLayoutPrefs.moveModule(context, styleKey, id, -1)
+                                    },
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.ArrowDownward,
+                                contentDescription = "Move ${id.label} down",
+                                tint = Color.White,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        FreeformLayoutPrefs.moveModule(context, styleKey, id, +1)
+                                    },
+                            )
+                        }
                         Icon(
                             imageVector = Icons.Outlined.Remove,
                             contentDescription = "Shrink ${id.label}",

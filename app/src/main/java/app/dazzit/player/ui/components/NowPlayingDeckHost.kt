@@ -44,7 +44,7 @@ fun NowPlayingDeckHost(
     }
 
     val style = uiState.settings.playerUiStyle
-    val allowFreeformEdit = style == PlayerUiStyle.DEFAULT || style == PlayerUiStyle.COVERFLOW
+    val allowFreeformEdit = style != PlayerUiStyle.DAZU_OSU && style != PlayerUiStyle.DAZHU_GD
     FreeformDeckEditHost(
         styleKey = style.name,
         enabled = allowFreeformEdit,
