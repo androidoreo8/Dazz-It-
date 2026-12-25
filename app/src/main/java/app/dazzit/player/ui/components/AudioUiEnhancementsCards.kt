@@ -152,6 +152,7 @@ fun AudioPathStatusAndControlsCard(
 @Composable
 fun DisplayArtworkAndVolumeTogglesCard(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
+    val colors = rememberHigColors()
     remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
     val prefs by AudioUiEnhancementPrefs.state.collectAsState()
 

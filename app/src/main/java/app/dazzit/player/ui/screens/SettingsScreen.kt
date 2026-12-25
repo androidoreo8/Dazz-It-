@@ -845,7 +845,7 @@ fun SettingsScreen(
                                         mutableStateOf(app.dazzit.player.dap.DapLauncherManager.isEnabled(launcherCtx))
                                     }
                                     SettingsSwitchRow(
-                                        icon = Icons.Outlined.Home,
+                                        icon = Icons.Outlined.Tune,
                                         title = "DAP Home Screen Launcher",
                                         checked = launcherOn,
                                         tag = "settings_dap_launcher_toggle",
@@ -856,7 +856,7 @@ fun SettingsScreen(
                                     )
                                     if (launcherOn) {
                                         SettingsNavRow(
-                                            icon = Icons.Outlined.Settings,
+                                            icon = Icons.Outlined.Tune,
                                             title = "Open Default Home Picker",
                                             value = "Escape / Switch",
                                             onClick = { app.dazzit.player.dap.DapLauncherManager.openHomePicker(launcherCtx) },

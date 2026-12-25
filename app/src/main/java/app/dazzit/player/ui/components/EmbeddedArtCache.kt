@@ -82,6 +82,10 @@ object EmbeddedArtCache {
 
     fun isKnownMiss(uri: Uri): Boolean = misses.get(uri.toString()) == true
 
+    fun clearMisses() {
+        misses.evictAll()
+    }
+
     suspend fun prewarm(context: Context, uris: List<Uri?>, maxDimPx: Int = 0) {
         val targets = uris.asSequence()
             .filterNotNull()

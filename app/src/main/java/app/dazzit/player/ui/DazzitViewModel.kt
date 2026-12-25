@@ -2194,6 +2194,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun addFolderToLibrary(treeUri: Uri, depth: LibraryScanDepth) {
+        app.dazzit.player.ui.components.EmbeddedArtCache.clearMisses()
         takePersistablePermission(treeUri)
         val folderUriStr = treeUri.toString()
         val label = folderLabelFromTreeUri(treeUri)
@@ -2233,6 +2234,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun scanLibrary(depth: LibraryScanDepth) {
+        app.dazzit.player.ui.components.EmbeddedArtCache.clearMisses()
         val folders = indexState.folderEntries
         val includeStorage = indexState.includeAllStorage
         if (folders.isEmpty() && !includeStorage) {
