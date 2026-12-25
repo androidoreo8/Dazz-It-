@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.10-nightly.7: Cross-Sample-Rate Automix, Background Deck 2 Thread, Mid-Channel Vocal Ducking, Resonant Sweep & Echo Tail
+
+- **Dedicated Deck 2 producer thread & ring buffer (`AutomixEngine.kt`, `LocalAudioEngine.kt`):** Decoupled Deck 2 `MediaCodec` decoding into a low-priority daemon thread (`dazzit-automix-deck2`) feeding a pre-allocated ~450 ms `AutomixRingBuffer`, preventing audio thread stalls and GC spikes.
+- **Cross-sample-rate & mono/stereo Automix (`AutomixResampler`):** Allows Automix preloading across mismatched sample rates (`44.1 kHz → 96 kHz`), channels, and PCM encodings using 4-point Hermite cubic interpolation on phones/tablets and linear interpolation on weak DAPs (`LowEndChipsetProfile.isWeakChipset`). Tracks exact consumed source frames so handover resumes Track 2 seamlessly at its true native sample rate.
+- **Upgraded DJ FX & live underrun circuit-breaker:** Added Mid-channel vocal pocket ducking (`AutomixVocalDucker`, 300 Hz–3.5 kHz, <1% CPU), resonant LPF sweep (`Q = 1.85` on full tier, `0.7071` on weak DAPs), beat-synced stereo `AutomixEchoTail` on `ECHO_DROP`, **`"Clearing vocals"`** phase pill state, and automatic FX shedding if `AudioTrack.underrunCount` increments mid-transition.
+
 ## v1.0.10-nightly.6: Live `Dixxit! Automix` Dual-Deck Engine, BPM Analyzer, Surfans Album Art Refresh & `BesLoudness ON` Notice
 
 - **Live `Dixxit! Automix` dual-deck engine (`AutomixEngine.kt`, `LocalAudioEngine.kt`, `DixxitMixStore.kt`, `DazzitViewModel.kt`):** Wired real-time dual-decoder PCM crossfade with stereo 2-pole Butterworth **bass swap** (~180 Hz HPF), **swept low-pass filter sweep**, equal-power gains + soft `tanh` headroom limiting, and zero-restart handoff into the existing gapless preload loop (never alters Bit-Perfect USB exclusive mode). Added global **`Live Automix`** `HigToggleRow` inside `DixxitMixerSheet.kt`.
