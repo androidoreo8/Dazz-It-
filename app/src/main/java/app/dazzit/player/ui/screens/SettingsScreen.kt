@@ -595,7 +595,7 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                        if (matches("performance", "animation", "speed", "status bar", "battery", "startup", "startup page", "remaining", "remaining time", "time", "wave overlay", "center player", "chrome", "audio codec logo", "codec", "logo", "hi-res", "hires", "badge", "keep screen on", "prevent sleep", "sleep", "fullscreen", "lyrics fullscreen", "auto pause", "auto resume", "pause", "resume", "bluetooth", "wired", "dac disconnect", "other media", "volume", "fit artwork", "no crop", "aspect ratio", "full artwork", "drag only", "drag-only")) {
+                        if (matches("performance", "animation", "speed", "status bar", "battery", "startup", "startup page", "remaining", "remaining time", "time", "wave overlay", "center player", "chrome", "audio codec logo", "codec", "logo", "hi-res", "hires", "badge", "keep screen on", "prevent sleep", "sleep", "fullscreen", "lyrics fullscreen", "auto pause", "auto resume", "pause", "resume", "bluetooth", "wired", "dac disconnect", "other media", "volume", "fit artwork", "no crop", "aspect ratio", "full artwork", "drag only", "drag-only", "bottom player", "miniplayer", "custom miniplayer", "compact dap", "slots")) {
                             matchCount++
                             item(key = "srch_display_chrome") {
                                 SectionHeader("Display & Chrome")
@@ -939,9 +939,9 @@ fun SettingsScreen(
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val categoryListState = rememberLazyListState()
                         val oneUiHeaderHeight = if (maxHeight < 280.dp) {
-                            (maxHeight * 0.28f).coerceAtLeast(52.dp)
+                            (maxHeight * 0.24f).coerceAtLeast(48.dp)
                         } else {
-                            (maxHeight * 0.48f).coerceIn(136.dp, 350.dp)
+                            (maxHeight * 0.34f).coerceIn(104.dp, 210.dp)
                         }
                         LazyColumn(
                             state = categoryListState,
@@ -951,11 +951,12 @@ fun SettingsScreen(
                                 .testTag("settings_category_list_${category.name.lowercase()}"),
                             contentPadding = PaddingValues(
                                 start = adaptive.horizontalPadding,
-                                end = adaptive.horizontalPadding + 14.dp,
-                                top = 10.dp,
-                                bottom = 10.dp,
+                                // Extra right-side gutter gives right-thumbers a clean accidental-tap-free scroll lane.
+                                end = adaptive.horizontalPadding + 28.dp,
+                                top = 12.dp,
+                                bottom = 28.dp,
                             ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             item(key = "oneui_half_header_${category.name}") {
                                 OneUiSettingsCategoryHeader(
@@ -1298,6 +1299,7 @@ fun SettingsScreen(
                                         onToggle = onSetShowAudioCodecBadge,
                                     )
                                     app.dazzit.player.ui.components.DisplayArtworkAndVolumeTogglesCard()
+                                    app.dazzit.player.ui.components.CustomPlayerBarsSettingsCard()
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()

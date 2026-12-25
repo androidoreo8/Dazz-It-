@@ -249,7 +249,10 @@ fun Modifier.higMaterial(
     val hairline = higHairline()
     val activeHaze = hazeState ?: LocalHigHazeState.current
     val deepPerf = LocalDeepPerformanceMode.current
-    val weakChip = app.dazzit.player.core.LowEndChipsetProfile.detect(androidx.compose.ui.platform.LocalContext.current).disableHeavyBlur
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val weakChip = androidx.compose.runtime.remember(ctx) {
+        app.dazzit.player.core.LowEndChipsetProfile.detect(ctx).disableHeavyBlur
+    }
     val skipBlur = deepPerf || weakChip
     val borderColor = if (colors.isDark) {
         Color.White.copy(alpha = 0.08f)

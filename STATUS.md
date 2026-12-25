@@ -1,5 +1,14 @@
 # Status
 
+## v1.0.6-nightly.9: Independent Bar Customization & Themes, Settings Right-Thumb Polish & Perf Pass
+
+- **Independent Custom Bottom Player UI & Miniplayer UI (`CustomPlayerBarsPrefs.kt`, `CustomPlayerBarsSettingsCard.kt`):**
+  - Separate styles, toggles, and 5 visual themes (`Match Shell`, `Obby · Dazzle`, `OLED Minimal`, `Artwork Tint`, `Frosted Glass`) for both bars.
+  - Refactored duplicate theme chip loops into shared `BarThemePicker(...)`.
+  - Wired `ObbyFloatingMiniplayer` (`ObbyShellChrome.kt`) live to `miniplayer` theme, style (`CLASSIC_BAR`, `FLOATING_PILL`, `ARTWORK_FOCUS`), and toggles (`showArtwork`, `showArtist`, `showProgressBar`, `showBufferedSegment`, `showOutputDot`).
+- **Settings HIG & Right-Thumb Polish (`SettingsScreen.kt`):** Widened right-side scroll gutter (`+28.dp`), balanced header height (`34%`, `104–210 dp`), and increased section breathing room (`14.dp`).
+- **Performance Optimization Pass:** Wrapped `LowEndChipsetProfile.detect(...)` in `remember(ctx)` across `ObbyShellChrome.kt`, `HigTokens.kt`, and `HigNavigation.kt` to avoid repeated checks during hot recomposition frames.
+
 ## v1.0.6-nightly.7: Complete Modular Lyrics UI Overhaul (5 Distinct Main Views + 4 Mini Windows)
 
 - **Shared Contract (`LyricsRenderState.kt`):** Clean read-only state decoupled from the lyrics fetching/caching backend with automatic `skipHeavyBlur` on weak DAP chipsets (`LowEndChipsetProfile`) and Performance Mode.

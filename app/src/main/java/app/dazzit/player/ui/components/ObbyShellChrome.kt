@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -368,8 +369,22 @@ fun ObbyFloatingMiniplayer(
 ) {
     val colors = rememberHigColors()
     val haptic = LocalHapticFeedback.current
-    val pillShape = remember { ContinuousRoundedShape(20.dp) }
+    val mpCtx = androidx.compose.ui.platform.LocalContext.current
+    remember(mpCtx) { app.dazzit.player.core.CustomPlayerBarsPrefs.ensureLoaded(mpCtx) }
+    val mpCfg by app.dazzit.player.core.CustomPlayerBarsPrefs.miniplayer.collectAsState()
+    val isClassicBar = mpCfg.style == app.dazzit.player.core.MiniplayerBarStyle.CLASSIC_BAR
+    val isArtFocus = mpCfg.style == app.dazzit.player.core.MiniplayerBarStyle.ARTWORK_FOCUS
+    val pillShape = remember(isClassicBar) { ContinuousRoundedShape(if (isClassicBar) 8.dp else 20.dp) }
     val artShape = remember { ContinuousRoundedShape(12.dp) }
+    val barBgOverride: Color? = when (mpCfg.theme) {
+        app.dazzit.player.core.PlayerBarTheme.OLED_MINIMAL -> Color(0xFF000000)
+        app.dazzit.player.core.PlayerBarTheme.OBBY_DAZZLE -> Color(0xFF14131E).copy(alpha = 0.94f)
+        app.dazzit.player.core.PlayerBarTheme.ARTWORK_TINT -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f)
+        app.dazzit.player.core.PlayerBarTheme.FROSTED_GLASS -> Color(0xFF1C1C22).copy(alpha = 0.72f)
+        app.dazzit.player.core.PlayerBarTheme.MATCH_SHELL -> null
+    }
+    val barHeight = if (isArtFocus) 68.dp else 60.dp
+    val hPad = if (isClassicBar) 6.dp else 18.dp
 
     val latestOpen by rememberUpdatedState(onOpenNowPlaying)
     val latestNext by rememberUpdatedState(onSkipNext)
@@ -384,22 +399,28 @@ fun ObbyFloatingMiniplayer(
     } else progress
 
     val deepPerf = LocalDeepPerformanceMode.current
-    val weakChip = app.dazzit.player.core.LowEndChipsetProfile.detect(androidx.compose.ui.platform.LocalContext.current).disableHeavyBlur
+    val weakChip = remember(mpCtx) { app.dazzit.player.core.LowEndChipsetProfile.detect(mpCtx).disableHeavyBlur }
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 4.dp),
+            .padding(horizontal = hPad, vertical = 4.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
+                .height(barHeight)
                 .graphicsLayer {
-                    shadowElevation = if (deepPerf || weakChip) 0f else 18.dp.toPx()
+                    shadowElevation = if (deepPerf || weakChip || isClassicBar) 0f else 18.dp.toPx()
                     shape = pillShape
                     clip = false
                 }
-                .higMaterial(material = HigMaterial.Regular, shape = pillShape)
+                .then(
+                    if (barBgOverride != null) {
+                        Modifier.clip(pillShape).background(barBgOverride)
+                    } else {
+                        Modifier.higMaterial(material = HigMaterial.Regular, shape = pillShape)
+                    },
+                )
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestOpen() })
                 }
@@ -450,37 +471,54 @@ fun ObbyFloatingMiniplayer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(60.dp)
+                    .height(barHeight)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                StitchTrackArtwork(
-                    uri = track?.uri,
-                    contentDescription = track?.let { "${it.title} artwork" } ?: "Track artwork",
-                    maxDimPx = 128,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(artShape),
-                )
-                Spacer(modifier = Modifier.width(12.dp))
+                if (mpCfg.showArtwork) {
+                    StitchTrackArtwork(
+                        uri = track?.uri,
+                        contentDescription = track?.let { "${it.title} artwork" } ?: "Track artwork",
+                        maxDimPx = 128,
+                        modifier = Modifier
+                            .size(if (isArtFocus) 50.dp else 44.dp)
+                            .clip(artShape),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                }
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
-                    Text(
-                        text = track?.title ?: "Not Playing",
-                        style = HigType.subheadline,
-                        color = colors.label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = track?.artist ?: "Select a track",
-                        style = HigType.caption1,
-                        color = colors.secondaryLabel,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (mpCfg.showOutputDot) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                        }
+                        Text(
+                            text = track?.title ?: "Not Playing",
+                            style = if (isArtFocus) HigType.headline else HigType.subheadline,
+                            color = colors.label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (mpCfg.showArtist) {
+                        Text(
+                            text = track?.artist ?: "Select a track",
+                            style = HigType.caption1,
+                            color = colors.secondaryLabel,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
@@ -507,7 +545,7 @@ fun ObbyFloatingMiniplayer(
                     )
                 }
             }
-            if (bufferedFraction > progress + 0.002f) {
+            if (mpCfg.showProgressBar && mpCfg.showBufferedSegment && bufferedFraction > progress + 0.002f) {
                 HigProgressBar(
                     progress = bufferedFraction,
                     height = 2.5.dp,
@@ -516,7 +554,7 @@ fun ObbyFloatingMiniplayer(
                     modifier = Modifier.align(Alignment.BottomStart),
                 )
             }
-            if (progress > 0.002f) {
+            if (mpCfg.showProgressBar && progress > 0.002f) {
                 HigProgressBar(
                     progress = progress,
                     height = 2.5.dp,
