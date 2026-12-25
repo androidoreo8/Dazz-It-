@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -426,73 +427,100 @@ fun DazuOsuVisualizerScreen(
         )
     }
 
-    if (isFullscreen) {
-        // Locked true fullscreen dazu! mode: tapping the visualizer does NOT exit fullscreen;
-        // only pressing the fullscreen toggle button exits back to the player chrome.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFF07090F))
-                .pointerInput(isPlayableFullscreen) {
-                    if (isPlayableFullscreen) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
-                                    .changes
-                                    .forEach { it.consume() }
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (isFullscreen) {
+            // Locked true fullscreen dazu! mode: tapping the visualizer does NOT exit fullscreen;
+            // only pressing the fullscreen toggle button exits back to the player chrome.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF07090F))
+                    .pointerInput(isPlayableFullscreen) {
+                        if (isPlayableFullscreen) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                                        .changes
+                                        .forEach { it.consume() }
+                                }
                             }
                         }
-                    }
-                },
-        ) {
-            stageContent()
+                    },
+            ) {
+                stageContent()
+            }
+        } else {
+            AnalogNowPlayingShell(
+                uiState = uiState,
+                backdropTint = Color(0xFF07090F),
+                onOpenAudioFile = onOpenAudioFile,
+                onMinimize = onMinimize,
+                onNavigateHome = onNavigateHome,
+                onNavigateLibrary = onNavigateLibrary,
+                onNavigateEq = onNavigateEq,
+                onNavigateProbe = onNavigateProbe,
+                onNavigateSettings = onNavigateSettings,
+                onTogglePlayPause = onTogglePlayPause,
+                onSkipNext = onSkipNext,
+                onSkipPrevious = onSkipPrevious,
+                onStopAndReset = onStopAndReset,
+                onRestartTrack = onRestartTrack,
+                onCyclePlaybackMode = onCyclePlaybackMode,
+                onSeekTo = onSeekTo,
+                onVolumeChange = onVolumeChange,
+                onToggleLyrics = onToggleLyrics,
+                onDockIndexChange = onDockIndexChange,
+                onPivotSmartDj = onPivotSmartDj,
+                onSelectTrack = onSelectTrack,
+                onSetSmartDjVoice = onSetSmartDjVoice,
+                onSetSmartTransitions = onSetSmartTransitions,
+                onLoadLrcFile = onLoadLrcFile,
+                onRefreshLyrics = onRefreshLyrics,
+                onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
+                onToggleAutoRomanize = onToggleAutoRomanize,
+                onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
+                onViewLocalMetadata = onViewLocalMetadata,
+                onPlayFromUpNext = onPlayFromUpNext,
+                onRemoveFromUpNext = onRemoveFromUpNext,
+                onMoveUpNext = onMoveUpNext,
+                onClearUpNext = onClearUpNext,
+                onToggleLikeTrack = onToggleLikeTrack,
+                onAddTrackToPlaylist = onAddTrackToPlaylist,
+                onCreatePlaylist = onCreatePlaylist,
+                onSheetDragDelta = onSheetDragDelta,
+                onSheetDragEnd = onSheetDragEnd,
+                onSheetDragCancel = onSheetDragCancel,
+                fullScreenWhenControlsFade = true,
+            ) { _, _, _ ->
+                stageContent()
+            }
         }
-        return
-    }
 
-    AnalogNowPlayingShell(
-        uiState = uiState,
-        backdropTint = Color(0xFF07090F),
-        onOpenAudioFile = onOpenAudioFile,
-        onMinimize = onMinimize,
-        onNavigateHome = onNavigateHome,
-        onNavigateLibrary = onNavigateLibrary,
-        onNavigateEq = onNavigateEq,
-        onNavigateProbe = onNavigateProbe,
-        onNavigateSettings = onNavigateSettings,
-        onTogglePlayPause = onTogglePlayPause,
-        onSkipNext = onSkipNext,
-        onSkipPrevious = onSkipPrevious,
-        onStopAndReset = onStopAndReset,
-        onRestartTrack = onRestartTrack,
-        onCyclePlaybackMode = onCyclePlaybackMode,
-        onSeekTo = onSeekTo,
-        onVolumeChange = onVolumeChange,
-        onToggleLyrics = onToggleLyrics,
-        onDockIndexChange = onDockIndexChange,
-        onPivotSmartDj = onPivotSmartDj,
-        onSelectTrack = onSelectTrack,
-        onSetSmartDjVoice = onSetSmartDjVoice,
-        onSetSmartTransitions = onSetSmartTransitions,
-        onLoadLrcFile = onLoadLrcFile,
-        onRefreshLyrics = onRefreshLyrics,
-        onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
-        onToggleAutoRomanize = onToggleAutoRomanize,
-        onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
-        onViewLocalMetadata = onViewLocalMetadata,
-        onPlayFromUpNext = onPlayFromUpNext,
-        onRemoveFromUpNext = onRemoveFromUpNext,
-        onMoveUpNext = onMoveUpNext,
-        onClearUpNext = onClearUpNext,
-        onToggleLikeTrack = onToggleLikeTrack,
-        onAddTrackToPlaylist = onAddTrackToPlaylist,
-        onCreatePlaylist = onCreatePlaylist,
-        onSheetDragDelta = onSheetDragDelta,
-        onSheetDragEnd = onSheetDragEnd,
-        onSheetDragCancel = onSheetDragCancel,
-        fullScreenWhenControlsFade = true,
-    ) { _, _, _ ->
-        stageContent()
+        // Minimal icon-only fullscreen toggle floating ABOVE AnalogNowPlayingShell so bottom chrome never blocks taps.
+        if (onUpdateConfig != null) {
+            IconButton(
+                onClick = {
+                    val nextFullscreen = !cfg.fullscreenPlayable
+                    onUpdateConfig(cfg.copy(fullscreenPlayable = nextFullscreen))
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .navigationBarsPadding()
+                    .padding(start = 74.dp, bottom = 18.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = if (cfg.fullscreenPlayable) 0.65f else 0.42f))
+                    .zIndex(99f)
+                    .testTag("dazu_fullscreen_icon_btn"),
+            ) {
+                Icon(
+                    imageVector = if (cfg.fullscreenPlayable) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                    contentDescription = if (cfg.fullscreenPlayable) "Exit fullscreen" else "Enter fullscreen",
+                    tint = Color.White.copy(alpha = 0.92f),
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
     }
 }
 
@@ -1410,34 +1438,5 @@ private fun DazuPlayfieldStage(
             }
         }
 
-        // Minimal icon-only fullscreen toggle next to the bottom-left close player button.
-        // Does NOT auto-enable playable mode — respects the Playable switch in dazu! settings.
-        if (onUpdateConfig != null) {
-            IconButton(
-                onClick = {
-                    val nextFullscreen = !cfg.fullscreenPlayable
-                    onUpdateConfig(
-                        cfg.copy(
-                            fullscreenPlayable = nextFullscreen,
-                        ),
-                    )
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .navigationBarsPadding()
-                    .padding(start = 74.dp, bottom = 18.dp)
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = if (cfg.fullscreenPlayable) 0.65f else 0.42f))
-                    .testTag("dazu_fullscreen_icon_btn"),
-            ) {
-                Icon(
-                    imageVector = if (cfg.fullscreenPlayable) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                    contentDescription = if (cfg.fullscreenPlayable) "Exit fullscreen" else "Enter fullscreen",
-                    tint = Color.White.copy(alpha = 0.92f),
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-        }
     }
 }

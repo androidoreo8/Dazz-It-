@@ -187,8 +187,25 @@ internal fun DazzWazzitLeaderboardTab(
                 .testTag("dazz_wazzit_leaderboard_metric"),
         )
 
-        ranked.forEachIndexed { idx, entry ->
-            val rank = idx + 1
+        var showFullTop50 by remember { mutableStateOf(false) }
+        HigSegmentedControl(
+            options = listOf("Top 10", "Top 50"),
+            selectedIndex = if (showFullTop50) 1 else 0,
+            onSelect = { showFullTop50 = it == 1 },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("dazz_wazzit_leaderboard_scope"),
+        )
+
+        val visibleRanked = remember(ranked, showFullTop50) {
+            val cap = if (showFullTop50) 50 else 10
+            val top = ranked.take(cap)
+            val selfEntryInRanked = ranked.firstOrNull { it.isSelf }
+            if (selfEntryInRanked != null && top.none { it.isSelf }) top + selfEntryInRanked else top
+        }
+
+        visibleRanked.forEach { entry ->
+            val rank = (ranked.indexOf(entry).takeIf { it >= 0 } ?: 0) + 1
             val isSelf = entry.isSelf
             val maxVal = RecapLeaderboardStore.metricValue(ranked.first(), metric).coerceAtLeast(1)
             val fillFrac = (RecapLeaderboardStore.metricValue(entry, metric).toFloat() / maxVal.toFloat()).coerceIn(0.05f, 1f)

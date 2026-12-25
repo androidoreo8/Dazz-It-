@@ -35,6 +35,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -279,59 +283,105 @@ fun DazhuGdVisualizerScreen(
     onSheetDragCancel: (() -> Unit)? = null,
 ) {
     val cfg: DazhuVisualizerConfig = uiState.settings.dazhuVisualizerConfig
+    var dazhuFullscreen by remember { mutableStateOf(false) }
+    val dazhuGlobalCtx = androidx.compose.ui.platform.LocalContext.current
+    val dazhuGlobalOffsetMs = remember { app.dazzit.player.ui.components.RhythmSyncPrefs.loadDazhuOffsetMs(dazhuGlobalCtx) }
+    val keepScreenOnRules = remember(dazhuGlobalCtx) { app.dazzit.player.core.KeepScreenOnPrefs.load(dazhuGlobalCtx) }
+    app.dazzit.player.core.KeepScreenOnEffect(
+        enabled = keepScreenOnRules.preventSleepInPlayer ||
+            (dazhuFullscreen && keepScreenOnRules.preventSleepInPlayerFullscreen),
+    )
 
-    AnalogNowPlayingShell(
-        uiState = uiState,
-        backdropTint = Color(0xFF060A18),
-        onOpenAudioFile = onOpenAudioFile,
-        onMinimize = onMinimize,
-        onNavigateHome = onNavigateHome,
-        onNavigateLibrary = onNavigateLibrary,
-        onNavigateEq = onNavigateEq,
-        onNavigateProbe = onNavigateProbe,
-        onNavigateSettings = onNavigateSettings,
-        onTogglePlayPause = onTogglePlayPause,
-        onSkipNext = onSkipNext,
-        onSkipPrevious = onSkipPrevious,
-        onStopAndReset = onStopAndReset,
-        onRestartTrack = onRestartTrack,
-        onCyclePlaybackMode = onCyclePlaybackMode,
-        onSeekTo = onSeekTo,
-        onVolumeChange = onVolumeChange,
-        onToggleLyrics = onToggleLyrics,
-        onDockIndexChange = onDockIndexChange,
-        onPivotSmartDj = onPivotSmartDj,
-        onSelectTrack = onSelectTrack,
-        onSetSmartDjVoice = onSetSmartDjVoice,
-        onSetSmartTransitions = onSetSmartTransitions,
-        onLoadLrcFile = onLoadLrcFile,
-        onRefreshLyrics = onRefreshLyrics,
-        onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
-        onToggleAutoRomanize = onToggleAutoRomanize,
-        onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
-        onViewLocalMetadata = onViewLocalMetadata,
-        onPlayFromUpNext = onPlayFromUpNext,
-        onRemoveFromUpNext = onRemoveFromUpNext,
-        onMoveUpNext = onMoveUpNext,
-        onClearUpNext = onClearUpNext,
-        onToggleLikeTrack = onToggleLikeTrack,
-        onAddTrackToPlaylist = onAddTrackToPlaylist,
-        onCreatePlaylist = onCreatePlaylist,
-        onSheetDragDelta = onSheetDragDelta,
-        onSheetDragEnd = onSheetDragEnd,
-        onSheetDragCancel = onSheetDragCancel,
-        fullScreenWhenControlsFade = true,
-    ) { track, _, _ ->
-        val dazhuGlobalCtx = androidx.compose.ui.platform.LocalContext.current
-        val dazhuGlobalOffsetMs = remember { app.dazzit.player.ui.components.RhythmSyncPrefs.loadDazhuOffsetMs(dazhuGlobalCtx) }
-        DazhuRunnerStage(
-            track = track,
-            positionMs = (uiState.positionMs + dazhuGlobalOffsetMs).coerceAtLeast(0L),
-            durationMs = uiState.durationMs.coerceAtLeast(track?.durationMs ?: 180_000L),
-            isPlaying = uiState.isPlaying,
-            cfg = cfg,
-            onToggleInteractive = { onToggleInteractiveMode(!cfg.interactiveMode) },
-        )
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (dazhuFullscreen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF060A18)),
+            ) {
+                DazhuRunnerStage(
+                    track = uiState.activeTrack,
+                    positionMs = (uiState.positionMs + dazhuGlobalOffsetMs).coerceAtLeast(0L),
+                    durationMs = uiState.durationMs.coerceAtLeast(uiState.activeTrack?.durationMs ?: 180_000L),
+                    isPlaying = uiState.isPlaying,
+                    cfg = cfg,
+                    onToggleInteractive = { onToggleInteractiveMode(!cfg.interactiveMode) },
+                )
+            }
+        } else {
+            AnalogNowPlayingShell(
+                uiState = uiState,
+                backdropTint = Color(0xFF060A18),
+                onOpenAudioFile = onOpenAudioFile,
+                onMinimize = onMinimize,
+                onNavigateHome = onNavigateHome,
+                onNavigateLibrary = onNavigateLibrary,
+                onNavigateEq = onNavigateEq,
+                onNavigateProbe = onNavigateProbe,
+                onNavigateSettings = onNavigateSettings,
+                onTogglePlayPause = onTogglePlayPause,
+                onSkipNext = onSkipNext,
+                onSkipPrevious = onSkipPrevious,
+                onStopAndReset = onStopAndReset,
+                onRestartTrack = onRestartTrack,
+                onCyclePlaybackMode = onCyclePlaybackMode,
+                onSeekTo = onSeekTo,
+                onVolumeChange = onVolumeChange,
+                onToggleLyrics = onToggleLyrics,
+                onDockIndexChange = onDockIndexChange,
+                onPivotSmartDj = onPivotSmartDj,
+                onSelectTrack = onSelectTrack,
+                onSetSmartDjVoice = onSetSmartDjVoice,
+                onSetSmartTransitions = onSetSmartTransitions,
+                onLoadLrcFile = onLoadLrcFile,
+                onRefreshLyrics = onRefreshLyrics,
+                onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
+                onToggleAutoRomanize = onToggleAutoRomanize,
+                onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
+                onViewLocalMetadata = onViewLocalMetadata,
+                onPlayFromUpNext = onPlayFromUpNext,
+                onRemoveFromUpNext = onRemoveFromUpNext,
+                onMoveUpNext = onMoveUpNext,
+                onClearUpNext = onClearUpNext,
+                onToggleLikeTrack = onToggleLikeTrack,
+                onAddTrackToPlaylist = onAddTrackToPlaylist,
+                onCreatePlaylist = onCreatePlaylist,
+                onSheetDragDelta = onSheetDragDelta,
+                onSheetDragEnd = onSheetDragEnd,
+                onSheetDragCancel = onSheetDragCancel,
+                fullScreenWhenControlsFade = true,
+            ) { track, _, _ ->
+                DazhuRunnerStage(
+                    track = track,
+                    positionMs = (uiState.positionMs + dazhuGlobalOffsetMs).coerceAtLeast(0L),
+                    durationMs = uiState.durationMs.coerceAtLeast(track?.durationMs ?: 180_000L),
+                    isPlaying = uiState.isPlaying,
+                    cfg = cfg,
+                    onToggleInteractive = { onToggleInteractiveMode(!cfg.interactiveMode) },
+                )
+            }
+        }
+
+        // Minimal icon-only fullscreen toggle floating ABOVE AnalogNowPlayingShell so bottom chrome never blocks taps.
+        androidx.compose.material3.IconButton(
+            onClick = { dazhuFullscreen = !dazhuFullscreen },
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .navigationBarsPadding()
+                .padding(start = 74.dp, bottom = 18.dp)
+                .size(40.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(Color.Black.copy(alpha = if (dazhuFullscreen) 0.65f else 0.42f))
+                .zIndex(99f)
+                .testTag("dazhu_fullscreen_icon_btn"),
+        ) {
+            androidx.compose.material3.Icon(
+                imageVector = if (dazhuFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                contentDescription = if (dazhuFullscreen) "Exit fullscreen" else "Enter fullscreen",
+                tint = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }
 
@@ -1047,22 +1097,6 @@ private fun DazhuRunnerStage(
                 style = MonoSmStyle,
                 color = Color(effectiveVibe.category.accentHex),
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            )
-        }
-        // Minimal icon-only fullscreen toggle next to the bottom-left close player button
-        var dazhuFullscreen by remember { mutableStateOf(false) }
-        androidx.compose.material3.IconButton(
-            onClick = { dazhuFullscreen = !dazhuFullscreen },
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 74.dp, bottom = 18.dp)
-                .clip(androidx.compose.foundation.shape.CircleShape)
-                .testTag("dazhu_fullscreen_icon_btn"),
-        ) {
-            androidx.compose.material3.Icon(
-                imageVector = if (dazhuFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                contentDescription = if (dazhuFullscreen) "Exit fullscreen" else "Enter fullscreen",
-                tint = Color.White.copy(alpha = 0.92f),
             )
         }
     }

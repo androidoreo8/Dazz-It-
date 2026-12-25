@@ -68,6 +68,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -676,6 +677,9 @@ fun StitchTrackArtwork(
         }
     }
     val resolvedBitmap = artState.value
+    remember(context) { app.dazzit.player.core.AudioUiEnhancementPrefs.ensureLoaded(context) }
+    val enhancementState by app.dazzit.player.core.AudioUiEnhancementPrefs.state.collectAsState()
+    val useFit = enhancementState.fitArtworkNoCrop && blurRadiusDp == 0.dp
     val effectModifier = if (blurRadiusDp > 0.dp && android.os.Build.VERSION.SDK_INT >= 31) {
         modifier.then(Modifier.clipToBounds())
     } else {
@@ -685,7 +689,7 @@ fun StitchTrackArtwork(
         Image(
             bitmap = resolvedBitmap,
             contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
+            contentScale = if (useFit) ContentScale.Fit else ContentScale.Crop,
             modifier = effectModifier,
         )
     } else {

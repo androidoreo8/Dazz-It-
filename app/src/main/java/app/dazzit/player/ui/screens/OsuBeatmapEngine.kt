@@ -556,14 +556,16 @@ object OsuBeatmapEngine {
                 onset.energyNorm > 0.86f &&
                 onset.sustainMs >= beatMs * 1.8f &&
                 onset.timeMs + (beatMs * 3f).toLong() <= analysis.durationMs
+            val calmSpinDur = (beatMs * 2.5f).coerceIn(1100f, 2200f).toLong()
             val wantsCalmSpinner = allowCalmSpinner &&
                 phraseMode == OsuPhraseMode.MELODIC_CALM &&
-                onset.energyNorm < 0.68f &&
-                onset.midStrength >= 0.42f &&
-                onset.sustainMs >= beatMs * 2.0f &&
+                onset.energyNorm < 0.64f &&
+                onset.midStrength >= 0.46f &&
+                onset.sustainMs >= beatMs * 2.2f &&
+                nextDtMs >= calmSpinDur + 50L &&
                 onset.timeMs + (beatMs * 2.6f).toLong() <= analysis.durationMs
-            if (wantsCalmSpinner || (wantsPeakSpinner && nextDtMs >= (beatMs * 2.5f).coerceIn(1100f, 2200f) + 50f)) {
-                val dur = (beatMs * 2.5f).coerceIn(1100f, 2200f).toLong()
+            if (wantsCalmSpinner || (wantsPeakSpinner && nextDtMs >= calmSpinDur + 50f)) {
+                val dur = calmSpinDur
                 objects.add(
                     OsuCompiledObject(
                         id = idCounter++,
@@ -712,31 +714,35 @@ object OsuBeatmapEngine {
                 nextY = clamped.y
             }
 
-            // Active vs. passive mapping contrast driven by PhraseMode — real osu! mixes
-            // flicky jumps, rhythmic kicksliders, back-and-forth repeat sliders, bursts, and streams.
+            // Active vs. passive mapping contrast driven strictly by PhraseMode & real audio traits —
+            // kicksliders (flicks) only fire on genuine high-impact percussive hits with room to breathe;
+            // sustain sliders only fire on actual sustained notes that won't swallow the next onset.
             val prevWasSlider = objects.lastOrNull()?.kind == OsuObjectKind.SLIDER
             val wantsKickslider = when (phraseMode) {
                 OsuPhraseMode.MELODIC_CALM -> false
                 OsuPhraseMode.BALANCED -> onset.subdivision <= 2 &&
-                    onset.energyNorm > 0.45f &&
+                    onset.energyNorm >= 0.56f &&
+                    onset.subBassStrength >= 0.46f &&
+                    nextDtMs >= beatMs * 0.48f &&
                     !prevWasSlider &&
-                    phraseRng.nextFloat() < 0.30f &&
                     consecutiveFast < 3
                 OsuPhraseMode.PERCUSSIVE_FLOW, OsuPhraseMode.CLIMAX -> onset.subdivision <= 2 &&
-                    onset.energyNorm > 0.52f &&
+                    onset.energyNorm >= 0.60f &&
+                    (onset.subBassStrength >= 0.48f || onset.highStrength >= 0.62f) &&
+                    nextDtMs >= beatMs * 0.45f &&
                     !prevWasSlider &&
-                    phraseRng.nextFloat() < 0.28f &&
                     consecutiveFast < 3
             }
             val wantsSustainSlider = when (phraseMode) {
-                OsuPhraseMode.MELODIC_CALM -> consecutiveFast < 3 && (
-                    (onset.sustainMs >= beatMs * 0.38f && onset.midStrength > 0.22f) ||
-                        (onset.subdivision == 1 && phraseRng.nextFloat() < 0.72f)
-                    )
+                OsuPhraseMode.MELODIC_CALM -> consecutiveFast < 3 &&
+                    onset.sustainMs >= beatMs * 0.52f &&
+                    onset.midStrength > 0.24f &&
+                    nextDtMs >= beatMs * 0.55f
                 OsuPhraseMode.BALANCED -> onset.subdivision <= 2 &&
                     consecutiveFast < 3 &&
-                    (!prevWasSlider || onset.sustainMs >= beatMs * 0.85f) &&
-                    (onset.sustainMs >= beatMs * 0.48f || phraseRng.nextFloat() < 0.22f)
+                    (!prevWasSlider || onset.sustainMs >= beatMs * 0.90f) &&
+                    onset.sustainMs >= beatMs * 0.56f &&
+                    nextDtMs >= beatMs * 0.58f
                 OsuPhraseMode.PERCUSSIVE_FLOW -> onset.subdivision <= 2 &&
                     consecutiveFast < 2 &&
                     !prevWasSlider &&
