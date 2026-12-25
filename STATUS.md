@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.10-nightly.2: Reference-Inspired OLED Home Redesign & `Iz Dazz It?` Thumb-Zone Mode List
+
+- **Reference-inspired Home Page shelves (`HomeReferenceShelves.kt`, `Streaming.kt`):** Added pure-OLED `Geist Sans` shelves matching the user's 3 reference screenshots: **`Recents`** 4-row horizontal paging grid, hairline **`Explore` / `Radio`** quick-nav rows, original vector geometric **`Find Your Mood`** cards (`Energy`, `Relax`, `Feeling Blue`, `Feel Good`), **`Listen again`** 4-row shelf, and **`Forgotten favorites`** square carousel — all wired to live tracks/radio/overflow menus and preserving the `Iz Dazz It?` long-press logo trigger.
+- **`Iz Dazz It?` thumb-reach mode picker (`IzDazzItGameScreen.kt`):** Moved the mode list down to mid-screen (`top = 180.dp` on phones/tablets, `12.dp` compact fallback) and placed the **`×` Close** button directly above the mode list row for effortless one-handed reachability.
+
 ## v1.0.10-nightly.1: `Geist Sans` + `Geist Mono`, Poweramp Flat Folder Hierarchy, 3-Line Drilldown Header & One UI Half-Screen Folders
 
 - **Patch Roll (`AGENTS.md` scheme):** Rolled `v1.0.9-nightly.9` → **`v1.0.10-nightly.1`** (`versionCode = 89`).

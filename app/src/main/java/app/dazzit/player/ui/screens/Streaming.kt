@@ -717,6 +717,62 @@ internal fun MusicHomeFeedList(
             }
         }
 
+        // Reference-inspired dark OLED Home shelves (Recents, Explore/Radio, Find Your Mood, Listen again, Forgotten favorites)
+        if (feedState.query.isBlank()) {
+            if (recentlyPlayedTracks.isNotEmpty()) {
+                item(key = "home_ref_recents") {
+                    HomeCompactFourRowShelf(
+                        title = "Recents",
+                        tracks = recentlyPlayedTracks,
+                        horizontalPadding = horizontalPadding,
+                        onSelectTrack = onSelectTrack,
+                        onMoreTrack = onLongPressTrack,
+                    )
+                }
+            }
+            item(key = "home_ref_quick_nav") {
+                HomeQuickNavRows(
+                    horizontalPadding = horizontalPadding,
+                    onExploreClick = { onNavigateLibrary() },
+                    onRadioClick = {
+                        val anchor = activeOrFirst
+                        onOpenRadio(anchor?.title ?: "Radio", anchor?.artist ?: "")
+                    },
+                )
+            }
+            item(key = "home_ref_moods") {
+                HomeFindYourMoodShelf(
+                    horizontalPadding = horizontalPadding,
+                    onSelectMood = { title, query ->
+                        feedState.query = query
+                        onOpenRadio(title, query)
+                    },
+                )
+            }
+            if (vibeFilteredSongs.size > 4) {
+                item(key = "home_ref_listen_again") {
+                    HomeCompactFourRowShelf(
+                        title = "Listen again",
+                        subtitle = accountName?.takeIf { it.isNotBlank() }?.uppercase(Locale.US),
+                        tracks = vibeFilteredSongs.take(12),
+                        horizontalPadding = horizontalPadding,
+                        onSelectTrack = onSelectTrack,
+                        onMoreTrack = onLongPressTrack,
+                    )
+                }
+            }
+            if (vibeFilteredSongs.size > 8) {
+                item(key = "home_ref_forgotten") {
+                    HomeSquareCardShelf(
+                        title = "Forgotten favorites",
+                        tracks = vibeFilteredSongs.drop(6).take(12),
+                        horizontalPadding = horizontalPadding,
+                        onSelectTrack = onSelectTrack,
+                    )
+                }
+            }
+        }
+
         // Editorial Mix Cards shelf (no mood filter pills, no generated taglines)
         if (onRampMixes.isNotEmpty() && feedState.query.isBlank()) {
             item(key = "home_on_ramp_shelf") {

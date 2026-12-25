@@ -785,17 +785,19 @@ internal fun IzDazzItGameScreen(
                         color = colors.secondaryLabel,
                     )
                 }
-                IconButton(
-                    onClick = {
-                        stopSnippet()
-                        onClose()
-                    },
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f)),
-                ) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Close Iz Dazz It?", tint = Color.White)
+                if (selectedMode != null) {
+                    IconButton(
+                        onClick = {
+                            stopSnippet()
+                            onClose()
+                        },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f)),
+                    ) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Close Iz Dazz It?", tint = Color.White)
+                    }
                 }
             }
 
@@ -859,47 +861,76 @@ internal fun IzDazzItGameScreen(
             }
 
             if (selectedMode == null) {
-                Text(
-                    text = "CHOOSE A MODE",
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
-                    color = colors.tertiaryLabel,
-                )
-                IzDazzItMode.entries.forEach { mode ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(app.dazzit.player.ui.hig.ContinuousRoundedShape(app.dazzit.player.ui.hig.HigRadius.sheet))
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .border(
-                                app.dazzit.player.ui.hig.higHairline(),
-                                mode.accent.copy(alpha = 0.36f),
-                                app.dazzit.player.ui.hig.ContinuousRoundedShape(app.dazzit.player.ui.hig.HigRadius.sheet),
-                            )
-                            .higPressable(onClick = { startMode(mode) })
-                            .padding(horizontal = app.dazzit.player.ui.hig.HigSpacing.x2, vertical = app.dazzit.player.ui.hig.HigSpacing.x2),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                androidx.compose.foundation.layout.BoxWithConstraints(
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    // Push mode cards down toward mid-screen for one-handed thumb reachability
+                    val thumbTopSpacer = if (maxWidth >= 320.dp) 180.dp else 12.dp
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(top = thumbTopSpacer),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(mode.accent.copy(alpha = 0.18f)),
-                            contentAlignment = Alignment.Center,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Icon(mode.icon, contentDescription = null, tint = mode.accent, modifier = Modifier.size(24.dp))
+                            Text(
+                                text = "CHOOSE A MODE",
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
+                                color = colors.tertiaryLabel,
+                            )
+                            IconButton(
+                                onClick = {
+                                    stopSnippet()
+                                    onClose()
+                                },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.08f)),
+                            ) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Close Iz Dazz It?", tint = Color.White)
+                            }
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(mode.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
-                            Text(mode.subtitle, style = MaterialTheme.typography.bodySmall, color = colors.secondaryLabel)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(mode.accent.copy(alpha = 0.16f))
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(mode.badge, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = mode.accent)
+                        IzDazzItMode.entries.forEach { mode ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(app.dazzit.player.ui.hig.ContinuousRoundedShape(app.dazzit.player.ui.hig.HigRadius.sheet))
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .border(
+                                        app.dazzit.player.ui.hig.higHairline(),
+                                        mode.accent.copy(alpha = 0.36f),
+                                        app.dazzit.player.ui.hig.ContinuousRoundedShape(app.dazzit.player.ui.hig.HigRadius.sheet),
+                                    )
+                                    .higPressable(onClick = { startMode(mode) })
+                                    .padding(horizontal = app.dazzit.player.ui.hig.HigSpacing.x2, vertical = app.dazzit.player.ui.hig.HigSpacing.x2),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(mode.accent.copy(alpha = 0.18f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(mode.icon, contentDescription = null, tint = mode.accent, modifier = Modifier.size(24.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(mode.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+                                    Text(mode.subtitle, style = MaterialTheme.typography.bodySmall, color = colors.secondaryLabel)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(mode.accent.copy(alpha = 0.16f))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(mode.badge, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = mode.accent)
+                                }
+                            }
                         }
                     }
                 }
