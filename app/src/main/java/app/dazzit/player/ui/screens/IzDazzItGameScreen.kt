@@ -46,6 +46,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -167,6 +168,7 @@ private data class QuizTrack(
     val libraryTrack: LibraryTrack? = null,
 )
 
+private const val ROUNDS_PER_GAME = 5
 private val SNIPPET_STEPS_MS = listOf(10L, 100L, 1_000L, 3_000L, 5_000L, 10_000L)
 private val SNIPPET_LABELS = listOf("0.01s", "0.1s", "1s", "3s", "5s", "10s")
 // Minimum visual weights so 0.01s/0.1s stay clearly visible while respecting proportional progression.
@@ -423,7 +425,7 @@ internal fun IzDazzItGameScreen(
     var isLoadingPool by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(false) }
     var isPlayingSnippet by remember { mutableStateOf(false) }
-    var previewClipMode by remember { mutableStateOf(prefs.getBoolean("preview_clip_mode", false)) }
+    var previewClipMode by remember { mutableStateOf(prefs.getBoolean("preview_clip_mode", true)) }
     var activePlaybackProgress by remember { mutableFloatStateOf(0f) }
     var snippetUsingLibrary by remember { mutableStateOf(false) }
     var snippetJob by remember { mutableStateOf<Job?>(null) }
@@ -536,7 +538,7 @@ internal fun IzDazzItGameScreen(
                 }
                 val hookBaseMs = if (previewClipMode && target.previewUrl.isNullOrBlank()) {
                     val dur = runCatching { ready.duration.toLong() }.getOrDefault(0L)
-                    if (dur > 25_000L) (dur * 0.30f).toLong().coerceAtMost(dur - 12_000L) else 0L
+                    if (dur > 15_000L) (dur * 0.30f).toLong().coerceAtMost((dur - 11_000L).coerceAtLeast(0L)) else 0L
                 } else 0L
                 val seekPosMs = hookBaseMs + startMs
                 if (seekPosMs > 0L) {
@@ -636,7 +638,7 @@ internal fun IzDazzItGameScreen(
                     combined.ifEmpty { fetchYouTubeQuizTracks(innerTubeSession) }
                 }
             }
-            pool = resolved
+            pool = resolved.take(ROUNDS_PER_GAME)
             isLoadingPool = false
             if (resolved.isEmpty()) {
                 feedback = when (mode) {
@@ -780,7 +782,11 @@ internal fun IzDazzItGameScreen(
                         color = Color.White,
                     )
                     Text(
-                        text = selectedMode?.title ?: "Identify the track from the shortest snippet",
+                        text = if (selectedMode != null && pool.isNotEmpty()) {
+                            "${selectedMode!!.title} · Round ${roundIndex + 1} of ${pool.size}"
+                        } else {
+                            selectedMode?.title ?: "Identify the track from the shortest snippet"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.secondaryLabel,
                     )
@@ -789,14 +795,15 @@ internal fun IzDazzItGameScreen(
                     IconButton(
                         onClick = {
                             stopSnippet()
-                            onClose()
+                            selectedMode = null
+                            pool = emptyList()
                         },
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.08f)),
                     ) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Close Iz Dazz It?", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back to modes", tint = Color.White)
                     }
                 }
             }
@@ -1327,18 +1334,6 @@ internal fun IzDazzItGameScreen(
                         color = if (revealed && feedback!!.startsWith("Nailed")) Color(0xFF34D399) else colors.secondaryLabel,
                     )
                 }
-
-                Spacer(Modifier.height(2.dp))
-                HigButton(
-                    text = "Switch Mode  ·  Round ${roundIndex + 1} / ${pool.size}",
-                    style = HigButtonStyle.Plain,
-                    onClick = {
-                        stopSnippet()
-                        selectedMode = null
-                        pool = emptyList()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
         }
     }
