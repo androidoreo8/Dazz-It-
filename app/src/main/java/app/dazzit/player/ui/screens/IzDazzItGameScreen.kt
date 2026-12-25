@@ -423,6 +423,7 @@ internal fun IzDazzItGameScreen(
     var isLoadingPool by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(false) }
     var isPlayingSnippet by remember { mutableStateOf(false) }
+    var previewClipMode by remember { mutableStateOf(prefs.getBoolean("preview_clip_mode", false)) }
     var activePlaybackProgress by remember { mutableFloatStateOf(0f) }
     var snippetUsingLibrary by remember { mutableStateOf(false) }
     var snippetJob by remember { mutableStateOf<Job?>(null) }
@@ -533,8 +534,13 @@ internal fun IzDazzItGameScreen(
                     runCatching { ready.release() }
                     return@setOnPreparedListener
                 }
-                if (startMs > 0L) {
-                    runCatching { ready.seekTo(startMs.toInt()) }
+                val hookBaseMs = if (previewClipMode && target.previewUrl.isNullOrBlank()) {
+                    val dur = runCatching { ready.duration.toLong() }.getOrDefault(0L)
+                    if (dur > 25_000L) (dur * 0.30f).toLong().coerceAtMost(dur - 12_000L) else 0L
+                } else 0L
+                val seekPosMs = hookBaseMs + startMs
+                if (seekPosMs > 0L) {
+                    runCatching { ready.seekTo(seekPosMs.toInt()) }
                 }
                 isBuffering = false
                 isPlayingSnippet = true
@@ -1096,11 +1102,42 @@ internal fun IzDazzItGameScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(
-                            text = if (isBuffering) "Buffering…" else "0:00",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.secondaryLabel,
-                        )
+                        Column(horizontalAlignment = Alignment.Start) {
+                            Text(
+                                text = if (isBuffering) "Buffering…" else "0:00",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.secondaryLabel,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 4.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        if (previewClipMode) stageAccent.copy(alpha = 0.22f)
+                                        else Color.White.copy(alpha = 0.08f),
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (previewClipMode) stageAccent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(999.dp),
+                                    )
+                                    .higPressable(
+                                        onClick = {
+                                            previewClipMode = !previewClipMode
+                                            prefs.edit().putBoolean("preview_clip_mode", previewClipMode).apply()
+                                            stopSnippet()
+                                        },
+                                        pressedScale = 0.94f,
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                            ) {
+                                Text(
+                                    text = if (previewClipMode) "Preview" else "Start",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (previewClipMode) stageAccent else colors.secondaryLabel,
+                                )
+                            }
+                        }
                         val pulseTransition = rememberInfiniteTransition(label = "playOrbPulse")
                         val pulseScale by pulseTransition.animateFloat(
                             initialValue = 1f,
