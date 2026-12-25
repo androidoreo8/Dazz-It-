@@ -8,9 +8,7 @@ import java.util.zip.Deflater
 import java.util.zip.Inflater
 
 /**
- * Compact serverless group-leaderboard snapshot (`DAZZL1:`) that fits ~25–40 friends
- * inside a single QR code or shareable text block.
- * Covers `Dazz Wazzit!`, `A/B & ABX`, `dazu!`, and `dazhu` scores with CRDT max-merge.
+ * Compact serverless group-leaderboard snapshot (`DAZZL1:` / `DAZZC1:`) with CRDT max-merge.
  */
 data class LeaderboardPackEntry(
     val handle: String,
@@ -27,36 +25,31 @@ data class LeaderboardPackEntry(
 object LeaderboardPackCodec {
     private const val PREFIX = "DAZZL1:"
     private const val COMPACT_PREFIX = "DAZZC1:"
-    /** Single QR keeps a crisp scan density (~100 friends with compact CSV + deflate). */
+    private const val B64_FLAGS = Base64.NO_WRAP or Base64.URL_SAFE
     const val QR_MAX_ENTRIES = 100
-    /** `.dazzl` file / text share comfortably handles thousands of friends (~25 KB / 1,000 friends). */
     const val FILE_MAX_ENTRIES = 5_000
-    private const val MAX_ENTRIES = FILE_MAX_ENTRIES
 
-    /** Ultra-compact CSV + deflate format (`DAZZC1:`) ideal for single QR codes (~80–100 friends). */
-    fun encodeCompactQr(entries: List<LeaderboardPackEntry>): String {
-        val csv = buildString {
-            entries.take(QR_MAX_ENTRIES).forEachIndexed { idx, e ->
-                if (idx > 0) append('\n')
-                val cleanHandle = e.handle.replace('\t', ' ').replace('\n', ' ').take(20).ifBlank { "Listener" }
-                append(cleanHandle).append('\t')
-                append(e.totalMinutes.coerceAtLeast(0)).append('\t')
-                append(e.streakDays.coerceAtLeast(0)).append('\t')
-                append(e.losslessPct.coerceIn(0, 100)).append('\t')
-                append(e.abxBestPct.coerceIn(0, 100)).append('\t')
-                append(e.abxXp.coerceAtLeast(0)).append('\t')
-                append(e.dazuHighScore.coerceAtLeast(0)).append('\t')
-                append(e.dazhuHighScore.coerceAtLeast(0))
-            }
-        }
-        val compressed = deflate(csv.toByteArray(Charsets.UTF_8))
-        val b64 = Base64.encodeToString(compressed, Base64.NO_WRAP or Base64.URL_SAFE)
-        return "$COMPACT_PREFIX$b64"
-    }
+    fun encodeCompactQr(entries: List<LeaderboardPackEntry>): String =
+        encodePayload(
+            COMPACT_PREFIX,
+            entries.take(QR_MAX_ENTRIES).joinToString("\n") { e ->
+                val h = e.handle.replace('\t', ' ').replace('\n', ' ').take(20).ifBlank { "Listener" }
+                listOf(
+                    h,
+                    e.totalMinutes.coerceAtLeast(0),
+                    e.streakDays.coerceAtLeast(0),
+                    e.losslessPct.coerceIn(0, 100),
+                    e.abxBestPct.coerceIn(0, 100),
+                    e.abxXp.coerceAtLeast(0),
+                    e.dazuHighScore.coerceAtLeast(0),
+                    e.dazhuHighScore.coerceAtLeast(0),
+                ).joinToString("\t")
+            },
+        )
 
     fun encode(entries: List<LeaderboardPackEntry>): String {
         val arr = JSONArray()
-        entries.take(MAX_ENTRIES).forEach { e ->
+        entries.take(FILE_MAX_ENTRIES).forEach { e ->
             arr.put(
                 JSONObject()
                     .put("h", e.handle.take(20).ifBlank { "Listener" })
@@ -69,120 +62,122 @@ object LeaderboardPackCodec {
                     .put("g", e.dazhuHighScore.coerceAtLeast(0)),
             )
         }
-        val rawBytes = arr.toString().toByteArray(Charsets.UTF_8)
-        val compressed = deflate(rawBytes)
-        val b64 = Base64.encodeToString(compressed, Base64.NO_WRAP or Base64.URL_SAFE)
-        return "$PREFIX$b64"
+        return encodePayload(PREFIX, arr.toString())
     }
 
     fun decode(raw: String): List<LeaderboardPackEntry> {
         val cleaned = raw.trim()
-        if (cleaned.startsWith(COMPACT_PREFIX, ignoreCase = true)) {
-            val payload = cleaned.substring(COMPACT_PREFIX.length).trim()
-            if (payload.isEmpty()) return emptyList()
-            return runCatching {
-                val compressed = Base64.decode(payload, Base64.NO_WRAP or Base64.URL_SAFE)
-                val csv = String(inflate(compressed), Charsets.UTF_8)
-                csv.lineSequence()
-                    .filter { it.isNotBlank() }
-                    .take(MAX_ENTRIES)
-                    .mapNotNull { line ->
-                        val p = line.split('\t')
-                        if (p.size < 8) return@mapNotNull null
-                        LeaderboardPackEntry(
-                            handle = p[0].take(20).ifBlank { "Friend" },
-                            totalMinutes = p[1].toIntOrNull()?.coerceAtLeast(0) ?: 0,
-                            streakDays = p[2].toIntOrNull()?.coerceAtLeast(0) ?: 0,
-                            losslessPct = p[3].toIntOrNull()?.coerceIn(0, 100) ?: 0,
-                            abxBestPct = p[4].toIntOrNull()?.coerceIn(0, 100) ?: 0,
-                            abxXp = p[5].toIntOrNull()?.coerceAtLeast(0) ?: 0,
-                            dazuHighScore = p[6].toIntOrNull()?.coerceAtLeast(0) ?: 0,
-                            dazhuHighScore = p[7].toIntOrNull()?.coerceAtLeast(0) ?: 0,
-                        )
-                    }.toList()
-            }.getOrDefault(emptyList())
-        }
-        if (!cleaned.startsWith(PREFIX, ignoreCase = true)) return emptyList()
-        val payload = cleaned.substring(PREFIX.length).trim()
-        if (payload.isEmpty()) return emptyList()
-        return runCatching {
-            val compressed = Base64.decode(payload, Base64.NO_WRAP or Base64.URL_SAFE)
-            val json = String(inflate(compressed), Charsets.UTF_8)
-            val arr = JSONArray(json)
-            buildList {
-                for (i in 0 until arr.length().coerceAtMost(MAX_ENTRIES)) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    add(
-                        LeaderboardPackEntry(
-                            handle = o.optString("h", "Friend").take(20).ifBlank { "Friend" },
-                            totalMinutes = o.optInt("m", 0).coerceAtLeast(0),
-                            streakDays = o.optInt("s", 0).coerceAtLeast(0),
-                            losslessPct = o.optInt("l", 0).coerceIn(0, 100),
-                            abxBestPct = o.optInt("x", 0).coerceIn(0, 100),
-                            abxXp = o.optInt("p", 0).coerceAtLeast(0),
-                            dazuHighScore = o.optInt("o", 0).coerceAtLeast(0),
-                            dazhuHighScore = o.optInt("g", 0).coerceAtLeast(0),
-                        ),
+        decodePayload(cleaned, COMPACT_PREFIX)?.let { csv ->
+            return csv.lineSequence()
+                .filter { it.isNotBlank() }
+                .take(FILE_MAX_ENTRIES)
+                .mapNotNull { line ->
+                    val p = line.split('\t')
+                    if (p.size < 8) null else clampedEntry(
+                        p[0],
+                        p[1].toIntOrNull() ?: 0,
+                        p[2].toIntOrNull() ?: 0,
+                        p[3].toIntOrNull() ?: 0,
+                        p[4].toIntOrNull() ?: 0,
+                        p[5].toIntOrNull() ?: 0,
+                        p[6].toIntOrNull() ?: 0,
+                        p[7].toIntOrNull() ?: 0,
                     )
-                }
+                }.toList()
+        }
+        val json = decodePayload(cleaned, PREFIX) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(json)
+            (0 until arr.length().coerceAtMost(FILE_MAX_ENTRIES)).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                clampedEntry(
+                    o.optString("h", "Friend"),
+                    o.optInt("m", 0),
+                    o.optInt("s", 0),
+                    o.optInt("l", 0),
+                    o.optInt("x", 0),
+                    o.optInt("p", 0),
+                    o.optInt("o", 0),
+                    o.optInt("g", 0),
+                )
             }
         }.getOrDefault(emptyList())
     }
 
-    /**
-     * Order-independent CRDT merge keeping the highest verified score per normalized handle.
-     */
     fun merge(
         existing: List<LeaderboardPackEntry>,
         incoming: List<LeaderboardPackEntry>,
     ): List<LeaderboardPackEntry> {
         val byHandle = LinkedHashMap<String, LeaderboardPackEntry>()
-        (existing + incoming).forEach { entry ->
+        for (entry in existing + incoming) {
             val key = entry.handle.trim().lowercase().ifBlank { "friend" }
             val prev = byHandle[key]
-            byHandle[key] = if (prev == null) {
-                entry
-            } else {
-                LeaderboardPackEntry(
-                    handle = prev.handle,
-                    totalMinutes = maxOf(prev.totalMinutes, entry.totalMinutes),
-                    streakDays = maxOf(prev.streakDays, entry.streakDays),
-                    losslessPct = maxOf(prev.losslessPct, entry.losslessPct),
-                    abxBestPct = maxOf(prev.abxBestPct, entry.abxBestPct),
-                    abxXp = maxOf(prev.abxXp, entry.abxXp),
-                    dazuHighScore = maxOf(prev.dazuHighScore, entry.dazuHighScore),
-                    dazhuHighScore = maxOf(prev.dazhuHighScore, entry.dazhuHighScore),
-                )
-            }
+            byHandle[key] = if (prev == null) entry else LeaderboardPackEntry(
+                handle = prev.handle,
+                totalMinutes = maxOf(prev.totalMinutes, entry.totalMinutes),
+                streakDays = maxOf(prev.streakDays, entry.streakDays),
+                losslessPct = maxOf(prev.losslessPct, entry.losslessPct),
+                abxBestPct = maxOf(prev.abxBestPct, entry.abxBestPct),
+                abxXp = maxOf(prev.abxXp, entry.abxXp),
+                dazuHighScore = maxOf(prev.dazuHighScore, entry.dazuHighScore),
+                dazhuHighScore = maxOf(prev.dazhuHighScore, entry.dazhuHighScore),
+            )
         }
-        return byHandle.values.take(MAX_ENTRIES)
+        return byHandle.values.take(FILE_MAX_ENTRIES)
     }
 
-    private fun deflate(input: ByteArray): ByteArray {
+    private fun clampedEntry(
+        handle: String,
+        minutes: Int,
+        streak: Int,
+        lossless: Int,
+        abxBest: Int,
+        abxXp: Int,
+        dazu: Int,
+        dazhu: Int,
+    ) = LeaderboardPackEntry(
+        handle = handle.take(20).ifBlank { "Friend" },
+        totalMinutes = minutes.coerceAtLeast(0),
+        streakDays = streak.coerceAtLeast(0),
+        losslessPct = lossless.coerceIn(0, 100),
+        abxBestPct = abxBest.coerceIn(0, 100),
+        abxXp = abxXp.coerceAtLeast(0),
+        dazuHighScore = dazu.coerceAtLeast(0),
+        dazhuHighScore = dazhu.coerceAtLeast(0),
+    )
+
+    private fun encodePayload(prefix: String, text: String): String {
         val deflater = Deflater(Deflater.BEST_COMPRESSION)
-        deflater.setInput(input)
-        deflater.finish()
         val out = ByteArrayOutputStream()
         val buf = ByteArray(1024)
-        while (!deflater.finished()) {
-            val count = deflater.deflate(buf)
-            out.write(buf, 0, count)
+        try {
+            deflater.setInput(text.toByteArray(Charsets.UTF_8))
+            deflater.finish()
+            while (!deflater.finished()) out.write(buf, 0, deflater.deflate(buf))
+        } finally {
+            deflater.end()
         }
-        deflater.end()
-        return out.toByteArray()
+        return prefix + Base64.encodeToString(out.toByteArray(), B64_FLAGS)
     }
 
-    private fun inflate(input: ByteArray): ByteArray {
-        val inflater = Inflater()
-        inflater.setInput(input)
-        val out = ByteArrayOutputStream()
-        val buf = ByteArray(1024)
-        while (!inflater.finished() && out.size() < 64_000) {
-            val count = inflater.inflate(buf)
-            if (count == 0) break
-            out.write(buf, 0, count)
-        }
-        inflater.end()
-        return out.toByteArray()
+    private fun decodePayload(cleaned: String, prefix: String): String? {
+        if (!cleaned.startsWith(prefix, ignoreCase = true)) return null
+        val payload = cleaned.substring(prefix.length).trim().ifEmpty { return null }
+        return runCatching {
+            val inflater = Inflater()
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(1024)
+            try {
+                inflater.setInput(Base64.decode(payload, B64_FLAGS))
+                while (!inflater.finished() && out.size() < 64_000) {
+                    val count = inflater.inflate(buf)
+                    if (count == 0) break
+                    out.write(buf, 0, count)
+                }
+            } finally {
+                inflater.end()
+            }
+            String(out.toByteArray(), Charsets.UTF_8)
+        }.getOrNull()
     }
 }

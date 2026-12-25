@@ -9,9 +9,7 @@ import kotlinx.serialization.json.Json
 
 /**
  * Strictly declarative, Play-Policy-compliant JSON Theme / Layout Pack schema.
- *
- * Only scalar appearance, layout preset, typography scale, player variation, artwork color mode,
- * and dock ordering fields are permitted. Executable code, URLs, or dynamic binaries are rejected.
+ * Executable code, URLs, or dynamic binaries are rejected.
  */
 @Serializable
 data class DeclarativeThemePack(
@@ -19,29 +17,23 @@ data class DeclarativeThemePack(
     val name: String,
     val author: String = "",
     val description: String = "",
-    // App chrome & theme
     val darkTheme: Boolean = true,
     val xmbColorTheme: String = XmbColorTheme.DEFAULT.name,
     val xmbGradientVariant: String = XmbGradientVariant.PS3_SILK_HORIZON.name,
     val appUiShell: String = AppUiShell.XROSS_MEDIA_BAR.name,
-    // Library layout
     val libraryTheme: String = LibraryTheme.DEFAULT.name,
     val defaultLibraryStyle: String = DefaultLibraryStyle.RIGHT_ARC.name,
-    // Player layout & styling
     val playerUiStyle: String = PlayerUiStyle.DEFAULT.name,
     val playerElementColorStyle: String = PlayerElementColorStyle.DEFAULT.name,
     val playerBackgroundStyle: String = PlayerBackgroundStyle.DEFAULT.name,
     val seekbarStyle: String = SeekbarStyle.CENTERED_WAVE.name,
     val playerDockActionIds: List<String> = PlayerDockAction.DEFAULT_IDS,
-    // Optional player variation hints
     val vinylDeckVariation: String = VinylDeckVariation.STANDARD.name,
     val cassetteDeckLayout: String = CassetteDeckLayout.CLASSIC_DECK.name,
-    // Lyrics look & typography scale
     val lyricsWindowStyle: String = LyricsWindowStyle.APPLE_MUSIC.name,
     val miniLyricsStyle: String = MiniLyricsStyle.SEAMLESS_BORDERLESS.name,
     val lyricsAnimationStyle: String = LyricsAnimationStyle.VINYL_SCROLL.name,
     val lyricsFontScale: Float = 1.0f,
-    // Motion preference
     val animationSpeed: Float = 1.0f,
 ) {
     fun summary(): String = buildString {
@@ -58,21 +50,8 @@ data class DeclarativeThemePack(
         const val CURRENT_SCHEMA_VERSION = 1
         const val MAX_JSON_BYTES = 64 * 1024
 
-        private val ThemeJson = Json {
-            ignoreUnknownKeys = true
-            prettyPrint = true
-            encodeDefaults = true
-        }
-
-        private val ForbiddenPatterns = listOf(
-            ".dex",
-            ".jar",
-            ".so\"",
-            "classloader",
-            "dexclassloader",
-            "javascript:",
-            "<script",
-        )
+        private val ThemeJson = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
+        private val ForbiddenPatterns = listOf(".dex", ".jar", ".so\"", "classloader", "dexclassloader", "javascript:", "<script")
 
         fun fromCurrentSettings(
             settings: UserSettings,
@@ -104,29 +83,21 @@ data class DeclarativeThemePack(
 
         fun exportJson(pack: DeclarativeThemePack): String = ThemeJson.encodeToString(pack)
 
-        fun parseAndValidate(rawJson: String): Result<DeclarativeThemePack> {
+        fun parseAndValidate(rawJson: String): Result<DeclarativeThemePack> = runCatching {
             val trimmed = rawJson.trim()
-            if (trimmed.isEmpty()) {
-                return Result.failure(IllegalArgumentException("Theme JSON is empty."))
-            }
-            if (trimmed.toByteArray(Charsets.UTF_8).size > MAX_JSON_BYTES) {
-                return Result.failure(IllegalArgumentException("Theme pack exceeds 64 KB size limit."))
-            }
+            require(trimmed.isNotEmpty()) { "Theme JSON is empty." }
+            require(trimmed.toByteArray(Charsets.UTF_8).size <= MAX_JSON_BYTES) { "Theme pack exceeds 64 KB size limit." }
             val lower = trimmed.lowercase()
-            if (ForbiddenPatterns.any { lower.contains(it) }) {
-                return Result.failure(IllegalArgumentException("Rejected: executable or script content is not allowed in declarative theme packs."))
+            require(ForbiddenPatterns.none { it in lower }) {
+                "Rejected: executable or script content is not allowed in declarative theme packs."
             }
             val decoded = runCatching { ThemeJson.decodeFromString<DeclarativeThemePack>(trimmed) }
-                .getOrElse { err ->
-                    return Result.failure(IllegalArgumentException("Invalid theme JSON: ${err.message ?: "parse error"}"))
-                }
-            if (decoded.schemaVersion < 1 || decoded.schemaVersion > CURRENT_SCHEMA_VERSION) {
-                return Result.failure(IllegalArgumentException("Unsupported schemaVersion ${decoded.schemaVersion}. Expected 1."))
+                .getOrElse { throw IllegalArgumentException("Invalid theme JSON: ${it.message ?: "parse error"}") }
+            require(decoded.schemaVersion in 1..CURRENT_SCHEMA_VERSION) {
+                "Unsupported schemaVersion ${decoded.schemaVersion}. Expected 1."
             }
-            if (decoded.name.isBlank()) {
-                return Result.failure(IllegalArgumentException("Theme pack requires a non-empty 'name'."))
-            }
-            val sanitized = decoded.copy(
+            require(decoded.name.isNotBlank()) { "Theme pack requires a non-empty 'name'." }
+            decoded.copy(
                 name = decoded.name.trim().take(48),
                 author = decoded.author.trim().take(40),
                 description = decoded.description.trim().take(160),
@@ -145,7 +116,6 @@ data class DeclarativeThemePack(
                 xmbGradientVariant = XmbGradientVariant.fromStoredName(decoded.xmbGradientVariant).name,
                 appUiShell = AppUiShell.fromStoredName(decoded.appUiShell).name,
             )
-            return Result.success(sanitized)
         }
     }
 }
