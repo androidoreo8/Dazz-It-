@@ -19,6 +19,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Redo
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -104,6 +106,39 @@ fun FreeformDeckEditHost(
     var sessionSnapshot by remember(styleKey, editMode) {
         mutableStateOf(if (editMode) storeState else null)
     }
+    // Generous undo/redo history (up to 200 distinct edits, always keeping the initial untouched state at index 0).
+    var undoStack by remember(styleKey, editMode) { mutableStateOf<List<FreeformLayoutStoreState>>(emptyList()) }
+    var redoStack by remember(styleKey, editMode) { mutableStateOf<List<FreeformLayoutStoreState>>(emptyList()) }
+    var lastCommittedState by remember(styleKey, editMode) { mutableStateOf(storeState) }
+    var lastHistoryPushMs by remember(styleKey, editMode) { mutableStateOf(0L) }
+    var applyingHistory by remember(styleKey, editMode) { mutableStateOf(false) }
+
+    LaunchedEffect(storeState, editMode) {
+        if (!editMode) return@LaunchedEffect
+        if (applyingHistory) {
+            applyingHistory = false
+            lastCommittedState = storeState
+            return@LaunchedEffect
+        }
+        val prev = lastCommittedState
+        val changed = prev.modules != storeState.modules ||
+            prev.moduleOrder != storeState.moduleOrder ||
+            prev.layoutMode != storeState.layoutMode
+        if (changed) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            val shouldPush = undoStack.isEmpty() || (now - lastHistoryPushMs > 350L)
+            if (shouldPush) {
+                val updated = (undoStack + prev).let { list ->
+                    if (list.size > 200) listOf(list.first()) + list.takeLast(199) else list
+                }
+                undoStack = updated
+                lastHistoryPushMs = now
+            }
+            redoStack = emptyList()
+            lastCommittedState = storeState
+        }
+    }
+
     var showUnsavedSheet by remember(styleKey, editMode) { mutableStateOf(false) }
     val isDirty = sessionSnapshot?.let { snap ->
         snap.modules != storeState.modules ||
@@ -124,6 +159,22 @@ fun FreeformDeckEditHost(
                 FreeformEditToolbar(
                     styleKey = styleKey,
                     storeState = storeState,
+                    canUndo = undoStack.isNotEmpty(),
+                    canRedo = redoStack.isNotEmpty(),
+                    onUndo = {
+                        val target = undoStack.lastOrNull() ?: return@FreeformEditToolbar
+                        undoStack = undoStack.dropLast(1)
+                        redoStack = redoStack + storeState
+                        applyingHistory = true
+                        FreeformLayoutPrefs.restoreState(context, styleKey, target)
+                    },
+                    onRedo = {
+                        val target = redoStack.lastOrNull() ?: return@FreeformEditToolbar
+                        redoStack = redoStack.dropLast(1)
+                        undoStack = undoStack + storeState
+                        applyingHistory = true
+                        FreeformLayoutPrefs.restoreState(context, styleKey, target)
+                    },
                     onApply = {
                         sessionSnapshot = storeState
                     },
@@ -476,6 +527,10 @@ fun FreeformEditableModule(
 fun FreeformEditToolbar(
     styleKey: String,
     storeState: FreeformLayoutStoreState,
+    canUndo: Boolean = false,
+    canRedo: Boolean = false,
+    onUndo: () -> Unit = {},
+    onRedo: () -> Unit = {},
     onApply: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
@@ -501,11 +556,36 @@ fun FreeformEditToolbar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = "Edit Layout",
-                style = HigType.headline.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "Edit Layout",
+                    style = HigType.headline.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.Undo,
+                    contentDescription = "Undo layout change",
+                    tint = if (canUndo) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.28f),
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = canUndo, onClick = onUndo)
+                        .padding(5.dp),
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.Redo,
+                    contentDescription = "Redo layout change",
+                    tint = if (canRedo) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.28f),
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = canRedo, onClick = onRedo)
+                        .padding(5.dp),
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 HigButton(
                     text = "Apply",
