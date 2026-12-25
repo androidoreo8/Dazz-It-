@@ -16,7 +16,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.dazzit.player.core.FilterKind
+import app.dazzit.player.core.PeqBand
+import app.dazzit.player.ui.screens.PeqNumericField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -54,6 +60,7 @@ fun SpeakerAutoEqCard(
     val colors = rememberHigColors()
     remember(context) { SpeakerAutoEqEngine.ensureLoaded(context) }
     val state by SpeakerAutoEqEngine.state.collectAsState()
+    var showFullscreenPeq by remember { mutableStateOf(false) }
 
     val permLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -107,7 +114,8 @@ fun SpeakerAutoEqCard(
                 )
             }
 
-            if (state.lastMeasuredDb.size == 10) {
+            val chartCurve = if (state.lastDisplayMeasuredDb.size == 12) state.lastDisplayMeasuredDb else state.lastMeasuredDb
+            if (chartCurve.size >= 10) {
                 val primary = MaterialTheme.colorScheme.primary
                 Canvas(
                     modifier = Modifier
@@ -127,23 +135,30 @@ fun SpeakerAutoEqCard(
                     val path = Path()
                     val corrPath = Path()
                     val corr = SpeakerAutoEqEngine.computeCorrections(state.lastMeasuredDb)
-                    state.lastMeasuredDb.forEachIndexed { idx, db ->
-                        val x = (idx.toFloat() / 9f) * size.width
+                    val maxIdx = (chartCurve.size - 1).coerceAtLeast(1)
+                    chartCurve.forEachIndexed { idx, db ->
+                        val x = (idx.toFloat() / maxIdx.toFloat()) * size.width
                         val y = (midY - (db.coerceIn(-12f, 12f) / 12f) * (size.height * 0.45f))
-                        val cy = (midY - (corr[idx].coerceIn(-12f, 12f) / 12f) * (size.height * 0.45f))
-                        if (idx == 0) {
-                            path.moveTo(x, y)
-                            corrPath.moveTo(x, cy)
-                        } else {
-                            path.lineTo(x, y)
-                            corrPath.lineTo(x, cy)
-                        }
+                        if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        val eqIdx = if (chartCurve.size == 12) (idx - 1).coerceIn(0, corr.lastIndex) else idx.coerceIn(0, corr.lastIndex)
+                        val cy = (midY - (corr[eqIdx].coerceIn(-12f, 12f) / 12f) * (size.height * 0.45f))
+                        if (idx == 0) corrPath.moveTo(x, cy) else corrPath.lineTo(x, cy)
                     }
                     drawPath(path = path, color = Color(0xFFFFD166).copy(alpha = 0.85f), style = Stroke(width = 3f))
                     drawPath(path = corrPath, color = primary, style = Stroke(width = 3f))
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("20 Hz", style = HigType.caption2, color = colors.tertiaryLabel)
+                    Text("100 Hz", style = HigType.caption2, color = colors.tertiaryLabel)
+                    Text("1 kHz", style = HigType.caption2, color = colors.tertiaryLabel)
+                    Text("10 kHz", style = HigType.caption2, color = colors.tertiaryLabel)
+                    Text("20 kHz", style = HigType.caption2, color = colors.tertiaryLabel)
+                }
                 Text(
-                    text = "Yellow: measured mic curve  ·  Accent: suggested conservative EQ",
+                    text = "Yellow: 20 Hz–20 kHz measured curve  ·  Accent: conservative EQ (40 Hz–12 kHz)",
                     style = HigType.caption2,
                     color = colors.tertiaryLabel,
                 )
@@ -173,6 +188,58 @@ fun SpeakerAutoEqCard(
                     enabled = !state.isMeasuring,
                     onClick = { SpeakerAutoEqEngine.resetProfile(context) },
                 )
+            }
+
+            // Fullscreen interactive PEQ curve (exact same View Drag / Touch Edit dialog as Squig PEQ)
+            HigButton(
+                text = "Open Fullscreen Speaker PEQ Curve",
+                leadingIcon = Icons.Outlined.OpenInFull,
+                onClick = { showFullscreenPeq = true },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            // Speaker PEQ numeric stepper/scrub fields (same controls as Squig PEQ)
+            Text(
+                text = "Speaker Parametric EQ (PEQ)",
+                style = HigType.subheadline,
+                color = colors.label,
+            )
+            state.speakerPeqBands.forEachIndexed { idx, band ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White.copy(alpha = 0.04f))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "Band ${idx + 1}",
+                        style = HigType.caption2,
+                        color = colors.tertiaryLabel,
+                    )
+                    PeqNumericField(
+                        label = "Freq Hz",
+                        valueText = String.format(java.util.Locale.US, "%.0f", band.freqHz),
+                        allowNegative = false,
+                        onCommit = { SpeakerAutoEqEngine.updatePeqBand(context, idx, it, band.gainDb, band.q) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    PeqNumericField(
+                        label = "Gain dB",
+                        valueText = String.format(java.util.Locale.US, "%+.1f", band.gainDb),
+                        allowNegative = true,
+                        onCommit = { SpeakerAutoEqEngine.updatePeqBand(context, idx, band.freqHz, it, band.q) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    PeqNumericField(
+                        label = "Q",
+                        valueText = String.format(java.util.Locale.US, "%.2f", band.q),
+                        allowNegative = false,
+                        onCommit = { SpeakerAutoEqEngine.updatePeqBand(context, idx, band.freqHz, band.gainDb, it) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
 
             // Custom Speaker 10-band GEQ (compact rows)
@@ -210,5 +277,26 @@ fun SpeakerAutoEqCard(
                 }
             }
         }
+    }
+
+    if (showFullscreenPeq) {
+        val mappedBands = state.speakerPeqBands.map { b ->
+            PeqBand(
+                enabled = true,
+                kind = FilterKind.PEAKING,
+                freqHz = b.freqHz,
+                gainDb = b.gainDb,
+                q = b.q,
+            )
+        }
+        FullscreenPeqCurveDialog(
+            bands = mappedBands,
+            preampDb = 0f,
+            onUpdateBand = { index, freqHz, gainDb, q ->
+                SpeakerAutoEqEngine.updatePeqBand(context, index, freqHz, gainDb, q)
+            },
+            onResetFlat = { SpeakerAutoEqEngine.resetProfile(context) },
+            onDismiss = { showFullscreenPeq = false },
+        )
     }
 }

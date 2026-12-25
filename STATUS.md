@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.8-nightly.9: Dedicated `Speaker EQ` Tab, 20Hz–20kHz Display Sweep & Full Squig PEQ Controls
+
+- **Dedicated `Speaker EQ` pill tab (`PeqScreen.kt`, `SettingsScreen.kt`):** Moved `SpeakerAutoEqCard` out of Settings into its own **`Speaker EQ`** tab right beside **`Tone & DSP`** inside the DSP & Equalizer screen.
+- **Extended `20 Hz – 20 kHz` display sweep (`SpeakerAutoEqEngine.kt`):** Added 12-point `SPEAKER_DISPLAY_BANDS_HZ` (`20 Hz` to `20 kHz`) for full-range curve visualization while keeping AutoEQ corrections safely weighted to `40 Hz – 12 kHz`.
+- **Full Squig PEQ interactivity (`SpeakerAutoEqCard.kt`, `PeqScreen.kt`):** Made `PeqNumericField` `internal` for direct reuse across all Speaker PEQ bands (`Freq Hz`, `Gain dB`, `Q` with `−`/`+` steppers, scrub & exact typing) and added **`Open Fullscreen Speaker PEQ Curve`** reusing `FullscreenPeqCurveDialog` (`View Drag` / `Touch Edit`, pinch-zoom, node dragging, `Reset Flat`).
+
 ## v1.0.8-nightly.8: Persist Dazzer Points Badge, Top-Right Badge Hierarchy & Play Counts Pill
 
 - **Fixed Dazzer Points badge resetting on every update (`DazzerPoints.kt`):** Audited all `core/` state objects — **`DazzerPointsState`** was the **only** preference object missing `SharedPreferences` persistence (`AudioUiEnhancementPrefs`, `CustomPlayerBarsPrefs`, `GamingModePrefs`, `PitchPreservingTempoPrefs`, `SpeakerAutoEqEngine`, `KeepScreenOnPrefs`, `PlaybackAutoRulesPrefs`, and `CustomLayoutStudioPrefs` all persist properly). Persisted both `display_mode` and new `show_play_count_pill` in `dazzit_dazzer_points_prefs`.

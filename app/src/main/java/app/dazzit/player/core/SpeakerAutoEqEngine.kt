@@ -33,6 +33,7 @@ data class SpeakerEqProfileState(
     val speakerGeqBands: List<Float> = List(10) { 0f },
     val speakerPeqBands: List<SpeakerPeqBand> = defaultSpeakerPeqBands(),
     val lastMeasuredDb: List<Float> = emptyList(),
+    val lastDisplayMeasuredDb: List<Float> = emptyList(),
     val lastMeasuredAtLabel: String = "",
     val isMeasuring: Boolean = false,
     val measureProgress: Float = 0f,
@@ -40,6 +41,9 @@ data class SpeakerEqProfileState(
 )
 
 val SPEAKER_OCTAVE_BANDS_HZ = listOf(31.5f, 63f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)
+
+// Extended 20 Hz – 20 kHz sweep for display only; auto-applied EQ corrections stay safely weighted to 40 Hz – 12 kHz.
+val SPEAKER_DISPLAY_BANDS_HZ = listOf(20f, 31.5f, 63f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f, 20000f)
 
 fun defaultSpeakerPeqBands(): List<SpeakerPeqBand> = listOf(
     SpeakerPeqBand(63f, 0f, 1.4f),
@@ -62,6 +66,7 @@ object SpeakerAutoEqEngine {
     private const val KEY_GEQ = "geq_bands"
     private const val KEY_PEQ = "peq_bands"
     private const val KEY_MEASURED = "measured_db"
+    private const val KEY_DISPLAY_MEASURED = "display_measured_db"
     private const val KEY_LABEL = "measured_label"
 
     private val _state = MutableStateFlow(SpeakerEqProfileState())
@@ -79,12 +84,14 @@ object SpeakerAutoEqEngine {
             val geq = parseFloatArray(prefs.getString(KEY_GEQ, null), 10) ?: List(10) { 0f }
             val peq = parsePeqArray(prefs.getString(KEY_PEQ, null)) ?: defaultSpeakerPeqBands()
             val measured = parseFloatArray(prefs.getString(KEY_MEASURED, null), 10) ?: emptyList()
+            val displayMeasured = parseFloatArray(prefs.getString(KEY_DISPLAY_MEASURED, null), 12) ?: emptyList()
             val label = prefs.getString(KEY_LABEL, "").orEmpty()
             _state.value = SpeakerEqProfileState(
                 speakerProfileEnabled = enabled,
                 speakerGeqBands = geq,
                 speakerPeqBands = peq,
                 lastMeasuredDb = measured,
+                lastDisplayMeasuredDb = displayMeasured,
                 lastMeasuredAtLabel = label,
             )
             loaded = true
@@ -109,6 +116,7 @@ object SpeakerAutoEqEngine {
             .putString(KEY_GEQ, JSONArray(s.speakerGeqBands.map { it.toDouble() }).toString())
             .putString(KEY_PEQ, peqArr.toString())
             .putString(KEY_MEASURED, JSONArray(s.lastMeasuredDb.map { it.toDouble() }).toString())
+            .putString(KEY_DISPLAY_MEASURED, JSONArray(s.lastDisplayMeasuredDb.map { it.toDouble() }).toString())
             .putString(KEY_LABEL, s.lastMeasuredAtLabel)
             .apply()
     }
@@ -153,6 +161,7 @@ object SpeakerAutoEqEngine {
             speakerGeqBands = List(10) { 0f },
             speakerPeqBands = defaultSpeakerPeqBands(),
             lastMeasuredDb = emptyList(),
+            lastDisplayMeasuredDb = emptyList(),
             lastMeasuredAtLabel = "",
             statusMessage = "Speaker profile reset to flat.",
         )
@@ -272,15 +281,15 @@ object SpeakerAutoEqEngine {
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
 
-                val measuredDb = MutableList(10) { 0f }
+                val measuredDisplayDb = MutableList(SPEAKER_DISPLAY_BANDS_HZ.size) { 0f }
                 val playBuf = ShortArray(toneSamples)
                 val recBuf = ShortArray(toneSamples)
                 recorder.startRecording()
                 player.play()
 
-                for ((idx, freq) in SPEAKER_OCTAVE_BANDS_HZ.withIndex()) {
+                for ((idx, freq) in SPEAKER_DISPLAY_BANDS_HZ.withIndex()) {
                     _state.value = _state.value.copy(
-                        measureProgress = idx.toFloat() / SPEAKER_OCTAVE_BANDS_HZ.size.toFloat(),
+                        measureProgress = idx.toFloat() / SPEAKER_DISPLAY_BANDS_HZ.size.toFloat(),
                         statusMessage = "Sweeping ${if (freq >= 1000f) "${(freq / 1000f).toInt()} kHz" else "${freq.toInt()} Hz"}…",
                     )
                     val safeAmp = if (freq < 100f) 0.42 else 0.30
@@ -301,11 +310,12 @@ object SpeakerAutoEqEngine {
                         readTotal += n
                     }
                     val mag = goertzelMagnitude(recBuf, readTotal, sampleRate, freq)
-                    measuredDb[idx] = (20.0 * log10(mag.coerceAtLeast(1e-5))).toFloat()
+                    measuredDisplayDb[idx] = (20.0 * log10(mag.coerceAtLeast(1e-5))).toFloat()
                 }
-                val midRef = measuredDb.subList(3, 7).average().toFloat()
-                val normalized = measuredDb.map { ((it - midRef) * 10f).toInt() / 10f }
-                Result.success(normalized)
+                // Reference midrange (indices 4..7 = 250–2000 Hz in 12-point sweep)
+                val midRef = measuredDisplayDb.subList(4, 8).average().toFloat()
+                val normalizedDisplay = measuredDisplayDb.map { ((it - midRef) * 10f).toInt() / 10f }
+                Result.success(normalizedDisplay)
             } catch (e: Exception) {
                 Result.failure(e)
             } finally {
@@ -317,14 +327,17 @@ object SpeakerAutoEqEngine {
         }
 
         result.fold(
-            onSuccess = { curve ->
+            onSuccess = { displayCurve ->
                 val stamp = java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.US).format(java.util.Date())
+                // Slice middle 10 octave bands (31.5 Hz – 16 kHz) for safe AutoEQ computation.
+                val eqCurve = if (displayCurve.size == 12) displayCurve.subList(1, 11) else displayCurve
                 val next = _state.value.copy(
                     isMeasuring = false,
                     measureProgress = 1f,
-                    lastMeasuredDb = curve,
+                    lastMeasuredDb = eqCurve,
+                    lastDisplayMeasuredDb = displayCurve,
                     lastMeasuredAtLabel = "Measured $stamp",
-                    statusMessage = "Sweep complete (uncalibrated estimate). Review & tap Apply AutoEQ.",
+                    statusMessage = "20 Hz–20 kHz sweep complete (display full range; AutoEQ weighted safely to 40 Hz–12 kHz).",
                 )
                 _state.value = next
                 persist(context, next)

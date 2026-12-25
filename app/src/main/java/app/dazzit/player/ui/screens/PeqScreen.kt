@@ -90,6 +90,7 @@ private enum class DspSectionTab(val label: String) {
     GRAPHIC_10("Graphic EQ"),
     PARAMETRIC("Squig / PEQ"),
     TONE_DITHER("Tone & DSP"),
+    SPEAKER_EQ("Speaker EQ"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -549,6 +550,11 @@ fun PeqScreen(
                         )
                     }
                 }
+                if (activeTab == DspSectionTab.SPEAKER_EQ) {
+                    item(key = "speaker_autoeq_tab") {
+                        app.dazzit.player.ui.components.SpeakerAutoEqCard()
+                    }
+                }
             }
         }
     }
@@ -843,7 +849,7 @@ private fun PeqBandCard(
 }
 
 @Composable
-private fun PeqNumericField(
+internal fun PeqNumericField(
     label: String,
     valueText: String,
     allowNegative: Boolean,
