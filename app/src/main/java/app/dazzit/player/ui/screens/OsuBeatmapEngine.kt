@@ -559,10 +559,10 @@ object OsuBeatmapEngine {
             val calmSpinDur = (beatMs * 2.5f).coerceIn(1100f, 2200f).toLong()
             val wantsCalmSpinner = allowCalmSpinner &&
                 phraseMode == OsuPhraseMode.MELODIC_CALM &&
-                onset.energyNorm < 0.64f &&
-                onset.midStrength >= 0.46f &&
-                onset.sustainMs >= beatMs * 2.2f &&
-                nextDtMs >= calmSpinDur + 50L &&
+                onset.energyNorm < 0.68f &&
+                onset.midStrength >= 0.42f &&
+                onset.sustainMs >= beatMs * 2.0f &&
+                nextDtMs >= (beatMs * 1.4f).toLong() &&
                 onset.timeMs + (beatMs * 2.6f).toLong() <= analysis.durationMs
             if (wantsCalmSpinner || (wantsPeakSpinner && nextDtMs >= calmSpinDur + 50f)) {
                 val dur = calmSpinDur
