@@ -67,7 +67,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import app.dazzit.player.data.UserPlaylist
+import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.hig.HigButton
@@ -155,7 +155,7 @@ private fun isCorrectGuess(guess: String, target: QuizTrack): Boolean {
 }
 
 private fun LibraryTrack.isLocalSource(): Boolean {
-    val s = uri.scheme?.lowercase(Locale.US).orEmpty()
+    val s = uri?.scheme?.lowercase(Locale.US).orEmpty()
     return s == "file" || s == "content"
 }
 
@@ -221,7 +221,7 @@ private fun gradeColor(grade: String): Color = when (grade) {
 @Composable
 fun IzDazzItGameScreen(
     localTracks: List<LibraryTrack>,
-    customPlaylists: List<UserPlaylist>,
+    customPlaylists: List<CustomPlaylist>,
     onlineFallbackTracks: List<LibraryTrack>,
     onPlayLibraryTrack: (LibraryTrack) -> Unit,
     onStopLibraryPlayback: () -> Unit,
@@ -362,34 +362,41 @@ fun IzDazzItGameScreen(
                         )
                     }
 
-                IzDazzItMode.MIXED_PLAYLISTS -> customPlaylists
-                    .flatMap { it.tracks }
-                    .ifEmpty { localTracks + onlineFallbackTracks }
-                    .distinctBy { it.id }
-                    .shuffled()
-                    .take(25)
-                    .map {
-                        QuizTrack(
-                            title = it.title,
-                            artist = it.artist,
-                            album = it.album,
-                            libraryTrack = it,
-                        )
-                    }
+                IzDazzItMode.MIXED_PLAYLISTS -> {
+                    val byId = (localTracks + onlineFallbackTracks).associateBy { it.id }
+                    customPlaylists
+                        .flatMap { it.trackIds }
+                        .mapNotNull { byId[it] }
+                        .ifEmpty { localTracks + onlineFallbackTracks }
+                        .distinctBy { it.id }
+                        .shuffled()
+                        .take(25)
+                        .map {
+                            QuizTrack(
+                                title = it.title,
+                                artist = it.artist,
+                                album = it.album,
+                                libraryTrack = it,
+                            )
+                        }
+                }
 
-                IzDazzItMode.ONLINE_PLAYLISTS -> (customPlaylists.flatMap { it.tracks } + onlineFallbackTracks)
-                    .filter { !it.isLocalSource() }
-                    .distinctBy { it.id }
-                    .shuffled()
-                    .take(25)
-                    .map {
-                        QuizTrack(
-                            title = it.title,
-                            artist = it.artist,
-                            album = it.album,
-                            libraryTrack = it,
-                        )
-                    }
+                IzDazzItMode.ONLINE_PLAYLISTS -> {
+                    val byId = (localTracks + onlineFallbackTracks).associateBy { it.id }
+                    (customPlaylists.flatMap { it.trackIds }.mapNotNull { byId[it] } + onlineFallbackTracks)
+                        .filter { !it.isLocalSource() }
+                        .distinctBy { it.id }
+                        .shuffled()
+                        .take(25)
+                        .map {
+                            QuizTrack(
+                                title = it.title,
+                                artist = it.artist,
+                                album = it.album,
+                                libraryTrack = it,
+                            )
+                        }
+                }
 
                 IzDazzItMode.PUBLIC_DATABASE -> fetchPublicQuizTracks()
             }
@@ -530,13 +537,13 @@ fun IzDazzItGameScreen(
             ) {
                 Text(
                     text = "Grade: $currentGrade",
-                    style = HigType.subhead.copy(fontWeight = FontWeight.Bold),
+                    style = HigType.subheadline.copy(fontWeight = FontWeight.Bold),
                     color = gradeColor(currentGrade),
                 )
-                Text("Streak: $streak", style = HigType.subhead, color = Color.White)
+                Text("Streak: $streak", style = HigType.subheadline, color = Color.White)
                 Text(
                     text = "Best: $bestGrade",
-                    style = HigType.subhead.copy(fontWeight = FontWeight.Bold),
+                    style = HigType.subheadline.copy(fontWeight = FontWeight.Bold),
                     color = gradeColor(bestGrade),
                 )
             }
@@ -641,7 +648,7 @@ fun IzDazzItGameScreen(
                             )
                             Text(
                                 text = currentTrack.artist,
-                                style = HigType.subhead,
+                                style = HigType.subheadline,
                                 color = colors.secondaryLabel,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -725,7 +732,7 @@ fun IzDazzItGameScreen(
                 if (!feedback.isNullOrBlank()) {
                     Text(
                         text = feedback.orEmpty(),
-                        style = HigType.subhead,
+                        style = HigType.subheadline,
                         color = if (revealed && feedback!!.startsWith("Nailed")) Color(0xFF4ADE80) else colors.secondaryLabel,
                     )
                 }

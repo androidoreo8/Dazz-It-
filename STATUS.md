@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.8-nightly.2: Fix CI Compile Errors in `IzDazzItGameScreen` & `SpeakerAutoEqCard`
+
+- Replaced `UserPlaylist` → `CustomPlaylist`, `HigType.subhead` → `HigType.subheadline`, and made `uri?.scheme` null-safe.
+
 ## v1.0.8-nightly.1: "Iz Dazz It?" Game, Hyperspeed Ripple Splash, Grade Ranks & Speaker AutoEQ
 
 - **New `"Iz Dazz It?"` Music Guessing Game (`IzDazzItGameScreen.kt`, `Streaming.kt`):**

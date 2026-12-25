@@ -178,7 +178,7 @@ fun SpeakerAutoEqCard(
             // Custom Speaker 10-band GEQ (compact rows)
             Text(
                 text = "Speaker 10-Band GEQ",
-                style = HigType.subhead,
+                style = HigType.subheadline,
                 color = colors.label,
             )
             SPEAKER_OCTAVE_BANDS_HZ.forEachIndexed { idx, hz ->
