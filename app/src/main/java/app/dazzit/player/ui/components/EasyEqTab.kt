@@ -99,16 +99,20 @@ fun EasyEqTab(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // 1. DazzU — Find My Target Graph (previously hidden/unwired, now front and center!)
+        // 1. DazzU — Find My Target Graph (single clear hero card using ContinuousRoundedShape token)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(app.dazzit.player.ui.hig.ContinuousRoundedShape(app.dazzit.player.ui.hig.HigRadius.sheet))
                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f), RoundedCornerShape(18.dp))
+                .border(
+                    app.dazzit.player.ui.hig.higHairline(),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                    app.dazzit.player.ui.hig.ContinuousRoundedShape(app.dazzit.player.ui.hig.HigRadius.sheet),
+                )
                 .higPressable(onClick = { showDazzu = true })
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = app.dazzit.player.ui.hig.HigSpacing.x2, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {

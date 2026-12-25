@@ -661,14 +661,18 @@ internal fun IzDazzItGameScreen(
                 }
             }
 
-            // Grade / Streak HUD
+            // Grade / Streak HUD (unified HigRadius.group + hairline separator)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(18.dp))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .clip(app.dazzit.player.ui.hig.ContinuousRoundedShape(app.dazzit.player.ui.hig.HigRadius.group))
+                    .background(Color.White.copy(alpha = 0.055f))
+                    .border(
+                        app.dazzit.player.ui.hig.higHairline(),
+                        Color.White.copy(alpha = 0.12f),
+                        app.dazzit.player.ui.hig.ContinuousRoundedShape(app.dazzit.player.ui.hig.HigRadius.group),
+                    )
+                    .padding(horizontal = app.dazzit.player.ui.hig.HigSpacing.x2, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -708,11 +712,15 @@ internal fun IzDazzItGameScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(app.dazzit.player.ui.hig.ContinuousRoundedShape(app.dazzit.player.ui.hig.HigRadius.sheet))
                             .background(Color.White.copy(alpha = 0.06f))
-                            .border(1.dp, mode.accent.copy(alpha = 0.30f), RoundedCornerShape(20.dp))
+                            .border(
+                                app.dazzit.player.ui.hig.higHairline(),
+                                mode.accent.copy(alpha = 0.36f),
+                                app.dazzit.player.ui.hig.ContinuousRoundedShape(app.dazzit.player.ui.hig.HigRadius.sheet),
+                            )
                             .higPressable(onClick = { startMode(mode) })
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                            .padding(horizontal = app.dazzit.player.ui.hig.HigSpacing.x2, vertical = app.dazzit.player.ui.hig.HigSpacing.x2),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {

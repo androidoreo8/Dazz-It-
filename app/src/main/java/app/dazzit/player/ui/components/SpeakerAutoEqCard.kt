@@ -178,6 +178,7 @@ fun SpeakerAutoEqCard(
                 HigButton(
                     text = "Apply",
                     leadingIcon = Icons.Outlined.GraphicEq,
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
                     enabled = state.lastMeasuredDb.size == 10 && !state.isMeasuring,
                     onClick = { SpeakerAutoEqEngine.applyMeasuredCorrections(context) },
                     modifier = Modifier.weight(1f),
@@ -185,6 +186,7 @@ fun SpeakerAutoEqCard(
                 HigButton(
                     text = "Reset",
                     leadingIcon = Icons.Outlined.RestartAlt,
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
                     enabled = !state.isMeasuring,
                     onClick = { SpeakerAutoEqEngine.resetProfile(context) },
                 )
@@ -194,6 +196,7 @@ fun SpeakerAutoEqCard(
             HigButton(
                 text = "Open Fullscreen Speaker PEQ Curve",
                 leadingIcon = Icons.Outlined.OpenInFull,
+                style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
                 onClick = { showFullscreenPeq = true },
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -208,11 +211,16 @@ fun SpeakerAutoEqCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.04f))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    if (idx > 0) {
+                        androidx.compose.material3.HorizontalDivider(
+                            thickness = app.dazzit.player.ui.hig.higHairline(),
+                            color = colors.separator,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                    }
                     Text(
                         text = "Band ${idx + 1}",
                         style = HigType.caption2,

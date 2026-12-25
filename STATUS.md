@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.9-nightly.7: Fix `SpotifyPlaylistSyncCard` Compile Errors, Add `DESIGN.md` & Anti-Slop Token Polish
+
+- **Fixed `StorageAndSyncSettingsCards.kt` CI error (`51738875143`):** Replaced `vm.spotifyLogin` → `vm.spotify` and `Surface` → `androidx.compose.material3.Surface`.
+- **Added unified `DESIGN.md` (repo root):** Apple HIG + Material Design 3 adaptive tokens (`HigSpacing`, `HigRadius`, `HigType`, `DazzitAdaptiveMetrics`), top-right badge hierarchy, visual inspection checklist, and distilled Anti-Slop / Self-Review rules.
+- **Token polish pass (`EasyEqTab.kt`, `SpeakerAutoEqCard.kt`, `IzDazzItGameScreen.kt`):** Unified `ContinuousRoundedShape(HigRadius.*)`, `higHairline()`, `HigSpacing`, and single-primary-CTA hierarchy (`Filled` paired with `Tinted` / `Gray`).
+
 ## v1.0.9-nightly.6: Fix `Local` Library Filter Being Wiped by `HomeFeedMode.ONLINE` & Add Spotify Sync Card
 
 - **Fixed `Local` Library showing 0 tracks after scanning (`StitchChrome.kt`):** Explicit Library source pills (**Local / YouTube / Spotify**) now override `HomeFeedMode` instead of filtering *after* `HomeFeedMode.ONLINE` discarded all local files. Local tracks (`file://` / `content://` or `videoId == null`) now always appear in **Local** and play locally instead of falling back to streamed `OPUS` copies.

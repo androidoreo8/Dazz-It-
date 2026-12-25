@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -593,10 +594,10 @@ internal fun SpotifyPlaylistSyncCard(
 ) {
     val uiState by vm.uiState.collectAsStateWithLifecycle()
     val settings = uiState.settings
-    val isSignedIn = vm.spotifyLogin.isSignedIn
-    val isSyncing = vm.spotifyLogin.isSyncing
+    val isSignedIn = vm.spotify.isSignedIn
+    val isSyncing = vm.spotify.isSyncing
 
-    Surface(
+    androidx.compose.material3.Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
